@@ -1,11 +1,18 @@
 'use client';
 
 import type { ArchivedSession } from '../engine/types';
-import { getSession } from '../store/sessionArchive';
+import { getSession, listSessions } from '../store/sessionArchive';
 import { validateArchivedSession } from '../store/sessionExport';
 import { getSupabase } from '../sync/supabase';
 import { useAuthStore } from './authStore';
-import { cloudEligible, getPushedAt, registerPushHandler } from './outbox';
+import {
+  cloudEligible,
+  getPushedAt,
+  getSyncMeta,
+  markCloudDeleted,
+  markPushed,
+  registerPushHandler,
+} from './outbox';
 
 /**
  * Session cloud sync — pushes archived debriefs to the `sessions` table.
@@ -17,11 +24,31 @@ import { cloudEligible, getPushedAt, registerPushHandler } from './outbox';
  *
  * Cloud row ids are `<sessionId>-<endedAtIso>`: 4-char codes recycle, so the
  * bare code would collide institution-wide over time. The suffix keeps the
- * id deterministic, making re-pushes (debrief amendments) idempotent upserts.
+ * id deterministic, so a device can tell which row its copy belongs to.
+ *
+ * A cloud row is created once. The first push from a device inserts it;
+ * every later push (a debrief amendment) updates it and never inserts, so a
+ * row deleted from the archive is not put back by a device that still holds
+ * the debrief. A device that never pushed the row (a JSON import) has no such
+ * record and can still create it.
  */
 
-function cloudRowId(a: ArchivedSession): string {
+/** Id of the `sessions` row this debrief is, or would be, stored as. */
+export function sessionCloudId(a: ArchivedSession): string {
   return `${a.sessionId}-${a.endedAtIso}`;
+}
+
+/**
+ * True when this device has already pushed exactly this row. Entries written
+ * before `cloudRowId` existed carry only a time: a push recorded after the
+ * session ended was a push of this session, because a newer session with the
+ * same code replaces the older one on the device when it ends.
+ */
+export function sessionWasPushed(a: ArchivedSession): boolean {
+  const meta = getSyncMeta('session', a.sessionId);
+  if (!meta) return false;
+  if (meta.cloudRowId !== undefined) return meta.cloudRowId === sessionCloudId(a);
+  return meta.pushedAtIso !== undefined && meta.pushedAtIso >= a.endedAtIso;
 }
 
 interface PushFailure {
@@ -53,12 +80,19 @@ async function pushSessionById(sessionId: string): Promise<{ ok: true } | PushFa
       error: `Session ${sessionId} no longer exists on this device.`,
     };
   }
+  const rowId = sessionCloudId(session);
+  if (getSyncMeta('session', sessionId)?.cloudDeletedRowId === rowId) {
+    return {
+      ok: false,
+      permanent: true,
+      error: `Session ${sessionId} was deleted from the institution archive on this device and is not uploaded again. The debrief remains on this device.`,
+    };
+  }
   const uid = useAuthStore.getState().user?.id;
   // scenario_id only when the scenario row is known to exist (FK); the frozen
   // scenario_snapshot preserves the full definition either way.
   const scenarioPushed = Boolean(getPushedAt('scenario', session.scenario.id));
-  const { error } = await supabase.from('sessions').upsert({
-    id: cloudRowId(session),
+  const fields = {
     scenario_id: scenarioPushed ? session.scenario.id : null,
     // Version pin (migration 0004). Only named when the run recorded one, so
     // offline runs still push to a database that has not run 0004. The
@@ -75,8 +109,29 @@ async function pushSessionById(sessionId: string): Promise<{ ok: true } | PushFa
     learner_names: session.learnerNames ?? [],
     session_code: session.sessionCode ?? null,
     ended_at: session.endedAtIso,
-  });
-  if (error) return classifyError(error, sessionId);
+  };
+  if (sessionWasPushed(session)) {
+    // An amendment. Update only: if the row is gone, it stays gone.
+    const { data, error } = await supabase
+      .from('sessions')
+      .update(fields)
+      .eq('id', rowId)
+      .select('id');
+    if (error) return classifyError(error, sessionId);
+    if (!data || data.length === 0) {
+      // No error and no row: deleted from the archive, or this account does
+      // not own it. Either way this device must not create it again.
+      return {
+        ok: false,
+        permanent: true,
+        error: `Session ${sessionId} is no longer in the institution archive under this account, so the change was not uploaded. The debrief remains on this device.`,
+      };
+    }
+  } else {
+    const { error } = await supabase.from('sessions').upsert({ id: rowId, ...fields });
+    if (error) return classifyError(error, sessionId);
+  }
+  markPushed('session', sessionId, { cloudRowId: rowId });
   return { ok: true };
 }
 
@@ -140,4 +195,59 @@ export async function fetchCloudSession(cloudId: string): Promise<ArchivedSessio
     return null;
   }
   return check.session;
+}
+
+export type CloudDeleteResult =
+  /** `deleted`: the row was removed. `not-found`: no row this account can see. */
+  | { ok: true; outcome: 'deleted' | 'not-found' }
+  /**
+   * `refused`: the row is there and this account may not delete it.
+   * `unavailable`: no backend, or not signed in as faculty. `error`: the
+   * request failed (offline, server error) and nothing is known to have changed.
+   */
+  | { ok: false; reason: 'refused' | 'unavailable' | 'error'; error: string };
+
+/**
+ * Delete one session from the institution archive. The database decides who
+ * may (the account that ran the session, or an administrator; a hosted
+ * deployment may add its own rule) and reports a refusal as "no rows, no
+ * error", so the outcome is read from the rows returned and, when there are
+ * none, from whether the row can still be seen.
+ *
+ * Needs the network: a delete is never queued. Copies on devices are not
+ * touched; a copy on this device is marked so it is not uploaded again.
+ */
+export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteResult> {
+  const supabase = getSupabase();
+  if (!supabase || !cloudEligible()) {
+    return {
+      ok: false,
+      reason: 'unavailable',
+      error: 'Sign in with a faculty account to delete from the institution archive.',
+    };
+  }
+  try {
+    const { data, error } = await supabase.from('sessions').delete().eq('id', cloudId).select('id');
+    if (error) return { ok: false, reason: 'error', error: error.message ?? 'unknown error' };
+    if (data && data.length > 0) {
+      for (const local of listSessions()) {
+        if (sessionCloudId(local) === cloudId) markCloudDeleted('session', local.sessionId, cloudId);
+      }
+      return { ok: true, outcome: 'deleted' };
+    }
+    const still = await supabase.from('sessions').select('id').eq('id', cloudId).maybeSingle();
+    if (still.error) {
+      return { ok: false, reason: 'error', error: still.error.message ?? 'unknown error' };
+    }
+    if (still.data) {
+      return {
+        ok: false,
+        reason: 'refused',
+        error: 'This account is not allowed to delete that session.',
+      };
+    }
+    return { ok: true, outcome: 'not-found' };
+  } catch (e) {
+    return { ok: false, reason: 'error', error: e instanceof Error ? e.message : 'unknown error' };
+  }
 }

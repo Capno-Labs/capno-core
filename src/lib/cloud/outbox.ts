@@ -45,13 +45,18 @@ export function isCloudScenarioStatus(value: unknown): value is CloudScenarioSta
  * entries simply lack them).
  */
 export interface SyncMetaEntry {
-  pushedAtIso: string;
+  /** Absent only on an entry that records a cloud delete and no push. */
+  pushedAtIso?: string;
   /** Scenario: id of the `scenario_versions` row the cloud head currently equals. */
   cloudVersionId?: number;
   /** Scenario: `savedAtIso` of the local head when `cloudVersionId` was recorded. */
   pushedSavedAtIso?: string;
   /** Scenario: review state of the cloud head as last seen. */
   cloudStatus?: CloudScenarioStatus;
+  /** Session: id of the `sessions` row this device's last push wrote. */
+  cloudRowId?: string;
+  /** Session: id of a `sessions` row deleted from this device; never pushed from here again. */
+  cloudDeletedRowId?: string;
 }
 
 type SyncMeta = Record<string, SyncMetaEntry>;
@@ -122,6 +127,21 @@ export function markPushed(kind: OutboxKind, id: string, patch: SyncMetaPatch = 
   const key = metaKey(kind, id);
   meta[key] = { ...meta[key], ...patch, pushedAtIso: new Date().toISOString() };
   writeSyncMeta(meta);
+}
+
+/**
+ * Record that a cloud row was deleted on purpose from this device, and drop
+ * any push still queued for it. The push handler reads `cloudDeletedRowId`
+ * and refuses to put that row back.
+ */
+export function markCloudDeleted(kind: OutboxKind, id: string, cloudRowId: string): void {
+  const meta = readSyncMeta();
+  const key = metaKey(kind, id);
+  meta[key] = { ...meta[key], cloudDeletedRowId: cloudRowId };
+  writeSyncMeta(meta);
+  const ops = readOutbox();
+  const kept = ops.filter((op) => !(op.kind === kind && op.id === id));
+  if (kept.length !== ops.length) writeOutbox(kept);
 }
 
 export function getPushedAt(kind: OutboxKind, id: string): string | null {
