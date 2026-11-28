@@ -139,6 +139,14 @@ succeed on its own first — cloud pushes go through the outbox, never
 inline. Validate anything pulled from the cloud with the same zod boundary
 as file imports.
 
+A `sessions` row is created once. The first push from a device inserts it and
+records its id (`SyncMetaEntry.cloudRowId`); every later push is an update
+that never inserts, so a session deleted from the archive is not put back by
+a device that still holds the debrief. Keep that when touching
+`pushSessionById`. `deleteCloudSession()` is the only cloud delete: it is
+never queued, and it reads the outcome from the rows returned, because a
+delete that row-level security refuses comes back as no rows and no error.
+
 Review state (`scenarios.status`, `approved_*`) is owned by the database
 trigger `scenarios_review_guard` (`db/migrations/0004_scenario_review.sql`):
 the head upsert in `scenarioCloud.ts` must never name those columns, and

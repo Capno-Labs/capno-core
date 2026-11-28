@@ -522,6 +522,17 @@ debrief.
 > accounts, ended sessions also sync to the shared **Institution archive** on
 > the Debrief page (read-only from other devices; amendments happen on the
 > device that ran the session and re-sync automatically).
+>
+> **Deleting from the Institution archive.** Each archive row has a **⋯** menu
+> with **Delete from archive**. It removes the session from the shared archive
+> for everyone and cannot be undone. The instructor who ran the session can do
+> it, and so can an administrator (on a hosted installation, the owner of your
+> organisation); anyone else is told it was not deleted. **Delete debrief** on
+> a session stored on the device removes the device copy first and then asks
+> whether to delete the archive copy too. Deleting needs a connection. It does
+> not reach copies on other devices or exported JSON files: a device that
+> uploaded the session will not upload it again, but a copy imported from a
+> JSON file on another device can be, if it is amended there.
 
 ## 9. Authoring scenarios (brief)
 

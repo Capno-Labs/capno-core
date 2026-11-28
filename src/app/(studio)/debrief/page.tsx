@@ -9,7 +9,13 @@ import { PageHead } from '@/components/ui/PageHead';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/lib/cloud/authStore';
 import { cloudEligible } from '@/lib/cloud/outbox';
-import { listCloudSessions, type CloudSessionSummary } from '@/lib/cloud/sessionCloud';
+import {
+  deleteCloudSession,
+  listCloudSessions,
+  sessionCloudId,
+  sessionWasPushed,
+  type CloudSessionSummary,
+} from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
 import { deleteSession, listSessions, replaceAllSessions } from '@/lib/store/sessionArchive';
 import { downloadJson } from '@/lib/download';
@@ -50,6 +56,78 @@ export default function DebriefListPage() {
       cancelled = true;
     };
   }, [authStatus, authRole]);
+
+  /**
+   * Delete one session from the institution archive and say what happened.
+   * The database decides who may; a refusal is reported, never assumed.
+   */
+  const deleteFromArchive = async (cloudId: string) => {
+    const result = await deleteCloudSession(cloudId);
+    if (result.ok) {
+      setCloudSessions((list) => list?.filter((c) => c.cloudId !== cloudId) ?? list);
+      if (result.outcome === 'deleted') toast('Deleted from the institution archive', 'success');
+      else toast('Nothing to delete: the institution archive has no copy your account can see.');
+      return;
+    }
+    if (result.reason === 'refused') {
+      toast(
+        'Not deleted. Only the instructor who ran the session, or an owner or administrator of your institution, can delete it from the archive.',
+        'error',
+      );
+      return;
+    }
+    toast(`Not deleted from the institution archive: ${result.error}`, 'error');
+  };
+
+  const deleteDebrief = async (s: ArchivedSession) => {
+    const cloudId = sessionCloudId(s);
+    const archived =
+      cloudEligible() &&
+      ((cloudSessions?.some((c) => c.cloudId === cloudId) ?? false) || sessionWasPushed(s));
+    const ok = await confirmDialog({
+      title: 'Delete this debrief?',
+      body: `The report for “${s.scenario.title}” (session ${s.sessionId}) will be removed from this device. Export it first if you need a copy.${
+        archived ? ' A copy is also in the institution archive; you will be asked about it next.' : ''
+      }`,
+      confirmLabel: 'Delete debrief',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    deleteSession(s.sessionId);
+    setSessions(listSessions());
+    if (!archived) {
+      toast('Debrief deleted', 'success');
+      return;
+    }
+    const alsoArchive = await confirmDialog({
+      title: 'Delete the archive copy too?',
+      body: `“${s.scenario.title}” (session ${s.sessionId}) is gone from this device. Its copy in the institution archive can still be opened by faculty at your institution. Deleting that copy removes it for everyone and cannot be undone.`,
+      confirmLabel: 'Delete from archive',
+      cancelLabel: 'Keep in archive',
+      tone: 'danger',
+    });
+    if (!alsoArchive) {
+      toast('Debrief deleted from this device. The archive copy was kept.', 'success');
+      return;
+    }
+    await deleteFromArchive(cloudId);
+  };
+
+  const deleteArchived = async (c: CloudSessionSummary) => {
+    const onDevice = (sessions ?? []).some((s) => sessionCloudId(s) === c.cloudId);
+    const when = c.endedAtIso ? `, ${new Date(c.endedAtIso).toLocaleString()}` : '';
+    const ok = await confirmDialog({
+      title: 'Delete from the institution archive?',
+      body: `“${c.title}”${when} will be deleted from the institution archive for everyone at your institution. This cannot be undone. ${
+        onDevice
+          ? 'The copy on this device stays under Debriefs and will not be uploaded again from here.'
+          : 'Open it and export a PDF first if you need a copy.'
+      } Copies on other devices and exported files are not affected.`,
+      confirmLabel: 'Delete from archive',
+      tone: 'danger',
+    });
+    if (ok) await deleteFromArchive(c.cloudId);
+  };
 
   const importFile = (file: File) => {
     const reader = new FileReader();
@@ -197,19 +275,7 @@ export default function DebriefListPage() {
                   <MenuItem
                     icon="trash"
                     tone="danger"
-                    onSelect={() => {
-                      void confirmDialog({
-                        title: 'Delete this debrief?',
-                        body: `The report for “${s.scenario.title}” (session ${s.sessionId}) will be removed from this device. Export it first if you need a copy.`,
-                        confirmLabel: 'Delete debrief',
-                        tone: 'danger',
-                      }).then((ok) => {
-                        if (!ok) return;
-                        deleteSession(s.sessionId);
-                        setSessions(listSessions());
-                        toast('Debrief deleted', 'success');
-                      });
-                    }}
+                    onSelect={() => void deleteDebrief(s)}
                   >
                     Delete debrief
                   </MenuItem>
@@ -227,7 +293,9 @@ export default function DebriefListPage() {
             <h2 className="text-lg font-bold">Institution archive</h2>
             <p className="text-sm text-muted">
               Sessions pushed by faculty accounts across all devices. Read-only here — amendments
-              happen on the device that ran the session and re-sync automatically.
+              happen on the device that ran the session and re-sync automatically. The instructor
+              who ran a session can delete it from the archive; so can an owner or administrator of
+              your institution.
             </p>
             <ul className="space-y-2">
               {cloudSessions.map((s) => (
@@ -242,13 +310,20 @@ export default function DebriefListPage() {
                       {s.learnerNames.length > 0 ? ` · ${s.learnerNames.join(', ')}` : ''}
                     </p>
                   </div>
-                  <Button
-                    variant="secondary"
-                    href={`/debrief/cloud/${encodeURIComponent(s.cloudId)}`}
-                    arrow
-                  >
-                    Open debrief
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="secondary"
+                      href={`/debrief/cloud/${encodeURIComponent(s.cloudId)}`}
+                      arrow
+                    >
+                      Open debrief
+                    </Button>
+                    <Menu label={`More actions for archived session ${s.title}`}>
+                      <MenuItem icon="trash" tone="danger" onSelect={() => void deleteArchived(s)}>
+                        Delete from archive
+                      </MenuItem>
+                    </Menu>
+                  </div>
                 </li>
               ))}
               {cloudSessions.length === 0 && (
