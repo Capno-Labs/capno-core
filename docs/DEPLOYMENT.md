@@ -157,6 +157,36 @@ offline outbox and drain when connectivity and sign-in are available.
 Faculty can additionally export/import scenarios and session archives as
 JSON files from the library and debrief pages.
 
+## Security headers
+
+Every response carries a small set of browser security headers, built in
+`src/lib/securityHeaders.mjs` and applied in `next.config.mjs`:
+
+| Header | What it does |
+| --- | --- |
+| `Content-Security-Policy` | Scripts, styles, fonts and workers load from this origin only; no plugins; the pages cannot be framed by another site; forms post back here only. |
+| `X-Frame-Options: DENY` | The same framing rule for older browsers. |
+| `X-Content-Type-Options: nosniff` | The browser trusts the declared file type. |
+| `Referrer-Policy: strict-origin-when-cross-origin` | Other sites learn which site a link came from, never which page. |
+| `Permissions-Policy` | Camera, microphone, location, payment and USB are off. Fullscreen and the screen wake lock still work. |
+
+The policy does not block inline scripts (Next.js needs them, and a
+per-request nonce is incompatible with pages cached for offline use), and it
+does not restrict which `https:` hosts the app may send requests to (faculty
+can set their own AI endpoint, and you bring your own Supabase project). A
+Supabase or AI gateway URL on plain `http://` is read from its environment
+variable and allowed by name.
+
+`CSP_MODE` (a build-time environment variable) is the switch if the policy
+ever blocks something you need:
+
+- unset or `enforce` — the policy is enforced (default)
+- `report-only` — the browser logs what it would have blocked and blocks nothing
+- `off` — no policy header, for a deployment whose reverse proxy sets its own
+
+Strict-Transport-Security is left to the host (Vercel sends it); add it at
+your reverse proxy when self-hosting over HTTPS.
+
 ## Installing as a PWA
 
 - **iPad (Safari):** open the deployed URL → Share → **Add to Home Screen**.
@@ -182,5 +212,7 @@ you need to force-expire old caches.
 - [ ] Faculty run page shows the session code; a second device/window joins with it
 - [ ] Lighthouse PWA audit passes (installable, offline)
 - [ ] CI is green on the deployed commit
+- [ ] The browser console shows no "Content Security Policy" messages on
+      the faculty run page and the student display
 - [ ] (With Supabase) `/account` sign-in works on the deployed URL; a saved
       scenario appears in `scenarios`; an ended session appears in `sessions`
