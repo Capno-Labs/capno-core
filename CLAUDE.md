@@ -130,6 +130,15 @@ instead of guessing in either direction.
   Preserve that direction or you'll create silent data loss.
 - All pages are client components (`'use client'`) — the app is
   local-first and stateful. Don't convert to server components.
+- Every response carries a Content-Security-Policy
+  (`src/lib/securityHeaders.mjs`): code, styles, fonts, frames and workers
+  load from this origin only. Anything new that loads from another origin —
+  a script, a font, an embedded frame, an image host — is blocked until it
+  is added there, and the dev server will not show it if the source is a
+  directive only the production build enforces (`'unsafe-eval'` is dev-only).
+  Check a production build (`npm run build && npm run start`) for "Content
+  Security Policy" console messages. Requests (`connect-src`) are open to
+  any https/wss host on purpose.
 - Housekeeping: caching changes require bumping `VERSION` in
   `public/sw.js`; the logo, app icons and share card are exports of the
   brand asset pack (`docs/brand.md`) — replace them from the pack, never
