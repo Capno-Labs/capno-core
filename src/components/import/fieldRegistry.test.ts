@@ -41,13 +41,13 @@ describe('import review field registry', () => {
 
   it('puts a schema problem in plain words and finds its row', () => {
     const f = fields();
-    expect(labelForPath('patient.age: Number must be less than or equal to 120', f)).toBe('Age: Must be 120 or less.');
-    expect(rowIdForEntry('patient.age: Number must be less than or equal to 120')).toBe('field-patient.age');
-    expect(labelForPath('phases.0.label: String must contain at least 1 character(s)', f)).toBe(
+    expect(labelForPath('patient.age: Too big: expected number to be <=120', f)).toBe('Age: Must be 120 or less.');
+    expect(rowIdForEntry('patient.age: Too big: expected number to be <=120')).toBe('field-patient.age');
+    expect(labelForPath('phases.0.label: Too small: expected string to have >=1 characters', f)).toBe(
       `Phases: ${f.phases[0].value?.label}: This cannot be blank.`,
     );
-    expect(rowIdForEntry('events.2.effects.0.vitals.hr: Number must be less than or equal to 300')).toBe('field-events[2]');
-    expect(rowIdForEntry('learningObjectives.1: Required')).toBe('field-learningObjectives');
-    expect(rowIdForEntry('monitoring.nibpIntervalSec: Number must be greater than or equal to 15')).toBe('field-monitoring');
+    expect(rowIdForEntry('events.2.effects.0.vitals.hr: Too big: expected number to be <=300')).toBe('field-events[2]');
+    expect(rowIdForEntry('learningObjectives.1: Invalid input: expected string, received undefined')).toBe('field-learningObjectives');
+    expect(rowIdForEntry('monitoring.nibpIntervalSec: Too small: expected number to be >=15')).toBe('field-monitoring');
   });
 });
