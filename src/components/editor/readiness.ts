@@ -136,24 +136,41 @@ const sentence = (text: string) => {
   return /[.!?]$/.test(capped) ? capped : `${capped}.`;
 };
 
-/** A schema (zod) message as a sentence someone who has never seen the JSON can act on. */
+/**
+ * A schema (zod) message as a sentence someone who has never seen the JSON
+ * can act on. The patterns are zod 4's own English wording ("Too small:
+ * expected number to be >=30"); readiness.test.ts checks each one against a
+ * message zod really produces, so a zod release that rewords them fails
+ * there and not in front of an instructor.
+ */
 export function plainMessage(message: string, path = ''): string {
   let m: RegExpExecArray | null;
-  if (/^String must contain at least 1 character/.test(message)) return 'This cannot be blank.';
-  if (/^Array must contain at least 1 element/.test(message)) {
+  if ((m = /^Too small: expected string to have >=(\d+) characters/.exec(message))) {
+    return m[1] === '1' ? 'This cannot be blank.' : `Must be at least ${m[1]} characters.`;
+  }
+  if ((m = /^Too big: expected string to have <=(\d+) characters/.exec(message))) {
+    return `Must be ${m[1]} characters or fewer.`;
+  }
+  if ((m = /^Too small: expected array to have >=(\d+) items/.exec(message))) {
     if (path === 'tags.trainingLevels') return 'Pick at least one training level.';
     if (path === 'tags.topics') return 'Pick a curriculum area or add a topic.';
-    return 'Add at least one.';
+    return m[1] === '1' ? 'Add at least one.' : `Add at least ${m[1]}.`;
   }
-  if ((m = /^Number must be greater than or equal to (-?[\d.]+)/.exec(message))) return `Must be ${m[1]} or more.`;
-  if ((m = /^Number must be less than or equal to (-?[\d.]+)/.exec(message))) return `Must be ${m[1]} or less.`;
-  if ((m = /^Number must be greater than (-?[\d.]+)/.exec(message))) return `Must be more than ${m[1]}.`;
-  if ((m = /^Number must be less than (-?[\d.]+)/.exec(message))) return `Must be less than ${m[1]}.`;
-  if (/^Expected integer/.test(message)) return 'Must be a whole number.';
-  if (message === 'Required' || /^Expected \w+, received (nan|undefined|null)/.test(message)) {
+  if ((m = /^Too big: expected array to have <=(\d+) items/.exec(message))) return `No more than ${m[1]} allowed.`;
+  if ((m = /^Too small: expected number to be >=(-?[\d.]+)/.exec(message))) return `Must be ${m[1]} or more.`;
+  if ((m = /^Too big: expected number to be <=(-?[\d.]+)/.exec(message))) return `Must be ${m[1]} or less.`;
+  if ((m = /^Too small: expected number to be >(-?[\d.]+)/.exec(message))) return `Must be more than ${m[1]}.`;
+  if ((m = /^Too big: expected number to be <(-?[\d.]+)/.exec(message))) return `Must be less than ${m[1]}.`;
+  if (/^Invalid input: expected int, received number/.test(message)) return 'Must be a whole number.';
+  if (/^Invalid input: expected \w+, received (NaN|undefined|null)/.test(message)) {
     return 'A value is needed here.';
   }
-  if (/^Invalid enum value/.test(message)) return 'This is not one of the available choices. Pick one from the list.';
+  if (/^Invalid input: expected number, received -?Infinity/.test(message)) return 'Must be a number.';
+  // A bare "Invalid input" is what a union reports; every union in the schemas
+  // is a short list of allowed values (Mallampati 1-4, ASA class).
+  if (message === 'Invalid input' || /^Invalid option: expected one of /.test(message)) {
+    return 'This is not one of the available choices. Pick one from the list.';
+  }
   if (/^ids must be lowercase/.test(message)) {
     return 'Use only lowercase letters, numbers, dashes and underscores, starting with a letter or number.';
   }

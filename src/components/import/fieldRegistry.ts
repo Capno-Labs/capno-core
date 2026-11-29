@@ -142,7 +142,7 @@ const ITEM_PATH_RE = /^(phases|events|expectedActions|rubric)\[(\d+)\]$/;
 /**
  * Human label for an entry reported by `finalizeDraft`: the path of a field
  * still to decide, or — once every field is decided — a schema problem
- * ("patient.age: Number must be less than or equal to 120").
+ * ("patient.age: Too big: expected number to be <=120").
  */
 export function labelForPath(entry: string, fields: DraftFields): string {
   const colon = entry.indexOf(': ');

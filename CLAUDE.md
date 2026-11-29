@@ -139,6 +139,12 @@ instead of guessing in either direction.
   Check a production build (`npm run build && npm run start`) for "Content
   Security Policy" console messages. Requests (`connect-src`) are open to
   any https/wss host on purpose.
+- The editor and the run-sheet review turn zod's validation messages into
+  plain sentences by matching zod's English wording (`plainMessage` in
+  `src/components/editor/readiness.ts`). A zod release that rewords a
+  message fails `readiness.test.ts`, which checks each pattern against a
+  message zod really produces — update the patterns there, never the test's
+  expected sentences. Unknown messages are shown as written.
 - Housekeeping: caching changes require bumping `VERSION` in
   `public/sw.js`; the logo, app icons and share card are exports of the
   brand asset pack (`docs/brand.md`) — replace them from the pack, never
