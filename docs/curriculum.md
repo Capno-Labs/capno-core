@@ -216,7 +216,32 @@ clinical content is authored against published guidance:
 - **postpartum-hemorrhage** — ACOG Practice Bulletin No. 183 (uterotonic
   sequence and doses); WOMAN trial (*Lancet* 2017, TXA within 3 h);
   SOAP consensus statement and CMQCC obstetric hemorrhage toolkit (QBL,
-  fibrinogen >200 mg/dL, massive transfusion practice).
+  fibrinogen >200 mg/dL, massive transfusion practice). *1.0.1:* the
+  "send serial labs" action gained a prepared CBC and coagulation panel for
+  the student display's Extras screen (Hb 7.9 g/dL, Hct 24%, platelets
+  132 ×10⁹/L, INR 1.3, fibrinogen 195 mg/dL). The values are the
+  facilitator-verbalized labs of the SOAP Simulation Patient Design
+  *Postpartum Hemorrhage in L&D* (Thenuwara K; eds. Zambare S, Abir G;
+  August 2021; [OpenAnesthesia](https://openanesthesia.org/wp-content/uploads/2024/07/09/SIMOM-24-PPH2.pdf)),
+  given there after a QBL of 2200 mL once massive transfusion is running —
+  the same point in the hemorrhage as this case's resuscitation phase,
+  though that case's source is a cervical laceration rather than atony.
+  Faculty send the panel from the run screen's Results tab when learners
+  send labs; no event releases it, because drawing labs is the learners'
+  action, not a scripted change. Each low/high mark is set against
+  MedlinePlus adult reference ranges:
+  [CBC](https://medlineplus.gov/ency/article/003642.htm) (female
+  hemoglobin 12–16 g/dL, hematocrit 36–48%),
+  [platelets](https://medlineplus.gov/ency/article/003647.htm) (150–400
+  ×10⁹/L), [PT/INR](https://medlineplus.gov/ency/article/003652.htm)
+  (INR 0.8–1.1) and [fibrinogen](https://medlineplus.gov/ency/article/003650.htm)
+  (200–400 mg/dL). These are nonpregnant ranges; fibrinogen rises in late
+  pregnancy, so 195 mg/dL is further below this patient's own baseline than
+  the mark shows, and it sits under the case's 200 mg/dL treatment target.
+  No value is marked critical: critical limits vary by laboratory. Ionized
+  calcium, lactate, aPTT and a blood gas are not prepared — no source
+  found gives values for them in a comparable case — so faculty who want
+  them type them in the Results tab during the session.
 - **venous-air-embolism** — Mirski et al., *Diagnosis and treatment of
   vascular air embolism*, Anesthesiology 2007;106:164–77; OpenAnesthesia
   and StatPearls VAE summaries; AHA 2020 ACLS for the PEA arm.
