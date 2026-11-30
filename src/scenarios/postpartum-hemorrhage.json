@@ -1,6 +1,6 @@
 {
   "id": "postpartum-hemorrhage",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Postpartum Hemorrhage with Hemorrhagic Shock",
   "summary": "A 31-year-old woman develops uterine atony minutes after cesarean delivery of a macrosomic infant under spinal anesthesia. Bleeding outpaces the blood pressure cuff: learners must trust the quantified blood loss and heart rate trend, escalate uterotonics and tranexamic acid, activate the massive transfusion protocol, and manage an awake, deteriorating patient with the obstetric team.",
   "tags": {
@@ -23,6 +23,7 @@
     "Labeled props: oxytocin infusion, methylergonovine 0.2 mg vial, carboprost 250 mcg vial, misoprostol tablets, tranexamic acid 1 g vial, calcium chloride, phenylephrine and ephedrine syringes.",
     "A scale and sponge rack for quantitative blood loss: faculty feeds rising QBL numbers ('600... 1200... 2100 mL') when the team weighs or asks.",
     "Blood bank props: MTP activation phone line, cooler with labeled RBC/FFP/platelet units, rapid infuser and fluid warmer.",
+    "A CBC and coagulation panel (Hb 7.9, Hct 24%, platelets 132, INR 1.3, fibrinogen 195) is prepared under Results on the run screen: send it to the student display when learners send labs during the resuscitation. It shows fibrinogen just under the 200 mg/dL target.",
     "Confederate obstetrician who reports 'the uterus is boggy' on cue, responds to closed-loop communication, and escalates through massage, balloon, B-Lynch, and (if the team stalls) the word 'hysterectomy'.",
     "The patient is a live voice (confederate or speaker): anxious, asking questions, later drowsy and nauseated as shock deepens — her consciousness is a monitor.",
     "NIBP cycles every 2 minutes by design: the cuff will flatter the patient between readings. The heart rate and QBL lead; the pressure lags."
@@ -362,6 +363,20 @@
       "id": "anesthetic-management",
       "label": "Anesthetic Management of the Awake Patient",
       "actionIds": ["manage-awake-patient"]
+    }
+  ],
+  "results": [
+    {
+      "id": "cbc-coags-resuscitation",
+      "label": "CBC and coagulation panel",
+      "items": [
+        { "name": "Hemoglobin", "value": "7.9", "unit": "g/dL", "flag": "low" },
+        { "name": "Hematocrit", "value": "24", "unit": "%", "flag": "low" },
+        { "name": "Platelets", "value": "132", "unit": "×10⁹/L", "flag": "low" },
+        { "name": "INR", "value": "1.3", "flag": "high" },
+        { "name": "Fibrinogen", "value": "195", "unit": "mg/dL", "flag": "low" }
+      ],
+      "note": "Drawn during resuscitation, after massive transfusion has started."
     }
   ]
 }
