@@ -1,6 +1,6 @@
 {
   "id": "anaphylaxis",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Intraoperative Anaphylaxis",
   "summary": "A 45-year-old woman undergoing laparoscopic cholecystectomy develops anaphylaxis minutes after cefazolin and rocuronium are given. Learners must recognize the reaction, give epinephrine early, resuscitate with fluids and infusions, and plan tryptase testing and ICU disposition."
   ,
@@ -23,7 +23,7 @@
     "Two IV setups with a pressure bag and at least 2 L of crystalloid available; code cart with defibrillator just outside the room.",
     "Confederate surgeon at the field who can report 'the bowel looks pink but she seems flushed under the drapes' when asked, and can pause insufflation on request.",
     "Anesthesia record shows cefazolin 2 g IV started 2 minutes ago and rocuronium 50 mg IV given at induction 10 minutes ago.",
-    "Lab requisition forms available so learners can concretely order tryptase levels."
+    "Lab requisition forms available so learners can concretely order tryptase levels. Two tryptase results are prepared under Results on the run screen: send the acute one (51.8 µg/L) once learners have sent tryptase, and the follow-up one (5.5 µg/L) in the debrief, to compare the two. Real results come back after the case."
   ],
   "patient": {
     "name": "Maria Delgado",
@@ -361,5 +361,23 @@
       "actionIds": ["plan-tryptase-icu"]
     }
   ],
-  "estimatedMinutes": 25
+  "estimatedMinutes": 25,
+  "results": [
+    {
+      "id": "tryptase-acute",
+      "label": "Serum tryptase",
+      "items": [
+        { "name": "Tryptase", "value": "51.8", "unit": "µg/L", "flag": "high" }
+      ],
+      "note": "Sent once the patient was stable. Reference: below 11 µg/L."
+    },
+    {
+      "id": "tryptase-follow-up",
+      "label": "Serum tryptase, follow-up",
+      "items": [
+        { "name": "Tryptase", "value": "5.5", "unit": "µg/L" }
+      ],
+      "note": "Drawn 1 month after the reaction. Reference: below 11 µg/L."
+    }
+  ]
 }

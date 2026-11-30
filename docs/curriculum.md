@@ -294,6 +294,22 @@ by saying what was corrected and what remains the scenario's own choice.
   the commonest triggers as older series had it; NAP6 found none, and ANZAAG
   names muscle relaxants and antibiotics, with chlorhexidine rising. Every
   vital-sign value and time course is the scenario's own.
+  *1.0.1:* two prepared tryptase results for the student display's Extras
+  screen, both taken from a published cefazolin case: Hemati K, Gierat S,
+  Roll GR, Barreto Chang OL, *A case report: anaphylaxis to cefazolin during
+  renal transplant surgery*, *Allergy Asthma Clin Immunol* 2021;17:54
+  ([PMC8164485](https://pmc.ncbi.nlm.nih.gov/articles/PMC8164485/)). The
+  acute value, 51.8 µg/L, was sent once that patient was stable. The
+  follow-up value, 5.5 µg/L, was drawn one month later. Both are marked
+  against the case's printed reference (below 11 µg/L). The follow-up
+  sample stands in for this scenario's 24-hour baseline: the background
+  paper (§5.10.4) says the return to baseline can be measured 24 hours
+  after the reaction, and recommends sampling as soon as possible after
+  onset and again at 1 hour, 4 hours and after 24 hours. No source found
+  gives values at those exact times. Real tryptase
+  results come back after the case, so faculty send them from the run
+  screen's Results tab rather than by an event: the acute one once
+  learners send tryptase, the follow-up one in the debrief.
 - **malignant-hyperthermia** — MHAUS, *Emergency Treatment for an Acute MH
   Event* ([mhaus.org](https://www.mhaus.org/healthcare-professionals/managing-a-crisis/)):
   halt surgery and stop triggers; hyperventilate with 100% O₂ at 10 L/min;
