@@ -560,7 +560,54 @@ export interface ScenarioEvent {
    * never fires events or marks actions by itself.
    */
   actionIds?: string[];
+  /**
+   * Results (`Scenario.results` ids) this event sends to the student
+   * display's Extras screen when it fires — the blood gas that comes back as
+   * the crisis develops. Ids must exist in the scenario's results.
+   */
+  releasesResults?: string[];
 }
+
+/** How a result value compares with its reference range. */
+export type ResultFlag = 'low' | 'high' | 'critical';
+
+export interface ResultItem {
+  /** What was measured: "pH", "PaCO₂", "K⁺". */
+  name: string;
+  /** As printed on the result: "7.06", "pending". */
+  value: string;
+  unit?: string;
+  flag?: ResultFlag;
+}
+
+/**
+ * A result learners can read on the student display's Extras screen — a
+ * blood gas, a panel of labs. Authored in the scenario and released by an
+ * event or by faculty, or typed by faculty during the session.
+ */
+export interface ResultPanel {
+  id: string;
+  /** The panel's name as the lab reports it: "Arterial blood gas". */
+  label: string;
+  items: ResultItem[];
+  /** One line under the values: "Drawn on 100% O₂". */
+  note?: string;
+}
+
+/**
+ * A result as sent to displays: the panel, and when it came back. Without
+ * the scenario's result id, which can name the case ("mh-abg") and goes over
+ * the wire to learners — the engine keeps which panel each release came from.
+ */
+export interface ReleasedResult extends Omit<ResultPanel, 'id'> {
+  /** Unique per release (a panel can be sent twice: a repeat gas). */
+  releaseId: string;
+  /** Elapsed scenario seconds at release. */
+  atSec: number;
+}
+
+/** At most this many results are kept on the Extras screen (newest win). */
+export const MAX_RELEASED_RESULTS = 20;
 
 export type ActionStatus = 'pending' | 'done' | 'delayed' | 'missed' | 'incorrect';
 
@@ -700,6 +747,12 @@ export interface Scenario {
   targetDurationSec?: number;
   /** BP monitoring mode. Absent = NIBP cuff cycling at the default interval. */
   monitoring?: MonitoringConfig;
+  /**
+   * Results faculty can send to the student display's Extras screen (blood
+   * gases, labs). Released by events (`releasesResults`) or from the run
+   * screen. Optional: absent = none prepared.
+   */
+  results?: ResultPanel[];
 }
 
 // ── Runtime state ────────────────────────────────────────────────────────────
@@ -713,7 +766,8 @@ export type LogKind =
   | 'vital_change'
   | 'action'
   | 'note'
-  | 'alarm';
+  | 'alarm'
+  | 'result';
 
 export interface LogEntry {
   /** Elapsed scenario seconds at which this occurred. */
@@ -828,6 +882,12 @@ export interface SimSnapshot {
    * archived (archives are taken at the end).
    */
   preBrief?: PreBrief;
+  /**
+   * Results released to learners this session, oldest first, capped at
+   * MAX_RELEASED_RESULTS. Shown on the student display's Extras screen.
+   * Optional: absent (= none) in older snapshots.
+   */
+  results?: ReleasedResult[];
   /** Whether autoAtSec events fire on their own timeline this session.
    *  Optional: absent in snapshots archived before the toggle existed. */
   autoEventsEnabled?: boolean;

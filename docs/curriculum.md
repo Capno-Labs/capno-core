@@ -216,7 +216,32 @@ clinical content is authored against published guidance:
 - **postpartum-hemorrhage** — ACOG Practice Bulletin No. 183 (uterotonic
   sequence and doses); WOMAN trial (*Lancet* 2017, TXA within 3 h);
   SOAP consensus statement and CMQCC obstetric hemorrhage toolkit (QBL,
-  fibrinogen >200 mg/dL, massive transfusion practice).
+  fibrinogen >200 mg/dL, massive transfusion practice). *1.0.1:* the
+  "send serial labs" action gained a prepared CBC and coagulation panel for
+  the student display's Extras screen (Hb 7.9 g/dL, Hct 24%, platelets
+  132 ×10⁹/L, INR 1.3, fibrinogen 195 mg/dL). The values are the
+  facilitator-verbalized labs of the SOAP Simulation Patient Design
+  *Postpartum Hemorrhage in L&D* (Thenuwara K; eds. Zambare S, Abir G;
+  August 2021; [OpenAnesthesia](https://openanesthesia.org/wp-content/uploads/2024/07/09/SIMOM-24-PPH2.pdf)),
+  given there after a QBL of 2200 mL once massive transfusion is running —
+  the same point in the hemorrhage as this case's resuscitation phase,
+  though that case's source is a cervical laceration rather than atony.
+  Faculty send the panel from the run screen's Results tab when learners
+  send labs; no event releases it, because drawing labs is the learners'
+  action, not a scripted change. Each low/high mark is set against
+  MedlinePlus adult reference ranges:
+  [CBC](https://medlineplus.gov/ency/article/003642.htm) (female
+  hemoglobin 12–16 g/dL, hematocrit 36–48%),
+  [platelets](https://medlineplus.gov/ency/article/003647.htm) (150–400
+  ×10⁹/L), [PT/INR](https://medlineplus.gov/ency/article/003652.htm)
+  (INR 0.8–1.1) and [fibrinogen](https://medlineplus.gov/ency/article/003650.htm)
+  (200–400 mg/dL). These are nonpregnant ranges; fibrinogen rises in late
+  pregnancy, so 195 mg/dL is further below this patient's own baseline than
+  the mark shows, and it sits under the case's 200 mg/dL treatment target.
+  No value is marked critical: critical limits vary by laboratory. Ionized
+  calcium, lactate, aPTT and a blood gas are not prepared — no source
+  found gives values for them in a comparable case — so faculty who want
+  them type them in the Results tab during the session.
 - **venous-air-embolism** — Mirski et al., *Diagnosis and treatment of
   vascular air embolism*, Anesthesiology 2007;106:164–77; OpenAnesthesia
   and StatPearls VAE summaries; AHA 2020 ACLS for the PEA arm.
@@ -294,6 +319,22 @@ by saying what was corrected and what remains the scenario's own choice.
   the commonest triggers as older series had it; NAP6 found none, and ANZAAG
   names muscle relaxants and antibiotics, with chlorhexidine rising. Every
   vital-sign value and time course is the scenario's own.
+  *1.0.1:* two prepared tryptase results for the student display's Extras
+  screen, both taken from a published cefazolin case: Hemati K, Gierat S,
+  Roll GR, Barreto Chang OL, *A case report: anaphylaxis to cefazolin during
+  renal transplant surgery*, *Allergy Asthma Clin Immunol* 2021;17:54
+  ([PMC8164485](https://pmc.ncbi.nlm.nih.gov/articles/PMC8164485/)). The
+  acute value, 51.8 µg/L, was sent once that patient was stable. The
+  follow-up value, 5.5 µg/L, was drawn one month later. Both are marked
+  against the case's printed reference (below 11 µg/L). The follow-up
+  sample stands in for this scenario's 24-hour baseline: the background
+  paper (§5.10.4) says the return to baseline can be measured 24 hours
+  after the reaction, and recommends sampling as soon as possible after
+  onset and again at 1 hour, 4 hours and after 24 hours. No source found
+  gives values at those exact times. Real tryptase
+  results come back after the case, so faculty send them from the run
+  screen's Results tab rather than by an event: the acute one once
+  learners send tryptase, the follow-up one in the debrief.
 - **malignant-hyperthermia** — MHAUS, *Emergency Treatment for an Acute MH
   Event* ([mhaus.org](https://www.mhaus.org/healthcare-professionals/managing-a-crisis/)):
   halt surgery and stop triggers; hyperventilate with 100% O₂ at 10 L/min;
@@ -333,7 +374,16 @@ by saying what was corrected and what remains the scenario's own choice.
   the MHAUS range. The blood-gas results (pH 7.06, PaCO₂ 78, lactate 7.1,
   K⁺ 6.4 then 6.9), the temperature course (to 39.8 °C at about 0.5 °C every
   few minutes; Rosenberg gives up to 1–2 °C every five) and the vital signs
-  are the scenario's own.
+  are the scenario's own. *1.0.2:* the blood gas became a prepared result
+  for the student display's Extras screen, with its values unchanged. Each
+  value's low/high mark is set against MedlinePlus adult reference ranges:
+  [blood gases](https://medlineplus.gov/ency/article/003855.htm) (pH
+  7.38–7.42, PaCO₂ 38–42, PaO₂ 75–100 mmHg, HCO₃⁻ 22–28 mmol/L),
+  [potassium](https://medlineplus.gov/ency/article/003484.htm) (3.7–5.2
+  mmol/L) and [lactate](https://medlineplus.gov/ency/article/003507.htm)
+  (0.5–2.2 mmol/L). PaO₂ 141 is marked high against the room-air range,
+  as expected on 100% O₂. No value is marked critical: critical limits
+  vary by laboratory.
 - **last-nerve-block** — ASRA *Local Anesthetic Systemic Toxicity Checklist*,
   2020 version ([asra.com](https://asra.com/docs/default-source/guidelines-articles/local-anesthetic-systemic-toxicity-rgb.pdf)):
   under 70 kg, 20% lipid emulsion 1.5 mL/kg over 2–3 min then

@@ -1,6 +1,6 @@
 {
   "id": "malignant-hyperthermia",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "title": "Malignant Hyperthermia",
   "summary": "A 19-year-old male undergoing general anesthesia with sevoflurane and succinylcholine for tibial ORIF develops rising end-tidal CO2, tachycardia, rigidity, and hyperthermia. Learners must recognize fulminant malignant hyperthermia, discontinue triggering agents, and treat with dantrolene and supportive measures.",
   "tags": {
@@ -27,7 +27,7 @@
     "Place the MH cart (with mock dantrolene vials, sterile water, activated charcoal filters, cold saline, and ice packs) in the hallway; it should arrive only after learners call for it.",
     "Prepare a confederate circulating nurse who can retrieve the MH cart, mix dantrolene, and call the MHAUS hotline (1-800-644-9737) when directed.",
     "Prepare a confederate surgeon who initially resists stopping the case and asks 'how much longer do you need?'.",
-    "Have a mock arterial blood gas result available: pH 7.06, PaCO2 78, PaO2 141, HCO3 16, lactate 7.1, K+ 6.4, CK pending.",
+    "The arterial blood gas (pH 7.06, PaCO2 78, PaO2 141, HCO3 16, lactate 7.1, K+ 6.4, CK pending) is prepared under Results on the run screen: send it to the student display when learners send labs.",
     "Brief learners that induction (propofol, succinylcholine for rapid intubation after a full-stomach concern) occurred 45 minutes ago and the case is proceeding uneventfully on sevoflurane."
   ],
   "patient": {
@@ -491,5 +491,20 @@
       "actionIds": ["plan-icu", "counsel-family-referral"]
     }
   ],
-  "estimatedMinutes": 25
+  "estimatedMinutes": 25,
+  "results": [
+    {
+      "id": "abg-fulminant",
+      "label": "Arterial blood gas",
+      "items": [
+        { "name": "pH", "value": "7.06", "flag": "low" },
+        { "name": "PaCO₂", "value": "78", "unit": "mmHg", "flag": "high" },
+        { "name": "PaO₂", "value": "141", "unit": "mmHg", "flag": "high" },
+        { "name": "HCO₃⁻", "value": "16", "unit": "mmol/L", "flag": "low" },
+        { "name": "Lactate", "value": "7.1", "unit": "mmol/L", "flag": "high" },
+        { "name": "K⁺", "value": "6.4", "unit": "mmol/L", "flag": "high" },
+        { "name": "CK", "value": "pending" }
+      ]
+    }
+  ]
 }

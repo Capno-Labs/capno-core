@@ -117,6 +117,16 @@ Tips and pitfalls:
   one pulse tone. While a Vent / airway screen is open anywhere in the session,
   Vitals screens hide their machine-reading tiles; the **Vent tiles** button on
   a Vitals screen overrides that (shown / hidden / auto).
+- **Results (blood gases, labs).** The dock under your monitor preview has a
+  **Results** tab beside Log and Patient. Cases can come with prepared results
+  (the MH case has its blood gas): **Send** puts one on the student display's
+  Extras screen, timed now, and **Send again** is a repeat draw. **Type a
+  result…** sends one you write during the session (a name, then rows of
+  measure, value, unit and an optional low / high / critical mark).
+  **Withdraw** takes one off the displays if it went out by mistake. Displays
+  not showing Extras get a "New result" button, and every send is in the log
+  and the debrief timeline. An event can also send results when it fires;
+  authors set that in the case editor (Progression → Results for learners).
 - For a clean projector image, put the browser in fullscreen (F11, or ⌃⌘F on
   Mac) or install Capno as a PWA (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 

@@ -18,6 +18,8 @@ import type {
   NumericVitals,
   Patient,
   PvcFrequency,
+  ReleasedResult,
+  ResultPanel,
   Rhythm,
   Scenario,
   ScenarioEvent,
@@ -38,6 +40,7 @@ import {
   FICO2_MAX,
   formatStMm,
   hasPulse,
+  MAX_RELEASED_RESULTS,
   NMB_KEYS,
   NMB_META,
   NORMAL_ECG,
@@ -233,6 +236,11 @@ export class SimulationEngine {
   private notes: FacultyNote[] = [];
   private actions: ActionRecord[];
   private firedEventIds = new Set<string>();
+  /** Results sent to the displays this run, oldest first. */
+  private releasedResults: ReleasedResult[] = [];
+  private releaseCount = 0;
+  /** releaseId → the prepared result it came from (faculty-side only). */
+  private releaseSources = new Map<string, string>();
   private alarmsSilenced = false;
   /** Alarms silenced with the monitor's Silence key (see alarmKey). */
   private acknowledged = new Set<string>();
@@ -445,6 +453,9 @@ export class SimulationEngine {
     this.log = [];
     this.notes = [];
     this.firedEventIds.clear();
+    this.releasedResults = [];
+    this.releaseCount = 0;
+    this.releaseSources.clear();
     // A fresh run follows author order again; live-added events are kept —
     // they are part of this session's working set until the next load.
     this.pinnedNextEventId = null;
@@ -1014,7 +1025,78 @@ export class SimulationEngine {
         this.applyEffectNow(effect);
       }
     }
+    for (const resultId of ev.releasesResults ?? []) this.releaseResult(resultId);
     return ev;
+  }
+
+  // ── Results (the student display's Extras screen) ─────────────────────────
+
+  /** The results the scenario has prepared, released or not. */
+  getPreparedResults(): readonly ResultPanel[] {
+    return this.scenario.results ?? [];
+  }
+
+  /** Results sent to the displays this run, oldest first. */
+  getReleasedResults(): readonly ReleasedResult[] {
+    return this.releasedResults;
+  }
+
+  /** Prepared results (by id) that are on the displays now. */
+  getSentResultIds(): Set<string> {
+    const ids = new Set<string>();
+    for (const r of this.releasedResults) {
+      const source = this.releaseSources.get(r.releaseId);
+      if (source) ids.add(source);
+    }
+    return ids;
+  }
+
+  /** Send a prepared result to the displays. A second release is a repeat
+   *  draw: it appears again, timed now. */
+  releaseResult(resultId: string): ReleasedResult | undefined {
+    const panel = this.scenario.results?.find((r) => r.id === resultId);
+    if (!panel) return undefined;
+    const released = this.pushResult(panel);
+    this.releaseSources.set(released.releaseId, panel.id);
+    return released;
+  }
+
+  /** Send a result typed during the session (not in the scenario). */
+  addAdhocResult(panel: Omit<ResultPanel, 'id'>): ReleasedResult | undefined {
+    const items = panel.items
+      .map((item) => ({ ...item, name: item.name.trim(), value: item.value.trim(), unit: item.unit?.trim() || undefined }))
+      .filter((item) => item.name && item.value);
+    const label = panel.label.trim();
+    if (!label || items.length === 0) return undefined;
+    const note = panel.note?.trim();
+    return this.pushResult({ label, items, ...(note ? { note } : {}) });
+  }
+
+  /** Take a released result off the displays (sent by mistake). */
+  retractResult(releaseId: string): boolean {
+    const found = this.releasedResults.find((r) => r.releaseId === releaseId);
+    if (!found) return false;
+    this.releasedResults = this.releasedResults.filter((r) => r !== found);
+    this.addLog('result', found.label, 'withdrawn');
+    return true;
+  }
+
+  private pushResult(panel: Omit<ResultPanel, 'id'>): ReleasedResult {
+    this.releaseCount += 1;
+    const released: ReleasedResult = {
+      label: panel.label,
+      items: panel.items.map((item) => ({ ...item })),
+      ...(panel.note ? { note: panel.note } : {}),
+      releaseId: `r${this.releaseCount}`,
+      atSec: Math.floor(this.elapsedSec),
+    };
+    this.releasedResults = [...this.releasedResults, released].slice(-MAX_RELEASED_RESULTS);
+    this.addLog(
+      'result',
+      panel.label,
+      panel.items.map((i) => `${i.name} ${i.value}${i.unit ? ` ${i.unit}` : ''}`).join(', '),
+    );
+    return released;
   }
 
   /** The working event list: authored events plus any added live. */
@@ -1336,6 +1418,7 @@ export class SimulationEngine {
         ? { preBrief: { patient: this.scenario.patient } }
         : {}),
       autoEventsEnabled: this.autoEventsEnabled,
+      ...(this.releasedResults.length > 0 ? { results: this.releasedResults } : {}),
     };
   }
 
