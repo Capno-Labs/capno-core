@@ -3,6 +3,13 @@
 import { create } from 'zustand';
 import { createSyncChannels, type SyncChannel, type TransportHealth } from '../sync';
 import type { DisplaySnapshot } from '../sync/displaySnapshot';
+import {
+  parseDisplayPresence,
+  PRESENCE_HEARTBEAT_MS,
+  PresenceTracker,
+  sameViews,
+  type MonitorView,
+} from '../sync/displayPresence';
 import { newRequestId, type MonitorRequest } from '../sync/monitorRequest';
 
 /**
@@ -10,7 +17,9 @@ import { newRequestId, type MonitorRequest } from '../sync/monitorRequest';
  * whatever snapshot the faculty controller last broadcast. It never changes
  * simulation state: besides `hello`, the one thing it sends is a request to
  * operate the monitor's alarm setup, which the controller checks and
- * applies; the result comes back in the next snapshot.
+ * applies; the result comes back in the next snapshot. It also tells the
+ * session's other displays which views this window has open, and hears
+ * theirs (displayPresence.ts), so a lab can spread the views over screens.
  *
  * Liveness: the controller broadcasts a snapshot every 500 ms whether the
  * sim is running or not, so a local watchdog can detect a dead controller
@@ -34,12 +43,26 @@ interface StudentState {
   leave: () => void;
   /** Ask the session to operate the monitor's alarm setup. */
   requestMonitor: (request: MonitorRequest) => void;
+  /** Views the session's other displays have open. */
+  otherViews: MonitorView[];
+  /** Tell the other displays which views this window shows. */
+  setOwnViews: (views: MonitorView[]) => void;
 }
 
 let channel: SyncChannel | null = null;
 let watchdog: ReturnType<typeof setInterval> | null = null;
 let joinedAtMs = 0;
 let lastSnapshotAtMs = 0;
+let lastPresenceAtMs = 0;
+/** This window, to the other displays. New on every join. */
+let displayId = '';
+let ownViews: MonitorView[] = ['vitals'];
+const presence = new PresenceTracker();
+
+function announce() {
+  lastPresenceAtMs = Date.now();
+  channel?.send({ type: 'display', displayId, views: ownViews });
+}
 
 function clearWatchdog() {
   if (watchdog) {
@@ -53,6 +76,7 @@ export const useStudentStore = create<StudentState>((set, get) => ({
   snapshot: null,
   phase: 'idle',
   syncHealth: [],
+  otherViews: [],
 
   join: (sessionId) => {
     const code = sessionId.trim().toUpperCase();
@@ -69,10 +93,32 @@ export const useStudentStore = create<StudentState>((set, get) => ({
         set({ snapshot: m.snapshot, phase: 'live' });
       }
       if (m.type === 'bye') set({ phase: 'ended' });
+      if (m.type === 'display') {
+        const heard = parseDisplayPresence(m);
+        if (!heard || heard.displayId === displayId) return;
+        const isNew = !presence.has(heard.displayId) && heard.views.length > 0;
+        presence.record(heard, Date.now());
+        const open = presence.openViews();
+        if (!sameViews(open, get().otherViews)) set({ otherViews: open });
+        // A display that just appeared hears about this one at once, not
+        // up to a heartbeat later.
+        if (isNew) announce();
+      }
     });
     joinedAtMs = Date.now();
-    set({ sessionId: code, snapshot: null, phase: 'joining', syncHealth: channel.getHealth() });
+    displayId = newRequestId();
+    presence.clear();
+    set({
+      sessionId: code,
+      snapshot: null,
+      phase: 'joining',
+      syncHealth: channel.getHealth(),
+      otherViews: [],
+    });
     watchdog = setInterval(() => {
+      const now = Date.now();
+      if (now - lastPresenceAtMs >= PRESENCE_HEARTBEAT_MS) announce();
+      if (presence.prune(now)) set({ otherViews: presence.openViews() });
       const { phase } = get();
       if (phase === 'joining' && Date.now() - joinedAtMs > JOIN_TIMEOUT_MS) {
         set({ phase: 'join_failed' });
@@ -84,6 +130,13 @@ export const useStudentStore = create<StudentState>((set, get) => ({
     }, 1000);
     // Ask the controller for an immediate snapshot (covers late join/refresh).
     channel.send({ type: 'hello' });
+    announce();
+  },
+
+  setOwnViews: (views) => {
+    if (sameViews(views, ownViews)) return;
+    ownViews = views;
+    announce();
   },
 
   requestMonitor: (request) => {
@@ -92,8 +145,12 @@ export const useStudentStore = create<StudentState>((set, get) => ({
 
   leave: () => {
     clearWatchdog();
+    // Tell the other displays this window's views are gone, rather than
+    // leaving them to time it out.
+    channel?.send({ type: 'display', displayId, views: [] });
     channel?.close();
     channel = null;
-    set({ sessionId: '', snapshot: null, phase: 'idle', syncHealth: [] });
+    presence.clear();
+    set({ sessionId: '', snapshot: null, phase: 'idle', syncHealth: [], otherViews: [] });
   },
 }));
