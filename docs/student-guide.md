@@ -20,6 +20,27 @@ toggle.
    allergies, airway exam and plan; read it while you wait). The live monitor
    starts when the instructor presses Start.
 
+## Screens
+
+The monitor has three screens, picked from the tabs under the alarm bar:
+
+- **Vitals** — the bedside monitor: waveforms, heart rate, SpO₂, EtCO₂, blood
+  pressure, temperature, the volatile agent and, when connected, the machine
+  readings and twitch monitor. Only this screen makes sound.
+- **Vent / airway** — a large capnogram and every machine reading at full size:
+  peak and plateau pressure, PEEP, tidal and minute volume, rate, inspired
+  oxygen and CO₂, the agent and the twitch monitor.
+- **Extras** — blood gas and lab results as they come back.
+
+The small ⧉ button beside each tab opens that screen in a **new window**, so a
+lab with several screens can drag one window onto each and make each one
+fullscreen. Every window shows the same alarms and clock. While another window
+has **Vent / airway** open, the Vitals screen drops its machine-reading tiles so
+the numbers are not on two screens; the **Vent tiles** button on the Vitals
+screen switches between *auto* (that behaviour), *shown* and *hidden*, and is
+remembered on that device. A dot on a tab means another window has that screen
+open.
+
 ## Reading the monitor
 
 - **Waveforms:** ECG lead II, plethysmograph (pulse oximetry), and capnograph

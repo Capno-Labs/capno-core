@@ -1,4 +1,5 @@
 import type { DisplaySnapshot } from './displaySnapshot';
+import type { MonitorView } from './displayPresence';
 import type { MonitorRequest } from './monitorRequest';
 
 /**
@@ -12,9 +13,11 @@ import type { MonitorRequest } from './monitorRequest';
  * joiners, refreshes, and dropped messages a non-issue — a student display
  * is always correct within one tick of connecting.
  *
- * A display sends two things back, neither of them state: `hello`, and
- * `monitor` — a request to operate the monitor's alarm setup, which the
- * controller validates and applies to its engine (see monitorRequest.ts).
+ * A display sends three things, none of them state: `hello`; `monitor` — a
+ * request to operate the monitor's alarm setup, which the controller
+ * validates and applies to its engine (see monitorRequest.ts); and `display`
+ * — which views it has open, for the other displays (displayPresence.ts).
+ * The controller ignores `display`.
  */
 
 export type SyncMessage =
@@ -23,6 +26,9 @@ export type SyncMessage =
   // Student operates the alarm setup. Untrusted until parsed; `id` lets the
   // controller count a request once when it arrives on two transports.
   | { type: 'monitor'; id: string; request: MonitorRequest }
+  // A display's open views, repeated as a heartbeat; `views: []` = it left.
+  // Untrusted until parsed (parseDisplayPresence).
+  | { type: 'display'; displayId: string; views: MonitorView[] }
   | { type: 'bye' }; // controller left / session torn down
 
 export type TransportState = 'connecting' | 'connected' | 'error' | 'closed';

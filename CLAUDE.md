@@ -54,7 +54,11 @@ maintainer instead of working around it.
    else, and applies it to its own engine, so there is still one authority.
    Requests stay relative and narrow — no vitals, events, session control or
    absolute values. Widening what a display can ask for is a maintainer
-   decision, not an incremental change.
+   decision, not an incremental change. Displays also send `display` — which
+   screens (vitals / vent / extras) a window has open, for the other displays
+   (`src/lib/sync/displayPresence.ts`). The controller ignores it; it is
+   parsed as untrusted and can only hide or show the vitals screen's vent
+   tiles.
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.

@@ -109,6 +109,14 @@ Tips and pitfalls:
   less often. Warnings were silent before. The monitor's **🔕 Silence** key
   quiets the alarms sounding now; **pause all alarms** above the preview
   stops every alarm sound until you switch it back (§5).
+- **Several screens.** The student monitor has three screens: **Vitals**,
+  **Vent / airway** and **Extras** (results). Each tab has a ⧉ button that opens
+  that screen in a new window, or open `/student?code=CODE&view=vent` (or
+  `vitals`, `extras`) directly on another device. Drag each window to its screen
+  and make it fullscreen. Only the Vitals screen plays sound, so the room hears
+  one pulse tone. While a Vent / airway screen is open anywhere in the session,
+  Vitals screens hide their machine-reading tiles; the **Vent tiles** button on
+  a Vitals screen overrides that (shown / hidden / auto).
 - For a clean projector image, put the browser in fullscreen (F11, or ⌃⌘F on
   Mac) or install Capno as a PWA (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
