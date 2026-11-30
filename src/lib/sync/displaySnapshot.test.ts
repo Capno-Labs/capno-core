@@ -36,6 +36,7 @@ describe('DISPLAY_FIELDS', () => {
       'learnerAlarmSetup',
       'nibp',
       'preBrief',
+      'results',
       'status',
       'tof',
       'v5Lead',
@@ -72,9 +73,22 @@ describe('toDisplaySnapshot', () => {
       expect(display[field]).toEqual(full[field]);
     }
     // Not comparing absent with absent: the running fixture fills all but
-    // the pre-brief, which exists only before the start (next test).
+    // the pre-brief, which exists only before the start (next test), and
+    // results, which exist only once one is sent (the test after).
     const filled = DISPLAY_FIELDS.filter((f) => full[f] !== undefined);
-    expect(filled).toEqual(DISPLAY_FIELDS.filter((f) => f !== 'preBrief'));
+    expect(filled).toEqual(DISPLAY_FIELDS.filter((f) => f !== 'preBrief' && f !== 'results'));
+  });
+
+  it('passes released results through, without the scenario’s id for them', () => {
+    const scenario = BUILT_IN_SCENARIOS[0];
+    const engine = new SimulationEngine(
+      { ...scenario, results: [{ id: 'case-naming-id', label: 'Lactate', items: [{ name: 'Lactate', value: '4.0' }] }] },
+      'TEST',
+    );
+    engine.releaseResult('case-naming-id');
+    const display = toDisplaySnapshot(engine.snapshot());
+    expect(display.results?.[0]).toMatchObject({ label: 'Lactate' });
+    expect(JSON.stringify(display)).not.toContain('case-naming-id');
   });
 
   it('passes the pre-brief through before the start', () => {

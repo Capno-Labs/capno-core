@@ -2235,3 +2235,80 @@ describe('SimulationEngine.drive', () => {
     expect(snap.vitals.temp).toBe(36.4);
   });
 });
+
+describe('results for the Extras screen', () => {
+  const gas = {
+    id: 'abg-1',
+    label: 'Arterial blood gas',
+    items: [
+      { name: 'pH', value: '7.10', flag: 'critical' as const },
+      { name: 'PaCO₂', value: '70', unit: 'mmHg', flag: 'high' as const },
+    ],
+    note: 'Test values',
+  };
+  function withResults(): SimulationEngine {
+    const base = scenario();
+    const ev: ScenarioEvent = {
+      id: 'gas-back',
+      label: 'Gas comes back',
+      category: 'other',
+      effects: [],
+      releasesResults: ['abg-1'],
+    };
+    return new SimulationEngine({ ...base, results: [gas], events: [...base.events, ev] }, 'TEST');
+  }
+
+  it('sends nothing until a result is released', () => {
+    const e = withResults();
+    expect(e.snapshot().results).toBeUndefined();
+    expect(e.getPreparedResults()).toHaveLength(1);
+  });
+
+  it('releases a prepared result when its event fires, timed and logged', () => {
+    const e = withResults();
+    e.start();
+    e.tick(30);
+    e.triggerEvent('gas-back');
+    const results = e.snapshot().results ?? [];
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ label: 'Arterial blood gas', atSec: 30 });
+    // The scenario's id for it stays on the faculty side.
+    expect(results[0]).not.toHaveProperty('id');
+    expect(e.getSentResultIds()).toEqual(new Set(['abg-1']));
+    expect(e.getFullLog().some((l) => l.kind === 'result' && l.label === 'Arterial blood gas')).toBe(true);
+    const snap = e.snapshot();
+    expect(JSON.parse(JSON.stringify(snap))).toEqual(snap);
+  });
+
+  it('treats a second release as a repeat draw and retracts one release only', () => {
+    const e = withResults();
+    const first = e.releaseResult('abg-1');
+    const second = e.releaseResult('abg-1');
+    expect(first?.releaseId).not.toBe(second?.releaseId);
+    expect(e.retractResult(first!.releaseId)).toBe(true);
+    expect(e.snapshot().results?.map((r) => r.releaseId)).toEqual([second!.releaseId]);
+    expect(e.retractResult('nope')).toBe(false);
+    expect(e.releaseResult('unknown')).toBeUndefined();
+  });
+
+  it('accepts a typed result, dropping blank rows, and refuses an empty one', () => {
+    const e = withResults();
+    const r = e.addAdhocResult({
+      label: ' Potassium ',
+      items: [
+        { name: 'K⁺', value: ' 6.8 ', unit: 'mmol/L', flag: 'critical' },
+        { name: '', value: '' },
+      ],
+    });
+    expect(r).toMatchObject({ label: 'Potassium', items: [{ name: 'K⁺', value: '6.8', unit: 'mmol/L' }] });
+    expect(e.addAdhocResult({ label: 'Empty', items: [{ name: 'x', value: ' ' }] })).toBeUndefined();
+  });
+
+  it('keeps only the newest results and clears them on reset', () => {
+    const e = withResults();
+    for (let i = 0; i < 25; i++) e.releaseResult('abg-1');
+    expect(e.snapshot().results).toHaveLength(20);
+    e.reset();
+    expect(e.snapshot().results).toBeUndefined();
+  });
+});

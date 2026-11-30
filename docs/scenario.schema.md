@@ -19,6 +19,7 @@ scenario from the library for a complete working example.
 | `estimatedMinutes` | number | Library display only. |
 | `targetDurationSec` | number? | Optional hard time budget for a scheduled lab slot. The run screen counts down against it and flags overruns; pacing display only, never drives engine behavior. |
 | `monitoring` | object? | What the monitor is connected to. Absent = NIBP cuff cycling every 180 s, ECG lead II only. `{ "artLine": true }` = continuous arterial pressure. `{ "nibpIntervalSec": 120 }` overrides the cuff interval (15–1800 s). `{ "v5": true }` adds a V5 ECG trace under lead II, with its own ST level. In cuff mode the monitor and BP alarms use the last *measured* reading; faculty can cycle the cuff, place a line, or add the V5 lead during a session. `alarmProfile`, `alarmLimits` and `alarmsOff` set the alarm limits and which alarms start switched off — see [Alarm limits](#alarm-limits). |
+| `results` | object[]? | Blood gases and labs faculty can send to the student display's Extras screen — see [`results`](#results). |
 
 ## `patient`
 
@@ -234,6 +235,7 @@ Faculty-triggerable (or automatic) occurrences:
                                  // equipment | surgical | resolution | other
   "autoAtSec": 300,              // optional: fires itself at elapsed t (else faculty-only)
   "actionIds": ["give-epinephrine-early"],  // optional: linked expectedActions ids
+  "releasesResults": ["tryptase"],          // optional: results sent to learners when it fires
   "effects": [
     { "vitals": { "sbp": 55, "dbp": 30 }, "overSec": 120 },  // ramp over 120 s
     { "rhythm": "sinus_tach" },                               // rhythm switches instantly
@@ -277,6 +279,10 @@ events use the same ramp mechanism, last write wins per vital.
   only: firing an event never marks an action, and marking an action never
   fires an event. Actions linked by no event appear in the run screen's
   general checklist.
+- **`releasesResults` sends results to learners when the event fires** —
+  the blood gas that comes back as the crisis develops. Every entry must be
+  an existing `results` id (validated). Faculty can also send any prepared
+  result from the run screen's Results tab, or type one there.
 - **Write events in narrative order.** The run screen sorts automatic events
   by time, but the file reads best when the story reads top to bottom.
 
@@ -307,6 +313,36 @@ the studio.
 Categories `{ id, label, actionIds[] }` grouping actions for the stored score
 breakdown (e.g. recognition / management / communication). Every `actionId`
 must exist; uncategorized actions still count in an "Other actions" bucket.
+
+## `results`
+
+Results learners read on the student display's **Extras** screen. Each is
+`{ id, label, items[], note? }`; each item is
+`{ name, value, unit?, flag? }` with `flag` one of `low`, `high` or
+`critical` (drawn in the monitor's warning or critical colour with an
+L / H / !! mark). Values are strings, printed as written ("7.06",
+"pending").
+
+```jsonc
+"results": [
+  {
+    "id": "abg-1",
+    "label": "Arterial blood gas",
+    "items": [
+      { "name": "pH", "value": "7.06", "flag": "critical" },
+      { "name": "PaCO₂", "value": "78", "unit": "mmHg", "flag": "high" }
+    ],
+    "note": "Drawn after the first dantrolene dose"
+  }
+]
+```
+
+Nothing is shown until a result is sent: by an event's `releasesResults`,
+or from the run screen. Sending one again is a repeat draw (it appears
+again, timed then); faculty can withdraw one sent by mistake. Each send is
+logged, so the debrief timeline shows when results came back. Result
+values are clinical content: source them like any other number
+(curriculum.md).
 
 ## Teaching content
 

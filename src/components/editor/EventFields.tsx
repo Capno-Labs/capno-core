@@ -6,7 +6,7 @@ import { Icon } from '@/components/ui/Icon';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SelectField } from '@/components/ui/SelectField';
 import { TimeField } from '@/components/ui/TimeField';
-import type { EventCategory, ExpectedAction, Phase, ScenarioEvent } from '@/lib/engine/types';
+import type { EventCategory, ExpectedAction, Phase, ResultPanel, ScenarioEvent } from '@/lib/engine/types';
 import { EffectFields } from './EffectFields';
 
 const CATEGORY_OPTIONS = CATEGORIES.map((c) => ({ value: c, label: CATEGORY_LABELS[c] }));
@@ -25,6 +25,7 @@ export function EventFields({
   event,
   phases,
   actions,
+  results = [],
   onChange,
   onLabel,
   onSetAuto,
@@ -33,6 +34,8 @@ export function EventFields({
   phases: Phase[];
   /** The case's expected actions, offered as links. */
   actions: ExpectedAction[];
+  /** The case's prepared results, offered for the event to send. */
+  results?: ResultPanel[];
   onChange: (patch: Partial<ScenarioEvent>) => void;
   onLabel: (label: string) => void;
   onSetAuto: (auto: boolean) => void;
@@ -44,6 +47,11 @@ export function EventFields({
     const cur = event.actionIds ?? [];
     const next = cur.includes(actionId) ? cur.filter((id) => id !== actionId) : [...cur, actionId];
     onChange({ actionIds: next.length > 0 ? next : undefined });
+  };
+  const toggleReleased = (resultId: string) => {
+    const cur = event.releasesResults ?? [];
+    const next = cur.includes(resultId) ? cur.filter((id) => id !== resultId) : [...cur, resultId];
+    onChange({ releasesResults: next.length > 0 ? next : undefined });
   };
 
   const phaseOptions = phases.map((p) => ({ value: p.id, label: p.label || 'Untitled phase' }));
@@ -164,6 +172,29 @@ export function EventFields({
           <p className="mt-1 text-xs text-faint">
             Optional. The run screen lists these under the event, so firing it and ticking them
             off happen in one place.
+          </p>
+        </fieldset>
+      )}
+
+      {results.length > 0 && (
+        <fieldset className="min-w-0">
+          <legend className="label">Results this sends to learners</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {results.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className="chip max-w-full truncate text-left"
+                aria-pressed={event.releasesResults?.includes(r.id) ?? false}
+                title={r.label}
+                onClick={() => toggleReleased(r.id)}
+              >
+                {r.label || 'Untitled result'}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-faint">
+            Optional. Firing the event puts these on the student display&apos;s Extras screen.
           </p>
         </fieldset>
       )}

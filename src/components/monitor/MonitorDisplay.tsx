@@ -273,7 +273,7 @@ export function MonitorDisplay({
       {toolbar}
 
       {view === 'vent' && <VentView snapshot={snapshot} vent={vent} frozen={frozen} tiles={tiles} />}
-      {view === 'extras' && <ExtrasView />}
+      {view === 'extras' && <ExtrasView results={snapshot.results ?? []} />}
 
       {/* Main surface: each trace row pairs the waveform with its numeric
           (HR beside ECG, SpO₂ beside pleth, EtCO₂ beside the capnogram),
