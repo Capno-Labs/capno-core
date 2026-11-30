@@ -83,6 +83,7 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
     "category": "physiology|airway|circulation|drug|equipment|surgical|resolution|other",
     "autoAtSec"?: n,               // ONLY for scripted deterioration; omit for faculty-triggered responses
     "actionIds"?: ["<existing expectedActions ids this event embodies or responds to>"],
+    "releasesResults"?: ["<existing results ids this event sends to the student display, e.g. the blood gas that comes back>"],
     "effects": [{ "vitals"?: { partial numeric vitals }, "rhythm"?: "...",
                   "capnoShape"?: "normal|bronchospasm|curare_cleft|cardiogenic|leak|esophageal", "fico2"?: 0-30, "pvcFrequency"?: "rare|occasional|trigeminy|bigeminy",
                   "ecg"?: { "stMm"?: -5..5, "stV5Mm"?: -5..5, "tWave"?: "...", "qrs"?: "...", "qt"?: "..." },   // only the fields listed change; stMm ramps over overSec. Set it only when the source states the ECG change.
@@ -101,6 +102,7 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
   "rubric": [{ "id": "...", "label": "...", "actionIds": ["<existing expectedAction ids>"] }],
   "estimatedMinutes": n,
   "targetDurationSec"?: n,           // optional hard time budget for a scheduled lab slot (pacing display)
+  "results"?: [{ "id": "unique", "label": "Arterial blood gas", "items": [{ "name": "pH", "value": "7.21", "unit"?: "...", "flag"?: "low|high|critical" }], "note"?: "..." }],   // optional lab/blood-gas results faculty send to learners; values as strings. Include only values the source states.
   "monitoring"?: { "artLine"?: bool, "nibpIntervalSec"?: 15-1800, "v5"?: bool, "alarmProfile"?: "adult|pediatric|neonatal", "alarmLimits"?: { "hr|sbp|spo2|etco2|rr|temp|paw|mv|fio2"?: { "critLow"?: n|null, "warnLow"?: n|null, "warnHigh"?: n|null, "critHigh"?: n|null } }, "alarmsOff"?: ["hr|sbp|spo2|etco2|rr|temp|paw|mv|fio2"] }   // absent = NIBP cuff every 180 s, lead II only; v5 adds a second ECG trace alarmProfile = the monitor's patient category (default adult; set pediatric or neonatal for a child so normal vitals do not alarm). alarmLimits changes single limits of that profile (null = off); set them only when the source states limits. The machine's alarms use paw (airway pressure, cmH2O: critLow = apnea pressure, critHigh), mv (minute volume, L/min: warnLow, warnHigh) and fio2 (%: critLow only). alarmsOff = vitals whose alarms start switched off (only when the case is about an alarm found disabled)
 }`;
 
@@ -111,6 +113,7 @@ Hard rules:
 - tags.topics[0] MUST be exactly one curriculum domain: ${DOMAINS.join('|')}. topics[1] should name the crisis (e.g. "anaphylaxis", "myocardial ischemia"); later tags are free-form specifics.
 - Every rubric[].actionIds entry MUST be an existing expectedActions id.
 - Every expectedActions[].phase (when present) MUST be an existing phases id.
+- Every events[].releasesResults entry MUST be an existing results id.
 - Every events[].actionIds entry MUST be an existing expectedActions id. Link treatment-response events to the actions they respond to; leave generic actions (e.g. calling for help) unlinked.
 - Deterioration/progression events may use autoAtSec; treatment-response events must NOT (faculty fire them when learners act). Include at least one "resolution"-category event so faculty can reflect successful treatment.
 - Keep vitals physiologically coherent and within the stated ranges.

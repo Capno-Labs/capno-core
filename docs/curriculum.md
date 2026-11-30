@@ -333,7 +333,16 @@ by saying what was corrected and what remains the scenario's own choice.
   the MHAUS range. The blood-gas results (pH 7.06, PaCO₂ 78, lactate 7.1,
   K⁺ 6.4 then 6.9), the temperature course (to 39.8 °C at about 0.5 °C every
   few minutes; Rosenberg gives up to 1–2 °C every five) and the vital signs
-  are the scenario's own.
+  are the scenario's own. *1.0.2:* the blood gas became a prepared result
+  for the student display's Extras screen, with its values unchanged. Each
+  value's low/high mark is set against MedlinePlus adult reference ranges:
+  [blood gases](https://medlineplus.gov/ency/article/003855.htm) (pH
+  7.38–7.42, PaCO₂ 38–42, PaO₂ 75–100 mmHg, HCO₃⁻ 22–28 mmol/L),
+  [potassium](https://medlineplus.gov/ency/article/003484.htm) (3.7–5.2
+  mmol/L) and [lactate](https://medlineplus.gov/ency/article/003507.htm)
+  (0.5–2.2 mmol/L). PaO₂ 141 is marked high against the room-air range,
+  as expected on 100% O₂. No value is marked critical: critical limits
+  vary by laboratory.
 - **last-nerve-block** — ASRA *Local Anesthetic Systemic Toxicity Checklist*,
   2020 version ([asra.com](https://asra.com/docs/default-source/guidelines-articles/local-anesthetic-systemic-toxicity-rgb.pdf)):
   under 70 kg, 20% lipid emulsion 1.5 mL/kg over 2–3 min then

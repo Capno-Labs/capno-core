@@ -5,7 +5,7 @@ import { Callout } from '@/components/ui/Callout';
 import { Icon } from '@/components/ui/Icon';
 import { ReorderButtons } from '@/components/ui/ReorderButtons';
 import type { LintWarning } from '@/lib/engine/lint';
-import type { ExpectedAction, Phase, ScenarioEvent } from '@/lib/engine/types';
+import type { ExpectedAction, Phase, ResultPanel, ScenarioEvent } from '@/lib/engine/types';
 import { describeEvent, describeTrigger } from '@/lib/scenarios/progression';
 import { EventFields } from './EventFields';
 
@@ -22,6 +22,7 @@ export function EventCard({
   count,
   phases,
   actions,
+  results,
   warnings,
   onToggle,
   onChange,
@@ -40,6 +41,8 @@ export function EventCard({
   phases: Phase[];
   /** The case's expected actions, offered as links. */
   actions: ExpectedAction[];
+  /** The case's prepared results, offered for the event to send. */
+  results?: ResultPanel[];
   /** Lint messages about this event. */
   warnings: LintWarning[];
   onToggle: () => void;
@@ -112,6 +115,7 @@ export function EventCard({
             event={event}
             phases={phases}
             actions={actions}
+            results={results}
             onChange={onChange}
             onLabel={onLabel}
             onSetAuto={onSetAuto}

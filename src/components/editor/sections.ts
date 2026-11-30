@@ -42,6 +42,7 @@ const KEY_TO_SECTION: Record<string, SectionId> = {
   phases: 'progression',
   events: 'progression',
   expectedActions: 'progression',
+  results: 'progression',
   expectedProgression: 'progression',
   correctManagement: 'progression',
   commonErrors: 'progression',

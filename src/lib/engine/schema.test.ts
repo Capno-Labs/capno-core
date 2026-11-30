@@ -56,6 +56,25 @@ describe('scenario schema', () => {
     expect(result.errors.join(' ')).toContain('does-not-exist');
   });
 
+  it('accepts results an event releases, and rejects unknown or duplicate ones', () => {
+    const good = JSON.parse(JSON.stringify(inductionHypotension));
+    good.results = [{ id: 'abg', label: 'Arterial blood gas', items: [{ name: 'pH', value: '7.30', flag: 'low' }] }];
+    good.events[0].releasesResults = ['abg'];
+    expect(validateScenario(good)).toEqual({ ok: true, errors: [] });
+
+    const unknown = JSON.parse(JSON.stringify(good));
+    unknown.events[0].releasesResults = ['no-such-result'];
+    expect(validateScenario(unknown).errors.join(' ')).toContain('no-such-result');
+
+    const dup = JSON.parse(JSON.stringify(good));
+    dup.results.push({ ...dup.results[0] });
+    expect(validateScenario(dup).errors.join(' ')).toContain('duplicate result id');
+
+    const empty = JSON.parse(JSON.stringify(good));
+    empty.results[0].items = [];
+    expect(validateScenario(empty).ok).toBe(false);
+  });
+
   it('rejects out-of-range vitals', () => {
     const bad = JSON.parse(JSON.stringify(inductionHypotension));
     bad.baselineVitals.spo2 = 140;

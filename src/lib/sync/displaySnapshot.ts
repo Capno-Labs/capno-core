@@ -35,6 +35,7 @@ export const DISPLAY_FIELDS = [
   'alarmsOff',
   'learnerAlarmSetup',
   'preBrief',
+  'results', // released to learners on purpose: the Extras screen
 ] as const satisfies readonly (keyof SimSnapshot)[];
 
 /** Never sent over the sync channel. (The archive, and the cloud push of

@@ -30,6 +30,10 @@ interface MonitorTabsProps {
   otherViews: readonly MonitorView[];
   ventMode: VentOnVitals;
   onVentMode: () => void;
+  /** Results this window has not shown yet (badge on the Extras tab). */
+  unseenResults?: number;
+  /** The newest unseen result, announced on the other screens until read. */
+  newResultLabel?: string;
 }
 
 /**
@@ -37,7 +41,16 @@ interface MonitorTabsProps {
  * in its own window so a lab can put each view on a screen. Kept small and
  * low-contrast so it reads as part of the monitor, not an app bar.
  */
-export function MonitorTabs({ view, onSelect, onOpenWindow, otherViews, ventMode, onVentMode }: MonitorTabsProps) {
+export function MonitorTabs({
+  view,
+  onSelect,
+  onOpenWindow,
+  otherViews,
+  ventMode,
+  onVentMode,
+  unseenResults = 0,
+  newResultLabel,
+}: MonitorTabsProps) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2" role="toolbar" aria-label="Monitor screens">
       <div role="tablist" aria-label="Monitor view" className="flex flex-wrap gap-1">
@@ -56,6 +69,14 @@ export function MonitorTabs({ view, onSelect, onOpenWindow, otherViews, ventMode
                 title={elsewhere ? `${VIEW_LABELS[v]} — also open on another screen` : VIEW_LABELS[v]}
               >
                 {VIEW_LABELS[v]}
+                {v === 'extras' && unseenResults > 0 && (
+                  <span
+                    aria-label={`${unseenResults} new`}
+                    className="ml-1.5 rounded-full bg-monitor-ink px-1.5 text-[10px] text-monitor-bg"
+                  >
+                    {unseenResults}
+                  </span>
+                )}
                 {elsewhere && (
                   <span aria-label="open on another screen" className="ml-1.5 text-monitor-ink">
                     ●
@@ -74,6 +95,15 @@ export function MonitorTabs({ view, onSelect, onOpenWindow, otherViews, ventMode
           );
         })}
       </div>
+      {newResultLabel && view !== 'extras' && (
+        <button
+          onClick={() => onSelect('extras')}
+          className="rounded bg-monitor-panel px-2 py-1 text-xs font-bold uppercase tracking-wider text-monitor-ink ring-1 ring-monitor-ink/50 motion-safe:animate-pulse"
+          title="Show the Extras screen"
+        >
+          New result: {newResultLabel}
+        </button>
+      )}
       {view === 'vitals' && (
         <button
           onClick={onVentMode}

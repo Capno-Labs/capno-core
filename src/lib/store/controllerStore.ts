@@ -16,6 +16,7 @@ import type {
   EcgMorphology,
   NeuromuscularBlock,
   PvcFrequency,
+  ResultPanel,
   Rhythm,
   Scenario,
   ScenarioEvent,
@@ -102,6 +103,12 @@ interface ControllerState {
   setPhase: (phaseId: string) => void;
   markAction: (actionId: string, status: ActionStatus) => void;
   addNote: (text: string) => void;
+  /** Send a prepared result (scenario `results`) to the displays' Extras screen. */
+  releaseResult: (resultId: string) => void;
+  /** Send a result typed during the session. */
+  addAdhocResult: (panel: Omit<ResultPanel, 'id'>) => void;
+  /** Take a released result off the displays. */
+  retractResult: (releaseId: string) => void;
   setAlarmsSilenced: (silenced: boolean) => void;
   /** The monitor's Silence key: acknowledge the alarms active now. */
   acknowledgeAlarms: () => void;
@@ -277,6 +284,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         e.markAction(actionId, status);
       }),
     addNote: (text) => withEngine((e) => e.addNote(text)),
+    releaseResult: (resultId) => withEngine((e) => e.releaseResult(resultId)),
+    addAdhocResult: (panel) => withEngine((e) => e.addAdhocResult(panel)),
+    retractResult: (releaseId) => withEngine((e) => e.retractResult(releaseId)),
     setAlarmsSilenced: (silenced) => withEngine((e) => e.setAlarmsSilenced(silenced)),
     acknowledgeAlarms: () => withEngine((e) => e.acknowledgeAlarms()),
     setAutoEvents: (on) => withEngine((e) => e.setAutoEvents(on)),

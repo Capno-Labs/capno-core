@@ -67,6 +67,22 @@ function StudentContent() {
   const [view, setView] = useState<MonitorView>(() => viewFromParam(search.get('view')));
   const [ventMode, cycleVentMode] = useVentOnVitals();
 
+  // Results this window has shown on its Extras screen. The others are new:
+  // a badge on the Extras tab, and a "New result" button on the other
+  // screens unless another window is already showing Extras.
+  const [seenResults, setSeenResults] = useState<ReadonlySet<string>>(() => new Set());
+  const results = snapshot?.results ?? [];
+  const resultKey = results.map((r) => r.releaseId).join(',');
+  useEffect(() => {
+    if (view !== 'extras' || !resultKey) return;
+    setSeenResults((seen) => {
+      const ids = resultKey.split(',');
+      return ids.every((id) => seen.has(id)) ? seen : new Set([...seen, ...ids]);
+    });
+  }, [view, resultKey]);
+  const unseen = results.filter((r) => !seenResults.has(r.releaseId));
+  const newResultLabel = otherViews.includes('extras') ? undefined : unseen.at(-1)?.label;
+
   // Tell the session's other displays which screen this window shows.
   useEffect(() => setOwnViews([view]), [view, setOwnViews]);
 
@@ -287,6 +303,8 @@ function StudentContent() {
                 otherViews={otherViews}
                 ventMode={ventMode}
                 onVentMode={cycleVentMode}
+                unseenResults={view === 'extras' ? 0 : unseen.length}
+                newResultLabel={newResultLabel}
               />
             }
             // Learners operate the alarms (setup and Silence) when faculty allow it. The

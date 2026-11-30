@@ -41,6 +41,7 @@ const KIND_LABEL: Record<LogEntry['kind'], string> = {
   action: 'Action',
   note: 'Note',
   alarm: 'Alarm',
+  result: 'Result',
 };
 
 /**
