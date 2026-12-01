@@ -90,10 +90,33 @@ with no ventilator (faculty can still add the tiles during a session).
 | `pplat` | 0–60 cmH₂O | Plateau pressure. |
 | `peep` | 0–25 cmH₂O | Positive end-expiratory pressure. |
 | `vt` | 0–1500 mL | Exhaled tidal volume. Minute volume is shown from it and `rr`. |
+| `o2Flow` | 0–15 L/min | Fresh gas: oxygen flow. |
+| `airFlow` | 0–15 L/min | Fresh gas: air flow. |
 
 Fields left out take the defaults for the patient: tidal volume 7 mL/kg of
 *predicted* body weight (from `patient.heightCm` and `sex`), PEEP 5, peak 18,
-plateau 16, FiO₂ 50. These are readings, not a lung model: nothing else moves
+plateau 16, FiO₂ 50, and the oxygen and air flows that give that FiO₂ at
+2 L/min in total.
+
+**Inspired oxygen follows the fresh gas.** The monitor's FiO₂ moves towards
+what the two flows deliver — (100 × `o2Flow` + 21 × `airFlow`) ÷ their sum —
+at the breathing system's pace: 95% of the way in 3 minutes at 10 L/min in
+total, 15 minutes at 2 L/min. `overSec` ramps the flowmeters, not the gas.
+So:
+
+- **To change the oxygen, set the flows.** 100% at high flow is
+  `{ "o2Flow": 10, "airFlow": 0 }`. In `baselineVitals` you may state `fio2`
+  alone instead, as older scenarios do: the flows are then set to give it.
+- **`fio2` in an effect is a supply fault.** It is held at that value
+  whatever the flowmeters deliver — a crossed pipeline reading 10% with the
+  oxygen flowmeter fully open — and ramps over `overSec` as any reading
+  does. It stays held until a later effect changes a flow without stating
+  `fio2`, or faculty press **Follow the flowmeters**. A baseline `fio2`
+  that the baseline flows do not deliver (or one under 21%) is held from the
+  start.
+- With both flows at 0 the reading stays where it is.
+
+The other readings are not a lung model: nothing else moves
 when they change, so an effect that raises peak pressure for bronchospasm
 should also set the SpO₂, EtCO₂ and capnogram shape that go with it. The
 monitor shows the plateau no higher than the peak and PEEP no higher than the

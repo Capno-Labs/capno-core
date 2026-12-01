@@ -37,6 +37,7 @@ import {
   ALARM_PARAMS,
   ALARM_PROFILE_LABELS,
   CAPNO_SHAPE_LABELS,
+  FRESH_GAS_KEYS,
   FICO2_MAX,
   formatStMm,
   hasPulse,
@@ -64,6 +65,10 @@ import {
   clampVent,
   clampVital,
   defaultVentilation,
+  DEFAULT_FRESH_GAS_L_MIN,
+  flowsForFio2,
+  freshGasO2Pct,
+  washInTimeConstantSec,
   evaluateAlarms,
   macMultiple,
   maxDbpFor,
@@ -77,15 +82,34 @@ import {
   VITAL_META,
 } from './vitals';
 
-/** A scenario's starting machine readings: the patient's defaults, with
- *  whatever the baseline states laid over them. */
-function baselineVentilation(patient: Patient, stated: Partial<Ventilation> | undefined): Ventilation {
+/**
+ * A scenario's starting machine readings: the patient's defaults, with
+ * whatever the baseline states laid over them — and whether inspired oxygen
+ * starts out held at a stated value instead of following the fresh gas.
+ *  - Only an FiO2 stated (every scenario written before the flowmeters):
+ *    the flows are the ones that give it, and it follows them from then on.
+ *  - Only flows stated: the FiO2 is what they deliver.
+ *  - An FiO2 the flows do not deliver — stated with flows that give
+ *    something else, or under 21%, which no mixture of air and oxygen gives
+ *    — is held: a supply fault from the start.
+ */
+function baselineVentilation(
+  patient: Patient,
+  stated: Partial<Ventilation> | undefined,
+): { vent: Ventilation; fio2Held: boolean } {
   const vent = defaultVentilation(patient);
   for (const key of VENT_KEYS) {
     const value = stated?.[key];
     if (value !== undefined) vent[key] = clampVent(key, value);
   }
-  return vent;
+  const flowsStated = FRESH_GAS_KEYS.some((key) => stated?.[key] !== undefined);
+  if (!flowsStated) Object.assign(vent, flowsForFio2(vent.fio2, DEFAULT_FRESH_GAS_L_MIN));
+  const mix = freshGasO2Pct(vent.o2Flow, vent.airFlow);
+  if (stated?.fio2 === undefined) {
+    if (mix !== null) vent.fio2 = mix;
+    return { vent, fio2Held: false };
+  }
+  return { vent, fio2Held: mix === null || Math.abs(mix - vent.fio2) > 0.5 };
 }
 
 /**
@@ -203,6 +227,9 @@ export class SimulationEngine {
   private ventRamps: Partial<Record<VentKey, { target: number; ratePerSec: number }>> = {};
   /** The monitor shows the machine tiles. Faculty can toggle at runtime. */
   private ventShown: boolean;
+  /** Inspired oxygen is held at a stated value rather than following the
+   *  fresh gas flows (a supply fault, or an instructor's override). */
+  private fio2Held: boolean;
   private agent: AnestheticAgent;
   /** Neuromuscular block; each field ramps like a numeric vital. */
   private nmb: NeuromuscularBlock;
@@ -293,7 +320,7 @@ export class SimulationEngine {
     this.rhythm = rhythm;
     this.capnoShape = capnoShape ?? 'normal';
     this.fico2 = clampFico2(fico2 ?? 0);
-    this.vent = baselineVentilation(scenario.patient, vent);
+    ({ vent: this.vent, fio2Held: this.fio2Held } = baselineVentilation(scenario.patient, vent));
     this.ventShown = vent !== undefined;
     this.agent = agent ?? 'sevoflurane';
     this.nmb = baselineNmb(nmb);
@@ -435,7 +462,7 @@ export class SimulationEngine {
     this.capnoShapeSetAtSec = 0;
     this.fico2 = clampFico2(fico2 ?? 0);
     this.fico2Ramp = null;
-    this.vent = baselineVentilation(this.scenario.patient, vent);
+    ({ vent: this.vent, fio2Held: this.fio2Held } = baselineVentilation(this.scenario.patient, vent));
     this.ventRamps = {};
     this.ventShown = vent !== undefined;
     this.agent = agent ?? 'sevoflurane';
@@ -548,6 +575,16 @@ export class SimulationEngine {
       const next = cur < ramp.target ? Math.min(ramp.target, cur + step) : Math.max(ramp.target, cur - step);
       this.vent[key] = next;
       if (next === ramp.target) delete this.ventRamps[key];
+    }
+    // Inspired oxygen washes towards what the flowmeters deliver, at the
+    // breathing system's pace. With no fresh gas at all it stays put.
+    if (!this.fio2Held) {
+      const mix = freshGasO2Pct(this.vent.o2Flow, this.vent.airFlow);
+      const tau = washInTimeConstantSec(this.vent.o2Flow, this.vent.airFlow);
+      if (mix !== null && tau !== null) {
+        const next = mix + (this.vent.fio2 - mix) * Math.exp(-dtSec / tau);
+        this.vent.fio2 = Math.abs(next - mix) < 0.05 ? mix : next;
+      }
     }
     for (const key of NMB_KEYS) {
       const ramp = this.nmbRamps[key];
@@ -727,14 +764,18 @@ export class SimulationEngine {
 
   /**
    * Set anesthesia-machine readings. Only the fields in `patch` change; each
-   * ramps to its target over `overSec` seconds (0 = instant).
+   * ramps to its target over `overSec` seconds (0 = instant). Stating an
+   * FiO2 holds it there, whatever the flowmeters deliver, until
+   * `setFio2Held(false)`; changing a flow leaves a held FiO2 alone.
    */
   setVent(patch: Partial<Ventilation>, overSec = 0): void {
     for (const key of VENT_KEYS) {
       const asked = patch[key];
       if (asked === undefined) continue;
       const target = clampVent(key, asked);
-      if (target === this.getVentTarget(key)) continue;
+      if (key === 'fio2' && !this.fio2Held) {
+        this.fio2Held = true;
+      } else if (target === this.getVentTarget(key)) continue;
       const distance = Math.abs(target - this.vent[key]);
       if (overSec <= 0 || distance === 0) {
         delete this.ventRamps[key];
@@ -751,9 +792,32 @@ export class SimulationEngine {
     }
   }
 
-  /** Where a machine reading is headed: its ramp target if ramping, else its value now. */
+  /** Where a machine reading is headed: its ramp target if ramping, else its
+   *  value now — or, for an inspired oxygen that follows the fresh gas, what
+   *  the flowmeters are set to deliver. */
   getVentTarget(key: VentKey): number {
+    if (key === 'fio2' && !this.fio2Held) {
+      const mix = freshGasO2Pct(this.getVentTarget('o2Flow'), this.getVentTarget('airFlow'));
+      if (mix !== null) return Math.round(mix);
+    }
     return this.ventRamps[key]?.target ?? this.vent[key];
+  }
+
+  /**
+   * Hold inspired oxygen at its present value (a supply fault: the analyzer
+   * no longer reads what the flowmeters deliver), or let it follow the
+   * fresh gas again.
+   */
+  setFio2Held(held: boolean): void {
+    if (held === this.fio2Held) return;
+    this.fio2Held = held;
+    if (held) this.vent.fio2 = Math.round(this.vent.fio2);
+    else delete this.ventRamps.fio2;
+    this.addLog('vital_change', held ? `FiO₂ held at ${this.vent.fio2} %` : 'FiO₂ follows the fresh gas flows');
+  }
+
+  getFio2Held(): boolean {
+    return this.fio2Held;
   }
 
   /** Show or hide the anesthesia-machine tiles on the monitor (faculty toggle). */
@@ -1200,6 +1264,7 @@ export class SimulationEngine {
         if (value === undefined || !Number.isFinite(value)) continue;
         delete this.ventRamps[key];
         this.vent[key] = clampVent(key, value);
+        if (key === 'fio2') this.fio2Held = true;
       }
     }
     if (patch.nmb) {
@@ -1301,6 +1366,8 @@ export class SimulationEngine {
       pplat,
       peep,
       vt: Math.round(this.vent.vt),
+      o2Flow: Math.round(this.vent.o2Flow * 10) / 10,
+      airFlow: Math.round(this.vent.airFlow * 10) / 10,
     };
   }
 
@@ -1431,7 +1498,14 @@ export class SimulationEngine {
     if (effect.pvcFrequency) this.setPvcFrequency(effect.pvcFrequency);
     if (effect.ecg) this.setEcg(effect.ecg, effect.overSec ?? 0);
     if (effect.pulseless !== undefined) this.setPulseless(effect.pulseless);
-    if (effect.vent) this.setVent(effect.vent, effect.overSec ?? 0);
+    if (effect.vent) {
+      // An effect that moves a flowmeter without stating an FiO2 means the
+      // oxygen reading follows the fresh gas (again).
+      if (effect.vent.fio2 === undefined && FRESH_GAS_KEYS.some((key) => effect.vent?.[key] !== undefined)) {
+        this.setFio2Held(false);
+      }
+      this.setVent(effect.vent, effect.overSec ?? 0);
+    }
     if (effect.nmb) this.setNmb(effect.nmb, effect.overSec ?? 0);
     if (effect.agent) this.setAgent(effect.agent);
     if (effect.vitals) {

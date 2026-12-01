@@ -10,7 +10,13 @@ import {
   MACHINE_ALARM_LIMITS,
   blockDepth,
   clampVital,
+  AIR_O2_PCT,
+  BREATHING_SYSTEM_VOLUME_L,
+  DEFAULT_FRESH_GAS_L_MIN,
   defaultVentilation,
+  flowsForFio2,
+  freshGasO2Pct,
+  washInTimeConstantSec,
   MAC_AT_40,
   predictedBodyWeightKg,
   TOF_INTERVAL_SEC,
@@ -507,7 +513,8 @@ describe('SimulationEngine', () => {
       const s = withVent({});
       const e = new SimulationEngine(s, 'TEST');
       const vent = e.getVitals().vent as Ventilation;
-      expect(vent).toEqual(defaultVentilation(s.patient));
+      // The flowmeters are shown to one decimal.
+      expect(vent).toEqual({ ...defaultVentilation(s.patient), o2Flow: 0.7, airFlow: 1.3 });
       // Tidal volume follows predicted body weight, not actual weight: 6–8 mL/kg.
       expect(vent.vt).toBe(Math.round((7 * predictedBodyWeightKg(s.patient)) / 10) * 10);
       const perKg = vent.vt / predictedBodyWeightKg(s.patient);
@@ -550,6 +557,133 @@ describe('SimulationEngine', () => {
       expect(e.getVitals().vent).toMatchObject({ fio2: 0, pip: 80, vt: 0 });
       e.setVent({ fio2: 140 });
       expect(e.getVitals().vent?.fio2).toBe(100);
+    });
+
+    describe('fresh gas: inspired oxygen follows the flowmeters', () => {
+      const fio2 = (e: SimulationEngine) => (e.getVitals().vent as Ventilation).fio2;
+
+      it('mixes oxygen and air: 21% from air alone, 100% from oxygen alone', () => {
+        expect(freshGasO2Pct(0, 2)).toBe(AIR_O2_PCT);
+        expect(freshGasO2Pct(2, 0)).toBe(100);
+        expect(freshGasO2Pct(1, 1)).toBeCloseTo(60.5, 5);
+        expect(freshGasO2Pct(0, 0)).toBeNull();
+        const { o2Flow, airFlow } = flowsForFio2(50, 2);
+        expect(o2Flow + airFlow).toBeCloseTo(2, 10);
+        expect(Math.round(freshGasO2Pct(o2Flow, airFlow)!)).toBe(50);
+        expect(flowsForFio2(10, 2)).toEqual({ o2Flow: 0, airFlow: 2 }); // no mixture gives under 21%
+      });
+
+      it('washes in over the system volume divided by the flow: 95% in three time constants', () => {
+        // Published: about 9–10 L of circuit and lung; 3 minutes at 10 L/min.
+        expect(BREATHING_SYSTEM_VOLUME_L).toBeGreaterThanOrEqual(9);
+        expect(BREATHING_SYSTEM_VOLUME_L).toBeLessThanOrEqual(10);
+        expect(3 * washInTimeConstantSec(10, 0)!).toBe(180);
+        expect(DEFAULT_FRESH_GAS_L_MIN).toBeLessThanOrEqual(2); // low flow
+        expect(washInTimeConstantSec(0, 0)).toBeNull();
+
+        const e = new SimulationEngine(withVent(), 'TEST');
+        e.start();
+        expect(fio2(e)).toBe(50);
+        e.setVent({ o2Flow: 10, airFlow: 0 });
+        expect(e.getVentTarget('fio2')).toBe(100);
+        expect(fio2(e)).toBe(50); // the flowmeter moved; the gas has not yet
+        e.tick(60); // one time constant: 63% of the way
+        expect(fio2(e)).toBe(Math.round(100 - 50 * Math.exp(-1)));
+        e.tick(120); // three: 95%
+        expect(fio2(e)).toBe(Math.round(100 - 50 * Math.exp(-3)));
+        e.tick(600);
+        expect(fio2(e)).toBe(100);
+      });
+
+      it('is slower at low flow', () => {
+        const fast = new SimulationEngine(withVent(), 'TEST');
+        const slow = new SimulationEngine(withVent(), 'TEST');
+        for (const [e, o2Flow] of [[fast, 8], [slow, 1]] as const) {
+          e.start();
+          e.setVent({ o2Flow, airFlow: 0 });
+          e.tick(120);
+        }
+        expect(fio2(fast)).toBeGreaterThan(fio2(slow) + 20);
+      });
+
+      it('a scenario that only states an FiO2 gets the flows that give it', () => {
+        const e = new SimulationEngine(withVent({ fio2: 80 }), 'TEST');
+        const vent = e.getVitals().vent as Ventilation;
+        expect(vent.fio2).toBe(80);
+        expect(vent.o2Flow + vent.airFlow).toBeCloseTo(DEFAULT_FRESH_GAS_L_MIN, 5);
+        expect(e.getFio2Held()).toBe(false);
+        e.start();
+        e.tick(600);
+        expect(fio2(e)).toBe(80); // and stays there
+      });
+
+      it('a scenario that only states flows starts at what they deliver', () => {
+        const e = new SimulationEngine(withVent({ o2Flow: 1, airFlow: 1 }), 'TEST');
+        expect(e.getVitals().vent).toMatchObject({ fio2: 61, o2Flow: 1, airFlow: 1 });
+        expect(e.getFio2Held()).toBe(false);
+      });
+
+      it('holds an FiO2 the flows do not deliver: a supply fault from the start', () => {
+        const crossover = new SimulationEngine(withVent({ fio2: 5 }), 'TEST');
+        expect(crossover.getFio2Held()).toBe(true);
+        const mismatch = new SimulationEngine(withVent({ fio2: 30, o2Flow: 4, airFlow: 0 }), 'TEST');
+        expect(mismatch.getFio2Held()).toBe(true);
+        mismatch.start();
+        mismatch.tick(600);
+        expect(fio2(mismatch)).toBe(30);
+        const agrees = new SimulationEngine(withVent({ fio2: 100, o2Flow: 4, airFlow: 0 }), 'TEST');
+        expect(agrees.getFio2Held()).toBe(false);
+      });
+
+      it('stating an FiO2 holds it, whatever the flowmeters are then set to', () => {
+        const e = new SimulationEngine(withVent(), 'TEST');
+        e.start();
+        e.setVent({ fio2: 10 }, 30); // pipeline crossover: ramps as before
+        expect(e.getFio2Held()).toBe(true);
+        e.tick(30);
+        expect(fio2(e)).toBe(10);
+        e.setVent({ o2Flow: 10, airFlow: 0 }); // learners turn the oxygen up
+        e.tick(600);
+        expect(fio2(e)).toBe(10); // the analyzer still reads the fault
+        e.setFio2Held(false); // switched to the cylinder
+        expect(e.snapshot().log.at(-1)).toMatchObject({ label: 'FiO₂ follows the fresh gas flows' });
+        e.tick(600);
+        expect(fio2(e)).toBe(100);
+      });
+
+      it('an event that moves a flowmeter without an FiO2 lets it follow the flows again', () => {
+        const e = new SimulationEngine(withVent(), 'TEST');
+        e.start();
+        e.setVent({ fio2: 10 });
+        e.addEvent({ id: 'cylinder', label: 'Cylinder opened', category: 'other', effects: [{ vent: { o2Flow: 10, airFlow: 0 } }] });
+        e.triggerEvent('cylinder');
+        expect(e.getFio2Held()).toBe(false);
+        e.tick(600);
+        expect(fio2(e)).toBe(100);
+        // …while one that states both keeps the fault.
+        e.addEvent({ id: 'fault', label: 'Fault', category: 'other', effects: [{ vent: { o2Flow: 5, fio2: 12 } }] });
+        e.triggerEvent('fault');
+        expect(e.getFio2Held()).toBe(true);
+        e.tick(600);
+        expect(fio2(e)).toBe(12);
+      });
+
+      it('with no fresh gas at all the reading stays where it is', () => {
+        const e = new SimulationEngine(withVent(), 'TEST');
+        e.start();
+        e.setVent({ o2Flow: 0, airFlow: 0 });
+        e.tick(600);
+        expect(fio2(e)).toBe(50);
+      });
+
+      it('reset puts the flows and the hold back', () => {
+        const e = new SimulationEngine(withVent(), 'TEST');
+        e.start();
+        e.setVent({ fio2: 10, o2Flow: 9 });
+        e.reset();
+        expect(e.getFio2Held()).toBe(false);
+        expect(e.getVitals().vent).toMatchObject({ fio2: 50, o2Flow: 0.7, airFlow: 1.3 });
+      });
     });
 
     it('never shows a plateau above the peak, or PEEP above the plateau', () => {

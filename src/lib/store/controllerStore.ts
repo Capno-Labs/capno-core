@@ -67,6 +67,9 @@ interface ControllerState {
   setPvcFrequency: (freq: PvcFrequency) => void;
   /** Set anesthesia-machine readings; each ramps over `overSec`. */
   setVent: (patch: Partial<Ventilation>, overSec?: number) => void;
+  /** Hold inspired oxygen where it is (a supply fault), or let it follow
+   *  the fresh gas flows again. */
+  setFio2Held: (held: boolean) => void;
   /** Show or hide the machine tiles on the monitor. */
   setVentShown: (on: boolean) => void;
   setAgent: (agent: AnestheticAgent) => void;
@@ -242,6 +245,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     setPulseless: (on) => withEngine((e) => e.setPulseless(on)),
     setFico2: (target, overSec = 0) => withEngine((e) => e.setFico2(target, overSec)),
     setVent: (patch, overSec = 0) => withEngine((e) => e.setVent(patch, overSec)),
+    setFio2Held: (held) => withEngine((e) => e.setFio2Held(held)),
     setVentShown: (on) => withEngine((e) => e.setVentShown(on)),
     setAgent: (agent) => withEngine((e) => e.setAgent(agent)),
     setNmb: (patch, overSec = 0) => withEngine((e) => e.setNmb(patch, overSec)),

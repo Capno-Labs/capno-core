@@ -53,6 +53,8 @@ const ventSchema = z
     pplat: ventRange('pplat'),
     peep: ventRange('peep'),
     vt: ventRange('vt'),
+    o2Flow: ventRange('o2Flow'),
+    airFlow: ventRange('airFlow'),
   })
   .partial()
   .strict();

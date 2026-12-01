@@ -286,9 +286,11 @@ clinical content is authored against published guidance:
   9141927) found peak up 55% and plateau up 42% on going from two lungs to
   one. Peak 24 → 34 is a 42% rise, so the plateau is set to rise in the same
   proportion to Szegedi's (about three quarters as much): 23 → 30. No source
-  measured a mainstem intubation directly. Inspired oxygen reads 100% once
-  the team turns it up (the scenario's own step) and returns to the starting
-  50% at the end ("a reduced FiO₂").
+  measured a mainstem intubation directly. When the team turns the oxygen up
+  (the scenario's own step) the flowmeters go to oxygen 10 L/min with the air
+  off, and inspired oxygen climbs to about 95% over three minutes (see
+  "Fresh gas" under the monitor's sources); at the end the flows return to
+  the starting ones and it drifts back towards 50% ("a reduced FiO₂").
 For the five scenarios below — the ones that arrived with the repository's
 first commit — the sources were read in November 2026 and every dose,
 threshold and sequence in the scenario checked against them. Each entry ends
@@ -576,6 +578,11 @@ leaves a range fails the build. Where no source was found, that is said.
 | Alarms: airway pressure above 40 or below 8 cmH₂O; minute volume under 3 or over 12 L/min; oxygen under 20% | Dräger Fabius GS premium Instructions for Use, SW 3.n (9038906, ed. 7) factory defaults. A Mindray A7 ships with 50/10, minute volume low 1 and oxygen low 18%. The real machine waits 15–30 s below the pressure threshold; the sim alarms at once |
 | MAC at 40: sevoflurane 1.8%, isoflurane 1.17%, desflurane 6.6%; adjusted by 10^(−0.00269 × (age − 40)) | Mapleson, *Br J Anaesth* 1996;76:179–85 (PMID 8777094); Nickalls & Mapleson, *Br J Anaesth* 2003;91:170–4. For teaching: awareness trials alerted below 0.7 age-adjusted MAC (Avidan et al., *NEJM* 2008;358:1097 and 2011;365:591). The sim shows MAC and raises no alarm on it |
 | Disconnection: no pressure, no tidal volume, no capnogram | Russell et al., *Anaesth Intensive Care* 1993;21:617 (the low-pressure alarm caught 37% of disconnections); Peng, Paulus & Gravenstein in *Capnography*, Cambridge University Press 2011 (capnography is the best monitor of a complete disconnection). The sim does not link these: set each |
+| Fresh gas: inspired oxygen follows the oxygen and air flows, exponentially, with a time constant of 10 L ÷ total flow — 95% of the change in 3 minutes at 10 L/min, 15 minutes at 2 L/min | Upadya & Saneesh, *Indian J Anaesth* 2018;62:166–72 ([PMC5881317](https://pmc.ncbi.nlm.nih.gov/articles/PMC5881317/)): fresh gas is added to a reserve volume of "approximately 9–10 litres" (tubing, bag, ventilator, absorber and the patient's FRC); the change is exponential; the time constant is that volume divided by the fresh gas flow, and three of them give a 95% change; 10 L/min brings the circuit to the wanted concentration by 3 minutes. The sim uses 10 L and leaves out oxygen uptake (200–250 mL/min in the same paper), so at low flow its inspired oxygen settles at the fresh gas value instead of a little under it |
+| Fresh gas mixture: oxygen % = (100 × O₂ flow + 21 × air flow) ÷ total flow | Arithmetic, with air taken as 21% oxygen |
+| Starting fresh gas flow 2 L/min in total, split to give the starting FiO₂ | Upadya & Saneesh 2018: low-flow anaesthesia is a fresh gas flow of 2 L/min or less, which modern machines manage. The exact figure is a choice |
+| Flowmeters 0–15 L/min each | **No source** — a choice |
+| A stated FiO₂ is held whatever the flowmeters deliver | The sim's way of drawing a supply fault (next row): the flowmeter reads oxygen, the analyzer does not |
 | Oxygen supply failure: inspired oxygen falls, the low-oxygen alarm sounds, saturation follows | Mudumbai et al., *Anesth Analg* 2010;110:1292; Bohringer et al., AHRQ PSNet WebM&M 2024 |
 
 **Twitch monitor (train-of-four)**

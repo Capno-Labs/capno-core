@@ -44,6 +44,14 @@ generator's `SCHEMA_REFERENCE` and `docs/scenario.schema.md`. The controller
 and editor fields are generated from `VENT_KEYS`. An alarm on it goes in
 `evaluateAlarms` with a limit from a cited machine manual.
 
+Inspired oxygen is the one derived reading: each tick it washes towards what
+the fresh gas flows (`o2Flow`, `airFlow`, `FRESH_GAS_KEYS`) deliver
+(`freshGasO2Pct`, `washInTimeConstantSec` in `vitals.ts`, both sourced),
+unless it is held (`engine.setFio2Held`, or any `setVent({ fio2 })`). An
+effect that moves a flow without stating `fio2` releases the hold. Keep
+`baselineVentilation` in `engine.ts` backward compatible: a scenario that
+states only `fio2` must start at that value and stay there.
+
 ## Touch the twitch monitor
 
 The neuromuscular block is the optional `nmb` block (`NeuromuscularBlock`,
