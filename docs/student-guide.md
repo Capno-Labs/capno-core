@@ -27,9 +27,12 @@ The monitor has three screens, picked from the tabs under the alarm bar:
 - **Vitals** — the bedside monitor: waveforms, heart rate, SpO₂, EtCO₂, blood
   pressure, temperature, the volatile agent and, when connected, the machine
   readings and twitch monitor. Only this screen makes sound.
-- **Vent / airway** — a large capnogram and every machine reading at full size:
-  peak and plateau pressure, PEEP, tidal and minute volume, rate, inspired
-  oxygen and CO₂, the agent and the twitch monitor.
+- **Vent / airway** — laid out like an anesthesia machine's screen: airway
+  pressure, flow and CO₂ traces one above the other, each with its numbers
+  beside it (peak, mean and plateau pressure and PEEP; tidal and minute
+  volume; end-tidal and inspired CO₂), then rate and compliance, the agent,
+  inspired oxygen and the twitch monitor. The pressure and flow traces are
+  drawn from the machine readings.
 - **Extras** — blood gas and lab results as they come back.
 
 The small ⧉ button beside each tab opens that screen in a **new window**, so a

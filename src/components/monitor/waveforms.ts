@@ -1,4 +1,4 @@
-import type { CapnoShape, EcgLead, EcgMorphology, Rhythm } from '@/lib/engine/types';
+import type { CapnoShape, EcgLead, EcgMorphology, Rhythm, Ventilation } from '@/lib/engine/types';
 import { rhythmPerfuses, ST_FIELD } from '@/lib/engine/types';
 import { P_MS, R_MS, type Beat } from './beatClock';
 
@@ -506,7 +506,7 @@ function breathShape(p: number, rr: number, shape: CapnoShape, heartbeats: numbe
   // clips the canvas top), then a sharp inspiratory downstroke to baseline.
   // With cardiogenic oscillations the plateau ends earlier and the trace
   // drifts down through the rest of a long expiration instead.
-  const plateauEnd = shape === 'cardiogenic' ? 0.45 : 0.55;
+  const plateauEnd = shape === 'cardiogenic' ? 0.45 : INSPIRATION_START;
   // The up/downstrokes take a fixed fraction of a second on a real
   // capnograph, independent of rate. Sizing them as a fraction of the breath
   // made slow rates draw gradual ramps instead of near-vertical edges, so
@@ -571,4 +571,135 @@ function breathShape(p: number, rr: number, shape: CapnoShape, heartbeats: numbe
   }
 
   return base;
+}
+
+// ── Ventilator traces ────────────────────────────────────────────────────────
+// Airway pressure and flow for the Vent / airway screen. Like the rest of
+// this file they are drawings, not a lung model: the machine readings say
+// what the peak, plateau and end-expiratory pressures and the tidal volume
+// are, and the traces are the breath a volume-controlled ventilator with an
+// end-inspiratory pause would draw to give those readings — constant
+// inspiratory flow, pressure climbing to the peak, falling to the plateau
+// during the pause, then passive expiration. Two relations are published:
+// with constant flow, peak minus plateau over the flow is the airway
+// resistance, and plateau minus PEEP (the driving pressure) is the tidal
+// volume over the compliance (Silva & Rocco, Ann Transl Med 2018;6:376,
+// PMC6212352); the expiratory time constant is resistance × compliance
+// (Ikeda et al., BMC Pulm Med 2019;19:208). The shapes between those points
+// — a straight climb, an exponential breath out — are a one-compartment
+// drawing choice.
+
+/** Breath phase at which inspiration starts. The clock's breath begins with
+ *  expiration; the capnogram's plateau ends here, as fresh gas arrives. */
+export const INSPIRATION_START = 0.55;
+/** Breath phase at which inspiratory flow stops and the end-inspiratory
+ *  pause begins. The split of the breath is a drawing choice (it gives an
+ *  I:E near 1:1.2, kept in step with the capnogram rather than a set 1:2). */
+const INSPIRATORY_PAUSE_START = 0.9;
+/** How fast the valves act: flow and pressure edges take this long, s. */
+const VENT_EDGE_SEC = 0.04;
+/** Circuit pressure falls to PEEP this fast once the expiratory valve opens, s. */
+const PAW_RELEASE_SEC = 0.1;
+/** Shortest expiratory time constant drawn, s. The peak-to-plateau step only
+ *  measures resistance on the way in, so a small step (or none) would draw
+ *  the breath out as a spike. The floor is a drawing choice inside the
+ *  unobstructed range: Ikeda et al. (BMC Pulm Med 2019;19:208) put the
+ *  cut-off for airway obstruction at 0.6 s. */
+const MIN_EXP_TAU_SEC = 0.5;
+
+interface VentTiming {
+  breathSec: number;
+  flowSec: number;
+  expSec: number;
+  /** Peak − plateau, cmH2O. */
+  resistive: number;
+  /** Plateau − PEEP, cmH2O. */
+  elastic: number;
+  /** Expiratory time constant, s. */
+  tau: number;
+  /** Inspiratory flow, L/min. */
+  inspFlow: number;
+  /** Peak expiratory flow, L/min (positive). */
+  expPeak: number;
+}
+
+function ventTiming(vent: Ventilation, rr: number): VentTiming | null {
+  if (rr <= 0) return null;
+  const breathSec = 60 / rr;
+  const flowSec = (INSPIRATORY_PAUSE_START - INSPIRATION_START) * breathSec;
+  const expSec = INSPIRATION_START * breathSec;
+  const plateau = Math.min(vent.pplat, vent.pip);
+  const resistive = Math.max(0, vent.pip - plateau);
+  const elastic = Math.max(0, plateau - vent.peep);
+  // τ = R × C, with R = resistive pressure / flow and C = VT / elastic
+  // pressure: the volume and the flow cancel, leaving the two pressures.
+  const tau = Math.max(MIN_EXP_TAU_SEC, elastic > 0 ? (flowSec * resistive) / elastic : MIN_EXP_TAU_SEC);
+  const litres = Math.max(0, vent.vt) / 1000;
+  // Both flows are sized so the area under the drawn curve, edges included,
+  // is the tidal volume — even when a long time constant leaves expiration
+  // unfinished at the next breath.
+  const e = VENT_EDGE_SEC;
+  const inspFlow = (litres / Math.max(flowSec - e, flowSec / 2)) * 60;
+  const edge = Math.exp(-e / tau);
+  const expArea = (tau * tau * (1 - edge)) / e - tau * edge + tau * (edge - Math.exp(-expSec / tau));
+  const expPeak = (litres / expArea) * 60;
+  return { breathSec, flowSec, expSec, resistive, elastic, tau, inspFlow, expPeak };
+}
+
+/** Airway pressure, cmH2O, at breath phase p (0..1, 0 = start of expiration). */
+export function pawSample(p: number, rr: number, vent: Ventilation): number {
+  const k = ventTiming(vent, rr);
+  if (!k) return vent.peep;
+  if (p < INSPIRATION_START) {
+    return vent.peep + k.elastic * Math.exp((-p * k.breathSec) / PAW_RELEASE_SEC);
+  }
+  if (p < INSPIRATORY_PAUSE_START) {
+    const sec = (p - INSPIRATION_START) * k.breathSec;
+    return vent.peep + k.resistive * Math.min(1, sec / VENT_EDGE_SEC) + k.elastic * (sec / k.flowSec);
+  }
+  const sec = (p - INSPIRATORY_PAUSE_START) * k.breathSec;
+  return vent.peep + k.elastic + k.resistive * Math.exp(-sec / VENT_EDGE_SEC);
+}
+
+/** Flow, L/min, at breath phase p: positive into the patient. */
+export function flowSample(p: number, rr: number, vent: Ventilation): number {
+  const k = ventTiming(vent, rr);
+  if (!k || vent.vt <= 0) return 0;
+  if (p < INSPIRATION_START) {
+    const sec = p * k.breathSec;
+    return -k.expPeak * Math.min(1, sec / VENT_EDGE_SEC) * Math.exp(-sec / k.tau);
+  }
+  if (p < INSPIRATORY_PAUSE_START) {
+    const sec = (p - INSPIRATION_START) * k.breathSec;
+    return k.inspFlow * Math.min(1, sec / VENT_EDGE_SEC, (k.flowSec - sec) / VENT_EDGE_SEC);
+  }
+  return 0;
+}
+
+/** Mean airway pressure over one breath, cmH2O. */
+export function meanAirwayPressure(vent: Ventilation, rr: number): number {
+  const steps = 200;
+  let sum = 0;
+  for (let i = 0; i < steps; i++) sum += pawSample((i + 0.5) / steps, rr, vent);
+  return sum / steps;
+}
+
+/** Static compliance, mL/cmH2O: tidal volume over plateau minus PEEP (Silva
+ *  & Rocco 2018). Null when there is no driving pressure to divide by. */
+export function staticCompliance(vent: Ventilation): number | null {
+  const driving = vent.pplat - vent.peep;
+  return driving > 0 && vent.vt > 0 ? vent.vt / driving : null;
+}
+
+/** Top of the pressure scale, cmH2O: 0–40, or 0–80 for a peak above 40. */
+export function pawScaleMax(pip: number): 40 | 80 {
+  return pip > 40 ? 80 : 40;
+}
+
+/** Half-height of the flow scale, L/min: the smallest of ±45, ±90 and ±180
+ *  that holds both the inspiratory and the peak expiratory flow. */
+export function flowScaleMax(vent: Ventilation, rr: number): 45 | 90 | 180 {
+  const k = ventTiming(vent, rr);
+  const peak = k && vent.vt > 0 ? Math.max(k.inspFlow, k.expPeak) : 0;
+  return peak > 90 ? 180 : peak > 45 ? 90 : 45;
 }
