@@ -136,6 +136,12 @@ export const AGENT_TAGS: Record<AnestheticAgent, string> = {
  * these are authored or instructor-set targets, not a lung model: a scenario
  * says what the machine reads (a peak pressure of 45 in bronchospasm, a tidal
  * volume of 0 after a disconnection) and the monitor shows it.
+ *
+ * Inspired oxygen is the one exception. It follows the fresh gas — the
+ * oxygen and air flows — washing in at the breathing system's pace, unless
+ * a scenario or the instructor states an FiO2, which then holds whatever
+ * the flowmeters say (a supply fault: the flowmeter reads oxygen, the
+ * analyzer does not).
  */
 export interface Ventilation {
   /** Inspired oxygen, %. */
@@ -148,9 +154,13 @@ export interface Ventilation {
   peep: number;
   /** Exhaled tidal volume, mL. */
   vt: number;
+  /** Fresh gas: oxygen flow, L/min. */
+  o2Flow: number;
+  /** Fresh gas: air flow, L/min. */
+  airFlow: number;
 }
 
-export const VENT_KEYS = ['fio2', 'pip', 'pplat', 'peep', 'vt'] as const satisfies readonly (keyof Ventilation)[];
+export const VENT_KEYS = ['fio2', 'pip', 'pplat', 'peep', 'vt', 'o2Flow', 'airFlow'] as const satisfies readonly (keyof Ventilation)[];
 export type VentKey = (typeof VENT_KEYS)[number];
 
 export interface VentMeta {
@@ -168,7 +178,13 @@ export const VENT_META: Record<VentKey, VentMeta> = {
   pplat: { label: 'Pplat', unit: 'cmH₂O', min: 0, max: 60, step: 1 },
   peep: { label: 'PEEP', unit: 'cmH₂O', min: 0, max: 25, step: 1 },
   vt: { label: 'VT', unit: 'mL', min: 0, max: 1500, step: 25 },
+  // The flowmeter range is a choice (no manual was consulted for it).
+  o2Flow: { label: 'O₂ flow', unit: 'L/min', min: 0, max: 15, step: 0.1 },
+  airFlow: { label: 'Air flow', unit: 'L/min', min: 0, max: 15, step: 0.1 },
 };
+
+/** The fresh gas flowmeters. Inspired oxygen follows what they deliver. */
+export const FRESH_GAS_KEYS = ['o2Flow', 'airFlow'] as const satisfies readonly VentKey[];
 
 /** Minute ventilation, L/min, from exhaled tidal volume and respiratory rate. */
 export function minuteVentilation(vtMl: number, rr: number): number {

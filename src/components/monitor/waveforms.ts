@@ -607,6 +607,9 @@ const PAW_RELEASE_SEC = 0.1;
  *  cut-off for airway obstruction at 0.6 s. */
 const MIN_EXP_TAU_SEC = 0.5;
 
+/** The readings the pressure and flow traces are drawn from. */
+export type VentMechanics = Pick<Ventilation, 'pip' | 'pplat' | 'peep' | 'vt'>;
+
 interface VentTiming {
   breathSec: number;
   flowSec: number;
@@ -623,7 +626,7 @@ interface VentTiming {
   expPeak: number;
 }
 
-function ventTiming(vent: Ventilation, rr: number): VentTiming | null {
+function ventTiming(vent: VentMechanics, rr: number): VentTiming | null {
   if (rr <= 0) return null;
   const breathSec = 60 / rr;
   const flowSec = (INSPIRATORY_PAUSE_START - INSPIRATION_START) * breathSec;
@@ -647,7 +650,7 @@ function ventTiming(vent: Ventilation, rr: number): VentTiming | null {
 }
 
 /** Airway pressure, cmH2O, at breath phase p (0..1, 0 = start of expiration). */
-export function pawSample(p: number, rr: number, vent: Ventilation): number {
+export function pawSample(p: number, rr: number, vent: VentMechanics): number {
   const k = ventTiming(vent, rr);
   if (!k) return vent.peep;
   if (p < INSPIRATION_START) {
@@ -662,7 +665,7 @@ export function pawSample(p: number, rr: number, vent: Ventilation): number {
 }
 
 /** Flow, L/min, at breath phase p: positive into the patient. */
-export function flowSample(p: number, rr: number, vent: Ventilation): number {
+export function flowSample(p: number, rr: number, vent: VentMechanics): number {
   const k = ventTiming(vent, rr);
   if (!k || vent.vt <= 0) return 0;
   if (p < INSPIRATION_START) {
@@ -677,7 +680,7 @@ export function flowSample(p: number, rr: number, vent: Ventilation): number {
 }
 
 /** Mean airway pressure over one breath, cmH2O. */
-export function meanAirwayPressure(vent: Ventilation, rr: number): number {
+export function meanAirwayPressure(vent: VentMechanics, rr: number): number {
   const steps = 200;
   let sum = 0;
   for (let i = 0; i < steps; i++) sum += pawSample((i + 0.5) / steps, rr, vent);
@@ -686,7 +689,7 @@ export function meanAirwayPressure(vent: Ventilation, rr: number): number {
 
 /** Static compliance, mL/cmH2O: tidal volume over plateau minus PEEP (Silva
  *  & Rocco 2018). Null when there is no driving pressure to divide by. */
-export function staticCompliance(vent: Ventilation): number | null {
+export function staticCompliance(vent: VentMechanics): number | null {
   const driving = vent.pplat - vent.peep;
   return driving > 0 && vent.vt > 0 ? vent.vt / driving : null;
 }
@@ -698,7 +701,7 @@ export function pawScaleMax(pip: number): 40 | 80 {
 
 /** Half-height of the flow scale, L/min: the smallest of ±45, ±90 and ±180
  *  that holds both the inspiratory and the peak expiratory flow. */
-export function flowScaleMax(vent: Ventilation, rr: number): 45 | 90 | 180 {
+export function flowScaleMax(vent: VentMechanics, rr: number): 45 | 90 | 180 {
   const k = ventTiming(vent, rr);
   const peak = k && vent.vt > 0 ? Math.max(k.inspFlow, k.expPeak) : 0;
   return peak > 90 ? 180 : peak > 45 ? 90 : 45;

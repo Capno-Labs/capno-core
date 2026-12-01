@@ -31,8 +31,9 @@ The monitor has three screens, picked from the tabs under the alarm bar:
   pressure, flow and CO₂ traces one above the other, each with its numbers
   beside it (peak, mean and plateau pressure and PEEP; tidal and minute
   volume; end-tidal and inspired CO₂), then rate and compliance, the agent,
-  inspired oxygen and the twitch monitor. The pressure and flow traces are
-  drawn from the machine readings.
+  inspired oxygen and the twitch monitor, with the oxygen and air flowmeters
+  down the left. The pressure and flow traces are drawn from the machine
+  readings; inspired oxygen follows the flowmeters, sooner at higher flow.
 - **Extras** — blood gas and lab results as they come back.
 
 The small ⧉ button beside each tab opens that screen in a **new window**, so a

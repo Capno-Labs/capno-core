@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import type { CapnoShape, EcgLead, EcgMorphology, PvcFrequency, Rhythm, Ventilation } from '@/lib/engine/types';
+import type { CapnoShape, EcgLead, EcgMorphology, PvcFrequency, Rhythm } from '@/lib/engine/types';
 import { PVC_FREQUENCY_EVERY_N, rhythmPerfuses } from '@/lib/engine/types';
 import { BeatClock } from './beatClock';
 import {
@@ -15,6 +15,7 @@ import {
   pawScaleMax,
   plethValue,
   SUBSTEP_SEC,
+  type VentMechanics,
 } from './waveforms';
 
 export type TraceKind = 'ecg' | 'pleth' | 'capno' | 'art' | 'paw' | 'flow';
@@ -39,7 +40,7 @@ interface WaveformProps {
   /** Inspired CO2, mmHg — the capnogram's baseline (capno traces only). */
   fico2?: number;
   /** Machine readings (paw and flow traces only). Absent = a flat line. */
-  vent?: Ventilation | null;
+  vent?: VentMechanics | null;
   /** PVC coupling rate (ecg traces only). Absent = occasional (1 in 4). */
   pvcFrequency?: PvcFrequency;
   /** Complex morphology — ST, T wave, QRS width, QT (ecg traces only). */
@@ -61,7 +62,7 @@ interface WaveformProps {
 }
 
 /** Stands in for the machine readings when a flow trace has none. */
-const NO_VENT: Ventilation = { fio2: 0, pip: 0, pplat: 0, peep: 0, vt: 0 };
+const NO_VENT: VentMechanics = { pip: 0, pplat: 0, peep: 0, vt: 0 };
 
 /** Longest stretch of trace drawn in one frame; a longer gap (a stalled or
  *  hidden tab) is skipped rather than drawn as one long catch-up stroke. */

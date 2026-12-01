@@ -240,9 +240,22 @@ every display — airway pressure (peak, with plateau and PEEP beneath), tidal
 volume (with minute volume) and inspired oxygen — and steppers for each: tap
 − or +, or type a number. A scenario can also start with them. They start
 from values sized to the patient (tidal volume from predicted body weight,
-PEEP 5, peak 18, plateau 16, oxygen 50%) and follow the selected ramp. They
-read only what you set: raising peak pressure does not lower the saturation,
-so move the vitals that go with it. A guide to which numbers to move:
+PEEP 5, peak 18, plateau 16, oxygen 50% from 2 L/min of fresh gas) and follow
+the selected ramp. They read only what you set: raising peak pressure does
+not lower the saturation, so move the vitals that go with it.
+
+**Oxygen and air flows.** Inspired oxygen is the one reading you do not set
+directly: it follows the **O₂ flow** and **Air flow** steppers, as on the
+machine. Turn the air off and the oxygen up and the reading climbs to 100% —
+in about three minutes at 10 L/min, a quarter of an hour at 2 L/min, which is
+the point of turning the flow up. The line under the steppers shows the
+reading now and where it is heading. The Vent / airway screen shows the two
+flowmeters. For a supply fault (a crossed pipeline, an empty cylinder) press
+**Hold FiO₂**: an FiO₂ stepper appears, the reading goes where you put it
+whatever the flowmeters say, and **Follow the flowmeters** ends the fault. A
+scenario event that states an FiO₂ does the same thing.
+
+A guide to which numbers to move:
 
 - **Peak up, plateau unchanged** — airway resistance: bronchospasm, a kinked
   or plugged tube.
@@ -251,7 +264,8 @@ so move the vitals that go with it. A guide to which numbers to move:
 - **Peak near zero, tidal volume zero** — a disconnection (set EtCO₂ to 0 as
   well: the capnogram is the best monitor of one).
 - **Inspired oxygen falling** — a failed or crossed oxygen supply; the
-  saturation follows later.
+  saturation follows later. Hold the FiO₂ (above) so that turning the oxygen
+  flow up does not fix it.
 
 The machine alarms on airway pressure above 40 or below 8 cmH₂O, minute
 volume under 3 or over 12 L/min, and inspired oxygen under 20%. Those are

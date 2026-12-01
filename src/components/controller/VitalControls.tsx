@@ -234,6 +234,7 @@ export function VitalControls() {
   const setFico2 = useControllerStore((s) => s.setFico2);
   const setVent = useControllerStore((s) => s.setVent);
   const setVentShown = useControllerStore((s) => s.setVentShown);
+  const setFio2Held = useControllerStore((s) => s.setFio2Held);
   const setAgent = useControllerStore((s) => s.setAgent);
   const setNmb = useControllerStore((s) => s.setNmb);
   const setAlarmProfile = useControllerStore((s) => s.setAlarmProfile);
@@ -290,6 +291,7 @@ export function VitalControls() {
   };
   const fico2Target = engine.getFico2Target();
   const machineShown = engine.getVentShown();
+  const fio2Held = engine.getFio2Held();
   const agent = snapshot.gas?.agent ?? 'sevoflurane';
   const tof = snapshot.tof;
   const alarmProfile = snapshot.alarmProfile ?? 'adult';
@@ -549,7 +551,8 @@ export function VitalControls() {
               {machineShown ? (
                 <>
                   <span className="font-semibold text-ink-2">Machine readings on the monitor</span> —
-                  airway pressure, tidal volume and inspired oxygen. They read what you set.
+                  airway pressure, tidal volume, fresh gas flows and inspired oxygen. They read what
+                  you set; inspired oxygen follows the O₂ and air flows.
                 </>
               ) : (
                 <>
@@ -568,7 +571,7 @@ export function VitalControls() {
           </div>
           {machineShown && (
             <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-              {VENT_KEYS.map((key) => (
+              {VENT_KEYS.filter((key) => key !== 'fio2' || fio2Held).map((key) => (
                 <NumberStepper
                   key={key}
                   label={VENT_META[key].label}
@@ -580,6 +583,37 @@ export function VitalControls() {
                   onCommit={(value) => setVent({ [key]: value }, overSec)}
                 />
               ))}
+            </div>
+          )}
+          {machineShown && (
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-xs text-muted">
+              <span className="min-w-0 flex-1 basis-44">
+                {fio2Held ? (
+                  <>
+                    <span className="font-semibold text-ink-2">FiO₂ held</span> — it reads what you set,
+                    whatever the flowmeters deliver (a supply fault).
+                  </>
+                ) : (
+                  <>
+                    <span className="font-semibold text-ink-2">
+                      FiO₂ {snapshot.vitals.vent?.fio2 ?? Math.round(engine.getVentTarget('fio2'))}%
+                    </span>{' '}
+                    — heading for {engine.getVentTarget('fio2')}% from the flowmeters; faster at higher
+                    flow.
+                  </>
+                )}
+              </span>
+              <button
+                className="btn-secondary btn-sm shrink-0"
+                onClick={() => setFio2Held(!fio2Held)}
+                title={
+                  fio2Held
+                    ? 'Let inspired oxygen follow the O₂ and air flows again'
+                    : 'Set inspired oxygen yourself, whatever the flowmeters deliver — for a supply fault'
+                }
+              >
+                {fio2Held ? 'Follow the flowmeters' : 'Hold FiO₂'}
+              </button>
             </div>
           )}
           <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Volatile agent">
