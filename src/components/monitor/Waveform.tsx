@@ -1,12 +1,23 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import type { CapnoShape, EcgLead, EcgMorphology, PvcFrequency, Rhythm } from '@/lib/engine/types';
+import type { CapnoShape, EcgLead, EcgMorphology, PvcFrequency, Rhythm, Ventilation } from '@/lib/engine/types';
 import { PVC_FREQUENCY_EVERY_N, rhythmPerfuses } from '@/lib/engine/types';
 import { BeatClock } from './beatClock';
-import { artValue, capnoSample, capnoScaleMax, ecgValue, plethValue, SUBSTEP_SEC } from './waveforms';
+import {
+  artValue,
+  capnoSample,
+  capnoScaleMax,
+  ecgValue,
+  flowSample,
+  flowScaleMax,
+  pawSample,
+  pawScaleMax,
+  plethValue,
+  SUBSTEP_SEC,
+} from './waveforms';
 
-export type TraceKind = 'ecg' | 'pleth' | 'capno' | 'art';
+export type TraceKind = 'ecg' | 'pleth' | 'capno' | 'art' | 'paw' | 'flow';
 
 /** Fixed arterial scale (mmHg) — hypotension visibly lowers the trace. */
 const ART_SCALE_MAX = 170;
@@ -27,6 +38,8 @@ interface WaveformProps {
   capnoShape?: CapnoShape;
   /** Inspired CO2, mmHg — the capnogram's baseline (capno traces only). */
   fico2?: number;
+  /** Machine readings (paw and flow traces only). Absent = a flat line. */
+  vent?: Ventilation | null;
   /** PVC coupling rate (ecg traces only). Absent = occasional (1 in 4). */
   pvcFrequency?: PvcFrequency;
   /** Complex morphology — ST, T wave, QRS width, QT (ecg traces only). */
@@ -46,6 +59,9 @@ interface WaveformProps {
   clock?: BeatClock;
   heightClass?: string;
 }
+
+/** Stands in for the machine readings when a flow trace has none. */
+const NO_VENT: Ventilation = { fio2: 0, pip: 0, pplat: 0, peep: 0, vt: 0 };
 
 /** Longest stretch of trace drawn in one frame; a longer gap (a stalled or
  *  hidden tab) is skipped rather than drawn as one long catch-up stroke. */
@@ -72,6 +88,7 @@ export function Waveform({
   rhythm,
   capnoShape = 'normal',
   fico2 = 0,
+  vent = null,
   pvcFrequency = 'occasional',
   ecg,
   lead = 'II',
@@ -81,8 +98,8 @@ export function Waveform({
   heightClass = 'h-20 md:h-24',
 }: WaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const live = useRef({ hr, rr, spo2, etco2, sbp, dbp, rhythm, capnoShape, fico2, pvcFrequency, ecg, lead, pulseless, frozen });
-  live.current = { hr, rr, spo2, etco2, sbp, dbp, rhythm, capnoShape, fico2, pvcFrequency, ecg, lead, pulseless, frozen };
+  const live = useRef({ hr, rr, spo2, etco2, sbp, dbp, rhythm, capnoShape, fico2, vent, pvcFrequency, ecg, lead, pulseless, frozen });
+  live.current = { hr, rr, spo2, etco2, sbp, dbp, rhythm, capnoShape, fico2, vent, pvcFrequency, ecg, lead, pulseless, frozen };
 
   // A trace without a shared clock keeps a private one fed from props.
   const ownClock = useRef<BeatClock | null>(null);
@@ -130,8 +147,9 @@ export function Waveform({
     // px/sec. ECG/pleth/art sweep fast (~25 mm/s feel); the capnograph sweeps
     // at half that, as real monitors do — respiration is far slower than the
     // heart, so a slower CO2 sweep fits several breaths on screen and keeps
-    // the capnogram morphology legible.
-    const SWEEP_SPEED = kind === 'capno' ? 45 : 90;
+    // the capnogram morphology legible. The ventilator's pressure and flow
+    // traces are breaths too, and sweep with it.
+    const SWEEP_SPEED = kind === 'capno' || kind === 'paw' || kind === 'flow' ? 45 : 90;
 
     /** Trace value at clock time `t`. */
     const sample = (beatClock: BeatClock, t: number): number => {
@@ -152,6 +170,16 @@ export function Waveform({
           );
         case 'art':
           return Math.min(ART_SCALE_MAX * 1.05, artValue(beats, v.pulseless, t, v.sbp, v.dbp));
+        case 'paw': {
+          if (!v.vent) return 0;
+          // Clips just past the top of the scale, as the arterial trace does.
+          return Math.min(pawScaleMax(v.vent.pip) * 1.05, pawSample(beatClock.breathPhaseAt(t), v.rr, v.vent));
+        }
+        case 'flow': {
+          if (!v.vent) return 0;
+          const max = flowScaleMax(v.vent, v.rr) * 1.05;
+          return Math.max(-max, Math.min(max, flowSample(beatClock.breathPhaseAt(t), v.rr, v.vent)));
+        }
       }
     };
 
@@ -198,13 +226,20 @@ export function Waveform({
       const h = rect.height;
       if (w < 4) return;
 
-      const mid = kind === 'capno' || kind === 'art' ? h * 0.94 : h * 0.55;
+      // Zero line: near the bottom for the traces that only go up, the middle
+      // for flow (in above, out below), a little under it for ECG and pleth.
+      const mid =
+        kind === 'capno' || kind === 'art' || kind === 'paw' ? h * 0.94 : kind === 'flow' ? h * 0.5 : h * 0.55;
       const scale =
         kind === 'capno'
           ? ((h * 0.9) / capnoScaleMax(v.etco2)) * Math.min(capnoScaleMax(v.etco2), Math.max(0, v.etco2)) // mmHg scale from the baseline (0–50, or 0–75 above 50); clips at the top of the scale
           : kind === 'art'
             ? (h * 0.9) / ART_SCALE_MAX // fixed mmHg scale: 0 at baseline, 170 near the top
-            : h * 0.36;
+            : kind === 'paw'
+              ? (h * 0.9) / pawScaleMax(v.vent?.pip ?? 0) // cmH2O from the baseline
+              : kind === 'flow'
+                ? (h * 0.44) / flowScaleMax(v.vent ?? NO_VENT, v.rr) // L/min either side of the middle
+                : h * 0.36;
 
       // Erase gap ahead of the write bar, wrapping past the right edge.
       const ahead = SWEEP_SPEED * dt + ERASE_AHEAD_PX;
@@ -243,7 +278,9 @@ export function Waveform({
 
   return (
     <div className={`wave-graticule relative w-full ${heightClass}`}>
-      <canvas ref={canvasRef} className="h-full w-full" aria-hidden />
+      {/* Out of flow, so the canvas's own pixel size never sets the row's
+          height — a flexible row would otherwise grow to fit its bitmap. */}
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden />
       {flat && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="text-xs font-mono uppercase tracking-widest text-[#8d9688]">
