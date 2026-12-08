@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
@@ -155,6 +156,13 @@ export function PreStartPanel() {
                       ? 'Open it on the learners’ device with the link or the QR code, or in another window here.'
                       : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'}{' '}
                     The link carries this run’s key, so give it to the learners’ screen only.
+                  </span>
+                  <span className="basis-full text-xs text-faint">
+                    Nobody at the controls?{' '}
+                    <Link className="link" href={`/room/${scenario.id}`} data-testid="open-room">
+                      Hand this run to the room screen
+                    </Link>
+                    : it shows the monitor, and the case runs by its rules.
                   </span>
                 </div>
               )}

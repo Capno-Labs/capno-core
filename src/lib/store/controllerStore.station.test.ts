@@ -223,6 +223,43 @@ describe('a run that takes learner stations', () => {
     expect(ticks).toEqual(['waiting:0', 'waiting:0', 'running:0', 'running:1', 'running:2', 'running:3', 'paused:3']);
   });
 
+  it('runs a case from its start to its own end with nobody at the controls', () => {
+    // What the room screen does: host the run with the rules automatic,
+    // start it, and leave it. Everything else comes from the station.
+    open('automatic');
+    store().start();
+    const send = (() => {
+      let seq = 0;
+      return (...actions: unknown[]) => fromStation(input((seq += 1), ...actions));
+    })();
+    pass(5);
+    send({ type: 'perform', what: 'preox' }, { type: 'perform', what: 'verify_iv' });
+    pass(15);
+    send(propofol);
+    pass(20);
+    send({ type: 'set', target: 'volatile', value: 2, change: 'on' });
+    // The scenario's fall comes at its own time; wait until the pressure is low.
+    pass(200);
+    send({ type: 'state', kind: 'recognise', topic: 'hypotension' });
+    send({ type: 'give', item: 'phenylephrine', amount: 100, unit: 'mcg' });
+    send({ type: 'give', item: 'crystalloid', amount: 250, unit: 'mL' });
+    send({ type: 'set', target: 'volatile', value: 1, change: 'down' });
+    pass(1);
+    expect(store().snapshot?.firedEventIds).toEqual(
+      expect.arrayContaining(['propofol-induction', 'start-sevoflurane', 'post-induction-hypotension', 'phenylephrine-effect', 'vitals-stabilize']),
+    );
+    // Nothing was done on the controller, and nothing is waiting for it.
+    expect(store().engine!.getFullLog().map((l) => l.label)).not.toContain('Instructor override');
+    expect(store().rules?.suggestions).toEqual([]);
+    // It ends by itself at the scenario's length, and the stations are told.
+    pass(scenario.estimatedMinutes * 60);
+    expect(store().snapshot?.status).toBe('ended');
+    expect(store().rules?.endedBy).toBe('time');
+    expect(of('tick').at(-1)).toMatchObject({ state: 'ended' });
+    const done = store().snapshot!.actions.filter((a) => a.status === 'done').map((a) => a.actionId);
+    expect(done).toEqual(expect.arrayContaining(['preoxygenate', 'verify-iv', 'recognize-hypotension', 'administer-vasopressor', 'give-fluid-bolus']));
+  });
+
   it('stops taking messages past the run’s bound', async () => {
     const { MAX_STATION_MESSAGES } = await import('./rulesRun');
     open('manual');

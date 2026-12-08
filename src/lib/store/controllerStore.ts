@@ -75,7 +75,7 @@ export interface RulesView {
 const KEEP_EVERY_MS = 2000;
 
 /** Written in the record when a run is brought back after a reload. */
-const RESUMED_NOTE = 'This session was resumed after the controller’s page was reloaded. Its clock did not run while the page was away.';
+const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
 
 /** What is not there yet while the rules are on, as the controller says it. */
 const WITH_RULES = {

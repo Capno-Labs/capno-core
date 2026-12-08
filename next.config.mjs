@@ -13,6 +13,7 @@ const noindexAll = process.env.ROBOTS_NOINDEX === '1';
 const TOOL_ROUTES = [
   '/student',
   '/station',
+  '/room/:path*',
   '/scenarios/:path*',
   '/editor',
   '/debrief/:path*',

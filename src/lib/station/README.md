@@ -21,6 +21,10 @@ or the vitals.
 | `tablet.ts` | The station's model: a press is held with Undo before it is sent, a control settles before it is sent, and what the controller said back is kept for the record. |
 | `device.ts` | What a station keeps in the tab: its key, its own name, and the number of its next message, so a reload does not start the count again. |
 
+A session is hosted by the faculty controller's page or, with nobody at
+the controls, by the room screen (`/room/<case id>`): the same store with
+the rules doing everything by themselves, showing the monitor.
+
 The controller's side is `src/lib/store/controllerStore.ts` (`fromStation`,
 `heard`, `tickStations`) and `rulesRun.ts` (`post`).
 
