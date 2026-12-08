@@ -242,6 +242,21 @@ scenario): closing the tab ends it. A run with rules off is still lost by
 a reload, as before. A learner station that is reloaded also comes back,
 and sends again anything it had not got through.
 
+**With nobody at the controls: the room screen.** A case with rules can
+run by itself, for practice without an instructor. With rules on, **Hand
+this run to the room screen** in the panel opens the room screen with the
+same session, the same code and the same station link (or open
+`/room/<case id>` yourself for a new one). The room screen is this
+device's page: it hosts the case, shows the monitor, and runs the rules
+by themselves. Open the learner station from it, press **Start the
+case**, and leave the page open on the room's screen. The case ends at
+its own end, or with **End** on the screen. It shows what a student
+display shows and no more: not the case's name, not a mark. The record
+is saved on this device, with every input, for you to debrief from
+**Debriefs**. While the page is closed the case does not run; reloaded,
+it comes back where it stood. A case without rules cannot run this way,
+and the screen says so.
+
 Without a station the rules have almost nothing to act on: you still fire
 every event and mark every action by hand, and the one thing the case does
 by itself is end at its own length (15 minutes for this scenario; a chip

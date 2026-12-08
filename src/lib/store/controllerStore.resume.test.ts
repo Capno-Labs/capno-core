@@ -148,7 +148,7 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     expect(line.opened.at(-1)).toEqual({ code: sessionCode, secret: stationSecret });
     // And the record says it happened, from the session's next step.
     pass(0.2);
-    expect(store().engine!.snapshot().notes.some((n) => /resumed after the controller/.test(n.text))).toBe(true);
+    expect(store().engine!.snapshot().notes.some((n) => /resumed after the page hosting it/.test(n.text))).toBe(true);
   });
 
   it('carries on: the clock runs, the instructor’s controls and the station’s presses are taken', () => {
