@@ -226,6 +226,16 @@ anyone with the link can enter actions into this run, so give it to the
 learners' screen only. Choosing a rules level again before the start makes
 a new key, and the old link stops working.
 
+**If the controller's page is reloaded.** A run with rules on comes back
+where it stood: the same session code, the same station link, the same
+marks and events, with a line in **The rules** saying so and a note in the
+record. The clock does not run while the page is away. The learner station
+and the student display carry on by themselves. This works in the same
+browser tab only (a reload, or leaving the page and coming back to this
+scenario): closing the tab ends it. A run with rules off is still lost by
+a reload, as before. A learner station that is reloaded also comes back,
+and sends again anything it had not got through.
+
 Without a station the rules have almost nothing to act on: you still fire
 every event and mark every action by hand, and the one thing the case does
 by itself is end at its own length (15 minutes for this scenario; a chip

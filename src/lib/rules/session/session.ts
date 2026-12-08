@@ -328,6 +328,20 @@ export class BrainSession {
     return this.steps;
   }
 
+  /**
+   * Every input accepted so far, in order: what `replay` puts back into a
+   * fresh session to bring it to the same step (a host that keeps a
+   * session across a reload). A copy.
+   */
+  inputs(): InputLogEntry[] {
+    return [...this.inputLog];
+  }
+
+  /** How many inputs have been accepted so far. */
+  get inputCount(): number {
+    return this.inputLog.length;
+  }
+
   /** The director has ended the case (the host should now call `end`). */
   get endOutcome(): string | null {
     return this.outcome;

@@ -72,6 +72,9 @@ so a host that parses what it is about to send cannot send more.
    pack and the same input log reproduce the same archive, byte for byte;
    the tests check this, including under uneven frame times. Like the
    engine, this folder stays framework-free and runs in Node.
+   A host can use the same guarantee to survive a reload: `inputs()` is
+   everything accepted so far, and `replay` puts it back into a fresh
+   session (the faculty controller does this, `src/lib/store/rulesRun.ts`).
 2. **One authority.** A host shows what the session says and reports what
    the learner did. It never decides an outcome. A learner's action is
    untrusted input: parsed in `protocol/`, dropped if it does not fit, and

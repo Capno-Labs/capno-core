@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { DEVICE_KEY, deviceId, keepNextSeq, nextSeq, readStationLink, SEQ_KEY, stationKeyName, type TabStorage } from './device';
+import {
+  DEVICE_KEY,
+  deviceId,
+  keepNextSeq,
+  keepWaitingInputs,
+  nextSeq,
+  readStationLink,
+  SEQ_KEY,
+  stationKeyName,
+  waitingInputs,
+  type TabStorage,
+} from './device';
 import { stationSecret, stationUrl } from './line';
 import { stationMessageSchema } from './wire';
 
@@ -140,5 +151,29 @@ describe('the number of a station’s next message', () => {
     keepNextSeq(blocked, 5);
     expect(nextSeq(blocked)).toBe(1);
     expect(nextSeq(null)).toBe(1);
+  });
+});
+
+describe('what a station had sent and not had acknowledged', () => {
+  const press = (seq: number) => ({ t: 'input' as const, device: 'station-one', seq, actions: [{ type: 'call_help' }] });
+
+  it('is kept by session, and read back as it was', () => {
+    const { storage, kept } = tab();
+    keepWaitingInputs(storage, 'ab2c', [press(3), press(4)]);
+    expect([...kept.keys()]).toEqual(['capno:station-queue:v1:AB2C']);
+    expect(waitingInputs(storage, 'AB2C')).toEqual([press(3), press(4)]);
+    expect(waitingInputs(storage, 'ZZ99')).toEqual([]);
+    keepWaitingInputs(storage, 'AB2C', []);
+    expect(waitingInputs(storage, 'AB2C')).toEqual([]);
+  });
+
+  it('is nothing where nothing was kept, storage is refused, or what is there is not messages', () => {
+    expect(waitingInputs(null, 'AB2C')).toEqual([]);
+    expect(waitingInputs(blocked, 'AB2C')).toEqual([]);
+    expect(() => keepWaitingInputs(blocked, 'AB2C', [press(1)])).not.toThrow();
+    for (const junk of ['not json', '{}', '"text"', JSON.stringify([{ t: 'hello', device: 'x' }, { t: 'input', device: 'x', seq: 0, actions: [{}] }, null])]) {
+      const { storage } = tab({ 'capno:station-queue:v1:AB2C': junk });
+      expect(waitingInputs(storage, 'AB2C'), junk).toEqual([]);
+    }
   });
 });

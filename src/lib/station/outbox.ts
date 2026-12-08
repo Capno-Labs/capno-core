@@ -44,6 +44,15 @@ export interface OutboxDeps {
   /** Told the next number to be used, each time one is, for a host that
    *  keeps it across a reload. */
   numbered?(next: number): void;
+  /**
+   * What was waiting when the page was last here, oldest first: sent
+   * again from the start. Only this device's own messages, with numbers
+   * below `startAt` and rising, are taken.
+   */
+  waiting?: readonly StationInput[];
+  /** Told what is waiting, each time it changes, for a host that keeps it
+   *  across a reload. */
+  kept?(waiting: readonly StationInput[]): void;
 }
 
 export class Outbox {
@@ -57,6 +66,14 @@ export class Outbox {
   constructor(private readonly deps: OutboxDeps) {
     const start = deps.startAt;
     this.next = start !== undefined && Number.isSafeInteger(start) && start >= 1 ? start : 1;
+    let last = 0;
+    for (const message of deps.waiting ?? []) {
+      if (this.queue.length >= OUTBOX_LIMIT) break;
+      if (message.device !== deps.device || message.seq <= last || message.seq >= this.next) continue;
+      last = message.seq;
+      this.queue.push(message);
+    }
+    this.sendHead();
   }
 
   /** How many messages the controller has not acknowledged. */
@@ -80,6 +97,7 @@ export class Outbox {
     this.queue.push({ t: 'input', device: this.deps.device, seq: this.next, actions });
     this.next += 1;
     this.deps.numbered?.(this.next);
+    this.deps.kept?.(this.queue);
     if (this.queue.length === 1) this.sendHead();
     this.deps.changed();
     return true;
@@ -94,6 +112,7 @@ export class Outbox {
     const head = this.queue[0];
     if (this.closed || device !== this.deps.device || !head || head.seq !== seq) return false;
     this.queue.shift();
+    this.deps.kept?.(this.queue);
     this.stopTimer();
     this.attempts = 0;
     this.sendHead();
@@ -101,7 +120,7 @@ export class Outbox {
     return true;
   }
 
-  /** Send nothing more. What was waiting is dropped with the page. */
+  /** Send nothing more. What was waiting stays with whoever keeps it. */
   close(): void {
     this.closed = true;
     this.stopTimer();

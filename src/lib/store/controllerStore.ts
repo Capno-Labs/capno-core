@@ -35,6 +35,7 @@ import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, Suggestion
 import { listed, type Pack } from '../rules/session';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { forStation, type HostMessage, type StationMessage } from '../station/wire';
+import { clearKeptRun, placeOf, writeKeptRun, type KeptRun } from './keptRun';
 import { RulesRun, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
 import { toast } from './toastStore';
@@ -69,6 +70,13 @@ export interface RulesView {
   endedBy: string | null;
 }
 
+/** A run with rules is kept for a reload when it has a new input, and at
+ *  least this often while its clock runs. */
+const KEEP_EVERY_MS = 2000;
+
+/** Written in the record when a run is brought back after a reload. */
+const RESUMED_NOTE = 'This session was resumed after the controller’s page was reloaded. Its clock did not run while the page was away.';
+
 /** What is not there yet while the rules are on, as the controller says it. */
 const WITH_RULES = {
   reset: 'Reset is not available while the rules are on. End this session and start a new one.',
@@ -102,6 +110,8 @@ interface ControllerState {
    * session.
    */
   stationSecret: string | null;
+  /** This run was brought back after the page that hosted it was reloaded. */
+  resumed: boolean;
 
   /** `rules` turns a case's rules on for the run: its pack, how much the
    *  rules do by themselves to begin with, and what a learner station is
@@ -109,7 +119,7 @@ interface ControllerState {
   loadScenario: (
     scenario: Scenario,
     code?: string,
-    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView },
+    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun },
   ) => void;
   start: () => void;
   pause: () => void;
@@ -196,6 +206,21 @@ let stationLine: LineEnd<HostMessage, StationMessage> | null = null;
 const stationSeen = new Map<string, number>();
 /** What stations were last told of the clock: the second, and the state. */
 let lastStationTick = '';
+/** What of the run was last kept for a reload: how many inputs, and when. */
+let keptInputs = -1;
+let keptAtMs = 0;
+/** Keeps the run now; set by the store. */
+let keepNow: () => void = () => {};
+
+/**
+ * Keep the run as it stands at this moment. The page calls this as it is
+ * left (`pagehide`), so that a reload brings the run back at the step it
+ * had reached; without it a run comes back where it was last kept, which
+ * is at most a couple of seconds earlier.
+ */
+export function keepRunForReload(): void {
+  keepNow();
+}
 let lastAdvanceMs = 0;
 let lastPublishMs = 0;
 /** What was last told on a run with rules: the half second, and the status. */
@@ -245,6 +270,27 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     const shown = forStation(outs, (speaker) => listed(cast, speaker)?.label);
     if (shown.length > 0) stationLine.send({ t: 'out', outs: shown });
   };
+
+  /** Keep where the run stands, in this tab, for a reload of the page. */
+  const keepRun = () => {
+    if (!run) return;
+    const place = run.place();
+    if (!place) return clearKeptRun();
+    const { sessionId, sessionCode, stationSecret } = get();
+    writeKeptRun({
+      scenarioId: run.pack.scenario.id,
+      packId: run.pack.id,
+      packVersion: run.pack.version,
+      sessionId,
+      sessionCode,
+      stationSecret,
+      ...place,
+      stationSeen: Object.fromEntries(stationSeen),
+    });
+    keptInputs = place.inputLog.length;
+    keptAtMs = Date.now();
+  };
+  keepNow = keepRun;
 
   /** Tell the stations the clock: each second of session time, and when
    *  the session starts, holds or ends. */
@@ -325,6 +371,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       enqueue('session', archive.sessionId);
       void drain();
     }
+    // A finished run is in the archive: there is nothing left to resume.
+    clearKeptRun();
     return archive.sessionId;
   };
 
@@ -337,26 +385,36 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     syncHealth: [],
     rules: null,
     stationSecret: null,
+    resumed: false,
 
     loadScenario: (scenario, code, rules) => {
       get().teardown();
       // The sessionId (archive key) is always fresh; a passed code reuses the
       // sync channel so student displays from the previous run reconnect on
       // the next snapshot without re-joining ("Run next student").
-      const sessionId = generateSessionId();
+      const freshSessionId = generateSessionId();
       const trimmed = code?.trim().toUpperCase() ?? '';
-      const sessionCode = isValidSessionCode(trimmed) ? trimmed : sessionId;
+      const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
+      // A run that is not being brought back replaces whatever was kept.
+      if (!rules?.resume) clearKeptRun();
       if (rules) {
         // The pack's scenario, the pack's own timeline: the case decides
         // whether its authored events fire on the clock.
+        // A run brought back after a reload is the same session: its id (the
+        // archive's key), its code and its stations' key are the ones it had.
+        const kept = rules.resume;
+        const sessionId = kept?.sessionId ?? freshSessionId;
+        const sessionCode = kept?.sessionCode ?? freshSessionCode;
         const session = new RulesRun(
           rules.pack,
           sessionId,
           rules.level,
           useAuthStore.getState().user?.id ?? 'faculty',
           rules.view ?? null,
+          kept ? placeOf(kept) : undefined,
         );
         run = session;
+        if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
         channel = createSyncChannels(sessionCode);
         // A display that joins late asks for the monitor at once. What a
         // display asks of the alarms is not taken on a run with rules.
@@ -368,11 +426,23 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // by a secret made for this run.
         let secret: string | null = null;
         if (session.view) {
-          secret = newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
+          secret = kept?.stationSecret ?? newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
           stationLine = hostEnd(sessionCode, secret);
           stationLine.onMessage(fromStation);
         }
-        set({ engine: session.engine, sessionId, sessionCode, syncHealth: channel.getHealth(), stationSecret: secret });
+        set({
+          engine: session.engine,
+          sessionId,
+          sessionCode,
+          syncHealth: channel.getHealth(),
+          stationSecret: secret,
+          resumed: Boolean(kept),
+        });
+        // Said in the record, as an input like any other, so that the
+        // record still replays.
+        if (kept) heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
+        keepRun();
+        if (typeof window !== 'undefined') window.addEventListener('pagehide', keepRunForReload);
         lastAdvanceMs = Date.now();
         tickHandle = setInterval(() => {
           const now = Date.now();
@@ -388,11 +458,14 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           // and at least twice a second whatever the clock does.
           if (dirty || moment(session.snapshot()) !== lastTold || now - lastPublishMs >= TICK_MS) publish();
           tickStations();
+          if (session.inputCount !== keptInputs || now - keptAtMs >= KEEP_EVERY_MS) keepRun();
         }, RULES_TICK_MS);
         publish();
         tickStations(true);
         return;
       }
+      const sessionId = freshSessionId;
+      const sessionCode = freshSessionCode;
       // Auto-fire defaults off in the controller: the instructor is the
       // pacemaker on a timed lab day. The toggle is an instructor preference,
       // so it carries over from the previous engine (scenario switches and
@@ -593,9 +666,14 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       }
       stationSeen.clear();
       lastStationTick = '';
+      keptInputs = -1;
+      if (typeof window !== 'undefined') window.removeEventListener('pagehide', keepRunForReload);
+      // What was kept for a reload stays: leaving the page is not ending
+      // the run, and coming back to it brings the run back.
       set({
         rules: null,
         stationSecret: null,
+        resumed: false,
         engine: null,
         snapshot: null,
         sessionId: '',

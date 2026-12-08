@@ -17,12 +17,18 @@ or the vitals.
 |---|---|
 | `wire.ts` | The messages both ways, as zod schemas, and the one place that sorts what a session says back into what a station is sent and what stays on the controller. |
 | `line.ts` | The line itself and the join secret. A BroadcastChannel always (one machine, no network), and Supabase Realtime broadcast when it is configured (any device), on a channel named from a hash of the secret. The controller numbers what it sends, so a station takes each message once over two transports. |
-| `outbox.ts` | The station's queue: a message is kept and sent again until the controller acknowledges it by its number. |
+| `outbox.ts` | The station's queue: a message is kept and sent again until the controller acknowledges it by its number. What is waiting is kept in the tab, so a reloaded station sends it again. |
 | `tablet.ts` | The station's model: a press is held with Undo before it is sent, a control settles before it is sent, and what the controller said back is kept for the record. |
 | `device.ts` | What a station keeps in the tab: its key, its own name, and the number of its next message, so a reload does not start the count again. |
 
 The controller's side is `src/lib/store/controllerStore.ts` (`fromStation`,
 `heard`, `tickStations`) and `rulesRun.ts` (`post`).
 
-What is not here yet: coming back to a session after the controller's page
-is reloaded, and a station's unsent presses surviving its own reload.
+The controller's side also keeps the run in its tab (`src/lib/store/keptRun.ts`)
+and brings it back after a reload by replaying its inputs
+(`RulesRun`'s `resume`, `src/lib/store/resumeRun.ts`): the same session,
+code and station key, and the count of what each station has sent.
+
+What is not here yet: a run surviving its tab being closed, and a
+station's on-screen record of what it sent surviving its reload (the
+session has it; the station's list starts again).

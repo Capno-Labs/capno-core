@@ -8,11 +8,14 @@ import { MAX_ACTIONS_PER_MESSAGE, stationMessageSchema } from './wire';
 const help = [{ type: 'call_help' }];
 
 /** An outbox with the test's own clock and a line that only records. */
-function outbox(options: { device?: string; startAt?: number; send?: (message: StationInput) => void } = {}) {
+function outbox(
+  options: { device?: string; startAt?: number; send?: (message: StationInput) => void; waiting?: StationInput[] } = {},
+) {
   let nowMs = 0;
   const timers: { at: number; run: () => void; live: boolean }[] = [];
   const sent: StationInput[] = [];
   const numbers: number[] = [];
+  const keeps: number[][] = [];
   let changes = 0;
   const box = new Outbox({
     device: options.device ?? 'station-one',
@@ -30,6 +33,8 @@ function outbox(options: { device?: string; startAt?: number; send?: (message: S
     clearTimer: (timer) => void ((timer as { live: boolean }).live = false),
     changed: () => void (changes += 1),
     numbered: (next) => void numbers.push(next),
+    waiting: options.waiting,
+    kept: (waiting) => void keeps.push(waiting.map((m) => m.seq)),
   });
   /** Let `ms` pass, a tenth of a second at a time. */
   const run = (ms: number) => {
@@ -41,7 +46,7 @@ function outbox(options: { device?: string; startAt?: number; send?: (message: S
       }
     }
   };
-  return { box, sent, run, numbers, changes: () => changes, pending: () => timers.filter((t) => t.live).length };
+  return { box, sent, run, numbers, keeps, changes: () => changes, pending: () => timers.filter((t) => t.live).length };
 }
 
 const seqs = (sent: StationInput[]) => sent.map((m) => m.seq);
@@ -304,5 +309,40 @@ describe('what a station presses, over a line that loses messages', () => {
       { type: 'give', item: 'drug_a', amount: 100, unit: 'mg', utteranceId: drug },
       { type: 'utterance', id: drug, state: 'close' },
     ]);
+  });
+});
+
+describe('an outbox on a page that was reloaded', () => {
+  const was = (seq: number, device = 'station-one'): StationInput => ({ t: 'input', device, seq, actions: help });
+
+  it('tells its host what is waiting each time that changes, for the host to keep', () => {
+    const { box, keeps } = outbox();
+    box.enqueue(help);
+    box.enqueue(help);
+    box.acknowledge('station-one', 1);
+    box.acknowledge('station-one', 2);
+    expect(keeps).toEqual([[1], [1, 2], [2], []]);
+  });
+
+  it('sends again what was waiting, oldest first, and goes on counting after it', () => {
+    const { box, sent, run } = outbox({ startAt: 5, waiting: [was(3), was(4)] });
+    expect(sent.map((m) => m.seq)).toEqual([3]);
+    run(RESEND_MS);
+    expect(sent.map((m) => m.seq)).toEqual([3, 3]);
+    box.acknowledge('station-one', 3);
+    box.enqueue(help);
+    box.acknowledge('station-one', 4);
+    expect(sent.map((m) => m.seq)).toEqual([3, 3, 4, 5]);
+    expect(box.waiting).toBe(1);
+  });
+
+  it('takes back only its own device’s messages, numbered below its next and rising', () => {
+    const { box, sent } = outbox({
+      startAt: 5,
+      waiting: [was(2, 'another-station'), was(3), was(3), was(2), was(5), was(9), was(4)],
+    });
+    expect(box.waiting).toBe(2);
+    box.acknowledge('station-one', 3);
+    expect(sent.map((m) => m.seq)).toEqual([3, 4]);
   });
 });
