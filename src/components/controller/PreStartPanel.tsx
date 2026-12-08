@@ -3,10 +3,11 @@
 import { useMemo, useState } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
+import { StationLink } from '@/components/controller/StationLink';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
-import { packFor } from '@/lib/rules/builtin';
+import { caseFor } from '@/lib/rules/builtin';
 import type { RulesLevel } from '@/lib/rules/protocol';
 import { RULES_TEXT } from '@/lib/rules/words';
 import { getScenario } from '@/lib/scenarios';
@@ -21,13 +22,14 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * scenario.
  */
 export function PreStartPanel() {
-  const { engine, snapshot, sessionCode, syncHealth, rules, setPreBrief, loadScenario } = useControllerStore();
+  const { engine, snapshot, sessionCode, syncHealth, rules, stationSecret, setPreBrief, loadScenario } =
+    useControllerStore();
   const [dismissed, setDismissed] = useState(false);
   // The scenario as the library has it: with rules on, the engine's copy is
   // the case's, which may carry events of its own.
   const scenarioId = engine?.scenario.id;
   const authored = useMemo(() => (scenarioId ? getScenario(scenarioId) : undefined), [scenarioId]);
-  const pack = useMemo(() => (authored ? packFor(authored) : null), [authored]);
+  const shipped = useMemo(() => (authored ? caseFor(authored) : null), [authored]);
 
   if (!engine || !snapshot || dismissed || snapshot.status !== 'idle') return null;
 
@@ -56,8 +58,8 @@ export function PreStartPanel() {
   // session code, so a display that has joined stays joined.
   const chosen: RulesLevel | 'off' = rules?.level ?? 'off';
   const chooseRules = (level: RulesLevel | 'off') => {
-    if (!authored || !pack || level === chosen) return;
-    loadScenario(authored, sessionCode, level === 'off' ? undefined : { pack, level });
+    if (!authored || !shipped || level === chosen) return;
+    loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level });
   };
 
   return (
@@ -119,7 +121,7 @@ export function PreStartPanel() {
               </span>
             </span>
           </label>
-          {pack && (
+          {shipped && (
             <div className="rounded-ctl bg-panel-2 p-3 text-sm" data-testid="rules-choice">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-semibold text-ink">The case’s rules</span>
@@ -140,9 +142,20 @@ export function PreStartPanel() {
               </div>
               <span className="mt-1 block text-xs text-faint">
                 {chosen === 'off'
-                  ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station. There is no station yet, so turning them on changes little for now.'
+                  ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station: turn them on to open one.'
                   : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset, skipping ahead and learners’ alarm setup are not available with rules on.`}
               </span>
+              {stationSecret && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
+                  <span className="font-semibold text-ink">Learner station</span>
+                  <StationLink code={sessionCode} secret={stationSecret} />
+                  <span className="basis-full text-xs text-faint">
+                    Where learners give the drugs, turn the controls and report each step. Open it in another window of
+                    this browser: a station on another device is not available yet. The link carries this run’s key,
+                    so give it to the learners’ screen only.
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>

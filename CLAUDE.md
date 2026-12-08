@@ -52,7 +52,11 @@ maintainer instead of working around it.
    tick loop. On a run with a case's rules on, that one authority is the
    rules session the store holds (`src/lib/store/rulesRun.ts`): the store
    sends it every control as an input and reads its engine, and nothing
-   else writes to that engine. Student displays render what the controller broadcasts — the
+   else writes to that engine. A learner station's actions arrive on a
+   line of their own (`src/lib/station/line.ts`), are handed to that same
+   session, and what goes back is sorted in `src/lib/station/wire.ts`:
+   a kind of session output is a station's to see only if it is listed
+   there, and the type check fails until a new kind is listed. Student displays render what the controller broadcasts — the
    monitor fields of the snapshot (`src/lib/sync/displaySnapshot.ts`) — and
    never change simulation state themselves. They send two things: `hello`, and `monitor`
    requests to operate the monitor's alarms (step an alarm limit, switch one

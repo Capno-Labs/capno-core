@@ -522,14 +522,16 @@ with its own numbers.
 | Induction dose marked incorrect | propofol 2 mg/kg or more | The scenario's common errors: "a full 2 mg/kg propofol push" |
 | Induction dose between 1.5 and 2 mg/kg | not marked | No source: left to the instructor |
 | Vasopressor marked done | phenylephrine or ephedrine, any dose, once the pressure is low | The scenario's action; the mark does not look at the dose |
-| Phenylephrine response (the scenario's event) | 100 mcg in total | The scenario: "phenylephrine 100 mcg IV" |
+| Phenylephrine response (the scenario's event) | 100 mcg in total, given while the pressure is low | The scenario: "phenylephrine 100 mcg IV" |
 | Phenylephrine under 100 mcg in total | nothing happens | No source gives a response to a smaller dose |
-| Ephedrine response (the scenario's event) | 5 mg in total | The scenario: "ephedrine 5-10 mg IV" |
+| Ephedrine response (the scenario's event) | 5 mg in total, given while the pressure is low | The scenario: "ephedrine 5-10 mg IV" |
 | A log line past the ephedrine total | more than 50 mg in total | Ephedrine sulfate injection labels, section 2.2: additional boluses as needed, "not to exceed a total dosage of 50 mg" (Fresenius Kabi, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5ecd9746-25c7-4bd4-9503-eb97e7db5aa5); EMERPHED, Nexus, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e1323592-dc57-4c9d-b84d-442648a7b114)) |
-| Fluid bolus marked done, and its response | 250 mL or more | The scenario: "250-500 mL" |
+| Fluid bolus marked done | 250 mL or more in total | The scenario: "250-500 mL" |
+| Fluid bolus response (the scenario's event) | one bolus of 250 mL or more, given while the pressure is low | The scenario: "250-500 mL" |
+| A treatment given while the pressure is not low | recorded and marked; no response | The scenario writes each response as where a low pressure goes (98/56, 100/58, 94/54, 88/50). Fired on a normal pressure it would lower it |
 | Shortened cuff cycle marked done | 60 to 120 seconds | The scenario: "Shorten the NIBP cycle (1-2 min)" |
 | The fall in pressure | at 180 seconds, and not before propofol is given | The scenario's own time for the event |
-| Hemodynamics stabilize | after a vasopressor, the fluid and a reduction of the volatile agent | The scenario: "With vasopressor support, fluid, and an adjusted anesthetic" |
+| Hemodynamics stabilize | when the last of a vasopressor, the fluid and a reduction of the volatile agent is done, by something done after the fall has come | The scenario: "With vasopressor support, fluid, and an adjusted anesthetic" |
 | A differential marked done | two different causes from the scenario's six | The scenario lists the six; two is the least that is a differential |
 
 Left out on purpose, because no source gives the number: a partial

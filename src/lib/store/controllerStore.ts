@@ -30,8 +30,11 @@ import '../cloud/sessionCloud'; // registers the session push handler
 import { getVersionHistory } from '../scenarios/customStore';
 import { createSyncChannels, type SyncChannel, type TransportHealth } from '../sync';
 import { applyMonitorRequest, createRequestGate } from '../sync/monitorRequest';
+import type { LearnerView } from '../rules/case/view';
 import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, Suggestion } from '../rules/protocol';
-import type { Pack } from '../rules/session';
+import { listed, type Pack } from '../rules/session';
+import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
+import { forStation, type HostMessage, type StationMessage } from '../station/wire';
 import { RulesRun, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
 import { toast } from './toastStore';
@@ -92,10 +95,22 @@ interface ControllerState {
   /** The case's rules, when this run is on them; null when faculty run the
    *  case by hand. */
   rules: RulesView | null;
+  /**
+   * The secret a learner station joins this run by, in its link; null when
+   * the run takes no station (no rules, or a case with nothing to lay out).
+   * A station is not joined by the session code: what it sends changes the
+   * session.
+   */
+  stationSecret: string | null;
 
-  /** `rules` turns a case's rules on for the run: its pack, and how much
-   *  the rules do by themselves to begin with. */
-  loadScenario: (scenario: Scenario, code?: string, rules?: { pack: Pack; level: RulesLevel }) => void;
+  /** `rules` turns a case's rules on for the run: its pack, how much the
+   *  rules do by themselves to begin with, and what a learner station is
+   *  sent to draw itself (with it, the run takes stations). */
+  loadScenario: (
+    scenario: Scenario,
+    code?: string,
+    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView },
+  ) => void;
   start: () => void;
   pause: () => void;
   reset: () => void;
@@ -175,6 +190,12 @@ let tickHandle: ReturnType<typeof setInterval> | null = null;
 let channel: SyncChannel | null = null;
 /** The session, on a run with rules. */
 let run: RulesRun | null = null;
+/** The line to the run's learner stations, when it takes any. */
+let stationLine: LineEnd<HostMessage, StationMessage> | null = null;
+/** The last message taken from each station, by its own count. */
+const stationSeen = new Map<string, number>();
+/** What stations were last told of the clock: the second, and the state. */
+let lastStationTick = '';
 let lastAdvanceMs = 0;
 let lastPublishMs = 0;
 /** What was last told on a run with rules: the half second, and the status. */
@@ -214,9 +235,43 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     publish();
   };
 
-  /** What the session said back: a control it would not carry out is told. */
+  /** What the session said back: a control it would not carry out is told
+   *  to the instructor, and what is a learner's to see goes to the
+   *  stations. Marks, vitals and the rest stay here. */
   const heard = (outs: BrainOut[]) => {
     for (const out of outs) if (out.type === 'override_refused') toast(`Not done: ${out.reason}.`, 'error');
+    if (!stationLine || !run) return;
+    const cast = run.pack.cast ?? {};
+    const shown = forStation(outs, (speaker) => listed(cast, speaker)?.label);
+    if (shown.length > 0) stationLine.send({ t: 'out', outs: shown });
+  };
+
+  /** Tell the stations the clock: each second of session time, and when
+   *  the session starts, holds or ends. */
+  const tickStations = (force = false) => {
+    if (!stationLine || !run) return;
+    const now = `${run.state}:${Math.floor(run.elapsedSec)}`;
+    if (!force && now === lastStationTick) return;
+    lastStationTick = now;
+    stationLine.send({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
+  };
+
+  /**
+   * One message from a learner station. It is acknowledged whether or not
+   * it counts, so the station stops sending it; it is handed to the session
+   * once, by the station's own count.
+   */
+  const fromStation = (message: StationMessage) => {
+    if (!stationLine || !run) return;
+    if (message.t === 'hello') {
+      if (run.view) stationLine.send({ t: 'view', view: run.view });
+      tickStations(true);
+      return;
+    }
+    stationLine.send({ t: 'ack', device: message.device, seq: message.seq });
+    if (message.seq <= (stationSeen.get(message.device) ?? 0)) return;
+    stationSeen.set(message.device, message.seq);
+    if (run.post(message.actions, message.device) > 0) dirty = true;
   };
 
   /** Send the session what the instructor did. */
@@ -224,6 +279,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     if (!run || run.state === 'ended') return;
     heard(run.send(inputs));
     publish();
+    tickStations();
     // While the clock runs the session carries a control out on its next
     // step: the tick after this one tells the screen and the displays.
     dirty = true;
@@ -280,6 +336,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     archiveWarning: null,
     syncHealth: [],
     rules: null,
+    stationSecret: null,
 
     loadScenario: (scenario, code, rules) => {
       get().teardown();
@@ -292,7 +349,13 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       if (rules) {
         // The pack's scenario, the pack's own timeline: the case decides
         // whether its authored events fire on the clock.
-        const session = new RulesRun(rules.pack, sessionId, rules.level, useAuthStore.getState().user?.id ?? 'faculty');
+        const session = new RulesRun(
+          rules.pack,
+          sessionId,
+          rules.level,
+          useAuthStore.getState().user?.id ?? 'faculty',
+          rules.view ?? null,
+        );
         run = session;
         channel = createSyncChannels(sessionCode);
         // A display that joins late asks for the monitor at once. What a
@@ -301,7 +364,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           if (m.type === 'hello') publish();
         });
         channel.onStatus(() => set({ syncHealth: channel ? channel.getHealth() : [] }));
-        set({ engine: session.engine, sessionId, sessionCode, syncHealth: channel.getHealth() });
+        // A case with something to lay out takes learner stations, joined
+        // by a secret made for this run.
+        let secret: string | null = null;
+        if (session.view) {
+          secret = newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
+          stationLine = hostEnd(sessionCode, secret);
+          stationLine.onMessage(fromStation);
+        }
+        set({ engine: session.engine, sessionId, sessionCode, syncHealth: channel.getHealth(), stationSecret: secret });
         lastAdvanceMs = Date.now();
         tickHandle = setInterval(() => {
           const now = Date.now();
@@ -311,12 +382,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           if (session.endedBy !== null && session.state !== 'ended') {
             keep(session.end(new Date().toISOString()));
             dirty = true;
+            tickStations(true);
           }
           // Told at once after a control, each half second of session time,
           // and at least twice a second whatever the clock does.
           if (dirty || moment(session.snapshot()) !== lastTold || now - lastPublishMs >= TICK_MS) publish();
+          tickStations();
         }, RULES_TICK_MS);
         publish();
+        tickStations(true);
         return;
       }
       // Auto-fire defaults off in the controller: the instructor is the
@@ -365,6 +439,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         if (run.state === 'ended') return get().sessionId;
         const archive = run.end(new Date().toISOString());
         publish();
+        tickStations();
         return keep(archive);
       }
       const { engine } = get();
@@ -512,8 +587,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       run = null;
       dirty = false;
       lastTold = '';
+      if (stationLine) {
+        stationLine.close();
+        stationLine = null;
+      }
+      stationSeen.clear();
+      lastStationTick = '';
       set({
         rules: null,
+        stationSecret: null,
         engine: null,
         snapshot: null,
         sessionId: '',

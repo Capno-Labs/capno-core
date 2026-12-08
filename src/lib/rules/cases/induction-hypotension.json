@@ -7,7 +7,7 @@
     "name": "Scripted patient",
     "says": "The pressure moves in the scenario's own steps, at the scenario's own times."
   },
-  "note": "Rules for the bundled induction-hypotension scenario. The scenario is unchanged: every event these rules fire is one of its own, with its own numbers, and every threshold is the scenario's own or a drug label's (docs/curriculum.md, \"Rules for induction hypotension\"). What no source gives is left to the instructor: nothing happens for a dose smaller than the one the scenario writes its response for, and no rule makes an untreated or mistreated patient worse.",
+  "note": "Rules for the bundled induction-hypotension scenario. The scenario is unchanged: every event these rules fire is one of its own, with its own numbers, and every threshold is the scenario's own or a drug label's (docs/curriculum.md, \"Rules for induction hypotension\"). What no source gives is left to the instructor: nothing happens for a dose smaller than the one the scenario writes its response for, a treatment given while the pressure is not low is recorded and marked and moves nothing, and no rule makes an untreated or mistreated patient worse.",
   "use": [
     "medications/propofol",
     "medications/fentanyl",
@@ -16,26 +16,86 @@
     "findings/chart",
     "findings/unremarkable-exam"
   ],
+  "named": {
+    "the fall has come": {
+      "all": [
+        {
+          "atItsTime": "post-induction-hypotension"
+        },
+        "induced"
+      ]
+    }
+  },
+  "phases": [
+    {
+      "from": "post_induction",
+      "to": "resolution",
+      "when": {
+        "all": [
+          "vasopressor given",
+          "fluid given",
+          "volatile down",
+          {
+            "fact": "map",
+            "gt": 65
+          }
+        ]
+      },
+      "note": "The scenario: \"confirm MAP > 65 before proceeding\". The case is in this phase only once the pressure has been low."
+    }
+  ],
   "events": [
-    { "id": "induction", "fire": "propofol-induction", "when": "induced" },
-    { "id": "volatile-started", "fire": "start-sevoflurane", "when": "volatile on" },
+    {
+      "id": "induction",
+      "fire": "propofol-induction",
+      "when": "induced"
+    },
+    {
+      "id": "volatile-started",
+      "fire": "start-sevoflurane",
+      "when": "volatile on"
+    },
     {
       "id": "hypotension-onset",
       "fire": "post-induction-hypotension",
-      "when": { "all": [{ "atItsTime": "post-induction-hypotension" }, "induced"] },
+      "when": "the fall has come",
       "note": "The scenario times the fall from the start of the case. Here it also waits for the induction, so it cannot come before its cause."
     },
     {
       "id": "phenylephrine-response",
       "fire": "phenylephrine-effect",
-      "when": { "total": "phenylephrine", "unit": "mcg", "gte": 100 },
-      "note": "The scenario's response is to \"100 mcg\". It is on the total given, since a learner may titrate: two 50 mcg doses are the 100 mcg dose."
+      "on": {
+        "give": "phenylephrine"
+      },
+      "when": {
+        "all": [
+          "low",
+          {
+            "total": "phenylephrine",
+            "unit": "mcg",
+            "gte": 100
+          }
+        ]
+      },
+      "note": "The scenario's response is to \"100 mcg\", given for the hypotension: its numbers are where a low pressure goes, so it is fired only while the pressure is low. It is on the total given, since a learner may titrate: two 50 mcg doses are the 100 mcg dose."
     },
     {
       "id": "ephedrine-response",
       "fire": "ephedrine-effect",
-      "when": { "total": "ephedrine", "unit": "mg", "gte": 5 },
-      "note": "The scenario's response is to \"5-10 mg\": at least the lower figure."
+      "on": {
+        "give": "ephedrine"
+      },
+      "when": {
+        "all": [
+          "low",
+          {
+            "total": "ephedrine",
+            "unit": "mg",
+            "gte": 5
+          }
+        ]
+      },
+      "note": "The scenario's response is to \"5-10 mg\": at least the lower figure, and only while the pressure is low, as for phenylephrine."
     },
     {
       "limit": "ephedrine",
@@ -44,16 +104,78 @@
       "overNote": "Ephedrine: more than 50 mg in total",
       "note": "Ephedrine sulfate injection labels, section 2.2: additional boluses as needed, \"not to exceed a total dosage of 50 mg\". Said in the log; nothing else happens."
     },
-    { "id": "incision", "fire": "surgical-incision", "when": { "step": "ready_for_incision" } },
     {
-      "id": "stabilized",
-      "fire": "vitals-stabilize",
-      "when": { "all": ["vasopressor given", "fluid given", "volatile down"] },
-      "then": { "phase": "resolution" },
-      "note": "The scenario: \"With vasopressor support, fluid, and an adjusted anesthetic\"."
+      "id": "incision",
+      "fire": "surgical-incision",
+      "when": {
+        "step": "ready_for_incision"
+      }
     },
-    { "id": "fluid-bolus", "fire": "fluid-bolus-effect", "on": { "fluid": "crystalloid", "atLeastMl": 250 } },
-    { "id": "volatile-reduced", "fire": "reduce-volatile-effect", "on": "volatile down" }
+    {
+      "id": "fluid-bolus",
+      "fire": "fluid-bolus-effect",
+      "on": {
+        "fluid": "crystalloid",
+        "atLeastMl": 250
+      },
+      "when": "low",
+      "note": "Each of the scenario's responses is written as where a low pressure goes (this one, 94/54). Fired on a normal pressure it would bring the pressure down, so it is fired only while the pressure is low."
+    },
+    {
+      "id": "volatile-reduced",
+      "fire": "reduce-volatile-effect",
+      "on": "volatile down",
+      "when": "low"
+    },
+    {
+      "id": "stabilized-by-vasopressor",
+      "fire": "vitals-stabilize",
+      "on": {
+        "giveClass": "vasopressor"
+      },
+      "when": {
+        "all": [
+          "the fall has come",
+          "fluid given",
+          "volatile down"
+        ]
+      },
+      "note": "The scenario: \"With vasopressor support, fluid, and an adjusted anesthetic\". Fired when the last of the three is done, and only by something done after the fall has come: treatment given before the fall does not stop it. These three come last in the list, after the responses: what is done in one step is answered in this order, and the stabilized pressure is the one that stands."
+    },
+    {
+      "id": "stabilized-by-fluid",
+      "fire": "vitals-stabilize",
+      "on": {
+        "give": "crystalloid"
+      },
+      "when": {
+        "all": [
+          "the fall has come",
+          "vasopressor given",
+          "fluid given",
+          "volatile down"
+        ]
+      }
+    },
+    {
+      "id": "stabilized-by-volatile",
+      "fire": "vitals-stabilize",
+      "on": "volatile down",
+      "when": {
+        "all": [
+          "the fall has come",
+          "vasopressor given",
+          "fluid given"
+        ]
+      }
+    }
   ],
-  "ends": [{ "outcome": "time", "when": { "atScenarioEnd": true } }]
+  "ends": [
+    {
+      "outcome": "time",
+      "when": {
+        "atScenarioEnd": true
+      }
+    }
+  ]
 }

@@ -1,0 +1,333 @@
+import type { LearnerView } from '../rules/case/view';
+import type { LearnerAction } from '../rules/protocol';
+import type { StationOut } from './wire';
+
+/**
+ * What a learner station does with a press, apart from drawing it. No
+ * React and no browser API in here: the clock and the timers are handed in.
+ *
+ * A drug, a fluid, a step, something called out or a call for help is held
+ * for a moment before it is sent, with an Undo. The session is told at once
+ * that something is coming (the protocol's `utterance`, open), so when the
+ * action follows it counts from the press and no window closes on the
+ * learner meanwhile. Undone, only the close is sent and nothing happened.
+ *
+ * A control is sent once it has been still for a moment, as one setting,
+ * however many times + and − were pressed on the way.
+ *
+ * A station sends learner actions from the protocol's closed list and
+ * nothing else (CLAUDE.md, invariant 3): `give`, `set`, `perform`, `ask`,
+ * `state`, `call_help`, and the `utterance` that brackets a held press.
+ * It is never given a vital, a mark or a rule, and keeps none.
+ */
+
+/** How long a press can be taken back. */
+export const HOLD_MS = 2000;
+/** How long a control must be still before its setting is sent. */
+export const SETTLE_MS = 1000;
+/** The most a `give` may carry: the protocol's own ceiling. */
+export const MAX_AMOUNT = 100000;
+
+export type Drug = LearnerView['drugs'][number];
+export type Fluid = LearnerView['fluids'][number];
+export type Control = LearnerView['controls'][number];
+export type StatementGroup = LearnerView['statements'][number];
+/** A step, a finding or a topic: an id from the case's lists and its name. */
+export interface Named {
+  id: string;
+  label: string;
+}
+
+export type EntryKind = 'drug' | 'fluid' | 'step' | 'ask' | 'say' | 'help' | 'set';
+
+/** One line of the record strip. */
+export interface Entry {
+  ref: string;
+  kind: EntryKind;
+  /** What it is a record of (a drug id, a control id), for the screen to match. */
+  key: string;
+  text: string;
+  /** Session time it was pressed at, seconds. */
+  atSec: number;
+  state: 'held' | 'sent' | 'refused';
+  reason?: string;
+}
+
+/** A finding, a line from the case, or a prompt, newest last. */
+export interface Notice {
+  atSec: number;
+  kind: 'told' | 'refused' | 'cue';
+  text: string;
+}
+
+/** What a held press becomes. */
+type PressAction = Extract<LearnerAction, { type: 'give' | 'perform' | 'ask' | 'state' | 'call_help' }>;
+
+export interface TabletDeps {
+  /** A name for this station, unique in the session. */
+  device: string;
+  /** Hand actions to the controller, in order: one call is one message. */
+  send(actions: LearnerAction[]): void;
+  setTimer(run: () => void, ms: number): unknown;
+  clearTimer(timer: unknown): void;
+  /** Something a screen shows has changed. */
+  changed(): void;
+}
+
+/** No floating-point tails: 0.1 + 0.2 reads 0.3. */
+export const tidy = (value: number): number => Number(value.toFixed(2));
+
+/** An amount with its unit, as it is read aloud: "50 mcg", "2 units", "1 unit". */
+export const counted = (value: number, unit: string): string => `${tidy(value)} ${unit === 'units' && tidy(value) === 1 ? 'unit' : unit}`;
+
+/** How strong a syringe is, as its label reads: "10 mg/mL", "100 mcg/puff". */
+export const strength = (drug: Drug): string => `${counted(drug.perMl, drug.unit)}/${drug.per ?? 'mL'}`;
+
+/**
+ * How much of the syringe an amount of a drug is: "10 mL", or "2 puffs"
+ * for what is not drawn up in one.
+ */
+export function drawn(drug: Drug, amount: number): string {
+  const volume = tidy(amount / drug.perMl);
+  return drug.per === undefined ? `${volume} mL` : `${volume} ${drug.per}${volume === 1 ? '' : 's'}`;
+}
+
+/**
+ * The amount a syringe or a bag opens on: nothing. The learner chooses the
+ * amount, from the ones the case offers one tap away or on the stepper. An
+ * amount already chosen for them would be a dose suggested in an exercise
+ * that marks the dose.
+ */
+export function startingAmount(_presets: readonly number[]): number | null {
+  return null;
+}
+
+/**
+ * One press of + or − on the dose stepper. Never below one step, never
+ * above what a `give` may carry. From nothing, + gives one step and −
+ * leaves nothing.
+ */
+export function stepAmount(amount: number | null, step: number, direction: 1 | -1): number | null {
+  if (amount === null) return direction > 0 ? Math.min(MAX_AMOUNT, step) : null;
+  return Math.min(MAX_AMOUNT, Math.max(step, tidy(amount + direction * step)));
+}
+
+/** Whether an amount is one a `give` may carry. */
+export const givable = (amount: number | null): amount is number =>
+  amount !== null && Number.isFinite(amount) && amount > 0 && amount <= MAX_AMOUNT;
+
+/**
+ * How a control moved, in the words the rules use: `on` as it leaves zero,
+ * `off` as it returns, otherwise `up` or `down`. Undefined when there was no
+ * earlier setting to compare with.
+ */
+export function changeOf(from: number | null, to: number): 'on' | 'off' | 'up' | 'down' | undefined {
+  if (from === null || from === to) return undefined;
+  if (from === 0) return 'on';
+  if (to === 0) return 'off';
+  return to > from ? 'up' : 'down';
+}
+
+interface Held {
+  timer: unknown;
+  action: PressAction;
+}
+
+interface Dial {
+  /** What the stepper reads. */
+  shown: number | null;
+  /** What the controller was last told. */
+  settled: number | null;
+  timer: unknown;
+  /** The record line for the change in progress. */
+  ref: string | null;
+}
+
+export class StationTablet {
+  readonly entries: Entry[] = [];
+  readonly notices: Notice[] = [];
+  private readonly held = new Map<string, Held>();
+  private readonly dials = new Map<string, Dial>();
+  private presses = 0;
+  private clockSec = 0;
+  private closed = false;
+
+  constructor(private readonly deps: TabletDeps) {}
+
+  /** The session clock, as the controller last gave it. */
+  setClock(elapsedSec: number): void {
+    this.clockSec = elapsedSec;
+  }
+
+  private nextRef(): string {
+    return `${this.deps.device}-${++this.presses}`;
+  }
+
+  /** A press that can be taken back for `HOLD_MS`. */
+  private press(kind: Exclude<EntryKind, 'set'>, key: string, text: string, action: PressAction): string {
+    const ref = this.nextRef();
+    this.deps.send([{ type: 'utterance', id: ref, state: 'open' }]);
+    this.entries.push({ ref, kind, key, text, atSec: this.clockSec, state: 'held' });
+    this.held.set(ref, { action, timer: this.deps.setTimer(() => this.commit(ref), HOLD_MS) });
+    this.deps.changed();
+    return ref;
+  }
+
+  private commit(ref: string): void {
+    const hold = this.held.get(ref);
+    if (!hold || this.closed) return;
+    this.held.delete(ref);
+    this.deps.send([
+      { ...hold.action, utteranceId: ref },
+      { type: 'utterance', id: ref, state: 'close' },
+    ]);
+    const entry = this.entries.find((e) => e.ref === ref);
+    if (entry) entry.state = 'sent';
+    this.deps.changed();
+  }
+
+  /** Give an amount of a drug from its syringe. Null when the amount is
+   *  not one that can be given: nothing is pressed. */
+  giveDrug(drug: Drug, amount: number | null): string | null {
+    if (!givable(amount)) return null;
+    const text = `${drug.label} ${counted(amount, drug.unit)} (${drawn(drug, amount)})`;
+    return this.press('drug', drug.id, text, { type: 'give', item: drug.id, amount: tidy(amount), unit: drug.unit });
+  }
+
+  /** Give a volume of a fluid from its bag. */
+  giveFluid(fluid: Fluid, amount: number | null): string | null {
+    if (!givable(amount)) return null;
+    const text = `${fluid.label} ${counted(amount, fluid.unit)}`;
+    return this.press('fluid', fluid.id, text, { type: 'give', item: fluid.id, amount: tidy(amount), unit: fluid.unit });
+  }
+
+  /** Report one step of the case as done. */
+  perform(step: Named): string {
+    return this.press('step', step.id, step.label, { type: 'perform', what: step.id });
+  }
+
+  /** Ask for something the monitor does not show. */
+  ask(finding: Named): string {
+    return this.press('ask', finding.id, finding.label, { type: 'ask', what: finding.id });
+  }
+
+  /** Say one of the things the case looks for, from the "Call out" list. */
+  say(group: Pick<StatementGroup, 'kind' | 'heading'>, topic: Named): string {
+    return this.press('say', `${group.kind}:${topic.id}`, `${group.heading}: ${topic.label}`, {
+      type: 'state',
+      kind: group.kind,
+      topic: topic.id,
+    });
+  }
+
+  callHelp(): string {
+    return this.press('help', 'help', 'Called for help', { type: 'call_help' });
+  }
+
+  /** The press still held, newest first, if any: what Undo takes back. */
+  get undoable(): Entry | undefined {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      if (this.held.has(this.entries[i].ref)) return this.entries[i];
+    }
+    return undefined;
+  }
+
+  /** Take back a press that has not been sent. False once it has. */
+  undo(ref: string): boolean {
+    const hold = this.held.get(ref);
+    if (!hold) return false;
+    this.deps.clearTimer(hold.timer);
+    this.held.delete(ref);
+    this.deps.send([{ type: 'utterance', id: ref, state: 'close' }]);
+    const at = this.entries.findIndex((e) => e.ref === ref);
+    if (at >= 0) this.entries.splice(at, 1);
+    this.deps.changed();
+    return true;
+  }
+
+  /** When something was last pressed and not refused, in session seconds:
+   *  a step shows it on its button. Null when it has not been. */
+  lastAt(kind: EntryKind, key: string): number | null {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const e = this.entries[i];
+      if (e.kind === kind && e.key === key && e.state !== 'refused') return e.atSec;
+    }
+    return null;
+  }
+
+  /** What a control's stepper reads. */
+  value(control: Control): number | null {
+    return this.dials.get(control.id)?.shown ?? control.initial;
+  }
+
+  /** One press of + or −. */
+  adjust(control: Control, direction: 1 | -1): void {
+    const dial = this.dials.get(control.id) ?? { shown: control.initial, settled: control.initial, timer: null, ref: null };
+    this.dials.set(control.id, dial);
+    // A control that reads nothing yet starts from the end being moved away from.
+    const from = dial.shown ?? (direction > 0 ? control.min - control.step : control.max + control.step);
+    const next = Math.min(control.max, Math.max(control.min, tidy(from + direction * control.step)));
+    if (next === dial.shown) return;
+    dial.shown = next;
+    const text = `${control.label} ${next}${control.unit ? ` ${control.unit}` : ''}`;
+    const line = dial.ref ? this.entries.find((e) => e.ref === dial.ref) : undefined;
+    if (line) line.text = text;
+    else {
+      dial.ref = this.nextRef();
+      this.entries.push({ ref: dial.ref, kind: 'set', key: control.id, text, atSec: this.clockSec, state: 'held' });
+    }
+    if (dial.timer !== null) this.deps.clearTimer(dial.timer);
+    dial.timer = this.deps.setTimer(() => this.settle(control), SETTLE_MS);
+    this.deps.changed();
+  }
+
+  private settle(control: Control): void {
+    const dial = this.dials.get(control.id);
+    if (!dial || dial.ref === null || this.closed) return;
+    const ref = dial.ref;
+    dial.timer = null;
+    dial.ref = null;
+    const at = this.entries.findIndex((e) => e.ref === ref);
+    if (dial.shown === null || dial.shown === dial.settled) {
+      // Turned and turned back: nothing was set.
+      if (at >= 0) this.entries.splice(at, 1);
+    } else {
+      const change = changeOf(dial.settled, dial.shown);
+      this.deps.send([{ type: 'set', target: control.id, value: dial.shown, ...(change ? { change } : {}), utteranceId: ref }]);
+      dial.settled = dial.shown;
+      if (at >= 0) this.entries[at].state = 'sent';
+    }
+    this.deps.changed();
+  }
+
+  /**
+   * What the controller sent back. Every station of a session hears it
+   * all: a refusal that answers another station's press is not this
+   * station's to show.
+   */
+  receive(outs: readonly StationOut[]): void {
+    for (const out of outs) {
+      if (out.type === 'told') {
+        this.notices.push({ atSec: out.atSec, kind: 'told', text: out.speaker ? `${out.speaker}: ${out.say}` : out.say });
+      } else if (out.type === 'cue') {
+        if (out.say) this.notices.push({ atSec: out.atSec, kind: 'cue', text: out.say });
+      } else {
+        if (out.ref !== undefined && !out.ref.startsWith(`${this.deps.device}-`)) continue;
+        const entry = out.ref ? this.entries.find((e) => e.ref === out.ref) : undefined;
+        if (entry) {
+          entry.state = 'refused';
+          entry.reason = out.reason;
+        }
+        this.notices.push({ atSec: out.atSec, kind: 'refused', text: `Not done: ${out.reason}` });
+      }
+    }
+    this.deps.changed();
+  }
+
+  /** The page is going: nothing held or settling is sent after this. */
+  close(): void {
+    this.closed = true;
+    for (const hold of this.held.values()) this.deps.clearTimer(hold.timer);
+    for (const dial of this.dials.values()) if (dial.timer !== null) this.deps.clearTimer(dial.timer);
+  }
+}

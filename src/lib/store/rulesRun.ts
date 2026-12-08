@@ -1,4 +1,5 @@
 import type { ArchivedSession, SimSnapshot, SimulationEngine } from '../engine';
+import type { LearnerView } from '../rules/case/view';
 import type { BrainOut, FacultyAction, RulesLevel, Suggestion } from '../rules/protocol';
 import { BrainSession, STEP_SEC, type Pack } from '../rules/session';
 
@@ -18,6 +19,11 @@ import { BrainSession, STEP_SEC, type Pack } from '../rules/session';
 /** Time the page did not give the session (a tab asleep) is not made up
  *  beyond this: a case does not jump minutes ahead on waking. */
 const MAX_GAP_SEC = 2;
+
+/** The most messages a run takes from its learner stations: a session's
+ *  worth of presses many times over, and a bound on what a stuck or
+ *  hostile device can put in the input log. */
+export const MAX_STATION_MESSAGES = 5000;
 
 /** What is sent besides a faculty action: the start is the host's. */
 export type RunInput = FacultyAction | { type: 'start' };
@@ -50,6 +56,7 @@ export class RulesRun {
   private started = false;
   private owedSec = 0;
   private archive: ArchivedSession | null = null;
+  private stationMessages = 0;
 
   constructor(
     readonly pack: Pack,
@@ -57,6 +64,9 @@ export class RulesRun {
     level: RulesLevel,
     /** Who is at the controller, for the input log. */
     private readonly by: string,
+    /** What a learner station is sent to draw itself, when the case has
+     *  one: names, units and ranges. */
+    readonly view: LearnerView | null = null,
   ) {
     // How much a session coaches is the learner station's to choose; a run
     // with no station has nobody to coach.
@@ -88,6 +98,23 @@ export class RulesRun {
 
   snapshot(): SimSnapshot {
     return this.archive ? this.archive.snapshot : this.session.snapshot();
+  }
+
+  /** Session time, seconds: the steps taken, not the snapshot's whole seconds. */
+  get elapsedSec(): number {
+    return this.session.stepCount * STEP_SEC;
+  }
+
+  /**
+   * Hand the session what a learner did at a station. Untrusted: the
+   * session parses each action and drops one that does not fit. Nothing
+   * counts before the case starts or after it ends, or past the run's
+   * bound. Returns how many actions the session took.
+   */
+  post(actions: readonly unknown[], device: string): number {
+    if (!this.started || this.archive || this.stationMessages >= MAX_STATION_MESSAGES) return 0;
+    this.stationMessages += 1;
+    return this.session.post(actions, { via: 'touch', by: device });
   }
 
   /** Hand the session what the instructor did. Returns what it said back. */

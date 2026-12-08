@@ -12,8 +12,10 @@ much the rules do and shows what they suggest. Without a pack the controller
 runs the engine directly, as before. Rules are off unless the instructor
 turns them on before the start, and the choice shows only for a scenario
 that ships with a case (`builtin.ts`, `cases/`): one does, induction
-hypotension. A learner station is not built yet, so nothing a learner does
-reaches the rules: all a case does by itself today is end at its length.
+hypotension. What learners do reaches the session from a learner station
+(`src/lib/station`, the page at `/station`), which the controller hosts on
+a line of its own; without one, all a case does by itself is end at its
+length.
 
 > Simulation only — not for clinical use.
 

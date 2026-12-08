@@ -1,5 +1,5 @@
 import type { Scenario } from '../engine';
-import { compileCase, loadCase } from './case';
+import { compileCase, learnerView, learnerViewSchema, loadCase, type LearnerView } from './case';
 import inductionHypotension from './cases/induction-hypotension.json';
 import library from './cases/library.json';
 import type { Pack } from './session';
@@ -21,17 +21,27 @@ export const BUILT_IN_CASES: Record<string, unknown> = {
   'induction-hypotension': inductionHypotension,
 };
 
+/** A shipped case, ready to run: its pack, and what a learner station is
+ *  sent to draw itself (names, units and ranges). */
+export interface BuiltInCase {
+  pack: Pack;
+  view: LearnerView;
+}
+
 /** What is wrong with a shipped case, if anything: for the tests. */
-export function compileBuiltIn(scenario: Scenario): { ok: true; pack: Pack } | { ok: false; errors: string[] } {
+export function compileBuiltIn(scenario: Scenario): ({ ok: true } & BuiltInCase) | { ok: false; errors: string[] } {
   const file = BUILT_IN_CASES[scenario.id];
   if (!file) return { ok: false, errors: [`no case ships for "${scenario.id}"`] };
   const compiled = compileCase(file, scenario, { library: BUILT_IN_LIBRARY });
   if (!compiled.ok) return compiled;
   const loaded = loadCase(compiled.case);
-  return loaded.ok ? { ok: true, pack: loaded.loaded.pack } : loaded;
+  if (!loaded.ok) return loaded;
+  const { pack, layout } = loaded.loaded;
+  // Parsed as it will be sent: a key the view does not list is dropped here.
+  return { ok: true, pack, view: learnerViewSchema.parse(learnerView(pack, layout)) };
 }
 
-const compiled = new Map<Scenario, Pack | null>();
+const compiled = new Map<Scenario, BuiltInCase | null>();
 
 /**
  * The rules a run of this scenario can turn on, if it has any. A case is
@@ -39,10 +49,10 @@ const compiled = new Map<Scenario, Pack | null>();
  * someone has edited gets its rules only while they still compile against
  * it; otherwise none are offered.
  */
-export function packFor(scenario: Scenario): Pack | null {
+export function caseFor(scenario: Scenario): BuiltInCase | null {
   if (!compiled.has(scenario)) {
     const built = compileBuiltIn(scenario);
-    compiled.set(scenario, built.ok ? built.pack : null);
+    compiled.set(scenario, built.ok ? { pack: built.pack, view: built.view } : null);
   }
   return compiled.get(scenario) ?? null;
 }
