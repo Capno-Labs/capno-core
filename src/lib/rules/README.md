@@ -51,7 +51,10 @@ criterion is an error and not a rule that never fires.
 `compileCase(file, scenario, options)` turns a case file into a raw pack
 and a layout; `loadCase` parses both and checks the one against the
 other; `learnerView` is what a learner station is sent to draw itself.
-`assembleCase` writes a case out whole, for an editor. `tooMuch` refuses
+`assembleCase` writes a case out whole, for an editor, and `author.ts` is
+the rest of what an editor needs with no screen in it: what a library item
+brings, a criterion in plain words, the simple criteria a case offers, the
+edits an author makes, and whether the case still stands after each. `tooMuch` refuses
 a file that is too deep or too large before it is read.
 
 Nothing a case is made of is kept here. The library of items a case can

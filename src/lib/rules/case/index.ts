@@ -12,3 +12,22 @@ export { caseLayoutSchema, learnerView, lintLayout, STATEMENT_KINDS, type CaseLa
 export { learnerViewSchema, type LearnerView } from './view';
 export { loadCase, type LoadedCase } from './load';
 export { paced, paceSchema, type Pace } from './pace';
+export {
+  authoredRule,
+  blankCase,
+  catalog,
+  choices,
+  describe,
+  standing,
+  triggers,
+  withAction,
+  withItem,
+  withoutItem,
+  withTrigger,
+  type AuthorOptions,
+  type CatalogItem,
+  type Choice,
+  type Draft,
+  type ItemKind,
+  type Standing,
+} from './author';
