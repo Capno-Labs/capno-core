@@ -141,15 +141,17 @@ describe('a run that takes learner stations', () => {
     open();
     store().start();
     pass(1);
-    fromStation(input(1, { type: 'give', item: 'phenylephrine', amount: 50, unit: 'mcg', route: 'iv' }));
-    fromStation(input(1, { type: 'give', item: 'phenylephrine', amount: 50, unit: 'mcg', route: 'iv' }));
+    const half = { type: 'give', item: 'crystalloid', amount: 125, unit: 'mL', route: 'iv' };
+    const bolus = () => store().snapshot?.actions.find((a) => a.actionId === 'give-fluid-bolus')?.status;
+    fromStation(input(1, half));
+    fromStation(input(1, half));
     pass(0.3);
     expect(of('ack')).toHaveLength(2);
-    // Twice 50 mcg would be the scenario's 100 mcg, and its response.
-    expect(store().snapshot?.firedEventIds).not.toContain('phenylephrine-effect');
-    fromStation(input(2, { type: 'give', item: 'phenylephrine', amount: 50, unit: 'mcg', route: 'iv' }));
+    // Twice 125 mL would be the scenario's 250 mL, and the action done.
+    expect(bolus()).toBe('pending');
+    fromStation(input(2, half));
     pass(0.3);
-    expect(store().snapshot?.firedEventIds).toContain('phenylephrine-effect');
+    expect(bolus()).toBe('done');
   });
 
   it('keeps each station’s count apart', () => {

@@ -77,13 +77,38 @@ describe('every case the app ships', () => {
 });
 
 describe('induction hypotension, by its rules', () => {
+  /** Do something a while after the pressure first reads low. */
+  const afterLow =
+    (sec: number, ...acts: LearnerAction[]) =>
+    () => {
+      let lowAt: number | null = null;
+      let done = false;
+      return (ctx: Parameters<VirtualLearner>[0]) => {
+        if (lowAt === null && low(ctx)) lowAt = ctx.t;
+        if (done || lowAt === null || ctx.t < lowAt + sec) return;
+        done = true;
+        for (const act of acts) ctx.post(act);
+      };
+    };
+
+  /** Recognises the fall and treats it at once, all while the pressure is low. */
   const managed = learner(
     ...induction(100),
-    once(low, { type: 'state', kind: 'recognise', topic: 'hypotension' }, give('phenylephrine', 50, 'mcg')),
-    once((ctx) => low(ctx) && ctx.t >= 230, give('phenylephrine', 50, 'mcg')),
-    at(240, give('crystalloid', 250, 'mL'), set('volatile', 1, 'down'), set('cuff', 60)),
-    at(245, { type: 'state', kind: 'differential', topic: 'drug_effect' }, { type: 'state', kind: 'differential', topic: 'hypovolemia' }),
-    once((ctx) => ctx.t >= 250 && !low(ctx), { type: 'state', kind: 'reassess', topic: 'pressure_response' }),
+    once(
+      low,
+      { type: 'state', kind: 'recognise', topic: 'hypotension' },
+      give('phenylephrine', 100, 'mcg'),
+      give('crystalloid', 250, 'mL'),
+      set('volatile', 1, 'down'),
+      set('cuff', 60),
+    ),
+    afterLow(5, { type: 'state', kind: 'differential', topic: 'drug_effect' }, { type: 'state', kind: 'differential', topic: 'hypovolemia' }),
+    // Once the pressure is clearly back above the scenario's 65.
+    once((ctx) => typeof ctx.facts.map === 'number' && ctx.facts.map > 68 && ctx.t >= 300, {
+      type: 'state',
+      kind: 'reassess',
+      topic: 'pressure_response',
+    }),
     at(400, step('ready_for_incision')),
   );
 
@@ -109,14 +134,57 @@ describe('induction hypotension, by its rules', () => {
   });
 
   it('answers phenylephrine at the scenario’s 100 mcg in total, and not before', () => {
-    const { archive } = run(managed);
+    const titrated = run(learner(...induction(100), once(low, give('phenylephrine', 50, 'mcg')), afterLow(5, give('phenylephrine', 50, 'mcg'))));
     const response = hypotension.events.find((e) => e.id === 'phenylephrine-effect')!.label;
-    // The first 50 mcg is given when the pressure is first low, the second at 230 s.
-    expect(firedAt(archive, response)).toBeGreaterThanOrEqual(230);
+    const lowAt = titrated.archive.snapshot.log.find((l) => /Phenylephrine/.test(l.label) && l.kind !== 'event')?.t ?? Number.NaN;
+    // Not at the first 50 mcg: five seconds later, at the second.
+    expect(firedAt(titrated.archive, response)).toBeGreaterThanOrEqual(lowAt + 5);
     const half = run(learner(...induction(100), once(low, give('phenylephrine', 50, 'mcg'))));
     expect(fired(half.archive)).not.toContain('phenylephrine-effect');
     // The mark does not look at the dose: a vasopressor was given.
     expect(mark(half.archive, 'administer-vasopressor')).toBe('done');
+  });
+
+  it('moves nothing for a treatment given while the pressure is not low, and still records and marks it', () => {
+    // Each response is written as where a low pressure goes: on a normal
+    // pressure it would bring the pressure down.
+    const early = run(
+      learner(...induction(100), at(60, give('phenylephrine', 100, 'mcg'), give('ephedrine', 10, 'mg'), give('crystalloid', 250, 'mL'), set('volatile', 1, 'down'))),
+      150,
+    );
+    for (const id of ['phenylephrine-effect', 'ephedrine-effect', 'fluid-bolus-effect', 'reduce-volatile-effect', 'vitals-stabilize']) {
+      expect(fired(early.archive), id).not.toContain(id);
+    }
+    expect(early.archive.snapshot.vitals.sbp).toBeGreaterThan(110);
+    expect(mark(early.archive, 'give-fluid-bolus')).toBe('done');
+    expect(early.inputLog.filter((entry) => 'action' in entry && entry.action.type === 'give')).toHaveLength(4);
+  });
+
+  it('does not let treatment given before the fall stop it', () => {
+    const early = run(
+      learner(...induction(100), at(60, give('phenylephrine', 100, 'mcg'), give('crystalloid', 250, 'mL'), set('volatile', 1, 'down'))),
+      330,
+    );
+    expect(fired(early.archive)).toContain('post-induction-hypotension');
+    expect(fired(early.archive)).not.toContain('vitals-stabilize');
+    // The scenario's fall, 72/40, with nothing given for it.
+    expect(early.archive.snapshot.vitals.sbp).toBe(72);
+  });
+
+  it('stabilizes when the last of the three is done after the fall, in whatever order', () => {
+    const fluidFirst = run(
+      learner(
+        ...induction(100),
+        at(60, give('crystalloid', 250, 'mL')),
+        once(low, give('phenylephrine', 100, 'mcg')),
+        afterLow(20, set('volatile', 1, 'down')),
+      ),
+    );
+    expect(fired(fluidFirst.archive)).toContain('vitals-stabilize');
+    expect(fluidFirst.archive.snapshot.phaseId).toBe('resolution');
+    const stabilizedAt = firedAt(fluidFirst.archive, hypotension.events.find((e) => e.id === 'vitals-stabilize')!.label);
+    const fellAt = firedAt(fluidFirst.archive, 'Post-induction hypotension onset');
+    expect(stabilizedAt).toBeGreaterThan(fellAt ?? Number.POSITIVE_INFINITY);
   });
 
   it('marks each expected action by the scenario’s own words for it', () => {
@@ -135,7 +203,8 @@ describe('induction hypotension, by its rules', () => {
   });
 
   it('answers ephedrine at the scenario’s 5 mg, and says so past the label’s 50 mg in total', () => {
-    const doses = [0, 1, 2, 3, 4, 5].map((i) => at(250 + 10 * i, give('ephedrine', 10, 'mg')));
+    // The first while the pressure is low, the rest at times of their own.
+    const doses = [once(low, give('ephedrine', 10, 'mg')), ...[1, 2, 3, 4, 5].map((i) => at(330 + 10 * i, give('ephedrine', 10, 'mg')))];
     const { archive } = run(learner(...induction(100), ...doses));
     expect(fired(archive)).toContain('ephedrine-effect');
     const labels = archive.snapshot.log.map((l) => l.label);
