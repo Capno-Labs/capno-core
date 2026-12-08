@@ -59,6 +59,25 @@ maintainer instead of working around it.
    (`src/lib/sync/displayPresence.ts`). The controller ignores it; it is
    parsed as untrusted and can only hide or show the vitals screen's vent
    tiles.
+
+   A **learner station** (a touch screen the learners work the case on;
+   maintainer decision, 2026-12-07, binding from the change that adds one)
+   is the one other thing that may send. It sends *learner actions* from
+   one closed list: give a drug, set a control, perform or report a step,
+   ask, call for help. The reasons above bind it the same way. Each action
+   is untrusted input: the controller parses it against one schema, drops
+   anything else, and applies it to its own session, so there is still one
+   authority. An action never carries a vital, an event, session control or
+   a mark; what an action is worth is decided on the controller, by the
+   case's rules or by faculty. Unlike a display's request, an action may
+   carry an absolute value (a dose, a setting), so each one carries its
+   sender's sequence number, and the controller acknowledges and
+   de-duplicates by it: that is what keeps a press from being lost or
+   doubled. A station is joined by a secret in its link, not by the
+   four-character code, because what it sends changes the session. It is
+   sent names, units and ranges only: never the rules, the marks or the
+   vitals. Adding to the list of learner actions is a maintainer decision,
+   like widening what a display may ask for.
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.
@@ -89,7 +108,10 @@ test:
 
 - **Here:** value realized inside a single session on one lab setup —
   engine physiology, monitor fidelity, scenario authoring, the session
-  debrief, local archives, offline operation.
+  debrief, local archives, offline operation. Since 2026-12-07 that
+  names two more: a learner station, and rules that mark what learners
+  do and move the case by criteria. Both run in the controller's page
+  and must work with no network and no server.
 - **Hosted layer, not here:** value across sessions, learners, or an
   organization (cohort analytics, longitudinal records, LMS/LTI, SSO), or
   anything requiring an operated service.
