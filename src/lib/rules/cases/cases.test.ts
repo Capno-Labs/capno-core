@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActionStatus, ArchivedSession, Scenario } from '../../engine';
 import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
-import { BUILT_IN_CASES, caseFor, compileBuiltIn } from '../builtin';
+import { BUILT_IN_CASES, caseFor, compileBuiltIn, compileRulesFor, shippedRulesFor } from '../builtin';
 import type { LearnerAction } from '../protocol';
 import { lintPack, STEP_SEC, type Pack } from '../session';
 import { at, learner, once, replaySession, runSession, type VirtualLearner } from '../testkit';
@@ -228,5 +228,54 @@ describe('induction hypotension, by its rules', () => {
       totalSteps: Math.round(first.archive.snapshot.elapsedSec / STEP_SEC),
     });
     expect(JSON.stringify(again.archive)).toBe(JSON.stringify(first.archive));
+  });
+});
+
+describe('a scenario that carries its own rules', () => {
+  const shippedRules = shippedRulesFor('induction-hypotension')!;
+  /** A copy of the bundled scenario, as the editor saves one, with rules of its own. */
+  const copy = (rules: Record<string, unknown>): Scenario => ({ ...hypotension, id: 'my-hypotension', version: '2.3.0', rules });
+
+  it('gives the rules the app ships for a scenario as a scenario would carry them, and none where it ships none', () => {
+    expect(Object.keys(shippedRules)).toEqual(expect.arrayContaining(['use', 'events', 'ends']));
+    for (const name of ['id', 'version', 'scenario', 'patient']) expect(shippedRules).not.toHaveProperty(name);
+    expect(shippedRulesFor('laryngospasm-lma')).toBeUndefined();
+  });
+
+  it('runs by them, named after itself', () => {
+    const own = copy(shippedRules);
+    const built = compileRulesFor(own);
+    expect(built.ok ? '' : built.errors.join('\n')).toBe('');
+    if (!built.ok) return;
+    expect(built.pack.id).toBe('my-hypotension-rules');
+    expect(built.pack.version).toBe('2.3.0');
+    expect(built.pack.scenario).toEqual(own);
+    expect(caseFor(own)?.pack.id).toBe('my-hypotension-rules');
+    // The same rules as the shipped ones, on a copy of the same scenario.
+    expect(built.pack.director).toEqual(pack().director);
+    const { archive } = runSession({ pack: built.pack, learner: learner(...induction(100))(), maxSec: 60 });
+    expect(fired(archive)).toContain('propofol-induction');
+  });
+
+  it('runs by its own before the ones the app ships for its id', () => {
+    const emptied: Scenario = { ...hypotension, rules: { use: [], ends: [{ outcome: 'time', when: { atScenarioEnd: true } }] } };
+    const built = compileRulesFor(emptied);
+    expect(built.ok ? '' : built.errors.join('\n')).toBe('');
+    if (built.ok) expect(built.pack.director.detectors ?? []).toEqual([]);
+  });
+
+  it('is offered no rules, and told why, when they name what it does not have', () => {
+    const broken = copy({ ...shippedRules, events: [{ id: 'x', fire: 'no-such-event', when: { step: 'preox' } }] });
+    const built = compileRulesFor(broken);
+    expect(built.ok).toBe(false);
+    if (!built.ok) expect(built.errors.join(' ')).toMatch(/no-such-event/);
+    expect(caseFor(broken)).toBeNull();
+    const nonsense = compileRulesFor(copy({ use: 'everything' }));
+    expect(nonsense.ok).toBe(false);
+  });
+
+  it('cannot give itself another scenario’s name', () => {
+    const built = compileRulesFor(copy({ ...shippedRules, scenario: 'laryngospasm-lma' }));
+    expect(built.ok && built.pack.scenario.id).toBe('my-hypotension');
   });
 });

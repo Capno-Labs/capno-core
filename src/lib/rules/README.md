@@ -11,8 +11,10 @@ the session as an instructor's input, and a panel on the run page sets how
 much the rules do and shows what they suggest. Without a pack the controller
 runs the engine directly, as before. Rules are off unless the instructor
 turns them on before the start, and the choice shows only for a scenario
-that ships with a case (`builtin.ts`, `cases/`): one does, induction
-hypotension. What learners do reaches the session from a learner station
+that has rules (`builtin.ts`): its own, written in the editor's Rules
+section and carried in the scenario document (`scenario.rules`), or the
+ones the app ships for it (`cases/`); induction hypotension ships with
+some. What learners do reaches the session from a learner station
 (`src/lib/station`, the page at `/station`), which the controller hosts on
 a line of its own; without one, all a case does by itself is end at its
 length.

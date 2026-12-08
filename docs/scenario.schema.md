@@ -367,6 +367,56 @@ logged, so the debrief timeline shows when results came back. Result
 values are clinical content: source them like any other number
 (curriculum.md).
 
+## `rules`
+
+Optional. A scenario can carry **rules**: what a learner station offers
+(drugs, fluids, machine controls, steps, things to look up and things to
+say), what counts as each of the scenario's expected actions, and what
+sets off each of its events. With rules, the faculty controller offers to
+run the case by them (off unless the instructor turns them on); without,
+or with them off, the case is faculty-run as always.
+
+The engine carries the block and never reads it. It is a case file as the
+rules runtime reads one (`src/lib/rules/case/schema.ts`, and the folder's
+README), less four names taken from the scenario: `id` (the scenario's id
+with `-rules`), `version` (the scenario's), `scenario` (its id) and
+`patient` (`scripted`).
+
+```jsonc
+"rules": {
+  "use": ["medications/phenylephrine", "machine/anesthesia-machine", "steps/induction"],
+  "named": { "low": { "fact": "map", "lt": 65 } },
+  "actions": {
+    "administer-vasopressor": { "opens": "low", "done": { "giveClass": "vasopressor" } }
+  },
+  "events": [
+    {
+      "id": "phenylephrine-response",
+      "fire": "phenylephrine-effect",
+      "on": { "give": "phenylephrine" },
+      "when": { "all": ["low", { "total": "phenylephrine", "unit": "mcg", "gte": 100 }] },
+      "note": "The scenario's response is to 100 mcg."
+    }
+  ],
+  "ends": [{ "outcome": "time", "when": { "atScenarioEnd": true } }]
+}
+```
+
+- `use` names items of the app's library (`src/lib/rules/cases/library.json`):
+  medications with their syringe strengths, the anesthesia machine, steps,
+  findings, and a whole problem with its criteria. A case can also define
+  any of these itself, in the same shape.
+- Every id a rule names (an event, an expected action, a phase, an item)
+  must exist. The editor's **Rules** section says what does not, as it is
+  typed; a scenario whose rules do not compile is offered no rules at run
+  time.
+- Every number in a rule is clinical content: a dose a response is written
+  for, a threshold, a strength. Source each like any other number
+  (curriculum.md), and say where it comes from in the entry's `note`.
+- The bundled induction-hypotension scenario's rules ship beside it
+  (`src/lib/rules/cases/induction-hypotension.json`), not inside it. A copy
+  of that scenario can take them over from the editor and change them.
+
 ## Teaching content
 
 `expectedProgression`, `correctManagement`, `commonErrors` (string arrays)

@@ -5,10 +5,11 @@ import library from './cases/library.json';
 import type { Pack } from './session';
 
 /**
- * The rules the app ships for its own scenarios: what the faculty
- * controller offers to turn on before a run. A case here is data (a case
- * file and the library items it uses, in `cases/`), compiled when it is
- * first asked for.
+ * A scenario's rules, ready to run: what the faculty controller offers to
+ * turn on before a run. They are the scenario's own (`scenario.rules`,
+ * written in the editor) or, for a bundled scenario, the ones the app
+ * ships for it. Either way a case is data (a case file and the library
+ * items it uses, in `cases/`), compiled when it is first asked for.
  *
  * Every clinical number in `cases/` is the scenario's own or a published
  * source's, listed in docs/curriculum.md. A number no source gives is not
@@ -21,17 +22,46 @@ export const BUILT_IN_CASES: Record<string, unknown> = {
   'induction-hypotension': inductionHypotension,
 };
 
-/** A shipped case, ready to run: its pack, and what a learner station is
- *  sent to draw itself (names, units and ranges). */
+/** A case ready to run: its pack, and what a learner station is sent to
+ *  draw itself (names, units and ranges). */
 export interface BuiltInCase {
   pack: Pack;
   view: LearnerView;
 }
 
-/** What is wrong with a shipped case, if anything: for the tests. */
-export function compileBuiltIn(scenario: Scenario): ({ ok: true } & BuiltInCase) | { ok: false; errors: string[] } {
-  const file = BUILT_IN_CASES[scenario.id];
-  if (!file) return { ok: false, errors: [`no case ships for "${scenario.id}"`] };
+/** The names a scenario's own rules take from the scenario. */
+const namesFrom = (scenario: Scenario) => ({
+  id: `${scenario.id}-rules`.slice(0, 64),
+  version: scenario.version,
+  patient: 'scripted',
+});
+
+/**
+ * The case file for a scenario, if it has rules: its own (`scenario.rules`)
+ * before the ones the app ships for it. Its own are a case file less the
+ * names it takes from the scenario.
+ */
+export function caseFileFor(scenario: Scenario): unknown {
+  if (scenario.rules !== undefined) return { ...namesFrom(scenario), ...scenario.rules, scenario: scenario.id };
+  return BUILT_IN_CASES[scenario.id];
+}
+
+/**
+ * The rules the app ships for a scenario, as a scenario would carry them
+ * (`scenario.rules`): for an editor to copy into a scenario so they can be
+ * changed. Undefined when it ships none.
+ */
+export function shippedRulesFor(scenarioId: string): Record<string, unknown> | undefined {
+  const file = BUILT_IN_CASES[scenarioId];
+  if (typeof file !== 'object' || file === null) return undefined;
+  const { id: _id, version: _version, scenario: _scenario, patient: _patient, ...rules } = file as Record<string, unknown>;
+  return rules;
+}
+
+/** Compile a scenario's rules: the case, or what is wrong with them. */
+export function compileRulesFor(scenario: Scenario): ({ ok: true } & BuiltInCase) | { ok: false; errors: string[] } {
+  const file = caseFileFor(scenario);
+  if (file === undefined) return { ok: false, errors: [`"${scenario.id}" has no rules`] };
   const compiled = compileCase(file, scenario, { library: BUILT_IN_LIBRARY });
   if (!compiled.ok) return compiled;
   const loaded = loadCase(compiled.case);
@@ -41,17 +71,20 @@ export function compileBuiltIn(scenario: Scenario): ({ ok: true } & BuiltInCase)
   return { ok: true, pack, view: learnerViewSchema.parse(learnerView(pack, layout)) };
 }
 
-const compiled = new Map<Scenario, BuiltInCase | null>();
+/** What is wrong with a shipped case, if anything: for the tests. */
+export const compileBuiltIn = compileRulesFor;
+
+const compiled = new WeakMap<Scenario, BuiltInCase | null>();
 
 /**
- * The rules a run of this scenario can turn on, if it has any. A case is
+ * The rules a run of this scenario can turn on, if it has any that
+ * compile: its own, or the ones the app ships for it. A shipped case is
  * written for the bundled scenario's own ids and numbers, so a scenario
- * someone has edited gets its rules only while they still compile against
- * it; otherwise none are offered.
+ * someone has edited gets it only while it still compiles against it.
  */
 export function caseFor(scenario: Scenario): BuiltInCase | null {
   if (!compiled.has(scenario)) {
-    const built = compileBuiltIn(scenario);
+    const built = compileRulesFor(scenario);
     compiled.set(scenario, built.ok ? { pack: built.pack, view: built.view } : null);
   }
   return compiled.get(scenario) ?? null;

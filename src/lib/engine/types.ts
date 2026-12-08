@@ -769,7 +769,20 @@ export interface Scenario {
    * screen. Optional: absent = none prepared.
    */
   results?: ResultPanel[];
+  /**
+   * The case's rules, for running it with a learner station: what is on
+   * the station, what counts as each expected action, and what sets off
+   * each event. A case file as the rules runtime reads it
+   * (`src/lib/rules/case/schema.ts`), without the names it takes from the
+   * scenario. The engine carries it and never reads it: with no rules, or
+   * with rules turned off, the case is faculty-run. Optional.
+   */
+  rules?: ScenarioRules;
 }
+
+/** A scenario's rules. Opaque here: checked and compiled by the rules
+ *  runtime, so that the engine does not depend on it. */
+export type ScenarioRules = Record<string, unknown>;
 
 // ── Runtime state ────────────────────────────────────────────────────────────
 

@@ -312,6 +312,10 @@ export const scenarioSchema = z
       })
       .optional(),
     results: z.array(resultPanelSchema).optional(),
+    // The case's rules: carried, not read here. An object, and no more is
+    // asked of it: the rules runtime checks it when it compiles it
+    // (src/lib/rules/builtin.ts), and an editor shows what it finds.
+    rules: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((s, ctx) => {
     // Alarm limits must still make sense once laid over their profile.
