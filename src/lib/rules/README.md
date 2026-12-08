@@ -4,9 +4,14 @@ A session that marks what learners do and moves the case by criteria,
 instead of a faculty member doing both by hand. It wraps the engine
 (`src/lib/engine`) and adds nothing to it.
 
-**Nothing in the app uses this yet.** It is here with its tests so that the
-controller and a learner station can be built on it. Until then the faculty
-controller runs the engine directly, as before.
+**The faculty controller can run on it.** Given a pack, the controller's
+store (`src/lib/store/controllerStore.ts`, with `rulesRun.ts`) drives a
+session of this runtime instead of a bare engine: every control is sent to
+the session as an instructor's input, and a panel on the run page sets how
+much the rules do and shows what they suggest. Without a pack the controller
+runs the engine directly, as before, and that is every run today: no
+scenario ships with rules yet (`builtin.ts`), so the controller does not
+offer them. A learner station is not built yet.
 
 > Simulation only — not for clinical use.
 
@@ -17,6 +22,7 @@ controller runs the engine directly, as before.
 | `protocol/` | Everything that crosses the boundary, as zod schemas: what a learner can do, what an instructor can do, what the session says back, and the input log. Plain JSON. |
 | `director/` | The rule format and the engine that runs it: detectors (was an expected action done, and in time), transitions, rules, reactions and end conditions. |
 | `session/` | `BrainSession`: one running case. It owns an engine, a patient and a director, takes inputs, and steps in fixed tenths of a second. Also the pack format (`pack.ts`), the patient interface (`patient.ts`) and the scripted patient. |
+| `case/` | A case as data: the file format a case is written in, the compiler that turns one into a pack and a layout for a learner station, and what such a screen is sent. |
 | `testkit/` | Scripted learners and `runSession` / `replaySession`, for tests. The fixture pack is the app's own induction-hypotension scenario with a few rules. |
 
 ## A pack
@@ -26,6 +32,34 @@ patient that answers the learner, the lists a learner's actions name things
 from (drugs, controls, topics, questions, procedures), and the director's
 rules. `parsePack` checks one and `lintPack` says what is wrong with it.
 The scenario is never extended in place.
+
+## A case file
+
+A pack is written in the runtime's words. A case file (`case/schema.ts`)
+says the same in an author's: what is on the tray and the machine, the
+steps and findings a learner can report and ask for, what counts as each
+of the scenario's expected actions, and what sets off each of its events.
+There is no code in one, and every object is strict, so a misspelt
+criterion is an error and not a rule that never fires.
+
+`compileCase(file, scenario, options)` turns a case file into a raw pack
+and a layout; `loadCase` parses both and checks the one against the
+other; `learnerView` is what a learner station is sent to draw itself.
+`assembleCase` writes a case out whole, for an editor. `tooMuch` refuses
+a file that is too deep or too large before it is read.
+
+Nothing a case is made of is kept here. The library of items a case can
+`use` (a medication, the machine, a set of steps or findings, a problem
+with what counts as managing it), the kinds of patient besides the
+scripted one, and the paces a case can name are all the host's, passed
+in through `options`. The format has no defaults for a strength, an
+amount, a range or a criterion: each is the case's own and is reviewed
+with it. The tests' library and case are made up, and say so.
+
+The view holds names, units and ranges, and the patient's name, age and
+weight. It does not hold the scenario's title, which names the problem
+the learners are there to find. `learnerViewSchema` drops any other key,
+so a host that parses what it is about to send cannot send more.
 
 ## What it holds to
 

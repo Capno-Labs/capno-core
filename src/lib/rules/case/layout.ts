@@ -1,0 +1,221 @@
+import { z } from 'zod';
+import type { LearnerAction } from '../protocol';
+import { listed, measures, type Pack } from '../session';
+import type { LearnerView } from './view';
+
+/**
+ * How a case is laid out on a learner station. A pack says what a learner
+ * can give, set and do; this says how each is offered on the screen: the
+ * syringe a drug is drawn up in, the amounts one tap away, the range a
+ * control's stepper covers.
+ *
+ * Presentation, but not neutral: the amounts offered are the ones most
+ * often given. A case's layout is reviewed with its pack. Nothing here has
+ * a default: every strength, amount and range is the case's own.
+ */
+
+const id = z.string().min(1).max(64);
+
+/** A drug drawn up in a syringe. Amounts are in the unit the pack's
+ *  formulary writes the drug in. */
+const syringeSchema = z
+  .object({
+    /** How much of the drug one mL of the syringe holds. */
+    perMl: z.number().positive(),
+    /** For what is not drawn up in a syringe: what `perMl` is the amount
+     *  in instead of a mL (a puff of an inhaler). */
+    per: z.enum(['puff']).optional(),
+    /** The amounts one tap away, smallest first. */
+    presets: z.array(z.number().positive()).min(1).max(4),
+    /** What one press of + or − changes the amount by. */
+    step: z.number().positive(),
+    /** The label colour: a hex colour and nothing else. */
+    color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/),
+  })
+  .strict();
+
+/** A fluid hung in a bag: volumes in the unit the formulary writes it in. */
+const bagSchema = z
+  .object({
+    presets: z.array(z.number().positive()).min(1).max(4),
+    step: z.number().positive(),
+  })
+  .strict();
+
+const controlSchema = z
+  .object({
+    min: z.number(),
+    max: z.number(),
+    step: z.number().positive(),
+    /** What the control reads before anyone touches it. Null where the case
+     *  does not say: the stepper then shows no value until one is set. */
+    initial: z.number().nullable(),
+    /** The marker beside the control (the gas colour on a flowmeter): a
+     *  hex colour and nothing else. */
+    dot: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{3,8}$/)
+      .optional(),
+  })
+  .strict();
+
+type StatementKind = Extract<LearnerAction, { type: 'state' }>['kind'];
+
+/** What a statement can be, in the protocol's words for a `state` action. */
+export const STATEMENT_KINDS = ['recognise', 'differential', 'plan', 'reassess'] as const satisfies readonly StatementKind[];
+
+
+/** The protocol's list, whole: a kind it gains fails the type check here. */
+type Nothing<T extends never> = T;
+export type StatementKindsLeftOut = Nothing<Exclude<StatementKind, (typeof STATEMENT_KINDS)[number]>>;
+
+/** One group of things a learner can say: all of one kind, under a heading
+ *  that reads as the start of the sentence. */
+const statementsSchema = z
+  .object({
+    kind: z.enum(STATEMENT_KINDS),
+    heading: z.string().min(1).max(40),
+    /** The pack's topics, in the order shown. */
+    topics: z.array(id).min(1),
+  })
+  .strict();
+
+export const caseLayoutSchema = z
+  .object({
+    syringes: z.record(id, syringeSchema),
+    bags: z.record(id, bagSchema).default({}),
+    controls: z.record(id, controlSchema),
+    /** The pack's procedures, in the order their buttons are shown. */
+    steps: z.array(id),
+    /** The pack's questions, in the order their buttons are shown. */
+    findings: z.array(id).default([]),
+    /** What can be said that the case looks for. A topic may be offered
+     *  under more than one kind (as the problem, and as a cause considered). */
+    statements: z.array(statementsSchema).default([]),
+  })
+  .strict();
+export type CaseLayout = z.infer<typeof caseLayoutSchema>;
+
+/** A case as a session is given it: the pack, raw as authored, and its
+ *  layout. What `compileCase` makes and `loadCase` reads. */
+export interface RawCase {
+  pack: unknown;
+  layout: unknown;
+  /** How a host tells this case from another of the same scenario: a few
+   *  words for what it is, and a sentence on what differs. */
+  offer?: { name: string; says: string };
+  /** Something anyone reading the session afterwards has to know. A case
+   *  may write it in its log, and a host may show it with the record. */
+  notice?: string;
+}
+
+/**
+ * Check a layout against its pack. A problem here is something a learner
+ * would meet as a button that does nothing, or a drug the rules look for
+ * that cannot be given.
+ */
+export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
+  const problems: string[] = [];
+  const formulary = pack.formulary ?? {};
+  for (const [item, kind] of [
+    ...Object.keys(layout.syringes).map((k) => [k, 'syringe'] as const),
+    ...Object.keys(layout.bags).map((k) => [k, 'bag'] as const),
+  ]) {
+    const entry = listed(formulary, item);
+    if (!entry) {
+      problems.push(`${kind} "${item}" is not in the pack's formulary`);
+      continue;
+    }
+    const measured = measures(entry.unit);
+    if (kind === 'bag' && measured !== 'volume') problems.push(`bag "${item}" holds something given in ${entry.unit}`);
+    if (kind === 'syringe' && measured === 'volume') problems.push(`syringe "${item}" holds something given by volume`);
+  }
+  for (const item of Object.keys(formulary)) {
+    if (!listed(layout.syringes, item) && !listed(layout.bags, item)) {
+      problems.push(`"${item}" is in the formulary and nowhere on the learner's screen`);
+    }
+  }
+  for (const [control, range] of Object.entries(layout.controls)) {
+    if (!listed(pack.controls ?? {}, control)) problems.push(`control "${control}" is not in the pack's controls`);
+    if (range.max <= range.min) problems.push(`control "${control}" has no range`);
+    if (range.initial !== null && (range.initial < range.min || range.initial > range.max)) {
+      problems.push(`control "${control}" starts outside its range`);
+    }
+  }
+  for (const control of Object.keys(pack.controls ?? {})) {
+    if (!listed(layout.controls, control)) problems.push(`control "${control}" is in the pack and nowhere on the learner's screen`);
+  }
+  const once = (ids: readonly string[], list: Record<string, unknown>, name: string, shown: string) => {
+    const seen = new Set<string>();
+    for (const entry of ids) {
+      if (!listed(list, entry)) problems.push(`${shown} "${entry}" is not in the pack's ${name}`);
+      if (seen.has(entry)) problems.push(`${shown} "${entry}" is shown twice`);
+      seen.add(entry);
+    }
+    for (const entry of Object.keys(list)) {
+      if (!seen.has(entry)) problems.push(`"${entry}" is in the pack's ${name} and nowhere on the learner's screen`);
+    }
+  };
+  once(layout.steps, pack.procedures ?? {}, 'procedures', 'step');
+  once(layout.findings, pack.questions ?? {}, 'questions', 'finding');
+
+  const topics = pack.topics ?? {};
+  const offered = new Set<string>();
+  const kinds = new Set<string>();
+  for (const group of layout.statements) {
+    if (kinds.has(group.kind)) problems.push(`two groups of statements of kind "${group.kind}"`);
+    kinds.add(group.kind);
+    const inGroup = new Set<string>();
+    for (const topic of group.topics) {
+      if (!listed(topics, topic)) problems.push(`statement "${topic}" is not in the pack's topics`);
+      if (inGroup.has(topic)) problems.push(`statement "${topic}" is shown twice under "${group.heading}"`);
+      inGroup.add(topic);
+      offered.add(topic);
+    }
+  }
+  for (const topic of Object.keys(topics)) {
+    if (!offered.has(topic)) problems.push(`"${topic}" is in the pack's topics and nowhere on the learner's screen`);
+  }
+  return problems;
+}
+
+/**
+ * What a learner station is sent for a case: the names, units and ranges
+ * of what the layout offers, in the layout's order. Built from the lists a
+ * learner's actions name things from and from nothing else of the pack: no
+ * rule, no criterion, no expected action, no event, and not the scenario's
+ * title, which names the problem the learners are there to find.
+ */
+export function learnerView(pack: Pack, layout: CaseLayout): LearnerView {
+  const { patient } = pack.scenario;
+  const formulary = pack.formulary ?? {};
+  const label = (list: Record<string, { label: string }> | undefined, entry: string) => ({
+    id: entry,
+    label: listed(list ?? {}, entry)?.label ?? entry,
+  });
+  return {
+    patient: `${patient.name}, ${patient.age} y, ${patient.weightKg} kg`,
+    drugs: Object.entries(layout.syringes).flatMap(([item, syringe]) => {
+      const entry = listed(formulary, item);
+      if (!entry || entry.unit === 'mL' || entry.unit === 'L') return [];
+      return [{ id: item, label: entry.label, unit: entry.unit, ...syringe }];
+    }),
+    fluids: Object.entries(layout.bags).flatMap(([item, bag]) => {
+      const entry = listed(formulary, item);
+      if (!entry || (entry.unit !== 'mL' && entry.unit !== 'L')) return [];
+      return [{ id: item, label: entry.label, unit: entry.unit, ...bag }];
+    }),
+    controls: Object.entries(layout.controls).flatMap(([control, range]) => {
+      const entry = listed(pack.controls ?? {}, control);
+      if (!entry) return [];
+      return [{ id: control, label: entry.label, ...(entry.unit === undefined ? {} : { unit: entry.unit }), ...range }];
+    }),
+    steps: layout.steps.map((step) => label(pack.procedures, step)),
+    findings: layout.findings.map((q) => label(pack.questions, q)),
+    statements: layout.statements.map((group) => ({
+      kind: group.kind,
+      heading: group.heading,
+      topics: group.topics.map((topic) => label(pack.topics, topic)),
+    })),
+  };
+}

@@ -1,11 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
+import { packFor } from '@/lib/rules/builtin';
+import type { RulesLevel } from '@/lib/rules/protocol';
+import { RULES_TEXT } from '@/lib/rules/words';
+import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
@@ -17,8 +21,13 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * scenario.
  */
 export function PreStartPanel() {
-  const { engine, snapshot, sessionCode, syncHealth, setPreBrief } = useControllerStore();
+  const { engine, snapshot, sessionCode, syncHealth, rules, setPreBrief, loadScenario } = useControllerStore();
   const [dismissed, setDismissed] = useState(false);
+  // The scenario as the library has it: with rules on, the engine's copy is
+  // the case's, which may carry events of its own.
+  const scenarioId = engine?.scenario.id;
+  const authored = useMemo(() => (scenarioId ? getScenario(scenarioId) : undefined), [scenarioId]);
+  const pack = useMemo(() => (authored ? packFor(authored) : null), [authored]);
 
   if (!engine || !snapshot || dismissed || snapshot.status !== 'idle') return null;
 
@@ -42,6 +51,14 @@ export function PreStartPanel() {
         label: 'This device only',
         detail: 'The debrief saves in this browser. Sign in on the Account page to enable the institution archive.',
       };
+
+  // Rules are chosen before the start: the run is set up again on the same
+  // session code, so a display that has joined stays joined.
+  const chosen: RulesLevel | 'off' = rules?.level ?? 'off';
+  const chooseRules = (level: RulesLevel | 'off') => {
+    if (!authored || !pack || level === chosen) return;
+    loadScenario(authored, sessionCode, level === 'off' ? undefined : { pack, level });
+  };
 
   return (
     <section
@@ -102,6 +119,32 @@ export function PreStartPanel() {
               </span>
             </span>
           </label>
+          {pack && (
+            <div className="rounded-ctl bg-panel-2 p-3 text-sm" data-testid="rules-choice">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-ink">The case’s rules</span>
+                <span className="flex gap-1" role="group" aria-label="The case’s rules">
+                  {(['off', 'suggest', 'automatic'] as const).map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      className={`btn-sm ${level === chosen ? 'btn-primary' : 'btn-ghost'}`}
+                      aria-pressed={level === chosen}
+                      data-rules={level}
+                      onClick={() => chooseRules(level)}
+                    >
+                      {level === 'off' ? 'Off' : RULES_TEXT[level].name}
+                    </button>
+                  ))}
+                </span>
+              </div>
+              <span className="mt-1 block text-xs text-faint">
+                {chosen === 'off'
+                  ? 'Off: you fire every event and mark every action, as always. This case has rules that can do that from what is entered: turn them on to try it.'
+                  : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset, skipping ahead and learners’ alarm setup are not available with rules on.`}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">

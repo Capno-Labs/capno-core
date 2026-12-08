@@ -218,6 +218,9 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   releaseResult: { command: 'release_result' },
   addAdhocResult: { command: 'add_result' },
   retractResult: { command: 'retract_result' },
+  setRulesLevel: { action: 'set_rules' },
+  // Passing one over is `dismiss_suggestion`.
+  answerSuggestion: { action: 'accept_suggestion' },
 };
 
 describe('a control of the instructor’s run screen', () => {

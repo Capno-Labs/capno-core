@@ -49,7 +49,10 @@ maintainer instead of working around it.
    `SCHEMA_REFERENCE` prompt constant in `src/lib/llm/generator.ts`.
 3. **One authority per session.** Exactly one authoritative engine instance
    drives a session (today: the browser `controllerStore`) — never a second
-   tick loop. Student displays render what the controller broadcasts — the
+   tick loop. On a run with a case's rules on, that one authority is the
+   rules session the store holds (`src/lib/store/rulesRun.ts`): the store
+   sends it every control as an input and reads its engine, and nothing
+   else writes to that engine. Student displays render what the controller broadcasts — the
    monitor fields of the snapshot (`src/lib/sync/displaySnapshot.ts`) — and
    never change simulation state themselves. They send two things: `hello`, and `monitor`
    requests to operate the monitor's alarms (step an alarm limit, switch one

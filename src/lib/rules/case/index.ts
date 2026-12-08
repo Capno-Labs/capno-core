@@ -1,0 +1,14 @@
+/**
+ * A case as data: the file format a case is written in, the compiler that
+ * turns one into a pack and a layout, and what a learner station is sent
+ * to draw it. No case and no library item is kept here: both are the
+ * host's, passed in.
+ *
+ * Simulation only — not for clinical use.
+ */
+export { caseFileSchema, criterionSchema, libraryItemSchema, LIMITS, type CaseFile, type Criterion, type EventEntry, type LibraryItem } from './schema';
+export { assembleCase, compileCase, ENGINE_CUFF_SEC, mustCompile, tooMuch, type Compiled, type CompileOptions } from './compile';
+export { caseLayoutSchema, learnerView, lintLayout, STATEMENT_KINDS, type CaseLayout, type RawCase } from './layout';
+export { learnerViewSchema, type LearnerView } from './view';
+export { loadCase, type LoadedCase } from './load';
+export { paced, paceSchema, type Pace } from './pace';
