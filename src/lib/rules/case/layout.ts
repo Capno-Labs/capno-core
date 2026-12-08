@@ -26,7 +26,7 @@ const syringeSchema = z
      *  in instead of a mL (a puff of an inhaler). */
     per: z.enum(['puff']).optional(),
     /** The amounts one tap away, smallest first. */
-    presets: z.array(z.number().positive()).min(1).max(4),
+    presets: z.array(z.number().positive()).max(4),
     /** What one press of + or − changes the amount by. */
     step: z.number().positive(),
     /** The label colour: a hex colour and nothing else. */

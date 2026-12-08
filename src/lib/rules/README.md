@@ -9,9 +9,11 @@ store (`src/lib/store/controllerStore.ts`, with `rulesRun.ts`) drives a
 session of this runtime instead of a bare engine: every control is sent to
 the session as an instructor's input, and a panel on the run page sets how
 much the rules do and shows what they suggest. Without a pack the controller
-runs the engine directly, as before, and that is every run today: no
-scenario ships with rules yet (`builtin.ts`), so the controller does not
-offer them. A learner station is not built yet.
+runs the engine directly, as before. Rules are off unless the instructor
+turns them on before the start, and the choice shows only for a scenario
+that ships with a case (`builtin.ts`, `cases/`): one does, induction
+hypotension. A learner station is not built yet, so nothing a learner does
+reaches the rules: all a case does by itself today is end at its length.
 
 > Simulation only — not for clinical use.
 

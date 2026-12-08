@@ -20,7 +20,7 @@ export const learnerViewSchema = z.object({
       perMl: z.number().positive(),
       /** What `perMl` is the amount in, when it is not a mL: a puff. */
       per: z.enum(['puff']).optional(),
-      presets: z.array(z.number().positive()).min(1),
+      presets: z.array(z.number().positive()),
       step: z.number().positive(),
       color: z.string(),
     }),

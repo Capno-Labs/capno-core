@@ -138,7 +138,9 @@ const medicationSchema = z
         /** What `perMl` is the amount in when it is not a mL of a
          *  syringe: a puff of an inhaler. */
         per: z.enum(['puff']).optional(),
-        presets: z.array(z.number().positive()).min(1).max(4),
+        /** The amounts one tap away. None, when no source gives a fixed
+         *  amount (a dose per kilogram): the stepper is then the only way. */
+        presets: z.array(z.number().positive()).max(4),
         step: z.number().positive(),
         color: colour,
       })

@@ -140,7 +140,7 @@ export function PreStartPanel() {
               </div>
               <span className="mt-1 block text-xs text-faint">
                 {chosen === 'off'
-                  ? 'Off: you fire every event and mark every action, as always. This case has rules that can do that from what is entered: turn them on to try it.'
+                  ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station. There is no station yet, so turning them on changes little for now.'
                   : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset, skipping ahead and learners’ alarm setup are not available with rules on.`}
               </span>
             </div>
