@@ -37,6 +37,10 @@ maintainer instead of working around it.
 1. **`src/lib/engine/` stays framework-free.** No React, Next, zustand, or
    browser-only APIs (except types). It is the Apache-2.0 core and must run
    in Node (the tests do). UI behavior goes in components or stores.
+   `src/lib/rules/` (the rules runtime, `src/lib/rules/README.md`) is held
+   to the same rule, and to one more: no `Date`, `Math.random` or timers
+   outside its tests, because a session must replay from its input log
+   byte for byte.
 2. **`types.ts` and `schema.ts` move together.** `types.ts` is the source of
    truth for shapes; `schema.ts` (zod) must mirror it exactly —
    `schema.test.ts` validates every scenario against it. If you change
