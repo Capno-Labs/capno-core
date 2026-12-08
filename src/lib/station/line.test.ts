@@ -1,5 +1,20 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { hostEnd, isStationSecret, secretFromHash, SECRET_LENGTH, stationEnd, stationSecret, stationUrl, type LineEnd } from './line';
+import {
+  fixedTransports,
+  hostEnd,
+  hostEndOver,
+  isStationSecret,
+  secretFromHash,
+  secretTag,
+  SECRET_LENGTH,
+  stationEnd,
+  stationEndOver,
+  stationSecret,
+  stationsReachOtherDevices,
+  stationUrl,
+  type LineEnd,
+  type Transport,
+} from './line';
 import type { HostMessage, StationMessage } from './wire';
 
 /** The one-machine line between a learner station and its controller, on
@@ -83,10 +98,14 @@ describe('the line', () => {
       { t: 'input', device: 'x', seq: 1, actions: [] },
       { t: 'input', device: 'x', seq: 1, actions: Array.from({ length: 9 }, () => ({})) },
       { t: 'hello', device: 'x', extra: true },
-      // A host message with something a station must never be sent.
-      { t: 'tick', elapsedSec: 1, state: 'running', vitals: { hr: 60 } },
-      { t: 'out', outs: [{ type: 'action_marked', actionId: 'a', status: 'done' }] },
-      { t: 'snapshot', snapshot: {} },
+      // A controller's message without its name and count.
+      { t: 'tick', elapsedSec: 1, state: 'running' },
+      { h: 'host', n: 0, m: { t: 'tick', elapsedSec: 1, state: 'running' } },
+      // A controller's message with something a station must never be sent.
+      { h: 'host', n: 1, m: { t: 'tick', elapsedSec: 1, state: 'running', vitals: { hr: 60 } } },
+      { h: 'host', n: 2, m: { t: 'out', outs: [{ type: 'action_marked', actionId: 'a', status: 'done' }] } },
+      { h: 'host', n: 3, m: { t: 'snapshot', snapshot: {} } },
+      { h: 'host', n: 4, m: { t: 'tick', elapsedSec: 1, state: 'running' }, extra: true },
     ]) {
       raw.postMessage(junk);
     }
@@ -94,5 +113,85 @@ describe('the line', () => {
     raw.close();
     expect(atHost).toEqual([]);
     expect(atStation).toEqual([]);
+  });
+});
+
+/** Two ends of one made-up transport: what one sends, the other hears. */
+function pair(): [Transport, Transport] {
+  const make = () => ({ handlers: new Set<(raw: unknown) => void>() });
+  const a = make();
+  const b = make();
+  const side = (mine: typeof a, theirs: typeof a): Transport => ({
+    // What a transport does: serialise.
+    send: (raw) => theirs.handlers.forEach((h) => h(JSON.parse(JSON.stringify(raw)))),
+    onMessage: (h) => {
+      mine.handlers.add(h);
+      return () => mine.handlers.delete(h);
+    },
+    close: () => mine.handlers.clear(),
+  });
+  return [side(a, b), side(b, a)];
+}
+
+describe('a line over two transports', () => {
+  it('gives a station each of the controller’s messages once', () => {
+    const [hostLocal, stationLocal] = pair();
+    const [hostRemote, stationRemote] = pair();
+    const host = hostEndOver(fixedTransports([hostLocal, hostRemote]), 'host-1');
+    const station = stationEndOver(fixedTransports([stationLocal, stationRemote]));
+    const heard: HostMessage[] = [];
+    station.onMessage((m) => heard.push(m));
+    host.send({ t: 'tick', elapsedSec: 1, state: 'running' });
+    host.send({ t: 'out', outs: [{ type: 'told', atSec: 1, say: 'Once.' }] });
+    host.send({ t: 'ack', device: 'station-a', seq: 1 });
+    expect(heard.map((m) => m.t)).toEqual(['tick', 'out', 'ack']);
+  });
+
+  it('counts each hosting of a session apart, so a new controller is heard from its first message', () => {
+    const [hostSide, stationSide] = pair();
+    const station = stationEndOver(fixedTransports([stationSide]));
+    const heard: HostMessage[] = [];
+    station.onMessage((m) => heard.push(m));
+    hostEndOver(fixedTransports([hostSide]), 'host-1').send({ t: 'tick', elapsedSec: 5, state: 'running' });
+    hostEndOver(fixedTransports([hostSide]), 'host-2').send({ t: 'tick', elapsedSec: 0, state: 'waiting' });
+    expect(heard).toHaveLength(2);
+  });
+
+  it('gives the controller what a station sends over either transport, for the controller to take once by its count', () => {
+    const [hostLocal, stationLocal] = pair();
+    const [hostRemote, stationRemote] = pair();
+    const host = hostEndOver(fixedTransports([hostLocal, hostRemote]), 'host-1');
+    const station = stationEndOver(fixedTransports([stationLocal, stationRemote]));
+    const heard: StationMessage[] = [];
+    host.onMessage((m) => heard.push(m));
+    station.send({ t: 'input', device: 'station-a', seq: 1, actions: [{ type: 'call_help' }] });
+    expect(heard).toEqual([
+      { t: 'input', device: 'station-a', seq: 1, actions: [{ type: 'call_help' }] },
+      { t: 'input', device: 'station-a', seq: 1, actions: [{ type: 'call_help' }] },
+    ]);
+  });
+
+  it('still takes a late message after hundreds of others', () => {
+    const [hostSide, stationSide] = pair();
+    const host = hostEndOver(fixedTransports([hostSide]), 'host-1');
+    const station = stationEndOver(fixedTransports([stationSide]));
+    let count = 0;
+    station.onMessage(() => (count += 1));
+    for (let i = 0; i < 2000; i++) host.send({ t: 'tick', elapsedSec: i, state: 'running' });
+    expect(count).toBe(2000);
+  });
+});
+
+describe('the name a line has on a server', () => {
+  it('is worked out from the secret, the same every time, and does not hold it', async () => {
+    const tag = await secretTag(SECRET);
+    expect(tag).toMatch(/^[0-9a-f]{32}$/);
+    expect(await secretTag(SECRET)).toBe(tag);
+    expect(await secretTag(stationSecret(bytes(3)))).not.toBe(tag);
+    expect(tag).not.toContain(SECRET);
+  });
+
+  it('is not used where no server is configured: the line is this machine’s', () => {
+    expect(stationsReachOtherDevices()).toBe(false);
   });
 });

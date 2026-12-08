@@ -1,5 +1,6 @@
 'use client';
 
+import { StationQr } from '@/components/controller/StationQr';
 import { Dialog } from '@/components/ui/Dialog';
 import { stationUrl } from '@/lib/station/line';
 import { useEffect, useRef, useState } from 'react';
@@ -9,9 +10,10 @@ import { useEffect, useRef, useState } from 'react';
  * machine. The link carries the run's join secret after the `#`, so it is
  * handed to the learners' device and to nothing else.
  */
-export function StationLink({ code, secret }: { code: string; secret: string }) {
+export function StationLink({ code, secret, otherDevices }: { code: string; secret: string; otherDevices: boolean }) {
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
+  const [qr, setQr] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
@@ -46,6 +48,19 @@ export function StationLink({ code, secret }: { code: string; secret: string }) 
       >
         Open station ↗
       </button>
+      {otherDevices && (
+        <button className="btn-ghost btn-sm" onClick={() => setQr(true)} data-testid="show-station-qr">
+          QR code
+        </button>
+      )}
+      <Dialog open={qr} onClose={() => setQr(false)} title="Open the learner station on another device">
+        <p>Point the device’s camera at the code. It opens the station for this run and nothing else.</p>
+        <div className="mt-3 flex justify-center">{qr && <StationQr text={url()} size={260} />}</div>
+        <p className="mt-3 text-xs text-faint">
+          The code carries this run’s key, like the link. Show it to the learners’ device only, and close this when it
+          has been scanned.
+        </p>
+      </Dialog>
       <Dialog open={manual} onClose={() => setManual(false)} title="Copy the learner station link">
         <p>This browser blocked automatic copying. Select the link below and copy it.</p>
         <input

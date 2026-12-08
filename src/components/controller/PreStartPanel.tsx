@@ -148,11 +148,13 @@ export function PreStartPanel() {
               {stationSecret && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
                   <span className="font-semibold text-ink">Learner station</span>
-                  <StationLink code={sessionCode} secret={stationSecret} />
+                  <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice} />
                   <span className="basis-full text-xs text-faint">
-                    Where learners give the drugs, turn the controls and report each step. Open it in another window of
-                    this browser: a station on another device is not available yet. The link carries this run’s key,
-                    so give it to the learners’ screen only.
+                    Where learners give the drugs, turn the controls and report each step.{' '}
+                    {crossDevice
+                      ? 'Open it on the learners’ device with the link or the QR code, or in another window here.'
+                      : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'}{' '}
+                    The link carries this run’s key, so give it to the learners’ screen only.
                   </span>
                 </div>
               )}
