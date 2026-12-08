@@ -13,6 +13,8 @@ describe('editor sections', () => {
     expect(sectionOfPath('baselineVitals.dbp')).toBe('start');
     expect(sectionOfPath('learningObjectives.0')).toBe('basics');
     expect(sectionOfPath('rubric.0.actionIds.1')).toBe('review');
+    expect(sectionOfPath('rules')).toBe('rules');
+    expect(sectionOfPath('rules.events.2')).toBe('rules');
     expect(sectionOfPath('nonsense')).toBeNull();
   });
 

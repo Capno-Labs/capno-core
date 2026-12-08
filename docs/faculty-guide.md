@@ -635,14 +635,29 @@ debrief.
 
 The **case editor** (**Build a case** on the home page, or **New case** /
 **Edit** in the library) is a set of forms; you never need to read or write
-JSON:
+JSON, except in the optional **Rules** step:
 
-- The editor is six steps, in the order a case is written: **Basics** (title,
+- The editor is seven steps, in the order a case is written: **Basics** (title,
   who it is for, objectives, room setup), **Patient**, **Starting state**
   (the vitals at time zero, with a preview of the monitor), **Progression**
-  (phases, what happens, what learners should do, faculty notes), **Debrief**
-  and **Review & publish** (saved versions, publishing, scoring, case ID).
-  Each step shows a count of things to fix or worth a look.
+  (phases, what happens, what learners should do, faculty notes), **Debrief**,
+  **Rules** (optional, below) and **Review & publish** (saved versions,
+  publishing, scoring, case ID). Each step shows a count of things to fix or
+  worth a look.
+- **Rules** is for a case that learners work at a learner station (section
+  4, "Running a case by its rules"): what the station offers, what counts
+  as each expected action, and what sets off each event. A case without
+  rules is faculty-run, and most cases need none. For now the rules are
+  written as the case file itself (JSON), checked as you type: **Do they
+  run** says "These rules run" with what the station will have, or lists
+  what a rule names that the case does not have. **What a rule can name**
+  lists the case's own events, actions and phases and the app's library.
+  For the bundled induction-hypotension scenario, **Copy the shipped rules
+  into this case** gives you its rules to change. Rules that do not run do
+  not stop the case being saved; they are simply not offered at the start
+  of a run. Every number in a rule is clinical content: say where each
+  comes from in the entry's note. The format is in
+  [scenario.schema.md](scenario.schema.md).
 - In **Starting state** the numbers every case sets come first; depth and
   agent, the CO₂ waveform, the anesthesia machine, the twitch monitor, ECG
   detail and alarm limits are in closed groups that say whether anything in

@@ -17,6 +17,7 @@ import { Callout } from '@/components/ui/Callout';
 import { Icon } from '@/components/ui/Icon';
 import { downloadJson } from '@/lib/download';
 import { lintScenario } from '@/lib/engine/lint';
+import { compileRulesFor } from '@/lib/rules/builtin';
 import { validateScenario, parseScenario } from '@/lib/engine/schema';
 import type { Scenario } from '@/lib/engine/types';
 import { DEFAULT_VITALS } from '@/lib/engine/vitals';
@@ -52,6 +53,7 @@ import { DebriefSection } from './sections/DebriefSection';
 import { PatientSection } from './sections/PatientSection';
 import { ProgressionSection, noFreshIds } from './sections/ProgressionSection';
 import { ReviewSection } from './sections/ReviewSection';
+import { RulesSection } from './sections/RulesSection';
 import { StartSection } from './sections/StartSection';
 import { showField } from './showField';
 
@@ -578,7 +580,16 @@ export function ScenarioEditor({
   // Lint runs even while the scenario has validation errors: the editor's
   // state is always a structurally complete Scenario, and a half-built event
   // (e.g. a fresh preset with no id yet) is exactly when the nudges help.
-  const warnings = useMemo(() => lintScenario(scenario), [scenario]);
+  const warnings = useMemo(() => {
+    const found = lintScenario(scenario);
+    // Rules that do not compile do not stop the case being saved or run by
+    // hand, but they are not offered at the start of a run: worth a look.
+    if (scenario.rules === undefined) return found;
+    const rules = compileRulesFor(scenario);
+    return rules.ok
+      ? found
+      : [...found, { severity: 'warning' as const, path: 'rules', message: `The rules do not run (${rules.errors.length} to fix in Rules).` }];
+  }, [scenario]);
   const aiDraft = scenario.tags.topics.includes(AI_GENERATED_TAG);
 
   // The checklist: every error and note in the editor's own words. The rail
@@ -638,6 +649,8 @@ export function ScenarioEditor({
           />;
       case 'debrief':
         return <DebriefSection scenario={scenario} update={update} />;
+      case 'rules':
+        return <RulesSection scenario={scenario} update={update} />;
       case 'review':
         return (
           <ReviewSection

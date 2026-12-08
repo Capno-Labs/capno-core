@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateScenario } from './schema';
+import { scenarioSchema, validateScenario } from './schema';
 import { RHYTHM_LABELS } from './types';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import { QUICK_START_ID, QUICK_START_SCENARIO } from '../scenarios/quickStart';
@@ -46,6 +46,16 @@ describe('scenario schema', () => {
     // Deliberate: it has no teaching content, so it must not join
     // BUILT_IN_SCENARIOS (whose entries are held to the minimums above).
     expect(BUILT_IN_SCENARIOS.map((s) => s.id)).not.toContain(QUICK_START_ID);
+  });
+
+  it('carries a case’s rules as an object, without reading them', () => {
+    const base = structuredClone(inductionHypotension) as Record<string, unknown>;
+    const rules = { use: [], anything: { the: 'rules runtime checks this, not the engine' } };
+    expect(validateScenario({ ...base, rules }).ok).toBe(true);
+    // Kept whole when a scenario is parsed.
+    expect(scenarioSchema.parse({ ...base, rules }).rules).toEqual(rules);
+    expect(validateScenario(base).ok).toBe(true);
+    for (const rules of [[], 'none', 7, null]) expect(validateScenario({ ...base, rules }).ok, JSON.stringify(rules)).toBe(false);
   });
 
   it('rejects a rubric referencing an unknown action', () => {
