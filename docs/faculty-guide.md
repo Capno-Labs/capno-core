@@ -184,6 +184,36 @@ own. (On a short window or a smaller tablet the page scrolls instead.)
   budget is set) and turns to "+m:ss over" once you pass it. It is a display
   only — nothing fires or stops because of it.
 
+### Running a case by its rules (optional)
+
+A scenario can ship with rules: what counts as each expected action, and
+what sets off each event. *General Anesthesia Induction with
+Post-Induction Hypotension* is the first. For such a scenario the
+**Before you start** panel has **The case's rules**: **Off**, **Suggest**
+or **Automatic**. It is **Off** unless you choose otherwise, and Off is
+the controller exactly as described in this guide.
+
+- **Automatic**: the case fires events, marks actions and moves the phase
+  by its rules. You can overrule any of it.
+- **Suggest**: each of those waits as a chip in **The rules** panel, with
+  **Accept** and **Pass over**.
+- **Manual** (on the panel's dial once the case is running): the rules
+  decide nothing.
+
+With rules on, everything you do on the controller is written in the log
+under "Instructor override", and the session keeps a record of every
+input. Reset, skipping ahead, clearing a mark and letting learners set
+the alarms from their display are not available with rules on; the
+controller says so if you press one.
+
+The rules act on what learners enter at a learner station, which is not
+built yet. Until it is, the rules have almost nothing to act on: with them
+on you still fire every event and mark every action by hand, and the one
+thing the case does by itself is end at its own length (15 minutes for
+this scenario; a chip to accept under **Suggest**).
+Every number in the rules comes from the scenario or a published source:
+see [curriculum.md](curriculum.md#clinical-sources-for-a-scenarios-rules).
+
 ## 5. Driving vitals
 
 The **Vitals** panel has a slider per parameter (HR, SBP/DBP, SpO₂, EtCO₂, RR,

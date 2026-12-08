@@ -499,6 +499,75 @@ by saying what was corrected and what remains the scenario's own choice.
   drop of about half in mean pressure, larger than the cohorts' averages —
   is the scenario's own.
 
+## Clinical sources for a scenario's rules
+
+A scenario can ship with rules (`src/lib/rules/cases/`): what counts as each
+of its expected actions, and what sets off each of its events, when the
+faculty controller is run with the case's rules on. The rule for this
+content is stricter than for a scenario. **Every number is the scenario's
+own reviewed text or a published source's.** Where the simulation would
+need a number no source gives (how far the pressure moves for half a dose,
+how long to wait before prompting a learner), the behaviour is left out
+and stays the instructor's to fire or mark by hand.
+
+### Rules for induction hypotension (`induction-hypotension`, rules 1.0.0)
+
+The scenario is unchanged: every event the rules fire is one of its own,
+with its own numbers.
+
+| What the rules do | The number | Where it comes from |
+|---|---|---|
+| "Low" pressure: opens recognising, treating and reducing the volatile agent | mean pressure under 65 mmHg | The scenario: "Reassess after each intervention and confirm MAP > 65 before proceeding" |
+| Reduced induction dose marked done | propofol 1 to 1.5 mg/kg in total, with the volatile agent started | The scenario: "about 1-1.5 mg/kg" |
+| Induction dose marked incorrect | propofol 2 mg/kg or more | The scenario's common errors: "a full 2 mg/kg propofol push" |
+| Induction dose between 1.5 and 2 mg/kg | not marked | No source: left to the instructor |
+| Vasopressor marked done | phenylephrine or ephedrine, any dose, once the pressure is low | The scenario's action; the mark does not look at the dose |
+| Phenylephrine response (the scenario's event) | 100 mcg in total | The scenario: "phenylephrine 100 mcg IV" |
+| Phenylephrine under 100 mcg in total | nothing happens | No source gives a response to a smaller dose |
+| Ephedrine response (the scenario's event) | 5 mg in total | The scenario: "ephedrine 5-10 mg IV" |
+| A log line past the ephedrine total | more than 50 mg in total | Ephedrine sulfate injection labels, section 2.2: additional boluses as needed, "not to exceed a total dosage of 50 mg" (Fresenius Kabi, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5ecd9746-25c7-4bd4-9503-eb97e7db5aa5); EMERPHED, Nexus, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e1323592-dc57-4c9d-b84d-442648a7b114)) |
+| Fluid bolus marked done, and its response | 250 mL or more | The scenario: "250-500 mL" |
+| Shortened cuff cycle marked done | 60 to 120 seconds | The scenario: "Shorten the NIBP cycle (1-2 min)" |
+| The fall in pressure | at 180 seconds, and not before propofol is given | The scenario's own time for the event |
+| Hemodynamics stabilize | after a vasopressor, the fluid and a reduction of the volatile agent | The scenario: "With vasopressor support, fluid, and an adjusted anesthetic" |
+| A differential marked done | two different causes from the scenario's six | The scenario lists the six; two is the least that is a differential |
+
+Left out on purpose, because no source gives the number: a partial
+response to a small dose, an excess response to a large one, a deeper fall
+after a full induction dose, any rule that makes an untreated or
+mistreated patient worse (the scenario's "Hypotension worsens" stays the
+instructor's to fire), and every prompt to the learner.
+
+There is no upper limit on phenylephrine. The current label (BIORPHEN,
+section 2.2, revised 2/2026,
+[DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=2f715e4e-b269-b935-d2c9-003cb29770be))
+gives an initial bolus of 40 mcg to 100 mcg and additional boluses of up
+to 200 mcg every 1 to 2 minutes: 200 mcg is the most for one further
+bolus, not a total.
+
+What a learner station is given for this case (`cases/library.json`):
+
+| Item | The number | Where it comes from |
+|---|---|---|
+| Propofol syringe | 10 mg/mL | DIPRIVAN (propofol) injectable emulsion, Description ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5cec3b97-5183-4a9d-accd-21e76c99d3dd)) |
+| Fentanyl syringe | 50 mcg/mL | Fentanyl citrate injection, USP, section 3 (Hikma, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ce5db1c2-feb1-4ad2-847a-d02e865bd47e)) |
+| Rocuronium syringe | 10 mg/mL | Rocuronium bromide injection, Dosage forms and strengths (Hikma, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d3a172a5-01ab-47d8-92ac-a8539b1d4dc4)) |
+| Phenylephrine syringe | 100 mcg/mL | The scenario's setup ("phenylephrine 100 mcg/mL"); supplied ready to use at that strength (BIORPHEN, section 3) |
+| Ephedrine syringe | 5 mg/mL | The scenario's setup ("ephedrine 5 mg/mL"); supplied ready to use at that strength (EMERPHED, section 3) |
+| Dose one tap away: phenylephrine | 100 mcg | The scenario |
+| Doses one tap away: ephedrine | 5 and 10 mg | The scenario |
+| Volumes one tap away: lactated Ringer's | 250 and 500 mL | The scenario |
+| Doses one tap away: propofol, fentanyl, rocuronium | none | The scenario gives these per kilogram or not at all |
+| Flowmeters | 0 to 15 L/min | The engine's own range for the fresh gas flows |
+| Sevoflurane dial | 0 to 8 % | A sevoflurane vaporizer's range, as the engine notes |
+| Cuff interval | 30 to 300 seconds | The runtime's shortest cycle; the five minutes the scenario sets at the start |
+
+Fentanyl and rocuronium are on the tray because the scenario prepares
+them; it has no event for either, so giving one is recorded and changes
+nothing. The amount one press of a stepper changes (half or one
+millilitre of a syringe, half a litre a minute) is the control's, not a
+dose. Syringe label colours are the interface's own.
+
 ## Clinical sources for the monitor display
 
 The monitor's drawing and sound constants are held to published values. The
