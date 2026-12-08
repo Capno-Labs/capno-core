@@ -202,7 +202,13 @@ the controller exactly as described in this guide.
 
 With rules on, everything you do on the controller is written in the log
 under "Instructor override", and the session keeps a record of every
-input. Reset, skipping ahead, clearing a mark and letting learners set
+input: what the learners entered at the station and what you did on the
+controller, each with its moment. That record is saved with the debrief
+on this device, travels in the session's JSON export, and goes to the
+institution archive where its database has the column for it (migration
+`0006`, see [DEPLOYMENT.md](DEPLOYMENT.md)). From it the session can be run
+again exactly. When this device's storage fills, the inputs of older
+sessions are let go along with their vitals history; the debriefs stay. Reset, skipping ahead, clearing a mark and letting learners set
 the alarms from their display are not available with rules on; the
 controller says so if you press one.
 

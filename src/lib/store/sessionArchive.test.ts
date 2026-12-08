@@ -12,6 +12,16 @@ function fakeSession(n: number, withHistory = true): ArchivedSession {
 }
 
 describe('quotaFallbacks', () => {
+  it('lets the inputs of older sessions go with their history, and keeps the newest ones’', () => {
+    const replay = { caseId: 'c', caseVersion: '1', protocol: 8, started: true, steps: 1, inputLog: [] };
+    const sessions = Array.from({ length: 12 }, (_, i) => ({ ...fakeSession(i), replay }) as ArchivedSession);
+    const [full, stripped, reduced] = quotaFallbacks(sessions);
+    expect(full.every((s) => s.replay !== undefined)).toBe(true);
+    expect(stripped.map((s) => s.replay !== undefined)).toEqual([...Array(10).fill(true), false, false]);
+    expect(stripped[11].sessionId).toBe('S11');
+    expect(reduced.map((s) => s.replay !== undefined)).toEqual([true, ...Array(11).fill(false)]);
+  });
+
   it('returns progressively smaller candidates', () => {
     const sessions = Array.from({ length: 60 }, (_, i) => fakeSession(i));
     const [full, stripped, reduced] = quotaFallbacks(sessions);

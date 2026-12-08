@@ -33,12 +33,15 @@ const db = vi.hoisted(() => ({
   owner: false,
   /** Set to make the next request fail the way an offline request does. */
   offline: false,
+  /** The database has not run migration 0006: it has no `replay` column. */
+  noReplayColumn: false,
   calls: [] as string[],
 }));
 
 const fake = vi.hoisted(() => {
   const visible = (r: Row) => r.faculty_id === db.uid || db.readsColleagues || db.owner;
   const down = { message: 'TypeError: Failed to fetch' };
+  const noColumn = { code: 'PGRST204', message: "Could not find the 'replay' column of 'sessions' in the schema cache" };
   return {
     from: (table: string) => {
       if (table !== 'sessions') throw new Error(`unexpected table ${table}`);
@@ -46,6 +49,7 @@ const fake = vi.hoisted(() => {
         upsert: async (row: Row) => {
           db.calls.push('upsert');
           if (db.offline) return { error: down };
+          if (db.noReplayColumn && 'replay' in row) return { error: noColumn };
           const existing = db.rows.get(row.id);
           if (existing && existing.faculty_id !== db.uid) {
             return { error: { code: '42501', message: 'new row violates row-level security policy' } };
@@ -58,6 +62,7 @@ const fake = vi.hoisted(() => {
             select: async () => {
               db.calls.push('update');
               if (db.offline) return { data: null, error: down };
+              if (db.noReplayColumn && 'replay' in fields) return { data: null, error: noColumn };
               const existing = db.rows.get(id);
               if (!existing || existing.faculty_id !== db.uid) return { data: [], error: null };
               db.rows.set(id, { ...existing, ...fields });
@@ -126,6 +131,7 @@ beforeEach(() => {
   db.readsColleagues = false;
   db.owner = false;
   db.offline = false;
+  db.noReplayColumn = false;
   db.calls.length = 0;
 });
 
@@ -242,6 +248,43 @@ describe('session push', () => {
 
     expect(result).toMatchObject({ pushed: 0, failed: 1, dropped: [] });
     expect(isQueued('session', 'AB12')).toBe(true);
+  });
+});
+
+describe('the inputs of a session run by a case’s rules', () => {
+  const replay = {
+    caseId: 'induction-hypotension-rules',
+    caseVersion: '1.0.0',
+    protocol: 8,
+    started: true,
+    steps: 30,
+    inputLog: [{ step: 12, action: { type: 'call_help' }, via: 'touch', by: 'station-a' }],
+  };
+  const ran = (): ArchivedSession => ({ ...session('RU1E'), replay });
+
+  it('go to the archive with the session, and are kept through an amendment', async () => {
+    const id = await runAndPush(ran());
+    expect((db.rows.get(id) as Row & { replay?: unknown }).replay).toEqual(replay);
+    await amendAndPush('RU1E', ['A. Learner']);
+    expect((db.rows.get(id) as Row & { replay?: unknown }).replay).toEqual(replay);
+    expect(db.rows.get(id)?.learner_names).toEqual(['A. Learner']);
+  });
+
+  it('are not named for a faculty-run session', async () => {
+    const id = await runAndPush();
+    expect('replay' in (db.rows.get(id) as Row)).toBe(false);
+  });
+
+  it('are left out, and the session still saved, where the database has no column for them', async () => {
+    db.noReplayColumn = true;
+    const id = await runAndPush(ran());
+    expect(db.calls).toEqual(['upsert', 'upsert']);
+    expect(db.rows.get(id)).toBeDefined();
+    expect('replay' in (db.rows.get(id) as Row)).toBe(false);
+    db.calls.length = 0;
+    expect(await amendAndPush('RU1E', ['A. Learner'])).toMatchObject({ pushed: 1, failed: 0 });
+    expect(db.calls).toEqual(['update', 'update']);
+    expect(db.rows.get(id)?.learner_names).toEqual(['A. Learner']);
   });
 });
 

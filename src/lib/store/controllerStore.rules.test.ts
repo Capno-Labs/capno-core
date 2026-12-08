@@ -237,6 +237,25 @@ describe('a run with rules', () => {
     expect((kept.archives[0] as ArchivedSession).sessionCode).toBe(store().sessionCode);
   });
 
+  it('keeps every input with the record, and none for a run without rules', () => {
+    store().loadScenario(scenario(), undefined, { pack: pack(), level: 'suggest' });
+    store().setRhythm('sinus_brady');
+    store().start();
+    pass(1);
+    store().addNote('A note for the record');
+    pass(1);
+    store().endAndArchive();
+    const { replay } = kept.archives[0] as ArchivedSession;
+    expect(replay).toMatchObject({ caseId: 'test-store-rules', started: true, steps: 20 });
+    expect(replay?.inputLog.map((e) => (e.override as { type: string }).type)).toEqual(['set_rules', 'command', 'command']);
+
+    store().loadScenario(scenario());
+    store().start();
+    pass(1);
+    store().endAndArchive();
+    expect('replay' in (kept.archives[1] as ArchivedSession)).toBe(false);
+  });
+
   it('says what it does not do yet, and does none of it', () => {
     store().loadScenario(scenario(), undefined, { pack: pack(), level: 'automatic' });
     store().start();

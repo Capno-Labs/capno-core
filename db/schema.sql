@@ -97,6 +97,7 @@ create table public.sessions (
   scenario_snapshot jsonb not null,          -- frozen scenario as run
   sim_snapshot jsonb not null,               -- final SimSnapshot (log, actions, notes)
   score jsonb not null,                      -- ScoreReport
+  replay jsonb,                              -- inputs of a session run by a case's rules (db/migrations/0006); null otherwise
   history jsonb,                             -- VitalsHistorySample[] (debrief trend strip; kept out of sim_snapshot by design)
   faculty_id uuid references public.profiles (id) on delete set null,
   learner_names text[] not null default '{}',

@@ -59,6 +59,19 @@ const archivedSessionSchema = z
       .optional(),
     learnerNames: z.array(z.string()).optional(),
     scenarioVersionId: z.number().int().optional(),
+    // Every input of a session run by a case's rules. Each is parsed again
+    // by the rules runtime if the session is ever replayed.
+    replay: z
+      .object({
+        caseId: z.string().min(1).max(64),
+        caseVersion: z.string().min(1).max(64),
+        protocol: z.number().int().positive(),
+        started: z.boolean(),
+        steps: z.number().int().min(0),
+        inputLog: z.array(z.object({ step: z.number().int().min(0) }).passthrough()).max(100_000),
+      })
+      .strict()
+      .optional(),
   })
   .passthrough();
 
