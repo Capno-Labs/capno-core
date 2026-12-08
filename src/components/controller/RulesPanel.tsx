@@ -12,7 +12,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * session. Not shown on a run without rules.
  */
 export function RulesPanel() {
-  const { rules, snapshot, setRulesLevel, answerSuggestion } = useControllerStore();
+  const { rules, snapshot, resumed, setRulesLevel, answerSuggestion } = useControllerStore();
   if (!rules || !snapshot) return null;
   const { level, suggestions } = rules;
   const over = snapshot.status === 'ended';
@@ -40,6 +40,12 @@ export function RulesPanel() {
       <p className="mt-1 text-xs text-muted">
         {over && rules.endedBy ? 'The case ended by its rules.' : RULES_TEXT[level].says}
       </p>
+      {resumed && !over && (
+        <p className="mt-1 text-xs text-ink-2" data-testid="resumed">
+          Brought back after this page was reloaded. The clock did not run while the page was away, and the learner
+          station and the student display carry on from here.
+        </p>
+      )}
       {suggestions.length > 0 && (
         <ul className="mt-2 space-y-1.5" data-testid="suggestions">
           {suggestions.map((s) => (

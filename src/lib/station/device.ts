@@ -1,4 +1,7 @@
 import { isStationSecret, secretFromHash } from './line';
+import { stationMessageSchema, type StationMessage } from './wire';
+
+type StationInput = Extract<StationMessage, { t: 'input' }>;
 
 /**
  * What a learner station keeps in its browser tab, and how it reads its
@@ -98,4 +101,29 @@ export function nextSeq(storage: TabStorage | null): number {
 
 export function keepNextSeq(storage: TabStorage | null, next: number): void {
   write(storage, SEQ_KEY, String(next));
+}
+
+const queueKey = (code: string) => `capno:station-queue:v1:${code.toUpperCase()}`;
+
+/**
+ * What this tab's station had sent to a session and not had acknowledged,
+ * oldest first, so that a reloaded page sends it again. Kept by session
+ * code: a message is for the session it was pressed in. What is read back
+ * is checked like anything that arrives.
+ */
+export function waitingInputs(storage: TabStorage | null, code: string): StationInput[] {
+  try {
+    const raw: unknown = JSON.parse(read(storage, queueKey(code)) ?? '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((item) => {
+      const parsed = stationMessageSchema.safeParse(item);
+      return parsed.success && parsed.data.t === 'input' ? [parsed.data] : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function keepWaitingInputs(storage: TabStorage | null, code: string, waiting: readonly StationInput[]): void {
+  write(storage, queueKey(code), JSON.stringify(waiting));
 }

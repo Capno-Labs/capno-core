@@ -1,0 +1,291 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ArchivedSession, Scenario } from '../engine/types';
+import { caseFor } from '../rules/builtin';
+import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
+import type { HostMessage, StationMessage } from '../station/wire';
+import type { SyncChannel } from '../sync/types';
+
+/**
+ * A run with a case's rules on, kept in the tab and brought back after the
+ * controller's page is reloaded. "Reloaded" here is what a reload does to
+ * the store: everything in memory is gone, and what the tab kept is not.
+ */
+
+const line = vi.hoisted(() => ({
+  sent: [] as unknown[],
+  handlers: new Set<(m: unknown) => void>(),
+  opened: [] as { code: string; secret: string }[],
+}));
+const kept = vi.hoisted(() => ({ archives: [] as unknown[] }));
+const tab = vi.hoisted(() => {
+  const items = new Map<string, string>();
+  return {
+    items,
+    storage: {
+      getItem: (key: string) => items.get(key) ?? null,
+      setItem: (key: string, value: string) => void items.set(key, value),
+      removeItem: (key: string) => void items.delete(key),
+    },
+  };
+});
+
+vi.mock('../sync/broadcast', () => ({
+  createBroadcastChannel: (): SyncChannel => ({
+    kind: 'broadcast',
+    send: () => {},
+    onMessage: () => () => {},
+    onStatus: () => () => {},
+    getHealth: () => [{ kind: 'broadcast', state: 'connected' }],
+    close: () => {},
+  }),
+}));
+
+vi.mock('../station/line', async (original) => ({
+  ...(await original<typeof import('../station/line')>()),
+  hostEnd: (code: string, secret: string) => {
+    line.opened.push({ code, secret });
+    return {
+      send: (m: unknown) => void line.sent.push(JSON.parse(JSON.stringify(m))),
+      onMessage: (h: (m: unknown) => void) => {
+        line.handlers.add(h);
+        return () => line.handlers.delete(h);
+      },
+      close: () => line.handlers.clear(),
+    };
+  },
+}));
+
+vi.mock('./sessionArchive', () => ({
+  archiveSession: (archive: unknown) => {
+    kept.archives.push(archive);
+    return { ok: true };
+  },
+}));
+
+import { keepRunForReload, useControllerStore } from './controllerStore';
+import { readKeptRun } from './keptRun';
+import { resumable } from './resumeRun';
+
+const scenario: Scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+const shipped = caseFor(scenario)!;
+const store = () => useControllerStore.getState();
+const pass = (sec: number) => vi.advanceTimersByTime(sec * 1000);
+const fromStation = (message: StationMessage) => {
+  for (const h of [...line.handlers]) h(message);
+};
+const input = (seq: number, ...actions: unknown[]): StationMessage => ({ t: 'input', device: 'station-a', seq, actions });
+const acks = () => (line.sent as HostMessage[]).filter((m) => m.t === 'ack');
+const propofol = { type: 'give', item: 'propofol', amount: 100, unit: 'mg', route: 'iv' };
+
+/** What a reload does: the page says it is leaving, its memory goes, and
+ *  the tab's storage stays. A page that dies without saying so is `crash`. */
+function reload({ crash = false } = {}) {
+  if (!crash) keepRunForReload();
+  store().teardown();
+  line.sent.length = 0;
+  const back = resumable(scenario);
+  if (back) store().loadScenario(scenario, undefined, back);
+  else store().loadScenario(scenario);
+  return Boolean(back);
+}
+
+/** What of the session must come back the same: read from the session
+ *  itself, since the store's copy is refreshed twice a second. */
+const standing = () => {
+  const s = store().engine!.snapshot();
+  return {
+    status: s.status,
+    elapsedSec: s.elapsedSec,
+    vitals: s.vitals,
+    phaseId: s.phaseId,
+    firedEventIds: s.firedEventIds,
+    actions: s.actions,
+    alarmsSilenced: s.alarmsSilenced,
+  };
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('sessionStorage', tab.storage);
+  tab.items.clear();
+  line.sent.length = 0;
+  line.opened.length = 0;
+  kept.archives.length = 0;
+});
+
+afterEach(() => {
+  store().teardown();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('a run with rules, after the controller’s page is reloaded', () => {
+  it('comes back as the same session, where it stood', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'suggest' });
+    const { sessionId, sessionCode, stationSecret } = store();
+    store().start();
+    pass(2);
+    fromStation(input(1, { type: 'perform', what: 'verify_iv' }, propofol));
+    pass(1);
+    store().setRhythm('sinus_brady');
+    store().markAction('preoxygenate', 'missed');
+    pass(3);
+    const before = standing();
+    const level = store().rules?.level;
+    const offered = store().rules?.suggestions.map((s) => s.what);
+
+    expect(reload()).toBe(true);
+    expect(store().resumed).toBe(true);
+    expect({ sessionId: store().sessionId, sessionCode: store().sessionCode, stationSecret: store().stationSecret }).toEqual({
+      sessionId,
+      sessionCode,
+      stationSecret,
+    });
+    expect(standing()).toEqual(before);
+    expect(store().rules?.level).toBe(level);
+    expect(store().rules?.suggestions.map((s) => s.what)).toEqual(offered);
+    // Its stations are on the same line, under the same key.
+    expect(line.opened.at(-1)).toEqual({ code: sessionCode, secret: stationSecret });
+    // And the record says it happened, from the session's next step.
+    pass(0.2);
+    expect(store().engine!.snapshot().notes.some((n) => /resumed after the controller/.test(n.text))).toBe(true);
+  });
+
+  it('carries on: the clock runs, the instructor’s controls and the station’s presses are taken', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(2);
+    reload();
+    pass(3);
+    // Two seconds before the reload and three after.
+    expect(store().engine!.getElapsedSec()).toBeCloseTo(5, 6);
+    fromStation(input(1, propofol));
+    store().setCapnoShape('bronchospasm');
+    pass(0.5);
+    expect(store().snapshot?.firedEventIds).toContain('propofol-induction');
+    expect(store().snapshot?.vitals.capnoShape).toBe('bronchospasm');
+  });
+
+  it('does not take again what a station sent before the reload, and still says it has it', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(1);
+    const half = { type: 'give', item: 'crystalloid', amount: 125, unit: 'mL', route: 'iv' };
+    const bolus = () => store().snapshot?.actions.find((a) => a.actionId === 'give-fluid-bolus')?.status;
+    fromStation(input(1, half));
+    pass(0.5);
+    reload();
+    // The station did not hear the acknowledgement and sends it again.
+    fromStation(input(1, half));
+    pass(0.5);
+    expect(acks()).toEqual([{ t: 'ack', device: 'station-a', seq: 1 }]);
+    expect(bolus()).toBe('pending');
+    fromStation(input(2, half));
+    pass(0.5);
+    expect(bolus()).toBe('done');
+  });
+
+  it('comes back held when it was held, and not started when it was not', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(4);
+    store().pause();
+    pass(1);
+    reload();
+    expect(store().snapshot?.status).toBe('paused');
+    expect(store().snapshot?.elapsedSec).toBe(4);
+    pass(5);
+    expect(store().snapshot?.elapsedSec).toBe(4);
+    store().start();
+    pass(2);
+    expect(store().engine!.getElapsedSec()).toBeCloseTo(6, 6);
+
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'suggest' });
+    store().setRhythm('sinus_brady');
+    reload();
+    expect(store().snapshot?.status).toBe('idle');
+    expect(store().rules?.level).toBe('suggest');
+    expect(store().snapshot?.vitals.rhythm).toBe('sinus_brady');
+  });
+
+  it('comes back at most a couple of seconds earlier when the page died without warning', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(7.5);
+    reload({ crash: true });
+    const elapsed = store().engine!.getElapsedSec();
+    expect(elapsed).toBeGreaterThanOrEqual(5.4);
+    expect(elapsed).toBeLessThanOrEqual(7.5);
+  });
+
+  it('keeps what it needs as inputs arrive, so little is lost to a reload', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(1);
+    fromStation(input(1, propofol));
+    // One step for the session to take it, one tick for the tab to keep it.
+    pass(0.3);
+    const run = readKeptRun();
+    expect(run?.inputLog.some((entry) => 'action' in entry && entry.action.type === 'give')).toBe(true);
+    expect(run?.stationSeen).toEqual({ 'station-a': 1 });
+  });
+
+  it('is in the archive, not kept, once it has ended: by the instructor or by its rules', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(2);
+    reload();
+    pass(1);
+    const id = store().endAndArchive();
+    expect(kept.archives).toHaveLength(1);
+    expect((kept.archives[0] as ArchivedSession).sessionId).toBe(id);
+    expect(readKeptRun()).toBeNull();
+    expect(resumable(scenario)).toBeNull();
+  });
+
+  it('is replaced by a run started afresh, with rules or without', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    const first = store().sessionId;
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'suggest' });
+    expect(readKeptRun()?.sessionId).toBe(store().sessionId);
+    expect(store().sessionId).not.toBe(first);
+    store().loadScenario(scenario);
+    expect(readKeptRun()).toBeNull();
+    expect(reload()).toBe(false);
+    expect(store().resumed).toBe(false);
+  });
+
+  it('is not brought back into another scenario, another case, or from something that is not a run', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(1);
+    const other = BUILT_IN_SCENARIOS.find((s) => s.id !== scenario.id)!;
+    expect(resumable(other)).toBeNull();
+    const key = [...tab.items.keys()][0];
+    const run = JSON.parse(tab.items.get(key)!);
+    tab.items.set(key, JSON.stringify({ ...run, packVersion: '0.0.0-other' }));
+    expect(resumable(scenario)).toBeNull();
+    tab.items.set(key, JSON.stringify({ ...run, steps: -1 }));
+    expect(resumable(scenario)).toBeNull();
+    tab.items.set(key, 'not json');
+    expect(resumable(scenario)).toBeNull();
+    tab.items.set(key, JSON.stringify({ ...run, extra: true }));
+    expect(resumable(scenario)).toBeNull();
+  });
+
+  it('drops an input it kept that the session would not take, as it would on arrival', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(1);
+    fromStation(input(1, propofol));
+    pass(0.5);
+    const key = [...tab.items.keys()][0];
+    const run = JSON.parse(tab.items.get(key)!);
+    run.inputLog.push({ step: 5, action: { type: 'give', item: 'propofol', amount: -1, unit: 'mg' } });
+    run.inputLog.push({ step: 6, override: { type: 'command', command: { name: 'no_such_control' } } });
+    tab.items.set(key, JSON.stringify(run));
+    expect(reload()).toBe(true);
+    expect(store().snapshot?.firedEventIds).toContain('propofol-induction');
+    expect(store().snapshot?.status).toBe('running');
+  });
+});

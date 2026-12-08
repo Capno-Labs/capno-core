@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { LearnerView } from '@/lib/rules/case/view';
-import { keepNextSeq, nextSeq, type TabStorage } from '@/lib/station/device';
+import { keepNextSeq, keepWaitingInputs, nextSeq, waitingInputs, type TabStorage } from '@/lib/station/device';
 import { stationEnd } from '@/lib/station/line';
 import { Outbox } from '@/lib/station/outbox';
 import { StationTablet } from '@/lib/station/tablet';
@@ -60,6 +60,9 @@ export function useStation(code: string, secret: string, device: string): Linked
       // A reloaded tab has the same name: it goes on from its last number.
       startAt: nextSeq(storage),
       numbered: (next) => keepNextSeq(storage, next),
+      // And sends again what it had not had acknowledged.
+      waiting: waitingInputs(storage, code),
+      kept: (waiting) => keepWaitingInputs(storage, code, waiting),
     });
     const model = new StationTablet({
       device,

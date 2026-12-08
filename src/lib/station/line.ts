@@ -1,3 +1,6 @@
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { z } from 'zod';
+import { getSupabase, supabaseConfigured } from '../sync/supabase';
 import { hostMessageSchema, stationMessageSchema, type HostMessage, type StationMessage } from './wire';
 
 /**
@@ -6,9 +9,20 @@ import { hostMessageSchema, stationMessageSchema, type HostMessage, type Station
  * session's four-character code, because what it sends changes the session
  * (CLAUDE.md, invariant 3).
  *
- * This is the one-machine line: a BroadcastChannel, which reaches the tabs
- * and windows of one browser profile and works with no network. The name
- * carries the secret and never leaves the machine.
+ * The line runs over whatever transports there are, as the displays' sync
+ * channel does:
+ *
+ * - a BroadcastChannel, always: the tabs and windows of one browser
+ *   profile on one machine, with no network. Its name carries the secret
+ *   and never leaves the machine;
+ * - Supabase Realtime broadcast, when it is configured: any device. Its
+ *   channel is named from a hash of the secret, so the secret itself is
+ *   not sent to the server. Nothing is stored there.
+ *
+ * With two transports a message can arrive twice. The controller numbers
+ * what it sends and a station takes each number once; what a station
+ * sends is numbered by the station already (`seq`), and a repeated
+ * `hello` only has the controller say the same again.
  */
 
 const SECRET_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -35,28 +49,37 @@ export function secretFromHash(hash: string): string | null {
   return isStationSecret(value) ? value : null;
 }
 
-const channelName = (code: string, secret: string) => `capno-station:${code.toUpperCase()}:${secret}`;
+/** Whether a station on another device can reach the controller. */
+export function stationsReachOtherDevices(): boolean {
+  return supabaseConfigured();
+}
 
-/** One end of the line: sends one kind of message and hears the other,
- *  each parsed on arrival. Anything that does not parse is dropped. */
-export interface LineEnd<Out, In> {
-  send(message: Out): void;
-  onMessage(handler: (message: In) => void): () => void;
+/** What names the line on the server: the first half of the secret's
+ *  SHA-256, in hex. Knowing it joins the channel; it does not give the
+ *  secret back. */
+export async function secretTag(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return Array.from(new Uint8Array(digest).slice(0, 16), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Something that carries plain JSON both ways between the ends of a line. */
+export interface Transport {
+  send(raw: unknown): void;
+  onMessage(handler: (raw: unknown) => void): () => void;
   close(): void;
 }
 
-function end<Out, In>(name: string, parse: (raw: unknown) => In | undefined): LineEnd<Out, In> {
+/** Tabs and windows of one browser on one machine, with nothing in between. */
+export function broadcastTransport(name: string): Transport {
   const bc = new BroadcastChannel(name);
-  const handlers = new Set<(message: In) => void>();
+  const handlers = new Set<(raw: unknown) => void>();
   bc.onmessage = (ev: MessageEvent<unknown>) => {
-    const message = parse(ev.data);
-    if (message === undefined) return;
-    for (const h of handlers) h(message);
+    for (const h of handlers) h(ev.data);
   };
   return {
-    send(message) {
+    send(raw) {
       try {
-        bc.postMessage(message);
+        bc.postMessage(raw);
       } catch {
         // Channel already closed — ignore.
       }
@@ -72,18 +95,178 @@ function end<Out, In>(name: string, parse: (raw: unknown) => In | undefined): Li
   };
 }
 
-/** The controller's end: hears stations, speaks to them. */
-export function hostEnd(code: string, secret: string): LineEnd<HostMessage, StationMessage> {
-  return end(channelName(code, secret), (raw) => {
-    const parsed = stationMessageSchema.safeParse(raw);
-    return parsed.success ? parsed.data : undefined;
+/** Any device, through Supabase Realtime broadcast: ephemeral, nothing is
+ *  written. Null when Supabase is not configured. */
+export function realtimeTransport(name: string): Transport | null {
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const handlers = new Set<(raw: unknown) => void>();
+  const channel: RealtimeChannel = supabase.channel(name, { config: { broadcast: { self: false } } });
+  channel.on('broadcast', { event: 'line' }, (payload) => {
+    for (const h of handlers) h(payload.payload);
   });
+  // supabase-js reconnects and rejoins on its own. A message sent while it
+  // is away is lost here, and the line's ends make up for it: a station
+  // sends until it is acknowledged, and asks again for what it is missing.
+  channel.subscribe();
+  return {
+    send(raw) {
+      void channel.send({ type: 'broadcast', event: 'line', payload: raw }).catch(() => undefined);
+    },
+    onMessage(handler) {
+      handlers.add(handler);
+      return () => handlers.delete(handler);
+    },
+    close() {
+      handlers.clear();
+      void supabase.removeChannel(channel);
+    },
+  };
 }
 
-/** A station's end: hears the controller, speaks to it. */
+const localName = (code: string, secret: string) => `capno-station:${code.toUpperCase()}:${secret}`;
+const remoteName = (code: string, tag: string) => `capno-station:${code.toUpperCase()}:${tag}`;
+
+/** The transports of a line, as they come: the local one at once, the
+ *  remote one when its name has been worked out. */
+export interface Transports {
+  each(use: (transport: Transport) => void): void;
+  /** Called with each transport there is and each that joins later. */
+  onJoin(use: (transport: Transport) => void): void;
+  close(): void;
+}
+
+/** The transports a line runs over by default. */
+export function lineTransports(code: string, secret: string): Transports {
+  const live: Transport[] = [broadcastTransport(localName(code, secret))];
+  const joiners = new Set<(transport: Transport) => void>();
+  let closed = false;
+  if (supabaseConfigured()) {
+    void secretTag(secret)
+      .then((tag) => {
+        if (closed) return;
+        const remote = realtimeTransport(remoteName(code, tag));
+        if (!remote) return;
+        live.push(remote);
+        for (const join of joiners) join(remote);
+      })
+      .catch(() => undefined);
+  }
+  return {
+    each: (use) => live.forEach(use),
+    onJoin(use) {
+      joiners.add(use);
+      live.forEach(use);
+    },
+    close() {
+      closed = true;
+      joiners.clear();
+      for (const transport of live.splice(0)) transport.close();
+    },
+  };
+}
+
+/** Fixed transports, for a test or a host that brings its own. */
+export function fixedTransports(transports: readonly Transport[]): Transports {
+  return {
+    each: (use) => transports.forEach(use),
+    onJoin: (use) => transports.forEach(use),
+    close: () => transports.forEach((t) => t.close()),
+  };
+}
+
+/** One end of the line: sends one kind of message and hears the other,
+ *  each parsed on arrival. Anything that does not parse is dropped. */
+export interface LineEnd<Out, In> {
+  send(message: Out): void;
+  onMessage(handler: (message: In) => void): () => void;
+  close(): void;
+}
+
+const id = z.string().min(1).max(64);
+
+/** What the controller puts on the line: its own name for this hosting of
+ *  the session, and a count, so a station takes each message once
+ *  whichever transports carried it. */
+const hostEnvelopeSchema = z.object({ h: id, n: z.number().int().positive(), m: hostMessageSchema }).strict();
+
+/** How many of a controller's latest numbers a station remembers. */
+const REMEMBERED = 512;
+
+/** The controller's end: hears stations, speaks to them. */
+export function hostEndOver(transports: Transports, host: string): LineEnd<HostMessage, StationMessage> {
+  const handlers = new Set<(message: StationMessage) => void>();
+  let n = 0;
+  transports.onJoin((transport) =>
+    transport.onMessage((raw) => {
+      const parsed = stationMessageSchema.safeParse(raw);
+      if (!parsed.success) return;
+      for (const h of handlers) h(parsed.data);
+    }),
+  );
+  return {
+    send(message) {
+      n += 1;
+      const envelope = { h: host, n, m: message };
+      transports.each((transport) => transport.send(envelope));
+    },
+    onMessage(handler) {
+      handlers.add(handler);
+      return () => handlers.delete(handler);
+    },
+    close() {
+      handlers.clear();
+      transports.close();
+    },
+  };
+}
+
+/** A station's end: hears the controller, each message once, and speaks to it. */
+export function stationEndOver(transports: Transports): LineEnd<StationMessage, HostMessage> {
+  const handlers = new Set<(message: HostMessage) => void>();
+  const taken = new Map<string, Set<number>>();
+  transports.onJoin((transport) =>
+    transport.onMessage((raw) => {
+      const parsed = hostEnvelopeSchema.safeParse(raw);
+      if (!parsed.success) return;
+      const { h, n, m } = parsed.data;
+      const seen = taken.get(h) ?? new Set<number>();
+      taken.set(h, seen);
+      if (seen.has(n)) return;
+      seen.add(n);
+      // The oldest numbers are let go: a repeat arrives close behind the
+      // first, not hundreds of messages later.
+      if (seen.size > REMEMBERED) seen.delete(seen.values().next().value as number);
+      for (const handler of handlers) handler(m);
+    }),
+  );
+  return {
+    send(message) {
+      transports.each((transport) => transport.send(message));
+    },
+    onMessage(handler) {
+      handlers.add(handler);
+      return () => handlers.delete(handler);
+    },
+    close() {
+      handlers.clear();
+      taken.clear();
+      transports.close();
+    },
+  };
+}
+
+/** A name for one hosting of a session, to count its messages under. */
+function hostName(): string {
+  return stationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH))).slice(0, 12);
+}
+
+/** The controller's end of a run's line. */
+export function hostEnd(code: string, secret: string): LineEnd<HostMessage, StationMessage> {
+  return hostEndOver(lineTransports(code, secret), hostName());
+}
+
+/** A station's end of the line its link names. */
 export function stationEnd(code: string, secret: string): LineEnd<StationMessage, HostMessage> {
-  return end(channelName(code, secret), (raw) => {
-    const parsed = hostMessageSchema.safeParse(raw);
-    return parsed.success ? parsed.data : undefined;
-  });
+  return stationEndOver(lineTransports(code, secret));
 }
