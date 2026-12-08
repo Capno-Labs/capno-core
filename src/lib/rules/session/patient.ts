@@ -1,0 +1,181 @@
+/**
+ * The patient a session runs: whatever turns the learner's actions into the
+ * numbers on the monitor. The session knows only this interface, so a case
+ * can run on a physiology model (which computes the vitals every step) or on
+ * a scripted patient (which computes nothing: the scenario's own authored
+ * events move the vitals, fired by the director's rules).
+ */
+import { z } from 'zod';
+import type { DrivePatch, NumericVitals, Rhythm, Scenario, Vitals } from '../../engine';
+import type { Scalar } from '../director';
+import { GIVE_UNITS, ROUTES, type GiveUnit, type LearnerAction, type Route } from '../protocol';
+
+/**
+ * The drugs a learner can give in a pack whose patient has no drug files of
+ * its own: how each is named in the log, the class rules match on, and the
+ * unit its doses are written in. Naming only — nothing here says what a drug
+ * does; in a scripted pack that is the scenario's authored events.
+ */
+export const formularySchema = z.record(
+  z.string(),
+  z
+    .object({
+      label: z.string().min(1),
+      class: z.string().min(1),
+      /** The unit its amounts are written in, which also says what kind of
+       *  amount it takes: a mass, a volume, or units. */
+      unit: z.enum(GIVE_UNITS),
+      /** The route it is logged with when the learner names none. */
+      route: z.enum(ROUTES).optional(),
+    })
+    .strict(),
+);
+export type Formulary = z.infer<typeof formularySchema>;
+
+/** What an amount measures, and how many of its base unit (mg, mL, units)
+ *  one of each written unit is. Arithmetic, not pharmacology. */
+const UNITS: Record<GiveUnit, { measures: 'mass' | 'volume' | 'units'; inBase: number }> = {
+  mcg: { measures: 'mass', inBase: 0.001 },
+  mg: { measures: 'mass', inBase: 1 },
+  g: { measures: 'mass', inBase: 1000 },
+  mL: { measures: 'volume', inBase: 1 },
+  L: { measures: 'volume', inBase: 1000 },
+  units: { measures: 'units', inBase: 1 },
+};
+export const measures = (unit: GiveUnit) => UNITS[unit].measures;
+/** An amount in its measure's base unit: mg, mL or units. */
+export const toBase = (amount: number, unit: GiveUnit) => amount * UNITS[unit].inBase;
+
+/** An amount as the log writes it: in the item's own unit, with the route
+ *  when there is one. `base` is in mg, mL or units. */
+export function formatAmount(label: string, unit: GiveUnit, base: number, route?: Route): string {
+  const shown = Math.round((base / UNITS[unit].inBase) * 100) / 100;
+  const by = route && route !== 'other' ? ` ${route === 'inhaled' ? 'inhaled' : route.toUpperCase()}` : '';
+  return `${label} ${shown} ${unit}${by}`;
+}
+
+/** A hand-given IV bolus as the log writes it. */
+export function formatDose(label: string, unit: 'mg' | 'mcg', doseMg: number): string {
+  return formatAmount(label, unit, doseMg, 'iv');
+}
+
+/**
+ * What a learner can turn or set, by id. `unit` is how a value is written.
+ * Setting a control is recorded for the rules to test and changes nothing
+ * else, except one the session carries out itself: `nibp_interval` makes the
+ * cuff cycle every `value` seconds.
+ */
+export const controlsSchema = z.record(
+  z.string(),
+  z
+    .object({
+      label: z.string().min(1),
+      unit: z.string().min(1).optional(),
+      effect: z.enum(['nibp_interval']).optional(),
+    })
+    .strict(),
+);
+export type Controls = z.infer<typeof controlsSchema>;
+
+/** Things a learner can say or ask about, by id: how each reads in the log. */
+export const labelsSchema = z.record(z.string(), z.object({ label: z.string().min(1) }).strict());
+export type Labels = z.infer<typeof labelsSchema>;
+
+/** Whether a pack's list has this id. The id is the learner's (untrusted):
+ *  a plain lookup would find `constructor` on any object. */
+export function listed<T>(list: Record<string, T>, id: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(list, id) ? list[id] : undefined;
+}
+
+/** The actions that reach the patient. What a learner says or asks, and the
+ *  bookkeeping of utterances, are the session's own. */
+export type PatientAction = Exclude<LearnerAction, { type: 'state' | 'ask' | 'perform' | 'utterance' }>;
+
+/** What carrying out one action produced. */
+export interface Applied {
+  /** What the director should see this as, when that is not the action's own
+   *  type: a spoken `give` is a `drug` or a `fluid` to the rules, the same
+   *  as one given by hand. */
+  as?: string;
+  /** Fields the director should see on the action beyond what the learner
+   *  reported (a drug's class, where a tube ended up). */
+  fields?: Record<string, Scalar | undefined>;
+  /** The session-log line for it, where the wording is the patient's to give
+   *  (a dose in the drug's own unit). */
+  log?: string;
+}
+
+/**
+ * What a patient writes into the session on a step: the values it
+ * computes, and, on the step it changes, the rhythm it shows.
+ */
+export interface Projection extends DrivePatch {
+  /**
+   * The rhythm on the monitor from this step on, for a patient that has
+   * something to say about it (it has arrested; its circulation is back).
+   * Given only on the step it changes: left out, the rhythm stays whatever
+   * the scenario's events and the instructor last made it, so a patient
+   * never fights either. Only the rhythm is set: no rate is implied.
+   */
+  rhythm?: Rhythm;
+}
+
+export interface Patient {
+  /**
+   * Carry out one learner action. A string when the patient cannot — the
+   * reason, for the client to pass on (a drug it has no entry for): nothing
+   * happened, so the session logs nothing and the director is told nothing.
+   */
+  apply(action: PatientAction, atSec: number): Applied | string;
+  step(dtSec: number): void;
+  /** The values this patient writes into the session every step. Empty for a
+   *  patient that owns none — `drive` drops the ramp on every key it is
+   *  given, which would cancel the scenario's authored events. */
+  project(): Projection;
+  /** What the director's rules can test. */
+  facts(): Record<string, Scalar | undefined>;
+  /** The once-a-second record kept beside the archive. */
+  traceSample(): Record<string, number>;
+  /** How much of the glottic opening the learner can see, 0–1. */
+  glotticExposure(): number;
+  /**
+   * Something a rule says has happened to this patient (the incision,
+   * bleeding controlled), by one of the names its kind's `signalNames`
+   * lists. Left out by a patient that takes none.
+   */
+  signal?(name: string, value: number | undefined, atSec: number): void;
+}
+
+export interface PatientContext {
+  scenario: Scenario;
+  /** The pack's `physiology`, as this kind's `parseSpec` returned it. */
+  spec: unknown;
+  formulary: Formulary;
+  controls: Controls;
+  /** The session's vitals as they stand now. */
+  vitals(): Vitals;
+}
+
+/** One way of running a patient. A pack names the kind it needs (`patient`);
+ *  a host offers the kinds it can run. */
+export interface PatientKind {
+  id: string;
+  /** The vitals this kind computes. A scenario event that writes one of them
+   *  would be overwritten on the next step, so a pack may not fire it. */
+  ownedVitals: readonly (keyof NumericVitals)[];
+  /** Whether this kind reads the pack's formulary (one that has its own drug
+   *  files does not, and a pack may not give it one). */
+  usesFormulary: boolean;
+  /** Validate the pack's `physiology` for this kind. */
+  parseSpec(raw: unknown): { ok: true; spec: unknown } | { ok: false; errors: string[] };
+  /** Every fact name this kind can supply for the pack, when that is a closed
+   *  list: a rule testing any other name is refused, since an unknown fact
+   *  would silently never be true. */
+  factNames?(pack: { formulary: Formulary; controls: Controls }): readonly string[];
+  /** The signals a rule may send this kind's patient, for the pack's
+   *  `physiology` as `parseSpec` returned it. Left out by a kind that takes
+   *  none: a rule sending it one is refused, since it would do nothing and
+   *  say nothing about it. */
+  signalNames?(spec: unknown): readonly string[];
+  create(ctx: PatientContext): Patient;
+}
