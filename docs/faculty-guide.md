@@ -206,11 +206,27 @@ input. Reset, skipping ahead, clearing a mark and letting learners set
 the alarms from their display are not available with rules on; the
 controller says so if you press one.
 
-The rules act on what learners enter at a learner station, which is not
-built yet. Until it is, the rules have almost nothing to act on: with them
-on you still fire every event and mark every action by hand, and the one
-thing the case does by itself is end at its own length (15 minutes for
-this scenario; a chip to accept under **Suggest**).
+**The learner station.** With rules on, the panel also has **Learner
+station**: **Open station** opens it in a new window, and **Copy station
+link** copies its link. The station is where learners enter what they do:
+they give the drugs from a tray, turn the machine's controls, report each
+step, look things up in the chart, and say what they see ("The problem
+is", "It could be", "Reassessed"). The case marks and answers from that,
+by its rules. A press is held for two seconds with **Undo** before it
+counts. The station shows no vital signs, marks or score: the monitor is
+the student display's, and the marks are yours.
+
+For now the station works in another window of the same browser, on the
+same machine (a second screen or a touch screen attached to it). A station
+on another device is not available yet. Its link carries this run's key:
+anyone with the link can enter actions into this run, so give it to the
+learners' screen only. Choosing a rules level again before the start makes
+a new key, and the old link stops working.
+
+Without a station the rules have almost nothing to act on: you still fire
+every event and mark every action by hand, and the one thing the case does
+by itself is end at its own length (15 minutes for this scenario; a chip
+to accept under **Suggest**).
 Every number in the rules comes from the scenario or a published source:
 see [curriculum.md](curriculum.md#clinical-sources-for-a-scenarios-rules).
 

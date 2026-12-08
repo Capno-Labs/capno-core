@@ -1,0 +1,255 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { formatClock } from '@/lib/format';
+import { useWakeLock } from '@/lib/hooks/useWakeLock';
+import { tidy, type Entry } from '@/lib/station/tablet';
+import { SaySheet } from './SaySheet';
+import { DrugTray } from './DrugTray';
+import { SafetyLine, StationNotice } from './StationNotice';
+import { useStation } from './useStation';
+
+const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', sent: '', refused: 'not done' };
+const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft' };
+const NOTICE_LOOK = { told: 'bg-panel ring-line-2', refused: 'bg-red-soft ring-red', cue: 'bg-warn-soft ring-warn' } as const;
+
+const PANEL = 'card flex flex-col gap-2 !p-3 lg:min-h-0 lg:overflow-y-auto';
+const STEP_BUTTON =
+  'grid h-11 w-11 shrink-0 place-items-center rounded-ctl bg-panel-2 text-xl font-semibold text-ink ring-1 ring-line transition duration-150 ease-brand hover:bg-panel-3 disabled:cursor-not-allowed disabled:opacity-40';
+const ACT_BUTTON =
+  'flex min-h-14 flex-col justify-center gap-0.5 rounded-ctl px-3 py-1.5 text-left ring-1 transition duration-150 ease-brand disabled:cursor-not-allowed disabled:opacity-40';
+
+/**
+ * The learner station: a touch screen the learners work the case on. Laid
+ * out where things sit around a workstation: the machine on the left, the
+ * drug tray in the middle, the steps and what can be checked on the right,
+ * the record along the bottom.
+ *
+ * It draws what the controller sends it (names, units and ranges) and
+ * sends what the learner did. It has no vital sign, mark or score to show:
+ * the monitor is the student display's.
+ */
+export function Station({ code, secret, device }: { code: string; secret: string; device: string }) {
+  const station = useStation(code, secret, device);
+  const view = station?.view ?? null;
+  const running = view !== null && station?.state === 'running' && !station.lost;
+  const [calling, setCalling] = useState(false);
+  const closeSheet = useCallback(() => setCalling(false), []);
+  // A sheet left open when the session holds or ends does not come back by itself.
+  useEffect(() => {
+    if (!running) setCalling(false);
+  }, [running]);
+  // A station sits untouched while the team works: keep its screen on.
+  useWakeLock(view !== null);
+
+  if (!station || !view) {
+    return (
+      <StationNotice>
+        <p className="text-base font-semibold text-ink">Waiting for the controller of session {code}.</p>
+        <p>
+          Keep the faculty controller open with this session loaded. A learner station reaches it in the same browser on the
+          same computer.
+        </p>
+      </StationNotice>
+    );
+  }
+
+  const { model, outbox, state, elapsedSec, lost } = station;
+  const status = outbox.stalled
+    ? `Not reaching the controller: ${outbox.waiting} waiting to send`
+    : lost || state === null
+      ? 'Waiting for the controller'
+      : state === 'waiting'
+        ? 'Waiting to start'
+        : state === 'running'
+          ? 'Running'
+          : state === 'paused'
+            ? 'Paused'
+            : 'Case ended';
+  const undoable = model.undoable;
+  const notice = model.notices[model.notices.length - 1];
+  const recent = model.entries.slice(-4).reverse();
+
+  return (
+    <main className="flex min-h-dvh touch-manipulation select-none flex-col bg-surface text-ink lg:h-dvh" data-testid="station">
+      <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-4 py-2">
+        <div className="min-w-0">
+          <p className="label !mb-0">Learner station · {code}</p>
+          <p className="truncate text-sm font-semibold text-ink" data-testid="station-patient">
+            {view.patient}
+          </p>
+        </div>
+        <span className="flex-1" />
+        <p className="flex items-center gap-2 text-sm text-muted" role="status" data-testid="station-status">
+          <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${running && !outbox.stalled ? 'bg-green' : 'bg-warn'}`} />
+          {status}
+        </p>
+        <p className="font-mono text-2xl font-bold tabular-nums text-ink" data-testid="station-clock">
+          {formatClock(elapsedSec)}
+        </p>
+        {view.statements.length > 0 && (
+          <button
+            type="button"
+            className="btn-secondary min-h-11 px-4"
+            disabled={!running}
+            aria-haspopup="dialog"
+            aria-expanded={calling}
+            data-testid="call-out"
+            onClick={() => setCalling(true)}
+          >
+            Call out
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn min-h-11 bg-red-soft px-4 text-red ring-1 ring-red hover:brightness-110"
+          disabled={!running}
+          data-testid="call-help"
+          onClick={() => model.callHelp()}
+        >
+          Call for help
+        </button>
+      </header>
+
+      {calling && running && (
+        <SaySheet
+          groups={view.statements}
+          onClose={closeSheet}
+          onSay={(group, topic) => {
+            model.say(group, topic);
+            setCalling(false);
+          }}
+        />
+      )}
+
+      <div className="grid flex-1 gap-3 p-3 lg:min-h-0 lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]">
+        <section className={PANEL} aria-label="Machine">
+          <h2 className="label !mb-0">Machine</h2>
+          {view.controls.length === 0 && <p className="text-sm text-muted">This case has no controls to set.</p>}
+          {view.controls.map((c) => {
+            const value = model.value(c);
+            return (
+              <div key={c.id} className="flex min-h-[3.25rem] items-center gap-2 border-t border-line pt-2" data-control={c.id}>
+                {/* The marker's colour is the case's data, so it is a style, never a class. */}
+                <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.dot ?? 'transparent' }} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold leading-tight text-ink">{c.label}</div>
+                  {c.unit && <div className="text-xs text-muted">{c.unit}</div>}
+                </div>
+                <div className="w-14 shrink-0 text-right font-mono text-xl font-semibold text-ink" data-testid={`value-${c.id}`}>
+                  {value === null ? '--' : tidy(value)}
+                </div>
+                <button type="button" className={STEP_BUTTON} disabled={!running} aria-label={`Lower ${c.label}`} onClick={() => model.adjust(c, -1)}>
+                  &minus;
+                </button>
+                <button type="button" className={STEP_BUTTON} disabled={!running} aria-label={`Raise ${c.label}`} onClick={() => model.adjust(c, 1)}>
+                  +
+                </button>
+              </div>
+            );
+          })}
+        </section>
+
+        <section className={`${PANEL} lg:!overflow-hidden`} aria-label="Drugs and fluids">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 className="label !mb-0">Drugs and fluids</h2>
+            <span className="text-xs text-muted">Tap one, pick an amount, give</span>
+          </div>
+          <DrugTray
+            drugs={view.drugs}
+            fluids={view.fluids}
+            running={running}
+            onGiveDrug={(drug, amount) => model.giveDrug(drug, amount)}
+            onGiveFluid={(fluid, amount) => model.giveFluid(fluid, amount)}
+          />
+        </section>
+
+        <section className={PANEL} aria-label="Steps and checks">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 className="label !mb-0">Steps</h2>
+            <span className="text-xs text-muted">Tap when done</span>
+          </div>
+          {view.steps.length === 0 && <p className="text-sm text-muted">This case has no steps to report.</p>}
+          <div className="grid grid-cols-2 gap-2">
+            {view.steps.map((s) => {
+              const at = model.lastAt('step', s.id);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`${ACT_BUTTON} ${at !== null ? 'bg-brand-soft ring-brand-strong' : 'bg-panel-2 ring-line hover:bg-panel-3'}`}
+                  disabled={!running}
+                  data-step={s.id}
+                  onClick={() => model.perform(s)}
+                >
+                  <span className="text-sm font-semibold leading-tight text-ink">{s.label}</span>
+                  <span className="text-xs text-muted">{at !== null ? `Recorded at ${formatClock(at)}` : 'Not recorded'}</span>
+                </button>
+              );
+            })}
+          </div>
+          {view.findings.length > 0 && (
+            <>
+              <h2 className="label !mb-0 mt-2">Check</h2>
+              <div className="grid grid-cols-2 gap-2">
+                {view.findings.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`${ACT_BUTTON} !min-h-11 bg-panel-2 ring-line hover:bg-panel-3`}
+                    disabled={!running}
+                    data-finding={f.id}
+                    onClick={() => model.ask(f)}
+                  >
+                    <span className="text-sm font-semibold leading-tight text-ink">{f.label}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+
+      {notice && (
+        <div
+          className={`mx-3 mb-2 flex shrink-0 items-baseline gap-3 rounded-ctl px-3 py-2 text-base font-medium text-ink ring-1 ${NOTICE_LOOK[notice.kind]}`}
+          role="status"
+          data-testid="station-said"
+          data-kind={notice.kind}
+        >
+          <span className="font-mono text-xs text-muted">{formatClock(notice.atSec)}</span>
+          <span className="select-text">{notice.text}</span>
+        </div>
+      )}
+
+      <footer className="card mx-3 mb-3 flex shrink-0 flex-wrap items-center gap-2 !p-2" aria-label="Recorded">
+        <div className="w-24 shrink-0 pl-1">
+          <div className="text-sm font-bold text-ink">Recorded</div>
+          <div className="text-[11px] text-muted">newest first</div>
+        </div>
+        {recent.map((e) => (
+          <div key={e.ref} className={`min-w-0 max-w-64 flex-1 basis-40 rounded-ctl px-2.5 py-1.5 ${ENTRY_LOOK[e.state]}`} data-entry={e.state}>
+            <div className="font-mono text-xs text-muted">
+              {formatClock(e.atSec)}
+              {ENTRY_NOTE[e.state] && <span> · {ENTRY_NOTE[e.state]}</span>}
+            </div>
+            <div className={`truncate text-sm font-medium text-ink ${e.state === 'refused' ? 'line-through' : ''}`} title={e.reason}>
+              {e.text}
+            </div>
+          </div>
+        ))}
+        <span className="flex-1" />
+        <button
+          type="button"
+          className="btn-secondary min-h-11 px-5"
+          disabled={!undoable}
+          data-testid="undo"
+          onClick={() => undoable && model.undo(undoable.ref)}
+        >
+          Undo
+        </button>
+        <SafetyLine className="basis-full text-right lg:basis-auto" />
+      </footer>
+    </main>
+  );
+}

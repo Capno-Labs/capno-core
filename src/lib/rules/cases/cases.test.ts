@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActionStatus, ArchivedSession, Scenario } from '../../engine';
 import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
-import { BUILT_IN_CASES, compileBuiltIn, packFor } from '../builtin';
+import { BUILT_IN_CASES, caseFor, compileBuiltIn } from '../builtin';
 import type { LearnerAction } from '../protocol';
 import { lintPack, STEP_SEC, type Pack } from '../session';
 import { at, learner, once, replaySession, runSession, type VirtualLearner } from '../testkit';
@@ -65,14 +65,14 @@ describe('every case the app ships', () => {
   });
 
   it('offers rules for a scenario that has a case, and none for one that has not', () => {
-    expect(packFor(hypotension)?.id).toBe('induction-hypotension-rules');
+    expect(caseFor(hypotension)?.pack.id).toBe('induction-hypotension-rules');
     const without = BUILT_IN_SCENARIOS.find((s) => !(s.id in BUILT_IN_CASES));
-    expect(without && packFor(without)).toBeNull();
+    expect(without && caseFor(without)).toBeNull();
   });
 
   it('offers none for a scenario edited so that the case no longer fits it', () => {
     const edited = { ...hypotension, events: hypotension.events.filter((e) => e.id !== 'phenylephrine-effect') };
-    expect(packFor(edited)).toBeNull();
+    expect(caseFor(edited)).toBeNull();
   });
 });
 
