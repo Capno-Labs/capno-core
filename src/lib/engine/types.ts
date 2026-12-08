@@ -958,6 +958,28 @@ export interface VitalsHistorySample {
   temp: number;
 }
 
+/** One input a session accepted, and the step it took effect on: something
+ *  a learner did, or something the instructor did. Its own fields are the
+ *  rules runtime's (`src/lib/rules/protocol`). */
+export type ReplayInput = { step: number } & Record<string, unknown>;
+
+/**
+ * Kept with a session that ran by a case's rules: what it takes to run it
+ * again exactly. The same case, given these inputs to this step, gives the
+ * same record (`src/lib/rules/replayArchive.ts` checks it).
+ */
+export interface SessionReplay {
+  /** The case it ran, and its version. */
+  caseId: string;
+  caseVersion: string;
+  /** The version of the rules runtime's protocol the inputs are in. */
+  protocol: number;
+  started: boolean;
+  /** Steps taken, a tenth of a second each. */
+  steps: number;
+  inputLog: ReplayInput[];
+}
+
 export interface ArchivedSession {
   sessionId: string;
   /**
@@ -981,4 +1003,7 @@ export interface ArchivedSession {
    * always the authoritative copy of what ran.
    */
   scenarioVersionId?: number;
+  /** Every input, for a session that ran by a case's rules. Absent for a
+   *  faculty-run session and in archives from before it was kept. */
+  replay?: SessionReplay;
 }

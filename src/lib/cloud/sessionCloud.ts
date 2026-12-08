@@ -69,6 +69,11 @@ function classifyError(error: { code?: string; message?: string }, id: string): 
   return { ok: false, permanent: false, error: msg };
 }
 
+/** The database has no `replay` column: it has not run migration 0006. */
+function lacksReplayColumn(error: { code?: string; message?: string }): boolean {
+  return (error.code === 'PGRST204' || error.code === '42703') && /replay/i.test(error.message ?? '');
+}
+
 async function pushSessionById(sessionId: string): Promise<{ ok: true } | PushFailure> {
   const supabase = getSupabase();
   const session = getSession(sessionId);
@@ -110,13 +115,15 @@ async function pushSessionById(sessionId: string): Promise<{ ok: true } | PushFa
     session_code: session.sessionCode ?? null,
     ended_at: session.endedAtIso,
   };
+  // The inputs of a session run by a case's rules (migration 0006). Only
+  // named when the session has them, and left out on a second try if the
+  // database has no column for them: the session is saved either way.
+  const replay = session.replay !== undefined ? { replay: session.replay } : {};
   if (sessionWasPushed(session)) {
     // An amendment. Update only: if the row is gone, it stays gone.
-    const { data, error } = await supabase
-      .from('sessions')
-      .update(fields)
-      .eq('id', rowId)
-      .select('id');
+    const update = (row: typeof fields) => supabase.from('sessions').update(row).eq('id', rowId).select('id');
+    let { data, error } = await update({ ...fields, ...replay });
+    if (error && lacksReplayColumn(error)) ({ data, error } = await update(fields));
     if (error) return classifyError(error, sessionId);
     if (!data || data.length === 0) {
       // No error and no row: deleted from the archive, or this account does
@@ -128,7 +135,8 @@ async function pushSessionById(sessionId: string): Promise<{ ok: true } | PushFa
       };
     }
   } else {
-    const { error } = await supabase.from('sessions').upsert({ id: rowId, ...fields });
+    let { error } = await supabase.from('sessions').upsert({ id: rowId, ...fields, ...replay });
+    if (error && lacksReplayColumn(error)) ({ error } = await supabase.from('sessions').upsert({ id: rowId, ...fields }));
     if (error) return classifyError(error, sessionId);
   }
   markPushed('session', sessionId, { cloudRowId: rowId });
@@ -174,6 +182,10 @@ export async function fetchCloudSession(cloudId: string): Promise<ArchivedSessio
     .eq('id', cloudId)
     .single();
   if (error || !data) return null;
+  // Asked for apart: a database that has not run migration 0006 has no
+  // such column, and the session is still to be read.
+  const inputs = await supabase.from('sessions').select('replay').eq('id', cloudId).maybeSingle();
+  const replay = inputs.error ? null : (inputs.data as { replay?: unknown } | null)?.replay;
   const candidate = {
     sessionId: String((data.sim_snapshot as { sessionId?: string })?.sessionId ?? data.id),
     scenario: data.scenario_snapshot,
@@ -185,6 +197,7 @@ export async function fetchCloudSession(cloudId: string): Promise<ArchivedSessio
       ? { scenarioVersionId: data.scenario_version_id }
       : {}),
     ...(data.history ? { history: data.history } : {}),
+    ...(replay ? { replay } : {}),
     ...(Array.isArray(data.learner_names) && data.learner_names.length > 0
       ? { learnerNames: data.learner_names }
       : {}),

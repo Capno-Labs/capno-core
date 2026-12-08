@@ -1,6 +1,6 @@
-import type { ArchivedSession, SimSnapshot, SimulationEngine } from '../engine';
+import type { ArchivedSession, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
 import type { LearnerView } from '../rules/case/view';
-import type { BrainOut, FacultyAction, InputLogEntry, RulesLevel, Suggestion } from '../rules/protocol';
+import { PROTOCOL_VERSION, type BrainOut, type FacultyAction, type InputLogEntry, type RulesLevel, type Suggestion } from '../rules/protocol';
 import { BrainSession, STEP_SEC, type Pack } from '../rules/session';
 
 /**
@@ -223,10 +223,19 @@ export class RulesRun {
     return outs;
   }
 
-  /** End the session and give its record, in the app's archive shape. */
+  /** End the session and give its record, in the app's archive shape,
+   *  with every input it accepted: what it takes to run it again. */
   end(endedAtIso: string): ArchivedSession {
     if (!this.archive) {
-      this.archive = this.session.end(endedAtIso);
+      const replay: SessionReplay = {
+        caseId: this.pack.id,
+        caseVersion: this.pack.version,
+        protocol: PROTOCOL_VERSION,
+        started: this.started,
+        steps: this.session.stepCount,
+        inputLog: this.session.inputs() as ReplayInput[],
+      };
+      this.archive = { ...this.session.end(endedAtIso), replay };
       this.session.drain();
     }
     return this.archive;

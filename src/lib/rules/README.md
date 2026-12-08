@@ -75,6 +75,9 @@ so a host that parses what it is about to send cannot send more.
    A host can use the same guarantee to survive a reload: `inputs()` is
    everything accepted so far, and `replay` puts it back into a fresh
    session (the faculty controller does this, `src/lib/store/rulesRun.ts`).
+   A session saved by the controller keeps its inputs (`ArchivedSession.replay`),
+   and `replayArchive.ts` runs a saved session again and says whether it
+   comes out the same, which part differs, or why it cannot be run here.
 2. **One authority.** A host shows what the session says and reports what
    the learner did. It never decides an outcome. A learner's action is
    untrusted input: parsed in `protocol/`, dropped if it does not fit, and
