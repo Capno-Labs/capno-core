@@ -68,6 +68,7 @@ const archivedSessionSchema = z
         protocol: z.number().int().positive(),
         started: z.boolean(),
         steps: z.number().int().min(0),
+        mode: z.enum(['guided', 'practice', 'exam']).optional(),
         inputLog: z.array(z.object({ step: z.number().int().min(0) }).passthrough()).max(100_000),
       })
       .strict()

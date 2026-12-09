@@ -212,6 +212,13 @@ sessions are let go along with their vitals history; the debriefs stay. Reset, s
 the alarms from their display are not available with rules on; the
 controller says so if you press one.
 
+**Coaching.** When a case's rules carry hints for learners, the panel
+also has **Coaching**: **Guided** (a learner station shows every hint as
+it comes due), **Practice** (only the last-resort hints; this is what a
+run uses when nothing is chosen) or **Exam** (no hints). It is set for
+the whole run, so choose it before you start. The cases that ship with
+the app have no hints, so the choice does not appear for them.
+
 **The learner station.** With rules on, the panel also has **Learner
 station**: **Open station** opens it in a new window, and **Copy station
 link** copies its link. The station is where learners enter what they do:

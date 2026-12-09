@@ -104,21 +104,33 @@ so a host that parses what it is about to send cannot send more.
    ramp them to. A host may offer other kinds to `parsePack`. A kind
    declares the vitals it computes; a command that would write one is
    refused, and an instructor who wants that number elsewhere holds it
-   (`hold_vital`) until it is released.
+   (`hold_vital`) until it is released. The faculty controller's store
+   gives a host what that patient reports of itself and the numbers being
+   held (`patient`), and takes something to tell it (`signalPatient`, the
+   `signal` action). No screen of the app draws them: its own cases run
+   the scripted patient.
 7. **Scoring and the record are the engine's.** Marks go through
    `engine.markAction`; the archive is an `ArchivedSession` scored by
    `scoreSession`. Coaching cues never enter the snapshot.
 8. **No clinical numbers here.** A scripted pack's clinical content is its
    scenario's own reviewed events and text. Timing windows and coaching
    text are teaching decisions that belong to whoever reviews a pack.
+9. **How much a session coaches is fixed when it is built** (`mode`):
+   `guided` shows every hint, `practice` only the last, `exam` none, and
+   a rule or a reaction can be for some of the three only. The faculty
+   controller's store takes it with the case (`practice` when it is not
+   said), brings a reloaded run back at the level it ran at, and writes
+   it in the record's `replay`, because the inputs give the same record
+   only under it. The controller offers the choice before the start, and
+   only for a case it changes anything in (`coaches`).
 
 ## What a host must do for a learner's device
 
 The session hands a host everything, including the marks and a log that
 says what was right. What a learner's device may be sent is the host's to
 filter: names, units and ranges, never the rules, the marks or the vitals
-(CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`
-and the `suggested` output are for an instructor's screen only.
+(CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`,
+`facts()` and the `suggested` output are for an instructor's screen only.
 
 ## Running the tests
 

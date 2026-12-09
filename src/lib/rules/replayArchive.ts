@@ -1,7 +1,7 @@
-import type { ArchivedSession, Scenario } from '../engine';
+import type { ArchivedSession, Scenario, SessionReplay } from '../engine';
 import { caseFor } from './builtin';
 import { PROTOCOL_VERSION, type InputLogEntry } from './protocol';
-import { BrainSession, STEP_SEC } from './session';
+import { BrainSession, STEP_SEC, type Pack } from './session';
 
 /**
  * Run a saved session again from its inputs and say whether it comes out
@@ -37,24 +37,42 @@ function ordered(value: unknown): unknown {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
 
+/** Why a record's inputs cannot be read here at all, if they cannot. */
+function unreadable({ replay }: ArchivedSession): ReplayCheck | null {
+  if (!replay) return { state: 'cannot', why: 'this session did not run by a case’s rules, so its inputs were not kept' };
+  if (replay.protocol !== PROTOCOL_VERSION) {
+    return { state: 'cannot', why: `its inputs are in version ${replay.protocol} of the rules’ protocol; this app reads version ${PROTOCOL_VERSION}` };
+  }
+  return null;
+}
+
 /**
  * `bundled` is the scenario as the app ships it: a case is written for
  * that, not for the copy in the record (which carries whatever events were
  * added during the session).
  */
 export function checkReplay(archive: ArchivedSession, bundled: Scenario | undefined): ReplayCheck {
-  const { replay } = archive;
-  if (!replay) return { state: 'cannot', why: 'this session did not run by a case’s rules, so its inputs were not kept' };
-  if (replay.protocol !== PROTOCOL_VERSION) {
-    return { state: 'cannot', why: `its inputs are in version ${replay.protocol} of the rules’ protocol; this app reads version ${PROTOCOL_VERSION}` };
-  }
+  const unread = unreadable(archive);
+  if (unread) return unread;
   const shipped = bundled ? caseFor(bundled) : null;
   if (!shipped) return { state: 'cannot', why: 'this app has no case for its scenario' };
-  if (shipped.pack.id !== replay.caseId || shipped.pack.version !== replay.caseVersion) {
-    return { state: 'cannot', why: `it ran case ${replay.caseId} ${replay.caseVersion}; this app has ${shipped.pack.id} ${shipped.pack.version}` };
+  return checkReplayOf(archive, shipped.pack);
+}
+
+/**
+ * The same check against a case the caller has: for a host that runs
+ * cases the app does not ship, and so holds the case itself.
+ */
+export function checkReplayOf(archive: ArchivedSession, pack: Pack): ReplayCheck {
+  const unread = unreadable(archive);
+  if (unread) return unread;
+  const replay = archive.replay as SessionReplay;
+  if (pack.id !== replay.caseId || pack.version !== replay.caseVersion) {
+    return { state: 'cannot', why: `it ran case ${replay.caseId} ${replay.caseVersion}; this app has ${pack.id} ${pack.version}` };
   }
 
-  const session = new BrainSession(shipped.pack, { sessionId: archive.sessionId, mode: 'practice' });
+  // Under the coaching it ran with: some rules are for one level only.
+  const session = new BrainSession(pack, { sessionId: archive.sessionId, mode: replay.mode ?? 'practice' });
   const log = replay.inputLog as unknown as InputLogEntry[];
   let next = 0;
   // What an instructor set up before the start goes back in before it.

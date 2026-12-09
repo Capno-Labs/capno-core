@@ -221,6 +221,7 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   setRulesLevel: { action: 'set_rules' },
   // Passing one over is `dismiss_suggestion`.
   answerSuggestion: { action: 'accept_suggestion' },
+  signalPatient: { action: 'signal' },
 };
 
 describe('a control of the instructor’s run screen', () => {

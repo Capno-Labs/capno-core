@@ -9,8 +9,9 @@ import { cloudEligible } from '@/lib/cloud/outbox';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
 import { caseFor } from '@/lib/rules/builtin';
-import type { RulesLevel } from '@/lib/rules/protocol';
-import { RULES_TEXT } from '@/lib/rules/words';
+import { coaches } from '@/lib/rules/director';
+import type { RulesLevel, SessionMode } from '@/lib/rules/protocol';
+import { COACHING_ORDER, COACHING_TEXT, RULES_TEXT } from '@/lib/rules/words';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
@@ -23,7 +24,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * scenario.
  */
 export function PreStartPanel() {
-  const { engine, snapshot, sessionCode, syncHealth, rules, stationSecret, setPreBrief, loadScenario } =
+  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, setPreBrief, loadScenario } =
     useControllerStore();
   const [dismissed, setDismissed] = useState(false);
   // The scenario as the library has it: with rules on, the engine's copy is
@@ -58,9 +59,17 @@ export function PreStartPanel() {
   // Rules are chosen before the start: the run is set up again on the same
   // session code, so a display that has joined stays joined.
   const chosen: RulesLevel | 'off' = rules?.level ?? 'off';
+  // How much the run coaches is chosen before the start too, and only for
+  // a case it changes anything in: one with hints, or rules for one level.
+  const coached: SessionMode = coaching ?? 'practice';
+  const offersCoaching = Boolean(shipped && chosen !== 'off' && coaches(shipped.pack.director));
   const chooseRules = (level: RulesLevel | 'off') => {
     if (!authored || !shipped || level === chosen) return;
-    loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level });
+    loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level, mode: coached });
+  };
+  const chooseCoaching = (mode: SessionMode) => {
+    if (!authored || !shipped || chosen === 'off' || mode === coached) return;
+    loadScenario(authored, sessionCode, { ...shipped, level: chosen, mode });
   };
 
   return (
@@ -146,6 +155,30 @@ export function PreStartPanel() {
                   ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station: turn them on to open one.'
                   : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset, skipping ahead and learners’ alarm setup are not available with rules on.`}
               </span>
+              {offersCoaching && (
+                <div className="mt-2 border-t border-line pt-2" data-testid="coaching-choice">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-ink">Coaching</span>
+                    <span className="flex gap-1" role="group" aria-label="Coaching">
+                      {COACHING_ORDER.map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`btn-sm ${mode === coached ? 'btn-primary' : 'btn-ghost'}`}
+                          aria-pressed={mode === coached}
+                          data-coaching={mode}
+                          onClick={() => chooseCoaching(mode)}
+                        >
+                          {COACHING_TEXT[mode].name}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                  <span className="mt-1 block text-xs text-faint">
+                    {COACHING_TEXT[coached].says} It is set for the whole run: choose it before you start.
+                  </span>
+                </div>
+              )}
               {stationSecret && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
                   <span className="font-semibold text-ink">Learner station</span>
