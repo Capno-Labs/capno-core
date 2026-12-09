@@ -106,9 +106,12 @@ so a host that parses what it is about to send cannot send more.
    refused, and an instructor who wants that number elsewhere holds it
    (`hold_vital`) until it is released. The faculty controller's store
    gives a host what that patient reports of itself and the numbers being
-   held (`patient`), and takes something to tell it (`signalPatient`, the
-   `signal` action). No screen of the app draws them: its own cases run
-   the scripted patient.
+   held (`patient`), takes something to tell it (`signalPatient`, the
+   `signal` action), and lets a held number go (`releaseVital`). No
+   screen of the app draws them: its own cases run the scripted patient.
+   A host can also keep a run's learner stations to its own machine
+   (`stationsHere`): the line then runs over no server, whatever is
+   configured, and a reload does not change that.
 7. **Scoring and the record are the engine's.** Marks go through
    `engine.markAction`; the archive is an `ArchivedSession` scored by
    `scoreSession`. Coaching cues never enter the snapshot.

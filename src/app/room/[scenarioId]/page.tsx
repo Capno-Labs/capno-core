@@ -41,7 +41,7 @@ type Found = 'looking' | 'no-scenario' | 'no-rules' | 'ready';
 
 function Room() {
   const params = useParams<{ scenarioId: string }>();
-  const { engine, snapshot, sessionCode, stationSecret, syncHealth, rules, loadScenario, teardown, start, endAndArchive, setRulesLevel } =
+  const { engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, loadScenario, teardown, start, endAndArchive, setRulesLevel } =
     useControllerStore();
   const [found, setFound] = useState<Found>('looking');
   /** Bumped to host a fresh session of the same case. */
@@ -99,7 +99,7 @@ function Room() {
 
   const { patient } = engine.scenario;
   const who = `${patient.name}, ${patient.age} y, ${patient.weightKg} kg`;
-  const otherDevices = syncHealth.some((h) => h.kind === 'supabase');
+  const otherDevices = !stationsHere && syncHealth.some((h) => h.kind === 'supabase');
 
   if (snapshot.status === 'idle') {
     return (

@@ -24,7 +24,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * scenario.
  */
 export function PreStartPanel() {
-  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, setPreBrief, loadScenario } =
+  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, setPreBrief, loadScenario } =
     useControllerStore();
   const [dismissed, setDismissed] = useState(false);
   // The scenario as the library has it: with rules on, the engine's copy is
@@ -182,10 +182,10 @@ export function PreStartPanel() {
               {stationSecret && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
                   <span className="font-semibold text-ink">Learner station</span>
-                  <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice} />
+                  <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} />
                   <span className="basis-full text-xs text-faint">
                     Where learners give the drugs, turn the controls and report each step.{' '}
-                    {crossDevice
+                    {crossDevice && !stationsHere
                       ? 'Open it on the learners’ device with the link or the QR code, or in another window here.'
                       : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'}{' '}
                     The link carries this run’s key, so give it to the learners’ screen only.

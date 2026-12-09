@@ -38,6 +38,8 @@ const keptRunSchema = z
      *  at the level it ran at. Absent in a run kept before the level could
      *  be chosen, and for a `practice` run. */
     mode: z.enum(SESSION_MODES).optional(),
+    /** Its learner stations are kept to this machine: it comes back so. */
+    stationsHere: z.literal(true).optional(),
     started: z.boolean(),
     steps: z.number().int().min(0),
     inputLog: z.array(entry).max(100_000),

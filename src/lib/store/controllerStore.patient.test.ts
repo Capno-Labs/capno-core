@@ -160,6 +160,47 @@ describe('what the patient of a run with rules reports, on the controller', () =
     expect(store().patient?.held).toEqual([{ key: 'hr', value: 100, own: 60 }]);
   });
 
+  it('lets a held number go: it goes back to the patient’s own, and the record has it', () => {
+    const pack = pokedPack();
+    store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });
+    store().start();
+    pass(1);
+    store().setVital('hr', 100, 0);
+    pass(1);
+    store().releaseVital('hr', 0);
+    pass(1);
+    expect(store().snapshot?.vitals.hr).toBe(60);
+    expect(store().patient?.held).toEqual([]);
+    expect(toasts()).toEqual([]);
+    keepRunForReload();
+    expect(
+      readKeptRun()!.inputLog.some(
+        (e) => 'override' in e && e.override.type === 'command' && e.override.command.name === 'release_vital',
+      ),
+    ).toBe(true);
+    store().endAndArchive();
+    expect(checkReplayOf(JSON.parse(JSON.stringify(archive())), pack)).toEqual({ state: 'same' });
+  });
+
+  it('is told when there is nothing to let go; without rules a release does nothing', () => {
+    const pack = pokedPack();
+    store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });
+    store().start();
+    pass(1);
+    store().releaseVital('hr');
+    pass(1);
+    expect(toasts()).toEqual(['Not done: hr is not being held.']);
+    store().teardown();
+    useToastStore.setState({ toasts: [] });
+    store().loadScenario(pack.scenario);
+    store().start();
+    store().setVital('hr', 100, 0);
+    store().releaseVital('hr');
+    pass(1);
+    expect(store().snapshot?.vitals.hr).toBe(100);
+    expect(toasts()).toEqual([]);
+  });
+
   it('stays on the controller: a display is sent none of it', () => {
     const pack = pokedPack();
     store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });
