@@ -990,6 +990,10 @@ export interface SessionReplay {
   started: boolean;
   /** Steps taken, a tenth of a second each. */
   steps: number;
+  /** How much the run coached, when it was not `practice`: some rules and
+   *  hints are for one level only, so the inputs give the same record only
+   *  under the level they were taken at. Absent reads as `practice`. */
+  mode?: 'guided' | 'practice' | 'exam';
   inputLog: ReplayInput[];
 }
 

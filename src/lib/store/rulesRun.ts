@@ -1,6 +1,15 @@
 import type { ArchivedSession, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
 import type { LearnerView } from '../rules/case/view';
-import { PROTOCOL_VERSION, type BrainOut, type FacultyAction, type InputLogEntry, type RulesLevel, type Suggestion } from '../rules/protocol';
+import type { Facts } from '../rules/director';
+import {
+  PROTOCOL_VERSION,
+  type BrainOut,
+  type FacultyAction,
+  type InputLogEntry,
+  type RulesLevel,
+  type SessionMode,
+  type Suggestion,
+} from '../rules/protocol';
 import { BrainSession, STEP_SEC, type Pack } from '../rules/session';
 
 /**
@@ -44,6 +53,9 @@ export type RunInput = FacultyAction | { type: 'start' };
 
 export type RunState = 'waiting' | 'running' | 'paused' | 'ended';
 
+/** A number an instructor is holding, with the patient's own underneath. */
+export type HeldVital = ReturnType<BrainSession['heldVitals']>[number];
+
 /**
  * The session's engine, for reading only: its getters, its scenario, its
  * snapshot. Anything that would change the session throws.
@@ -83,10 +95,15 @@ export class RulesRun {
     readonly view: LearnerView | null = null,
     /** Bring back a run that stood here, in place of starting one. */
     resume?: RunPlace,
+    /**
+     * How much the run coaches: which of the case's hints a learner
+     * station is shown (all of them when `guided`, only the last resort in
+     * `practice`, none in `exam`), and which of its rules are for that
+     * level. It is fixed for the run: the inputs replay only under it.
+     */
+    readonly mode: SessionMode = 'practice',
   ) {
-    // How much a session coaches is the learner station's to choose; a run
-    // with no station has nobody to coach.
-    this.session = new BrainSession(pack, { sessionId, mode: 'practice' });
+    this.session = new BrainSession(pack, { sessionId, mode });
     this.engine = forReading(this.session.engine);
     if (resume) this.replay(resume);
     else if (level !== this.session.rulesLevel) this.session.override([{ type: 'set_rules', level }], this.by);
@@ -161,6 +178,22 @@ export class RulesRun {
     return this.archive ? [] : this.session.suggestions();
   }
 
+  /**
+   * What the case's patient reports of itself now: the same facts its
+   * rules read. For an instructor's screen, never a learner's. A host
+   * whose cases run a patient of its own kind draws that patient's panel
+   * from them.
+   */
+  facts(): Facts {
+    return this.session.facts();
+  }
+
+  /** The numbers an instructor is holding, each with the patient's own
+   *  number underneath. For an instructor's screen, never a learner's. */
+  heldVitals(): HeldVital[] {
+    return this.session.heldVitals();
+  }
+
   /** The case's rules have ended it (the caller should now call `end`). */
   get endedBy(): string | null {
     return this.session.endOutcome;
@@ -233,6 +266,9 @@ export class RulesRun {
         protocol: PROTOCOL_VERSION,
         started: this.started,
         steps: this.session.stepCount,
+        // Written only when it is not the usual level, so the record of a
+        // `practice` run is what it was before the level could be chosen.
+        ...(this.mode === 'practice' ? {} : { mode: this.mode }),
         inputLog: this.session.inputs() as ReplayInput[],
       };
       this.archive = { ...this.session.end(endedAtIso), replay };

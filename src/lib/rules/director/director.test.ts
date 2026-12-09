@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cue, SessionMode } from '../protocol';
-import { Director, type DirectorHost, type Facts } from './director';
+import { coaches, Director, type DirectorHost, type Facts } from './director';
 import { directorSchema, type DirectorSpec } from './schema';
 
 function setup(input: unknown, mode: SessionMode = 'guided') {
@@ -604,5 +604,24 @@ describe('Director and actions that arrive together', () => {
     late.director.observe({ type: 'a', atSec: 5, saidAtSec: 1 });
     late.director.evaluate({}, 5 + STEP);
     expect(late.marks).toEqual([['x', 'done']]);
+  });
+});
+
+describe('whether how much a session coaches changes anything in a case', () => {
+  const detector = { actionId: 'x', opens: { fact: 'ready', eq: true }, done: { action: 'call_help' } };
+  const rule = { id: 'r', when: { fact: 'ready', eq: true }, do: [{ log: 'Ready' }] };
+  const reaction = { id: 'a', on: { action: 'call_help' }, do: [{ log: 'Help called' }] };
+  const of = (input: unknown) => coaches(directorSchema.parse(input));
+
+  it('does not in a case with no hint and no rule for one level', () => {
+    expect(of({})).toBe(false);
+    expect(of({ detectors: [detector], rules: [rule], reactions: [reaction] })).toBe(false);
+    expect(of({ detectors: [{ ...detector, hints: [] }] })).toBe(false);
+  });
+
+  it('does with a hint, or a rule or a reaction that is for some levels only', () => {
+    expect(of({ detectors: [{ ...detector, hints: [{ tier: 1, afterSec: 5, say: 'Look again.' }] }] })).toBe(true);
+    expect(of({ rules: [{ ...rule, modes: ['guided'] }] })).toBe(true);
+    expect(of({ reactions: [{ ...reaction, modes: ['guided', 'practice'] }] })).toBe(true);
   });
 });

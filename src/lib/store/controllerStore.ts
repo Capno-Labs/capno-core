@@ -31,12 +31,13 @@ import { getVersionHistory } from '../scenarios/customStore';
 import { createSyncChannels, type SyncChannel, type TransportHealth } from '../sync';
 import { applyMonitorRequest, createRequestGate } from '../sync/monitorRequest';
 import type { LearnerView } from '../rules/case/view';
-import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, Suggestion } from '../rules/protocol';
+import type { Facts } from '../rules/director';
+import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, SessionMode, Suggestion } from '../rules/protocol';
 import { listed, type Pack } from '../rules/session';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { forStation, type HostMessage, type StationMessage } from '../station/wire';
 import { clearKeptRun, placeOf, writeKeptRun, type KeptRun } from './keptRun';
-import { RulesRun, type RunInput } from './rulesRun';
+import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
 import { toast } from './toastStore';
 
@@ -68,6 +69,20 @@ export interface RulesView {
   suggestions: Suggestion[];
   /** Set once the case's rules have ended it. */
   endedBy: string | null;
+}
+
+/**
+ * What the patient of a run with rules reports of itself, for an
+ * instructor's screen: the facts its rules read, and the numbers being
+ * held. It stays on the controller: a display and a learner station are
+ * never sent it. The app's own cases run a scripted patient, whose numbers
+ * are the instructor's on the sliders, and no screen here draws this; a
+ * host whose cases run a patient of its own kind draws that patient's
+ * panel from it.
+ */
+export interface PatientView {
+  facts: Facts;
+  held: HeldVital[];
 }
 
 /** A run with rules is kept for a reload when it has a new input, and at
@@ -103,6 +118,10 @@ interface ControllerState {
   /** The case's rules, when this run is on them; null when faculty run the
    *  case by hand. */
   rules: RulesView | null;
+  /** What the case's patient reports of itself, on a run with rules. */
+  patient: PatientView | null;
+  /** How much the run coaches, on a run with rules. Fixed for the run. */
+  coaching: SessionMode | null;
   /**
    * The secret a learner station joins this run by, in its link; null when
    * the run takes no station (no rules, or a case with nothing to lay out).
@@ -114,12 +133,14 @@ interface ControllerState {
   resumed: boolean;
 
   /** `rules` turns a case's rules on for the run: its pack, how much the
-   *  rules do by themselves to begin with, and what a learner station is
-   *  sent to draw itself (with it, the run takes stations). */
+   *  rules do by themselves to begin with, what a learner station is sent
+   *  to draw itself (with it, the run takes stations), and how much the
+   *  run coaches (`practice` when it is not said). A run brought back
+   *  coaches as it did. */
   loadScenario: (
     scenario: Scenario,
     code?: string,
-    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun },
+    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun; mode?: SessionMode },
   ) => void;
   start: () => void;
   pause: () => void;
@@ -192,6 +213,14 @@ interface ControllerState {
   setRulesLevel: (level: RulesLevel) => void;
   /** Do what the rules suggested, or pass it over. Only on a run with rules. */
   answerSuggestion: (id: string, accept: boolean) => void;
+  /**
+   * Tell the case's patient that something has happened to it, by one of
+   * the names that patient takes (the names a rule's `signal` uses). An
+   * instructor's input like any other: it is written in the record and
+   * runs again when the record does. Only on a run with rules; a patient
+   * that takes no such signal refuses it.
+   */
+  signalPatient: (name: string, value?: number) => void;
 
   teardown: () => void;
 }
@@ -235,7 +264,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   const publish = () => {
     if (run) {
       const snapshot = run.snapshot();
-      set({ snapshot, rules: { level: run.level, suggestions: run.suggestions(), endedBy: run.endedBy } });
+      set({
+        snapshot,
+        rules: { level: run.level, suggestions: run.suggestions(), endedBy: run.endedBy },
+        patient: { facts: run.facts(), held: run.heldVitals() },
+      });
       // A display is not offered the alarm setup on a run with rules: what
       // it asked for would have to be recorded as the learner's.
       channel?.send({ type: 'snapshot', snapshot: { ...snapshot, learnerAlarmSetup: false } });
@@ -284,6 +317,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       sessionId,
       sessionCode,
       stationSecret,
+      ...(run.mode === 'practice' ? {} : { mode: run.mode }),
       ...place,
       stationSeen: Object.fromEntries(stationSeen),
     });
@@ -384,6 +418,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     archiveWarning: null,
     syncHealth: [],
     rules: null,
+    patient: null,
+    coaching: null,
     stationSecret: null,
     resumed: false,
 
@@ -412,6 +448,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           useAuthStore.getState().user?.id ?? 'faculty',
           rules.view ?? null,
           kept ? placeOf(kept) : undefined,
+          // A run brought back coaches as it did: its inputs were taken
+          // under that level.
+          kept ? (kept.mode ?? 'practice') : (rules.mode ?? 'practice'),
         );
         run = session;
         if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
@@ -436,6 +475,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           sessionCode,
           syncHealth: channel.getHealth(),
           stationSecret: secret,
+          coaching: session.mode,
           resumed: Boolean(kept),
         });
         // Said in the record, as an input like any other, so that the
@@ -646,6 +686,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
 
     setRulesLevel: (level) => sendRun({ type: 'set_rules', level }),
     answerSuggestion: (id, accept) => sendRun({ type: accept ? 'accept_suggestion' : 'dismiss_suggestion', id }),
+    signalPatient: (name, value) => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) }),
 
     teardown: () => {
       if (tickHandle) {
@@ -672,6 +713,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       // the run, and coming back to it brings the run back.
       set({
         rules: null,
+        patient: null,
+        coaching: null,
         stationSecret: null,
         resumed: false,
         engine: null,
