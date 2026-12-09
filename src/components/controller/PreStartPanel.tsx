@@ -1,11 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
+import { StationLink } from '@/components/controller/StationLink';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
+import { caseFor } from '@/lib/rules/builtin';
+import type { RulesLevel } from '@/lib/rules/protocol';
+import { RULES_TEXT } from '@/lib/rules/words';
+import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
@@ -17,8 +23,14 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * scenario.
  */
 export function PreStartPanel() {
-  const { engine, snapshot, sessionCode, syncHealth, setPreBrief } = useControllerStore();
+  const { engine, snapshot, sessionCode, syncHealth, rules, stationSecret, setPreBrief, loadScenario } =
+    useControllerStore();
   const [dismissed, setDismissed] = useState(false);
+  // The scenario as the library has it: with rules on, the engine's copy is
+  // the case's, which may carry events of its own.
+  const scenarioId = engine?.scenario.id;
+  const authored = useMemo(() => (scenarioId ? getScenario(scenarioId) : undefined), [scenarioId]);
+  const shipped = useMemo(() => (authored ? caseFor(authored) : null), [authored]);
 
   if (!engine || !snapshot || dismissed || snapshot.status !== 'idle') return null;
 
@@ -42,6 +54,14 @@ export function PreStartPanel() {
         label: 'This device only',
         detail: 'The debrief saves in this browser. Sign in on the Account page to enable the institution archive.',
       };
+
+  // Rules are chosen before the start: the run is set up again on the same
+  // session code, so a display that has joined stays joined.
+  const chosen: RulesLevel | 'off' = rules?.level ?? 'off';
+  const chooseRules = (level: RulesLevel | 'off') => {
+    if (!authored || !shipped || level === chosen) return;
+    loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level });
+  };
 
   return (
     <section
@@ -102,6 +122,52 @@ export function PreStartPanel() {
               </span>
             </span>
           </label>
+          {shipped && (
+            <div className="rounded-ctl bg-panel-2 p-3 text-sm" data-testid="rules-choice">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-ink">The case’s rules</span>
+                <span className="flex gap-1" role="group" aria-label="The case’s rules">
+                  {(['off', 'suggest', 'automatic'] as const).map((level) => (
+                    <button
+                      key={level}
+                      type="button"
+                      className={`btn-sm ${level === chosen ? 'btn-primary' : 'btn-ghost'}`}
+                      aria-pressed={level === chosen}
+                      data-rules={level}
+                      onClick={() => chooseRules(level)}
+                    >
+                      {level === 'off' ? 'Off' : RULES_TEXT[level].name}
+                    </button>
+                  ))}
+                </span>
+              </div>
+              <span className="mt-1 block text-xs text-faint">
+                {chosen === 'off'
+                  ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station: turn them on to open one.'
+                  : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset, skipping ahead and learners’ alarm setup are not available with rules on.`}
+              </span>
+              {stationSecret && (
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
+                  <span className="font-semibold text-ink">Learner station</span>
+                  <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice} />
+                  <span className="basis-full text-xs text-faint">
+                    Where learners give the drugs, turn the controls and report each step.{' '}
+                    {crossDevice
+                      ? 'Open it on the learners’ device with the link or the QR code, or in another window here.'
+                      : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'}{' '}
+                    The link carries this run’s key, so give it to the learners’ screen only.
+                  </span>
+                  <span className="basis-full text-xs text-faint">
+                    Nobody at the controls?{' '}
+                    <Link className="link" href={`/room/${scenario.id}`} data-testid="open-room">
+                      Hand this run to the room screen
+                    </Link>
+                    : it shows the monitor, and the case runs by its rules.
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="space-y-2">

@@ -9,7 +9,7 @@
  * issue counts and the active surface can show only its own issues.
  */
 
-export type SectionId = 'basics' | 'patient' | 'start' | 'progression' | 'debrief' | 'review';
+export type SectionId = 'basics' | 'patient' | 'start' | 'progression' | 'debrief' | 'rules' | 'review';
 
 export interface SectionMeta {
   id: SectionId;
@@ -23,6 +23,7 @@ export const SECTIONS: SectionMeta[] = [
   { id: 'start', label: 'Starting state' },
   { id: 'progression', label: 'Progression' },
   { id: 'debrief', label: 'Debrief' },
+  { id: 'rules', label: 'Rules' },
   { id: 'review', label: 'Review & publish' },
 ];
 
@@ -42,10 +43,12 @@ const KEY_TO_SECTION: Record<string, SectionId> = {
   phases: 'progression',
   events: 'progression',
   expectedActions: 'progression',
+  results: 'progression',
   expectedProgression: 'progression',
   correctManagement: 'progression',
   commonErrors: 'progression',
   debrief: 'debrief',
+  rules: 'rules',
   // Scoring and the case's identity sit behind "Review & publish".
   rubric: 'review',
   id: 'review',

@@ -13,11 +13,13 @@ describe('editor sections', () => {
     expect(sectionOfPath('baselineVitals.dbp')).toBe('start');
     expect(sectionOfPath('learningObjectives.0')).toBe('basics');
     expect(sectionOfPath('rubric.0.actionIds.1')).toBe('review');
+    expect(sectionOfPath('rules')).toBe('rules');
+    expect(sectionOfPath('rules.events.2')).toBe('rules');
     expect(sectionOfPath('nonsense')).toBeNull();
   });
 
   it('reads the section out of a validation issue', () => {
-    expect(sectionOfIssue('patient.age: Number must be less than or equal to 120')).toBe('patient');
+    expect(sectionOfIssue('patient.age: Too big: expected number to be <=120')).toBe('patient');
     expect(sectionOfIssue('Invalid JSON: unexpected token')).toBeNull();
     expect(sectionOfIssue('no colon here')).toBeNull();
   });

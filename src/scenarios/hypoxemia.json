@@ -115,7 +115,7 @@
       "category": "drug",
       "actionIds": ["increase-fio2", "hand-ventilate"],
       "effects": [
-        { "vitals": { "spo2": 90 }, "vent": { "fio2": 100 }, "overSec": 45 }
+        { "vitals": { "spo2": 90 }, "vent": { "o2Flow": 10, "airFlow": 0 }, "overSec": 45 }
       ],
       "phaseHint": "diagnosis"
     },
@@ -166,7 +166,7 @@
       "category": "resolution",
       "actionIds": ["prevent-recurrence"],
       "effects": [
-        { "vitals": { "spo2": 99, "etco2": 35, "hr": 74, "sbp": 122, "dbp": 70, "rr": 12, "agentFi": 2.0 }, "rhythm": "sinus", "vent": { "pip": 18, "pplat": 16, "fio2": 50 }, "overSec": 180 }
+        { "vitals": { "spo2": 99, "etco2": 35, "hr": 74, "sbp": 122, "dbp": 70, "rr": 12, "agentFi": 2.0 }, "rhythm": "sinus", "vent": { "pip": 18, "pplat": 16, "o2Flow": 0.73, "airFlow": 1.27 }, "overSec": 180 }
       ],
       "phaseHint": "resolution"
     }

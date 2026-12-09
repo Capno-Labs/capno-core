@@ -19,6 +19,7 @@ scenario from the library for a complete working example.
 | `estimatedMinutes` | number | Library display only. |
 | `targetDurationSec` | number? | Optional hard time budget for a scheduled lab slot. The run screen counts down against it and flags overruns; pacing display only, never drives engine behavior. |
 | `monitoring` | object? | What the monitor is connected to. Absent = NIBP cuff cycling every 180 s, ECG lead II only. `{ "artLine": true }` = continuous arterial pressure. `{ "nibpIntervalSec": 120 }` overrides the cuff interval (15–1800 s). `{ "v5": true }` adds a V5 ECG trace under lead II, with its own ST level. In cuff mode the monitor and BP alarms use the last *measured* reading; faculty can cycle the cuff, place a line, or add the V5 lead during a session. `alarmProfile`, `alarmLimits` and `alarmsOff` set the alarm limits and which alarms start switched off — see [Alarm limits](#alarm-limits). |
+| `results` | object[]? | Blood gases and labs faculty can send to the student display's Extras screen — see [`results`](#results). |
 
 ## `patient`
 
@@ -89,10 +90,33 @@ with no ventilator (faculty can still add the tiles during a session).
 | `pplat` | 0–60 cmH₂O | Plateau pressure. |
 | `peep` | 0–25 cmH₂O | Positive end-expiratory pressure. |
 | `vt` | 0–1500 mL | Exhaled tidal volume. Minute volume is shown from it and `rr`. |
+| `o2Flow` | 0–15 L/min | Fresh gas: oxygen flow. |
+| `airFlow` | 0–15 L/min | Fresh gas: air flow. |
 
 Fields left out take the defaults for the patient: tidal volume 7 mL/kg of
 *predicted* body weight (from `patient.heightCm` and `sex`), PEEP 5, peak 18,
-plateau 16, FiO₂ 50. These are readings, not a lung model: nothing else moves
+plateau 16, FiO₂ 50, and the oxygen and air flows that give that FiO₂ at
+2 L/min in total.
+
+**Inspired oxygen follows the fresh gas.** The monitor's FiO₂ moves towards
+what the two flows deliver — (100 × `o2Flow` + 21 × `airFlow`) ÷ their sum —
+at the breathing system's pace: 95% of the way in 3 minutes at 10 L/min in
+total, 15 minutes at 2 L/min. `overSec` ramps the flowmeters, not the gas.
+So:
+
+- **To change the oxygen, set the flows.** 100% at high flow is
+  `{ "o2Flow": 10, "airFlow": 0 }`. In `baselineVitals` you may state `fio2`
+  alone instead, as older scenarios do: the flows are then set to give it.
+- **`fio2` in an effect is a supply fault.** It is held at that value
+  whatever the flowmeters deliver — a crossed pipeline reading 10% with the
+  oxygen flowmeter fully open — and ramps over `overSec` as any reading
+  does. It stays held until a later effect changes a flow without stating
+  `fio2`, or faculty press **Follow the flowmeters**. A baseline `fio2`
+  that the baseline flows do not deliver (or one under 21%) is held from the
+  start.
+- With both flows at 0 the reading stays where it is.
+
+The other readings are not a lung model: nothing else moves
 when they change, so an effect that raises peak pressure for bronchospasm
 should also set the SpO₂, EtCO₂ and capnogram shape that go with it. The
 monitor shows the plateau no higher than the peak and PEEP no higher than the
@@ -234,6 +258,7 @@ Faculty-triggerable (or automatic) occurrences:
                                  // equipment | surgical | resolution | other
   "autoAtSec": 300,              // optional: fires itself at elapsed t (else faculty-only)
   "actionIds": ["give-epinephrine-early"],  // optional: linked expectedActions ids
+  "releasesResults": ["tryptase"],          // optional: results sent to learners when it fires
   "effects": [
     { "vitals": { "sbp": 55, "dbp": 30 }, "overSec": 120 },  // ramp over 120 s
     { "rhythm": "sinus_tach" },                               // rhythm switches instantly
@@ -277,6 +302,10 @@ events use the same ramp mechanism, last write wins per vital.
   only: firing an event never marks an action, and marking an action never
   fires an event. Actions linked by no event appear in the run screen's
   general checklist.
+- **`releasesResults` sends results to learners when the event fires** —
+  the blood gas that comes back as the crisis develops. Every entry must be
+  an existing `results` id (validated). Faculty can also send any prepared
+  result from the run screen's Results tab, or type one there.
 - **Write events in narrative order.** The run screen sorts automatic events
   by time, but the file reads best when the story reads top to bottom.
 
@@ -307,6 +336,86 @@ the studio.
 Categories `{ id, label, actionIds[] }` grouping actions for the stored score
 breakdown (e.g. recognition / management / communication). Every `actionId`
 must exist; uncategorized actions still count in an "Other actions" bucket.
+
+## `results`
+
+Results learners read on the student display's **Extras** screen. Each is
+`{ id, label, items[], note? }`; each item is
+`{ name, value, unit?, flag? }` with `flag` one of `low`, `high` or
+`critical` (drawn in the monitor's warning or critical colour with an
+L / H / !! mark). Values are strings, printed as written ("7.06",
+"pending").
+
+```jsonc
+"results": [
+  {
+    "id": "abg-1",
+    "label": "Arterial blood gas",
+    "items": [
+      { "name": "pH", "value": "7.06", "flag": "critical" },
+      { "name": "PaCO₂", "value": "78", "unit": "mmHg", "flag": "high" }
+    ],
+    "note": "Drawn after the first dantrolene dose"
+  }
+]
+```
+
+Nothing is shown until a result is sent: by an event's `releasesResults`,
+or from the run screen. Sending one again is a repeat draw (it appears
+again, timed then); faculty can withdraw one sent by mistake. Each send is
+logged, so the debrief timeline shows when results came back. Result
+values are clinical content: source them like any other number
+(curriculum.md).
+
+## `rules`
+
+Optional. A scenario can carry **rules**: what a learner station offers
+(drugs, fluids, machine controls, steps, things to look up and things to
+say), what counts as each of the scenario's expected actions, and what
+sets off each of its events. With rules, the faculty controller offers to
+run the case by them (off unless the instructor turns them on); without,
+or with them off, the case is faculty-run as always.
+
+The engine carries the block and never reads it. It is a case file as the
+rules runtime reads one (`src/lib/rules/case/schema.ts`, and the folder's
+README), less four names taken from the scenario: `id` (the scenario's id
+with `-rules`), `version` (the scenario's), `scenario` (its id) and
+`patient` (`scripted`).
+
+```jsonc
+"rules": {
+  "use": ["medications/phenylephrine", "machine/anesthesia-machine", "steps/induction"],
+  "named": { "low": { "fact": "map", "lt": 65 } },
+  "actions": {
+    "administer-vasopressor": { "opens": "low", "done": { "giveClass": "vasopressor" } }
+  },
+  "events": [
+    {
+      "id": "phenylephrine-response",
+      "fire": "phenylephrine-effect",
+      "on": { "give": "phenylephrine" },
+      "when": { "all": ["low", { "total": "phenylephrine", "unit": "mcg", "gte": 100 }] },
+      "note": "The scenario's response is to 100 mcg."
+    }
+  ],
+  "ends": [{ "outcome": "time", "when": { "atScenarioEnd": true } }]
+}
+```
+
+- `use` names items of the app's library (`src/lib/rules/cases/library.json`):
+  medications with their syringe strengths, the anesthesia machine, steps,
+  findings, and a whole problem with its criteria. A case can also define
+  any of these itself, in the same shape.
+- Every id a rule names (an event, an expected action, a phase, an item)
+  must exist. The editor's **Rules** section says what does not, as it is
+  typed; a scenario whose rules do not compile is offered no rules at run
+  time.
+- Every number in a rule is clinical content: a dose a response is written
+  for, a threshold, a strength. Source each like any other number
+  (curriculum.md), and say where it comes from in the entry's `note`.
+- The bundled induction-hypotension scenario's rules ship beside it
+  (`src/lib/rules/cases/induction-hypotension.json`), not inside it. A copy
+  of that scenario can take them over from the editor and change them.
 
 ## Teaching content
 

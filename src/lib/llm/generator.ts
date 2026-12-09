@@ -69,7 +69,7 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
     "temp": 25-45 (Celsius), "depth": 0-100, "agentEt": %, "agentFi": %,
     "rhythm": "sinus|sinus_brady|sinus_tach|pvc|pac|afib|svt|vtach|vfib|pea|asystole|av_block_1|av_block_mobitz1|av_block_mobitz2|av_block_3|junctional|aflutter|torsades|paced|idioventricular",
     "pulseless"?: true,   // no pulse despite an organized rhythm (PEA, pulseless VT); omit when the patient has a pulse
-    "vent"?: { "fio2"?: 0-100, "pip"?: 0-80, "pplat"?: 0-60, "peep"?: 0-25, "vt"?: 0-1500 },   // anesthesia-machine readings (%, cmH2O, cmH2O, cmH2O, mL). Present (even as {}) = the monitor shows machine tiles; omitted fields take defaults for the patient. Omit entirely for a case with no ventilator
+    "vent"?: { "fio2"?: 0-100, "pip"?: 0-80, "pplat"?: 0-60, "peep"?: 0-25, "vt"?: 0-1500, "o2Flow"?: 0-15, "airFlow"?: 0-15 },   // anesthesia-machine readings (%, cmH2O, cmH2O, cmH2O, mL, L/min, L/min). Inspired oxygen follows the oxygen and air flows; state EITHER fio2 (the flows are set to give it) OR the flows, not both, unless the case is a gas supply fault. Present (even as {}) = the monitor shows machine tiles; omitted fields take defaults for the patient. Omit entirely for a case with no ventilator
     "agent"?: "sevoflurane|isoflurane|desflurane",   // volatile agent; default sevoflurane
     "nmb"?: { "tofCount"?: 0-4, "tofRatio"?: 0-100, "ptc"?: 0-15 },   // neuromuscular block as a twitch monitor finds it: train-of-four count, ratio in % (read only at count 4), post-tetanic count (read only at count 0). Present (even as {}) = a twitch monitor is attached; fields left out = no block. Omit unless the case is about neuromuscular block or its reversal
     "capnoShape"?: "normal|bronchospasm|curare_cleft|cardiogenic|leak|esophageal",   // capnograph morphology; default normal. esophageal makes the measured EtCO2 read under 10 mmHg and die away within six breaths
@@ -83,10 +83,11 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
     "category": "physiology|airway|circulation|drug|equipment|surgical|resolution|other",
     "autoAtSec"?: n,               // ONLY for scripted deterioration; omit for faculty-triggered responses
     "actionIds"?: ["<existing expectedActions ids this event embodies or responds to>"],
+    "releasesResults"?: ["<existing results ids this event sends to the student display, e.g. the blood gas that comes back>"],
     "effects": [{ "vitals"?: { partial numeric vitals }, "rhythm"?: "...",
                   "capnoShape"?: "normal|bronchospasm|curare_cleft|cardiogenic|leak|esophageal", "fico2"?: 0-30, "pvcFrequency"?: "rare|occasional|trigeminy|bigeminy",
                   "ecg"?: { "stMm"?: -5..5, "stV5Mm"?: -5..5, "tWave"?: "...", "qrs"?: "...", "qt"?: "..." },   // only the fields listed change; stMm ramps over overSec. Set it only when the source states the ECG change.
-                  "vent"?: { "fio2"?: n, "pip"?: n, "pplat"?: n, "peep"?: n, "vt"?: n },   // machine reading targets; only the fields listed change, each ramps over overSec
+                  "vent"?: { "fio2"?: n, "pip"?: n, "pplat"?: n, "peep"?: n, "vt"?: n, "o2Flow"?: n, "airFlow"?: n },   // machine reading targets; only the fields listed change, each ramps over overSec. To change inspired oxygen set o2Flow and airFlow (100% = airFlow 0; a high total flow such as 10 changes it in about 3 minutes, 2 L/min takes about 15); set fio2 here ONLY for a supply fault, where the analyzer must read a value the flowmeters do not deliver
                   "agent"?: "sevoflurane|isoflurane|desflurane",
                   "nmb"?: { "tofCount"?: n, "tofRatio"?: n, "ptc"?: n },   // block targets; only the fields listed change, each ramps over overSec. Set them only from values the source states
                   "pulseless"?: true|false,   // take the pulse away or give it back, whatever the rhythm (PEA = organized rhythm + pulseless true; pulseless VT = vtach + pulseless true). vfib, torsades, asystole and "pea" never have a pulse.
@@ -100,7 +101,9 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
   "debrief": { "points": ["facilitator discussion points"], "questions": ["open-ended questions"] },
   "rubric": [{ "id": "...", "label": "...", "actionIds": ["<existing expectedAction ids>"] }],
   "estimatedMinutes": n,
+  // "rules" (optional: what a learner station offers and what counts as each action) is written by hand in the editor. Never generate it.
   "targetDurationSec"?: n,           // optional hard time budget for a scheduled lab slot (pacing display)
+  "results"?: [{ "id": "unique", "label": "Arterial blood gas", "items": [{ "name": "pH", "value": "7.21", "unit"?: "...", "flag"?: "low|high|critical" }], "note"?: "..." }],   // optional lab/blood-gas results faculty send to learners; values as strings. Include only values the source states.
   "monitoring"?: { "artLine"?: bool, "nibpIntervalSec"?: 15-1800, "v5"?: bool, "alarmProfile"?: "adult|pediatric|neonatal", "alarmLimits"?: { "hr|sbp|spo2|etco2|rr|temp|paw|mv|fio2"?: { "critLow"?: n|null, "warnLow"?: n|null, "warnHigh"?: n|null, "critHigh"?: n|null } }, "alarmsOff"?: ["hr|sbp|spo2|etco2|rr|temp|paw|mv|fio2"] }   // absent = NIBP cuff every 180 s, lead II only; v5 adds a second ECG trace alarmProfile = the monitor's patient category (default adult; set pediatric or neonatal for a child so normal vitals do not alarm). alarmLimits changes single limits of that profile (null = off); set them only when the source states limits. The machine's alarms use paw (airway pressure, cmH2O: critLow = apnea pressure, critHigh), mv (minute volume, L/min: warnLow, warnHigh) and fio2 (%: critLow only). alarmsOff = vitals whose alarms start switched off (only when the case is about an alarm found disabled)
 }`;
 
@@ -111,6 +114,7 @@ Hard rules:
 - tags.topics[0] MUST be exactly one curriculum domain: ${DOMAINS.join('|')}. topics[1] should name the crisis (e.g. "anaphylaxis", "myocardial ischemia"); later tags are free-form specifics.
 - Every rubric[].actionIds entry MUST be an existing expectedActions id.
 - Every expectedActions[].phase (when present) MUST be an existing phases id.
+- Every events[].releasesResults entry MUST be an existing results id.
 - Every events[].actionIds entry MUST be an existing expectedActions id. Link treatment-response events to the actions they respond to; leave generic actions (e.g. calling for help) unlinked.
 - Deterioration/progression events may use autoAtSec; treatment-response events must NOT (faculty fire them when learners act). Include at least one "resolution"-category event so faculty can reflect successful treatment.
 - Keep vitals physiologically coherent and within the stated ranges.

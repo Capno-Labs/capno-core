@@ -1,0 +1,243 @@
+import type { ArchivedSession, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
+import type { LearnerView } from '../rules/case/view';
+import { PROTOCOL_VERSION, type BrainOut, type FacultyAction, type InputLogEntry, type RulesLevel, type Suggestion } from '../rules/protocol';
+import { BrainSession, STEP_SEC, type Pack } from '../rules/session';
+
+/**
+ * A run of the faculty controller with a case's rules on: the session the
+ * controller store drives instead of a bare engine. Nothing here knows
+ * about the store, the page or the sync channel.
+ *
+ * The rules runtime is the one authority for such a run (`src/lib/rules`):
+ * every control is handed to the session as an instructor's input, which
+ * the session carries out, writes in the log as the instructor's and keeps
+ * in its input log. The engine is given out for reading only, so a caller
+ * that tries to change it finds out at once instead of leaving the record
+ * and the session apart.
+ */
+
+/** Time the page did not give the session (a tab asleep) is not made up
+ *  beyond this: a case does not jump minutes ahead on waking. */
+const MAX_GAP_SEC = 2;
+
+/** The most messages a run takes from its learner stations: a session's
+ *  worth of presses many times over, and a bound on what a stuck or
+ *  hostile device can put in the input log. */
+export const MAX_STATION_MESSAGES = 5000;
+
+/**
+ * Where a run stood, for bringing it back after the page that hosted it
+ * was reloaded: whether it had been started, how many steps it had taken,
+ * and every input it had accepted. Replaying the inputs into a fresh
+ * session to that step gives the same session, exactly.
+ */
+export interface RunPlace {
+  started: boolean;
+  steps: number;
+  inputLog: InputLogEntry[];
+  /** How many messages it had taken from its learner stations. */
+  stationMessages: number;
+}
+
+/** What is sent besides a faculty action: the start is the host's. */
+export type RunInput = FacultyAction | { type: 'start' };
+
+export type RunState = 'waiting' | 'running' | 'paused' | 'ended';
+
+/**
+ * The session's engine, for reading only: its getters, its scenario, its
+ * snapshot. Anything that would change the session throws.
+ */
+function forReading(engine: SimulationEngine): SimulationEngine {
+  return new Proxy(engine, {
+    get(target, name) {
+      const value: unknown = Reflect.get(target, name, target);
+      if (typeof value !== 'function') return value;
+      if (typeof name === 'string' && (name.startsWith('get') || name === 'snapshot')) {
+        return (value as (...args: unknown[]) => unknown).bind(target);
+      }
+      return () => {
+        throw new Error(`engine.${String(name)} is not called on a run with rules: send the session a command`);
+      };
+    },
+  });
+}
+
+export class RulesRun {
+  /** The session's engine, for the controller's components to read. */
+  readonly engine: SimulationEngine;
+  private readonly session: BrainSession;
+  private started = false;
+  private owedSec = 0;
+  private archive: ArchivedSession | null = null;
+  private stationMessages = 0;
+
+  constructor(
+    readonly pack: Pack,
+    sessionId: string,
+    level: RulesLevel,
+    /** Who is at the controller, for the input log. */
+    private readonly by: string,
+    /** What a learner station is sent to draw itself, when the case has
+     *  one: names, units and ranges. */
+    readonly view: LearnerView | null = null,
+    /** Bring back a run that stood here, in place of starting one. */
+    resume?: RunPlace,
+  ) {
+    // How much a session coaches is the learner station's to choose; a run
+    // with no station has nobody to coach.
+    this.session = new BrainSession(pack, { sessionId, mode: 'practice' });
+    this.engine = forReading(this.session.engine);
+    if (resume) this.replay(resume);
+    else if (level !== this.session.rulesLevel) this.session.override([{ type: 'set_rules', level }], this.by);
+    this.session.drain();
+  }
+
+  /**
+   * Put a kept run back: its inputs, each before the step it took effect
+   * on, up to the step it had reached. What the session says while it is
+   * replayed is dropped: it was said the first time.
+   */
+  private replay(place: RunPlace): void {
+    const log = place.inputLog;
+    let next = 0;
+    // What an instructor set up before the start goes back in before it.
+    for (; next < log.length; next++) {
+      const entry = log[next];
+      if (!('override' in entry) || entry.beforeStart !== true) break;
+      this.session.replay(entry);
+    }
+    this.stationMessages = place.stationMessages;
+    if (!place.started) return;
+    this.started = true;
+    this.session.start();
+    const putBack = () => {
+      while (next < log.length && log[next].step <= this.session.stepCount) {
+        this.session.replay(log[next]);
+        next++;
+      }
+    };
+    while (this.session.stepCount < place.steps && this.session.endOutcome === null) {
+      putBack();
+      const before = this.session.stepCount;
+      this.session.step(STEP_SEC);
+      // Held where the log holds it: nothing more can be stepped to.
+      if (this.session.stepCount === before) break;
+    }
+    // What was done on the last step it reached, a hold of the clock included.
+    putBack();
+  }
+
+  /** How many inputs the session has accepted: it changes when there is
+   *  something new to keep. */
+  get inputCount(): number {
+    return this.session.inputCount;
+  }
+
+  /** Where the run stands, to be kept for a reload. Null once it has ended:
+   *  a finished run is in the archive, not waiting to be resumed. */
+  place(): RunPlace | null {
+    if (this.archive) return null;
+    return {
+      started: this.started,
+      steps: this.session.stepCount,
+      inputLog: this.session.inputs(),
+      stationMessages: this.stationMessages,
+    };
+  }
+
+  get state(): RunState {
+    if (this.archive) return 'ended';
+    if (!this.started) return 'waiting';
+    return this.session.snapshot().status === 'paused' ? 'paused' : 'running';
+  }
+
+  get level(): RulesLevel {
+    return this.session.rulesLevel;
+  }
+
+  /** What the rules are offering, while they only suggest. */
+  suggestions(): Suggestion[] {
+    return this.archive ? [] : this.session.suggestions();
+  }
+
+  /** The case's rules have ended it (the caller should now call `end`). */
+  get endedBy(): string | null {
+    return this.session.endOutcome;
+  }
+
+  snapshot(): SimSnapshot {
+    return this.archive ? this.archive.snapshot : this.session.snapshot();
+  }
+
+  /** Session time, seconds: the steps taken, not the snapshot's whole seconds. */
+  get elapsedSec(): number {
+    return this.session.stepCount * STEP_SEC;
+  }
+
+  /**
+   * Hand the session what a learner did at a station. Untrusted: the
+   * session parses each action and drops one that does not fit. Nothing
+   * counts before the case starts or after it ends, or past the run's
+   * bound. Returns how many actions the session took.
+   */
+  post(actions: readonly unknown[], device: string): number {
+    if (!this.started || this.archive || this.stationMessages >= MAX_STATION_MESSAGES) return 0;
+    this.stationMessages += 1;
+    return this.session.post(actions, { via: 'touch', by: device });
+  }
+
+  /** Hand the session what the instructor did. Returns what it said back. */
+  send(inputs: readonly RunInput[]): BrainOut[] {
+    if (this.archive) return [];
+    for (const input of inputs) {
+      if (input.type === 'start') {
+        if (!this.started) {
+          this.started = true;
+          this.session.start();
+        }
+      } else {
+        this.session.override([input], this.by);
+      }
+    }
+    return this.session.drain();
+  }
+
+  /** Give the session the time that has passed since the last call. */
+  advance(dtSec: number): BrainOut[] {
+    if (!this.started || this.archive) return [];
+    this.owedSec += Math.min(MAX_GAP_SEC, Math.max(0, dtSec));
+    const outs: BrainOut[] = [];
+    // The tolerance keeps a tenth owed from reading as a hair under a tenth.
+    while (this.owedSec >= STEP_SEC - 1e-9 && this.session.endOutcome === null) {
+      const before = this.session.stepCount;
+      this.session.step(STEP_SEC);
+      this.owedSec = Math.max(0, this.owedSec - STEP_SEC);
+      outs.push(...this.session.drain());
+      // Held: no step is taken, and the time is not kept for later.
+      if (this.session.stepCount === before) {
+        this.owedSec = 0;
+        break;
+      }
+    }
+    return outs;
+  }
+
+  /** End the session and give its record, in the app's archive shape,
+   *  with every input it accepted: what it takes to run it again. */
+  end(endedAtIso: string): ArchivedSession {
+    if (!this.archive) {
+      const replay: SessionReplay = {
+        caseId: this.pack.id,
+        caseVersion: this.pack.version,
+        protocol: PROTOCOL_VERSION,
+        started: this.started,
+        steps: this.session.stepCount,
+        inputLog: this.session.inputs() as ReplayInput[],
+      };
+      this.archive = { ...this.session.end(endedAtIso), replay };
+      this.session.drain();
+    }
+    return this.archive;
+  }
+}

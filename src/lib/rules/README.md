@@ -1,0 +1,127 @@
+# The rules runtime
+
+A session that marks what learners do and moves the case by criteria,
+instead of a faculty member doing both by hand. It wraps the engine
+(`src/lib/engine`) and adds nothing to it.
+
+**The faculty controller can run on it.** Given a pack, the controller's
+store (`src/lib/store/controllerStore.ts`, with `rulesRun.ts`) drives a
+session of this runtime instead of a bare engine: every control is sent to
+the session as an instructor's input, and a panel on the run page sets how
+much the rules do and shows what they suggest. Without a pack the controller
+runs the engine directly, as before. Rules are off unless the instructor
+turns them on before the start, and the choice shows only for a scenario
+that has rules (`builtin.ts`): its own, written in the editor's Rules
+section and carried in the scenario document (`scenario.rules`), or the
+ones the app ships for it (`cases/`); induction hypotension ships with
+some. What learners do reaches the session from a learner station
+(`src/lib/station`, the page at `/station`), which the controller hosts on
+a line of its own; without one, all a case does by itself is end at its
+length.
+
+> Simulation only — not for clinical use.
+
+## What is here
+
+| Folder | What it is |
+|---|---|
+| `protocol/` | Everything that crosses the boundary, as zod schemas: what a learner can do, what an instructor can do, what the session says back, and the input log. Plain JSON. |
+| `director/` | The rule format and the engine that runs it: detectors (was an expected action done, and in time), transitions, rules, reactions and end conditions. |
+| `session/` | `BrainSession`: one running case. It owns an engine, a patient and a director, takes inputs, and steps in fixed tenths of a second. Also the pack format (`pack.ts`), the patient interface (`patient.ts`) and the scripted patient. |
+| `case/` | A case as data: the file format a case is written in, the compiler that turns one into a pack and a layout for a learner station, and what such a screen is sent. |
+| `testkit/` | Scripted learners and `runSession` / `replaySession`, for tests. The fixture pack is the app's own induction-hypotension scenario with a few rules. |
+
+## A pack
+
+A pack is a case that runs on its own: a plain `Scenario`, the kind of
+patient that answers the learner, the lists a learner's actions name things
+from (drugs, controls, topics, questions, procedures), and the director's
+rules. `parsePack` checks one and `lintPack` says what is wrong with it.
+The scenario is never extended in place.
+
+## A case file
+
+A pack is written in the runtime's words. A case file (`case/schema.ts`)
+says the same in an author's: what is on the tray and the machine, the
+steps and findings a learner can report and ask for, what counts as each
+of the scenario's expected actions, and what sets off each of its events.
+There is no code in one, and every object is strict, so a misspelt
+criterion is an error and not a rule that never fires.
+
+`compileCase(file, scenario, options)` turns a case file into a raw pack
+and a layout; `loadCase` parses both and checks the one against the
+other; `learnerView` is what a learner station is sent to draw itself.
+`assembleCase` writes a case out whole, for an editor, and `author.ts` is
+the rest of what an editor needs with no screen in it: what a library item
+brings, a criterion in plain words, the simple criteria a case offers, the
+edits an author makes, and whether the case still stands after each. `tooMuch` refuses
+a file that is too deep or too large before it is read.
+
+Nothing a case is made of is kept here. The library of items a case can
+`use` (a medication, the machine, a set of steps or findings, a problem
+with what counts as managing it), the kinds of patient besides the
+scripted one, and the paces a case can name are all the host's, passed
+in through `options`. The format has no defaults for a strength, an
+amount, a range or a criterion: each is the case's own and is reviewed
+with it. The tests' library and case are made up, and say so.
+
+The view holds names, units and ranges, and the patient's name, age and
+weight. It does not hold the scenario's title, which names the problem
+the learners are there to find. `learnerViewSchema` drops any other key,
+so a host that parses what it is about to send cannot send more.
+
+## What it holds to
+
+1. **Deterministic.** No `Date`, `Math.random`, timers, network or browser
+   APIs outside tests. Time moves only in `BrainSession.step`. The same
+   pack and the same input log reproduce the same archive, byte for byte;
+   the tests check this, including under uneven frame times. Like the
+   engine, this folder stays framework-free and runs in Node.
+   A host can use the same guarantee to survive a reload: `inputs()` is
+   everything accepted so far, and `replay` puts it back into a fresh
+   session (the faculty controller does this, `src/lib/store/rulesRun.ts`).
+   A session saved by the controller keeps its inputs (`ArchivedSession.replay`),
+   and `replayArchive.ts` runs a saved session again and says whether it
+   comes out the same, which part differs, or why it cannot be run here.
+2. **One authority.** A host shows what the session says and reports what
+   the learner did. It never decides an outcome. A learner's action is
+   untrusted input: parsed in `protocol/`, dropped if it does not fit, and
+   refused with a reason if it names something the pack does not have.
+3. **An instructor's input is an input too.** It goes in through
+   `override`, is carried out by the session, is written in the session
+   log as the instructor's, and is kept in the input log, so a session an
+   instructor steered still replays. `post` never accepts one; a host
+   checks that the sender may overrule before it calls `override`.
+4. **The faculty controller's controls are a closed list** (`command`),
+   one for each write method of `src/lib/store/controllerStore.ts`. A test
+   holds the two together: a control the store gains fails the type check
+   until it has a command or a stated reason not to.
+5. **How much the rules decide is an input** (`set_rules`): automatic,
+   suggest (each decision waits to be accepted or passed over) or manual.
+6. **The patient is a plug-in.** The session knows it only through
+   `Patient` and `PatientKind`. The scripted patient here computes nothing:
+   the vitals are the scenario's baseline and what its authored events
+   ramp them to. A host may offer other kinds to `parsePack`. A kind
+   declares the vitals it computes; a command that would write one is
+   refused, and an instructor who wants that number elsewhere holds it
+   (`hold_vital`) until it is released.
+7. **Scoring and the record are the engine's.** Marks go through
+   `engine.markAction`; the archive is an `ArchivedSession` scored by
+   `scoreSession`. Coaching cues never enter the snapshot.
+8. **No clinical numbers here.** A scripted pack's clinical content is its
+   scenario's own reviewed events and text. Timing windows and coaching
+   text are teaching decisions that belong to whoever reviews a pack.
+
+## What a host must do for a learner's device
+
+The session hands a host everything, including the marks and a log that
+says what was right. What a learner's device may be sent is the host's to
+filter: names, units and ranges, never the rules, the marks or the vitals
+(CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`
+and the `suggested` output are for an instructor's screen only.
+
+## Running the tests
+
+```bash
+npx vitest run src/lib/rules
+```

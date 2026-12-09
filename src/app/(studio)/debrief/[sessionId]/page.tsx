@@ -30,7 +30,8 @@ export default function DebriefSessionPage() {
 
   if (session === undefined) return <PageSkeleton kind="report" />;
 
-  // Amended sessions re-push to the institution archive (idempotent upsert).
+  // Amended sessions re-push to the institution archive: an update of the row
+  // this device created, never a new row (a deleted session stays deleted).
   const repush = (sessionId: string) => {
     if (cloudEligible()) {
       enqueue('session', sessionId);

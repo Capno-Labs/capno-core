@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+import type { ActionStatus, ArchivedSession, Scenario } from '../../engine';
+import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
+import { BUILT_IN_CASES, caseFor, compileBuiltIn, compileRulesFor, shippedRulesFor } from '../builtin';
+import type { LearnerAction } from '../protocol';
+import { lintPack, STEP_SEC, type Pack } from '../session';
+import { at, learner, once, replaySession, runSession, type VirtualLearner } from '../testkit';
+
+/**
+ * The cases the app ships: each compiles against its bundled scenario,
+ * changes nothing in it, and runs as its notes say. The doses a test
+ * learner gives below are the scenario's own figures, or chosen to fall
+ * on one side of them.
+ */
+
+const bundled = (id: string): Scenario => {
+  const scenario = BUILT_IN_SCENARIOS.find((s) => s.id === id);
+  if (!scenario) throw new Error(`no bundled scenario "${id}"`);
+  return scenario;
+};
+
+const hypotension = bundled('induction-hypotension');
+const pack = (): Pack => {
+  const built = compileBuiltIn(hypotension);
+  if (!built.ok) throw new Error(built.errors.join('; '));
+  return built.pack;
+};
+
+const give = (item: string, amount: number, unit: 'mg' | 'mcg' | 'mL'): LearnerAction => ({ type: 'give', item, amount, unit, route: 'iv' });
+const step = (what: string): LearnerAction => ({ type: 'perform', what });
+const set = (target: string, value: number, change?: 'on' | 'down'): LearnerAction => ({
+  type: 'set',
+  target,
+  value,
+  ...(change ? { change } : {}),
+});
+const low = (ctx: { facts: Record<string, unknown> }) => typeof ctx.facts.map === 'number' && ctx.facts.map < 65;
+
+/** A learner who inducts with a reduced dose and starts the volatile agent. */
+const induction = (propofolMg: number) => [
+  at(5, step('preox')),
+  at(8, step('verify_iv')),
+  at(20, give('propofol', propofolMg, 'mg')),
+  at(40, set('volatile', 2, 'on')),
+];
+
+const run = (who: () => VirtualLearner, maxSec = 420) => runSession({ pack: pack(), learner: who(), maxSec });
+const fired = (archive: ArchivedSession) => archive.snapshot.firedEventIds;
+const mark = (archive: ArchivedSession, actionId: string): ActionStatus | undefined =>
+  archive.snapshot.actions.find((a) => a.actionId === actionId)?.status;
+const firedAt = (archive: ArchivedSession, label: string) => archive.snapshot.log.find((l) => l.kind === 'event' && l.label === label)?.t;
+
+describe('every case the app ships', () => {
+  it.each(Object.keys(BUILT_IN_CASES))('%s compiles against its bundled scenario, with nothing to lint', (id) => {
+    const built = compileBuiltIn(bundled(id));
+    expect(built.ok ? '' : built.errors.join('\n')).toBe('');
+    if (built.ok) expect(lintPack(built.pack)).toEqual({ problems: [], unobserved: [] });
+  });
+
+  it.each(Object.keys(BUILT_IN_CASES))('%s leaves its scenario exactly as it is', (id) => {
+    const scenario = bundled(id);
+    const built = compileBuiltIn(scenario);
+    if (!built.ok) throw new Error(built.errors.join('; '));
+    expect(built.pack.scenario).toEqual(scenario);
+  });
+
+  it('offers rules for a scenario that has a case, and none for one that has not', () => {
+    expect(caseFor(hypotension)?.pack.id).toBe('induction-hypotension-rules');
+    const without = BUILT_IN_SCENARIOS.find((s) => !(s.id in BUILT_IN_CASES));
+    expect(without && caseFor(without)).toBeNull();
+  });
+
+  it('offers none for a scenario edited so that the case no longer fits it', () => {
+    const edited = { ...hypotension, events: hypotension.events.filter((e) => e.id !== 'phenylephrine-effect') };
+    expect(caseFor(edited)).toBeNull();
+  });
+});
+
+describe('induction hypotension, by its rules', () => {
+  /** Do something a while after the pressure first reads low. */
+  const afterLow =
+    (sec: number, ...acts: LearnerAction[]) =>
+    () => {
+      let lowAt: number | null = null;
+      let done = false;
+      return (ctx: Parameters<VirtualLearner>[0]) => {
+        if (lowAt === null && low(ctx)) lowAt = ctx.t;
+        if (done || lowAt === null || ctx.t < lowAt + sec) return;
+        done = true;
+        for (const act of acts) ctx.post(act);
+      };
+    };
+
+  /** Recognises the fall and treats it at once, all while the pressure is low. */
+  const managed = learner(
+    ...induction(100),
+    once(
+      low,
+      { type: 'state', kind: 'recognise', topic: 'hypotension' },
+      give('phenylephrine', 100, 'mcg'),
+      give('crystalloid', 250, 'mL'),
+      set('volatile', 1, 'down'),
+      set('cuff', 60),
+    ),
+    afterLow(5, { type: 'state', kind: 'differential', topic: 'drug_effect' }, { type: 'state', kind: 'differential', topic: 'hypovolemia' }),
+    // Once the pressure is clearly back above the scenario's 65.
+    once((ctx) => typeof ctx.facts.map === 'number' && ctx.facts.map > 68 && ctx.t >= 300, {
+      type: 'state',
+      kind: 'reassess',
+      topic: 'pressure_response',
+    }),
+    at(400, step('ready_for_incision')),
+  );
+
+  it('fires the scenario’s own events when what each describes is done', () => {
+    const { archive } = run(managed);
+    expect(fired(archive)).toEqual(
+      expect.arrayContaining([
+        'propofol-induction',
+        'start-sevoflurane',
+        'post-induction-hypotension',
+        'phenylephrine-effect',
+        'fluid-bolus-effect',
+        'reduce-volatile-effect',
+        'vitals-stabilize',
+        'surgical-incision',
+      ]),
+    );
+    // The fall is the scenario's, at the scenario's time.
+    expect(firedAt(archive, 'Post-induction hypotension onset')).toBe(180);
+    // No rule makes the patient worse: that event is the instructor's.
+    expect(fired(archive)).not.toContain('worsening-hypotension');
+    expect(fired(archive)).not.toContain('ephedrine-effect');
+  });
+
+  it('answers phenylephrine at the scenario’s 100 mcg in total, and not before', () => {
+    const titrated = run(learner(...induction(100), once(low, give('phenylephrine', 50, 'mcg')), afterLow(5, give('phenylephrine', 50, 'mcg'))));
+    const response = hypotension.events.find((e) => e.id === 'phenylephrine-effect')!.label;
+    const lowAt = titrated.archive.snapshot.log.find((l) => /Phenylephrine/.test(l.label) && l.kind !== 'event')?.t ?? Number.NaN;
+    // Not at the first 50 mcg: five seconds later, at the second.
+    expect(firedAt(titrated.archive, response)).toBeGreaterThanOrEqual(lowAt + 5);
+    const half = run(learner(...induction(100), once(low, give('phenylephrine', 50, 'mcg'))));
+    expect(fired(half.archive)).not.toContain('phenylephrine-effect');
+    // The mark does not look at the dose: a vasopressor was given.
+    expect(mark(half.archive, 'administer-vasopressor')).toBe('done');
+  });
+
+  it('moves nothing for a treatment given while the pressure is not low, and still records and marks it', () => {
+    // Each response is written as where a low pressure goes: on a normal
+    // pressure it would bring the pressure down.
+    const early = run(
+      learner(...induction(100), at(60, give('phenylephrine', 100, 'mcg'), give('ephedrine', 10, 'mg'), give('crystalloid', 250, 'mL'), set('volatile', 1, 'down'))),
+      150,
+    );
+    for (const id of ['phenylephrine-effect', 'ephedrine-effect', 'fluid-bolus-effect', 'reduce-volatile-effect', 'vitals-stabilize']) {
+      expect(fired(early.archive), id).not.toContain(id);
+    }
+    expect(early.archive.snapshot.vitals.sbp).toBeGreaterThan(110);
+    expect(mark(early.archive, 'give-fluid-bolus')).toBe('done');
+    expect(early.inputLog.filter((entry) => 'action' in entry && entry.action.type === 'give')).toHaveLength(4);
+  });
+
+  it('does not let treatment given before the fall stop it', () => {
+    const early = run(
+      learner(...induction(100), at(60, give('phenylephrine', 100, 'mcg'), give('crystalloid', 250, 'mL'), set('volatile', 1, 'down'))),
+      330,
+    );
+    expect(fired(early.archive)).toContain('post-induction-hypotension');
+    expect(fired(early.archive)).not.toContain('vitals-stabilize');
+    // The scenario's fall, 72/40, with nothing given for it.
+    expect(early.archive.snapshot.vitals.sbp).toBe(72);
+  });
+
+  it('stabilizes when the last of the three is done after the fall, in whatever order', () => {
+    const fluidFirst = run(
+      learner(
+        ...induction(100),
+        at(60, give('crystalloid', 250, 'mL')),
+        once(low, give('phenylephrine', 100, 'mcg')),
+        afterLow(20, set('volatile', 1, 'down')),
+      ),
+    );
+    expect(fired(fluidFirst.archive)).toContain('vitals-stabilize');
+    expect(fluidFirst.archive.snapshot.phaseId).toBe('resolution');
+    const stabilizedAt = firedAt(fluidFirst.archive, hypotension.events.find((e) => e.id === 'vitals-stabilize')!.label);
+    const fellAt = firedAt(fluidFirst.archive, 'Post-induction hypotension onset');
+    expect(stabilizedAt).toBeGreaterThan(fellAt ?? Number.POSITIVE_INFINITY);
+  });
+
+  it('marks each expected action by the scenario’s own words for it', () => {
+    const { archive } = run(managed);
+    for (const action of hypotension.expectedActions) expect(mark(archive, action.id), action.id).toBe('done');
+    expect(archive.snapshot.phaseId).toBe('resolution');
+  });
+
+  it('judges the induction dose by the scenario’s two figures, and nothing in between', () => {
+    // 82 kg: 100 mg is 1.2 mg/kg, 140 mg is 1.7, 170 mg is 2.1.
+    expect(mark(run(learner(...induction(100)), 60).archive, 'titrate-induction-dose')).toBe('done');
+    expect(mark(run(learner(...induction(170)), 60).archive, 'titrate-induction-dose')).toBe('incorrect');
+    const between = mark(run(learner(...induction(140)), 60).archive, 'titrate-induction-dose');
+    expect(between).not.toBe('done');
+    expect(between).not.toBe('incorrect');
+  });
+
+  it('answers ephedrine at the scenario’s 5 mg, and says so past the label’s 50 mg in total', () => {
+    // The first while the pressure is low, the rest at times of their own.
+    const doses = [once(low, give('ephedrine', 10, 'mg')), ...[1, 2, 3, 4, 5].map((i) => at(330 + 10 * i, give('ephedrine', 10, 'mg')))];
+    const { archive } = run(learner(...induction(100), ...doses));
+    expect(fired(archive)).toContain('ephedrine-effect');
+    const labels = archive.snapshot.log.map((l) => l.label);
+    expect(labels).toContain('Ephedrine: more than 50 mg in total');
+    const under = run(learner(...induction(100), ...doses.slice(0, 5)));
+    expect(under.archive.snapshot.log.map((l) => l.label)).not.toContain('Ephedrine: more than 50 mg in total');
+  });
+
+  it('sends a learner no prompt in any mode: when to prompt is not the scenario’s to say', () => {
+    for (const mode of ['guided', 'practice', 'exam'] as const) {
+      const { outs } = runSession({ pack: pack(), learner: learner(...induction(100))(), mode, maxSec: 300 });
+      expect(outs.filter((o) => o.type === 'cue')).toEqual([]);
+    }
+  });
+
+  it('runs again exactly from its inputs', () => {
+    const first = run(managed);
+    const again = replaySession({
+      pack: pack(),
+      inputLog: first.inputLog,
+      totalSteps: Math.round(first.archive.snapshot.elapsedSec / STEP_SEC),
+    });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(first.archive));
+  });
+});
+
+describe('a scenario that carries its own rules', () => {
+  const shippedRules = shippedRulesFor('induction-hypotension')!;
+  /** A copy of the bundled scenario, as the editor saves one, with rules of its own. */
+  const copy = (rules: Record<string, unknown>): Scenario => ({ ...hypotension, id: 'my-hypotension', version: '2.3.0', rules });
+
+  it('gives the rules the app ships for a scenario as a scenario would carry them, and none where it ships none', () => {
+    expect(Object.keys(shippedRules)).toEqual(expect.arrayContaining(['use', 'events', 'ends']));
+    for (const name of ['id', 'version', 'scenario', 'patient']) expect(shippedRules).not.toHaveProperty(name);
+    expect(shippedRulesFor('laryngospasm-lma')).toBeUndefined();
+  });
+
+  it('runs by them, named after itself', () => {
+    const own = copy(shippedRules);
+    const built = compileRulesFor(own);
+    expect(built.ok ? '' : built.errors.join('\n')).toBe('');
+    if (!built.ok) return;
+    expect(built.pack.id).toBe('my-hypotension-rules');
+    expect(built.pack.version).toBe('2.3.0');
+    expect(built.pack.scenario).toEqual(own);
+    expect(caseFor(own)?.pack.id).toBe('my-hypotension-rules');
+    // The same rules as the shipped ones, on a copy of the same scenario.
+    expect(built.pack.director).toEqual(pack().director);
+    const { archive } = runSession({ pack: built.pack, learner: learner(...induction(100))(), maxSec: 60 });
+    expect(fired(archive)).toContain('propofol-induction');
+  });
+
+  it('runs by its own before the ones the app ships for its id', () => {
+    const emptied: Scenario = { ...hypotension, rules: { use: [], ends: [{ outcome: 'time', when: { atScenarioEnd: true } }] } };
+    const built = compileRulesFor(emptied);
+    expect(built.ok ? '' : built.errors.join('\n')).toBe('');
+    if (built.ok) expect(built.pack.director.detectors ?? []).toEqual([]);
+  });
+
+  it('is offered no rules, and told why, when they name what it does not have', () => {
+    const broken = copy({ ...shippedRules, events: [{ id: 'x', fire: 'no-such-event', when: { step: 'preox' } }] });
+    const built = compileRulesFor(broken);
+    expect(built.ok).toBe(false);
+    if (!built.ok) expect(built.errors.join(' ')).toMatch(/no-such-event/);
+    expect(caseFor(broken)).toBeNull();
+    const nonsense = compileRulesFor(copy({ use: 'everything' }));
+    expect(nonsense.ok).toBe(false);
+  });
+
+  it('cannot give itself another scenario’s name', () => {
+    const built = compileRulesFor(copy({ ...shippedRules, scenario: 'laryngospasm-lma' }));
+    expect(built.ok && built.pack.scenario.id).toBe('my-hypotension');
+  });
+});

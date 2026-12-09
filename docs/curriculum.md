@@ -216,7 +216,32 @@ clinical content is authored against published guidance:
 - **postpartum-hemorrhage** — ACOG Practice Bulletin No. 183 (uterotonic
   sequence and doses); WOMAN trial (*Lancet* 2017, TXA within 3 h);
   SOAP consensus statement and CMQCC obstetric hemorrhage toolkit (QBL,
-  fibrinogen >200 mg/dL, massive transfusion practice).
+  fibrinogen >200 mg/dL, massive transfusion practice). *1.0.1:* the
+  "send serial labs" action gained a prepared CBC and coagulation panel for
+  the student display's Extras screen (Hb 7.9 g/dL, Hct 24%, platelets
+  132 ×10⁹/L, INR 1.3, fibrinogen 195 mg/dL). The values are the
+  facilitator-verbalized labs of the SOAP Simulation Patient Design
+  *Postpartum Hemorrhage in L&D* (Thenuwara K; eds. Zambare S, Abir G;
+  August 2021; [OpenAnesthesia](https://openanesthesia.org/wp-content/uploads/2024/07/09/SIMOM-24-PPH2.pdf)),
+  given there after a QBL of 2200 mL once massive transfusion is running —
+  the same point in the hemorrhage as this case's resuscitation phase,
+  though that case's source is a cervical laceration rather than atony.
+  Faculty send the panel from the run screen's Results tab when learners
+  send labs; no event releases it, because drawing labs is the learners'
+  action, not a scripted change. Each low/high mark is set against
+  MedlinePlus adult reference ranges:
+  [CBC](https://medlineplus.gov/ency/article/003642.htm) (female
+  hemoglobin 12–16 g/dL, hematocrit 36–48%),
+  [platelets](https://medlineplus.gov/ency/article/003647.htm) (150–400
+  ×10⁹/L), [PT/INR](https://medlineplus.gov/ency/article/003652.htm)
+  (INR 0.8–1.1) and [fibrinogen](https://medlineplus.gov/ency/article/003650.htm)
+  (200–400 mg/dL). These are nonpregnant ranges; fibrinogen rises in late
+  pregnancy, so 195 mg/dL is further below this patient's own baseline than
+  the mark shows, and it sits under the case's 200 mg/dL treatment target.
+  No value is marked critical: critical limits vary by laboratory. Ionized
+  calcium, lactate, aPTT and a blood gas are not prepared — no source
+  found gives values for them in a comparable case — so faculty who want
+  them type them in the Results tab during the session.
 - **venous-air-embolism** — Mirski et al., *Diagnosis and treatment of
   vascular air embolism*, Anesthesiology 2007;106:164–77; OpenAnesthesia
   and StatPearls VAE summaries; AHA 2020 ACLS for the PEA arm.
@@ -261,9 +286,11 @@ clinical content is authored against published guidance:
   9141927) found peak up 55% and plateau up 42% on going from two lungs to
   one. Peak 24 → 34 is a 42% rise, so the plateau is set to rise in the same
   proportion to Szegedi's (about three quarters as much): 23 → 30. No source
-  measured a mainstem intubation directly. Inspired oxygen reads 100% once
-  the team turns it up (the scenario's own step) and returns to the starting
-  50% at the end ("a reduced FiO₂").
+  measured a mainstem intubation directly. When the team turns the oxygen up
+  (the scenario's own step) the flowmeters go to oxygen 10 L/min with the air
+  off, and inspired oxygen climbs to about 95% over three minutes (see
+  "Fresh gas" under the monitor's sources); at the end the flows return to
+  the starting ones and it drifts back towards 50% ("a reduced FiO₂").
 For the five scenarios below — the ones that arrived with the repository's
 first commit — the sources were read in November 2026 and every dose,
 threshold and sequence in the scenario checked against them. Each entry ends
@@ -294,6 +321,22 @@ by saying what was corrected and what remains the scenario's own choice.
   the commonest triggers as older series had it; NAP6 found none, and ANZAAG
   names muscle relaxants and antibiotics, with chlorhexidine rising. Every
   vital-sign value and time course is the scenario's own.
+  *1.0.1:* two prepared tryptase results for the student display's Extras
+  screen, both taken from a published cefazolin case: Hemati K, Gierat S,
+  Roll GR, Barreto Chang OL, *A case report: anaphylaxis to cefazolin during
+  renal transplant surgery*, *Allergy Asthma Clin Immunol* 2021;17:54
+  ([PMC8164485](https://pmc.ncbi.nlm.nih.gov/articles/PMC8164485/)). The
+  acute value, 51.8 µg/L, was sent once that patient was stable. The
+  follow-up value, 5.5 µg/L, was drawn one month later. Both are marked
+  against the case's printed reference (below 11 µg/L). The follow-up
+  sample stands in for this scenario's 24-hour baseline: the background
+  paper (§5.10.4) says the return to baseline can be measured 24 hours
+  after the reaction, and recommends sampling as soon as possible after
+  onset and again at 1 hour, 4 hours and after 24 hours. No source found
+  gives values at those exact times. Real tryptase
+  results come back after the case, so faculty send them from the run
+  screen's Results tab rather than by an event: the acute one once
+  learners send tryptase, the follow-up one in the debrief.
 - **malignant-hyperthermia** — MHAUS, *Emergency Treatment for an Acute MH
   Event* ([mhaus.org](https://www.mhaus.org/healthcare-professionals/managing-a-crisis/)):
   halt surgery and stop triggers; hyperventilate with 100% O₂ at 10 L/min;
@@ -333,7 +376,16 @@ by saying what was corrected and what remains the scenario's own choice.
   the MHAUS range. The blood-gas results (pH 7.06, PaCO₂ 78, lactate 7.1,
   K⁺ 6.4 then 6.9), the temperature course (to 39.8 °C at about 0.5 °C every
   few minutes; Rosenberg gives up to 1–2 °C every five) and the vital signs
-  are the scenario's own.
+  are the scenario's own. *1.0.2:* the blood gas became a prepared result
+  for the student display's Extras screen, with its values unchanged. Each
+  value's low/high mark is set against MedlinePlus adult reference ranges:
+  [blood gases](https://medlineplus.gov/ency/article/003855.htm) (pH
+  7.38–7.42, PaCO₂ 38–42, PaO₂ 75–100 mmHg, HCO₃⁻ 22–28 mmol/L),
+  [potassium](https://medlineplus.gov/ency/article/003484.htm) (3.7–5.2
+  mmol/L) and [lactate](https://medlineplus.gov/ency/article/003507.htm)
+  (0.5–2.2 mmol/L). PaO₂ 141 is marked high against the room-air range,
+  as expected on 100% O₂. No value is marked critical: critical limits
+  vary by laboratory.
 - **last-nerve-block** — ASRA *Local Anesthetic Systemic Toxicity Checklist*,
   2020 version ([asra.com](https://asra.com/docs/default-source/guidelines-articles/local-anesthetic-systemic-toxicity-rgb.pdf)):
   under 70 kg, 20% lipid emulsion 1.5 mL/kg over 2–3 min then
@@ -447,6 +499,77 @@ by saying what was corrected and what remains the scenario's own choice.
   drop of about half in mean pressure, larger than the cohorts' averages —
   is the scenario's own.
 
+## Clinical sources for a scenario's rules
+
+A scenario can ship with rules (`src/lib/rules/cases/`): what counts as each
+of its expected actions, and what sets off each of its events, when the
+faculty controller is run with the case's rules on. The rule for this
+content is stricter than for a scenario. **Every number is the scenario's
+own reviewed text or a published source's.** Where the simulation would
+need a number no source gives (how far the pressure moves for half a dose,
+how long to wait before prompting a learner), the behaviour is left out
+and stays the instructor's to fire or mark by hand.
+
+### Rules for induction hypotension (`induction-hypotension`, rules 1.0.0)
+
+The scenario is unchanged: every event the rules fire is one of its own,
+with its own numbers.
+
+| What the rules do | The number | Where it comes from |
+|---|---|---|
+| "Low" pressure: opens recognising, treating and reducing the volatile agent | mean pressure under 65 mmHg | The scenario: "Reassess after each intervention and confirm MAP > 65 before proceeding" |
+| Reduced induction dose marked done | propofol 1 to 1.5 mg/kg in total, with the volatile agent started | The scenario: "about 1-1.5 mg/kg" |
+| Induction dose marked incorrect | propofol 2 mg/kg or more | The scenario's common errors: "a full 2 mg/kg propofol push" |
+| Induction dose between 1.5 and 2 mg/kg | not marked | No source: left to the instructor |
+| Vasopressor marked done | phenylephrine or ephedrine, any dose, once the pressure is low | The scenario's action; the mark does not look at the dose |
+| Phenylephrine response (the scenario's event) | 100 mcg in total, given while the pressure is low | The scenario: "phenylephrine 100 mcg IV" |
+| Phenylephrine under 100 mcg in total | nothing happens | No source gives a response to a smaller dose |
+| Ephedrine response (the scenario's event) | 5 mg in total, given while the pressure is low | The scenario: "ephedrine 5-10 mg IV" |
+| A log line past the ephedrine total | more than 50 mg in total | Ephedrine sulfate injection labels, section 2.2: additional boluses as needed, "not to exceed a total dosage of 50 mg" (Fresenius Kabi, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5ecd9746-25c7-4bd4-9503-eb97e7db5aa5); EMERPHED, Nexus, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e1323592-dc57-4c9d-b84d-442648a7b114)) |
+| Fluid bolus marked done | 250 mL or more in total | The scenario: "250-500 mL" |
+| Fluid bolus response (the scenario's event) | one bolus of 250 mL or more, given while the pressure is low | The scenario: "250-500 mL" |
+| A treatment given while the pressure is not low | recorded and marked; no response | The scenario writes each response as where a low pressure goes (98/56, 100/58, 94/54, 88/50). Fired on a normal pressure it would lower it |
+| Shortened cuff cycle marked done | 60 to 120 seconds | The scenario: "Shorten the NIBP cycle (1-2 min)" |
+| The fall in pressure | at 180 seconds, and not before propofol is given | The scenario's own time for the event |
+| Hemodynamics stabilize | when the last of a vasopressor, the fluid and a reduction of the volatile agent is done, by something done after the fall has come | The scenario: "With vasopressor support, fluid, and an adjusted anesthetic" |
+| A differential marked done | two different causes from the scenario's six | The scenario lists the six; two is the least that is a differential |
+
+Left out on purpose, because no source gives the number: a partial
+response to a small dose, an excess response to a large one, a deeper fall
+after a full induction dose, any rule that makes an untreated or
+mistreated patient worse (the scenario's "Hypotension worsens" stays the
+instructor's to fire), and every prompt to the learner.
+
+There is no upper limit on phenylephrine. The current label (BIORPHEN,
+section 2.2, revised 2/2026,
+[DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=2f715e4e-b269-b935-d2c9-003cb29770be))
+gives an initial bolus of 40 mcg to 100 mcg and additional boluses of up
+to 200 mcg every 1 to 2 minutes: 200 mcg is the most for one further
+bolus, not a total.
+
+What a learner station is given for this case (`cases/library.json`):
+
+| Item | The number | Where it comes from |
+|---|---|---|
+| Propofol syringe | 10 mg/mL | DIPRIVAN (propofol) injectable emulsion, Description ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5cec3b97-5183-4a9d-accd-21e76c99d3dd)) |
+| Fentanyl syringe | 50 mcg/mL | Fentanyl citrate injection, USP, section 3 (Hikma, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ce5db1c2-feb1-4ad2-847a-d02e865bd47e)) |
+| Rocuronium syringe | 10 mg/mL | Rocuronium bromide injection, Dosage forms and strengths (Hikma, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d3a172a5-01ab-47d8-92ac-a8539b1d4dc4)) |
+| Phenylephrine syringe | 100 mcg/mL | The scenario's setup ("phenylephrine 100 mcg/mL"); supplied ready to use at that strength (BIORPHEN, section 3) |
+| Ephedrine syringe | 5 mg/mL | The scenario's setup ("ephedrine 5 mg/mL"); supplied ready to use at that strength (EMERPHED, section 3) |
+| Dose one tap away: phenylephrine | 100 mcg | The scenario |
+| Doses one tap away: ephedrine | 5 and 10 mg | The scenario |
+| Volumes one tap away: lactated Ringer's | 250 and 500 mL | The scenario |
+| Doses one tap away: propofol, fentanyl, rocuronium | none | The scenario gives these per kilogram or not at all |
+| Flowmeters | 0 to 15 L/min | The engine's own range for the fresh gas flows |
+| Sevoflurane dial | 0 to 8 % | A sevoflurane vaporizer's range, as the engine notes |
+| Cuff interval | 30 to 300 seconds | The runtime's shortest cycle; the five minutes the scenario sets at the start |
+
+Fentanyl and rocuronium are on the tray because the scenario prepares
+them; it has no event for either, so giving one is recorded and changes
+nothing. The amount one press of a stepper changes (half or one
+millilitre of a syringe, half a litre a minute) is the control's, not a
+dose. Syringe label colours are the interface's own.
+
 ## Clinical sources for the monitor display
 
 The monitor's drawing and sound constants are held to published values. The
@@ -517,10 +640,20 @@ leaves a range fails the build. Where no source was found, that is said.
 | Default tidal volume 7 mL/kg predicted body weight; default PEEP 5 cmH₂O | Young et al., *Br J Anaesth* 2019;123:898–913 (PMID 31587835, abstract): initial tidal volume 6–8 mL/kg predicted body weight, PEEP 5. Hol et al., *Anesth Analg* 2020;131:1721 gives PEEP 0–5 |
 | Predicted body weight: 50 (men) or 45.5 (women) + 0.91 × (height cm − 152.4) | ARDS Network, *NEJM* 2000;342:1301, as given in Sasko et al., *PLoS One* 2018;13:e0199917 ([PMC6025863](https://pmc.ncbi.nlm.nih.gov/articles/PMC6025863)) |
 | Default peak 18 and plateau 16 cmH₂O; default FiO₂ 50% | LAS VEGAS investigators, *Eur J Anaesthesiol* 2017;34:492–507 ([PMC5502122](https://pmc.ncbi.nlm.nih.gov/articles/PMC5502122/)): medians in 9,864 surgical patients — peak 17.5, plateau 15.5, FiO₂ 0.52. FiO₂ guidance conflicts: WHO 2018 recommends 0.8; Hol 2020 recommends 0.21–0.4; 0.5 is common practice (Morkane et al., *Perioper Med* 2018;7:17). The default follows practice and is not advice |
-| Peak with a normal plateau means resistance; both raised means reduced compliance | Mora Carpio & Mora, *Ventilator Management*, StatPearls ([NBK448186](https://www.ncbi.nlm.nih.gov/sites/books/NBK448186/)); Gertler, *Anesthesiol Clin* 2021;39:415 (PMC8360707). The sim does not compute either — these are the faculty guide's hints for which reading to move |
+| Peak with a normal plateau means resistance; both raised means reduced compliance | Mora Carpio & Mora, *Ventilator Management*, StatPearls ([NBK448186](https://www.ncbi.nlm.nih.gov/sites/books/NBK448186/)); Gertler, *Anesthesiol Clin* 2021;39:415 (PMC8360707). The sim does not model either — these are the faculty guide's hints for which reading to move; the Vent / airway screen only works compliance out from the readings (next rows) |
+| Vent / airway screen: compliance is tidal volume ÷ (plateau − PEEP) | Silva & Rocco, *Ann Transl Med* 2018;6:376 ([PMC6212352](https://pmc.ncbi.nlm.nih.gov/articles/PMC6212352/)): driving pressure is plateau − PEEP, or tidal volume normalised to compliance |
+| Pressure and flow traces: constant inspiratory flow, pressure rising to the peak, falling to the plateau in an end-inspiratory pause, passive expiration | Silva & Rocco 2018: with constant flow the peak-to-plateau difference, seen in an inspiratory pause, divided by the flow is the airway resistance; plateau is alveolar pressure at zero flow. The traces are drawn from the readings, not from a lung model: volume control with a pause is assumed, the straight climb and exponential breath out are a one-compartment drawing choice, and the breath is split to keep step with the capnogram (I:E near 1:1.2) — a choice |
+| Expiratory flow decays with a time constant of resistance × compliance, taken from the readings as inspiratory time × (peak − plateau) ÷ (plateau − PEEP), never under 0.5 s; a wide peak-to-plateau gap leaves flow still running at the next breath | Ikeda et al., *BMC Pulm Med* 2019;19:208 (PMID 31711456, abstract): the expiratory time constant is the product of resistance and compliance; above 0.6 s marked airway obstruction. Silva & Rocco 2018: intrinsic PEEP is expiration not completed, usual in obstructive disease. The 0.5 s floor is a choice inside the unobstructed range. The sim shows no intrinsic PEEP number |
+| Mean airway pressure | **No source.** The average of the drawn pressure trace over one breath |
+| Pressure scale 0–40 cmH₂O, or 0–80 above 40; flow scale ±45, ±90 or ±180 L/min | **No source** — chosen to hold the trace; switching automatically is a choice |
 | Alarms: airway pressure above 40 or below 8 cmH₂O; minute volume under 3 or over 12 L/min; oxygen under 20% | Dräger Fabius GS premium Instructions for Use, SW 3.n (9038906, ed. 7) factory defaults. A Mindray A7 ships with 50/10, minute volume low 1 and oxygen low 18%. The real machine waits 15–30 s below the pressure threshold; the sim alarms at once |
 | MAC at 40: sevoflurane 1.8%, isoflurane 1.17%, desflurane 6.6%; adjusted by 10^(−0.00269 × (age − 40)) | Mapleson, *Br J Anaesth* 1996;76:179–85 (PMID 8777094); Nickalls & Mapleson, *Br J Anaesth* 2003;91:170–4. For teaching: awareness trials alerted below 0.7 age-adjusted MAC (Avidan et al., *NEJM* 2008;358:1097 and 2011;365:591). The sim shows MAC and raises no alarm on it |
 | Disconnection: no pressure, no tidal volume, no capnogram | Russell et al., *Anaesth Intensive Care* 1993;21:617 (the low-pressure alarm caught 37% of disconnections); Peng, Paulus & Gravenstein in *Capnography*, Cambridge University Press 2011 (capnography is the best monitor of a complete disconnection). The sim does not link these: set each |
+| Fresh gas: inspired oxygen follows the oxygen and air flows, exponentially, with a time constant of 10 L ÷ total flow — 95% of the change in 3 minutes at 10 L/min, 15 minutes at 2 L/min | Upadya & Saneesh, *Indian J Anaesth* 2018;62:166–72 ([PMC5881317](https://pmc.ncbi.nlm.nih.gov/articles/PMC5881317/)): fresh gas is added to a reserve volume of "approximately 9–10 litres" (tubing, bag, ventilator, absorber and the patient's FRC); the change is exponential; the time constant is that volume divided by the fresh gas flow, and three of them give a 95% change; 10 L/min brings the circuit to the wanted concentration by 3 minutes. The sim uses 10 L and leaves out oxygen uptake (200–250 mL/min in the same paper), so at low flow its inspired oxygen settles at the fresh gas value instead of a little under it |
+| Fresh gas mixture: oxygen % = (100 × O₂ flow + 21 × air flow) ÷ total flow | Arithmetic, with air taken as 21% oxygen |
+| Starting fresh gas flow 2 L/min in total, split to give the starting FiO₂ | Upadya & Saneesh 2018: low-flow anaesthesia is a fresh gas flow of 2 L/min or less, which modern machines manage. The exact figure is a choice |
+| Flowmeters 0–15 L/min each | **No source** — a choice |
+| A stated FiO₂ is held whatever the flowmeters deliver | The sim's way of drawing a supply fault (next row): the flowmeter reads oxygen, the analyzer does not |
 | Oxygen supply failure: inspired oxygen falls, the low-oxygen alarm sounds, saturation follows | Mudumbai et al., *Anesth Analg* 2010;110:1292; Bohringer et al., AHRQ PSNet WebM&M 2024 |
 
 **Twitch monitor (train-of-four)**

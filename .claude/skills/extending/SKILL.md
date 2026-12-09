@@ -44,6 +44,14 @@ generator's `SCHEMA_REFERENCE` and `docs/scenario.schema.md`. The controller
 and editor fields are generated from `VENT_KEYS`. An alarm on it goes in
 `evaluateAlarms` with a limit from a cited machine manual.
 
+Inspired oxygen is the one derived reading: each tick it washes towards what
+the fresh gas flows (`o2Flow`, `airFlow`, `FRESH_GAS_KEYS`) deliver
+(`freshGasO2Pct`, `washInTimeConstantSec` in `vitals.ts`, both sourced),
+unless it is held (`engine.setFio2Held`, or any `setVent({ fio2 })`). An
+effect that moves a flow without stating `fio2` releases the hold. Keep
+`baselineVentilation` in `engine.ts` backward compatible: a scenario that
+states only `fio2` must start at that value and stay there.
+
 ## Touch the twitch monitor
 
 The neuromuscular block is the optional `nmb` block (`NeuromuscularBlock`,
@@ -125,8 +133,10 @@ morphology-aware helpers in `ecgBeat`.
 
 Implement `SyncChannel` (`src/lib/sync/types.ts`), including the
 `onStatus`/`getHealth` transport-health methods, and register it in
-`createSyncChannels`. Full-state snapshot replication is the protocol —
-no deltas, no ordering assumptions. Transport health is adapter-local
+`createSyncChannels`. The protocol is full replication of the display
+snapshot (`displaySnapshot.ts`: the monitor fields, never the faculty-side
+record) — no deltas, no ordering assumptions. A new `SimSnapshot` field
+reaches displays only when it is added to `DISPLAY_FIELDS`. Transport health is adapter-local
 metadata, never on the wire.
 
 ## Touch cloud sync (`src/lib/cloud/`)
@@ -136,6 +146,14 @@ and a signed-in faculty account), and the local localStorage write must
 succeed on its own first — cloud pushes go through the outbox, never
 inline. Validate anything pulled from the cloud with the same zod boundary
 as file imports.
+
+A `sessions` row is created once. The first push from a device inserts it and
+records its id (`SyncMetaEntry.cloudRowId`); every later push is an update
+that never inserts, so a session deleted from the archive is not put back by
+a device that still holds the debrief. Keep that when touching
+`pushSessionById`. `deleteCloudSession()` is the only cloud delete: it is
+never queued, and it reads the outcome from the rows returned, because a
+delete that row-level security refuses comes back as no rows and no error.
 
 Review state (`scenarios.status`, `approved_*`) is owned by the database
 trigger `scenarios_review_guard` (`db/migrations/0004_scenario_review.sql`):

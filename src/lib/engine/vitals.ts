@@ -200,10 +200,58 @@ export function tofReading(nmb: NeuromuscularBlock, atSec: number): TofReading {
 
 // ── Anesthesia machine ───────────────────────────────────────────────────────
 
-/** Clamp a machine reading to its range. */
+/** Clamp a machine reading to its range. Flows keep two decimals, so a run
+ *  of 0.1 steps does not drift. */
 export function clampVent(key: VentKey, value: number): number {
   const m = VENT_META[key];
-  return Math.min(m.max, Math.max(m.min, value));
+  const clamped = Math.min(m.max, Math.max(m.min, value));
+  return m.step < 1 ? Math.round(clamped * 100) / 100 : clamped;
+}
+
+/** Oxygen in air, %. */
+export const AIR_O2_PCT = 21;
+
+/**
+ * Total fresh gas flow a scenario starts with when it does not say, L/min:
+ * the top of the low-flow range — flows of 2 L/min or less, which modern
+ * machines manage (Upadya & Saneesh, Indian J Anaesth 2018;62:166,
+ * PMC5881317). The exact figure is a choice.
+ */
+export const DEFAULT_FRESH_GAS_L_MIN = 2;
+
+/**
+ * Volume the fresh gas has to wash through, L: tubing, reservoir bag,
+ * ventilator and absorber plus the patient's functional residual capacity
+ * — "approximately 9–10 litres" (Upadya & Saneesh 2018).
+ */
+export const BREATHING_SYSTEM_VOLUME_L = 10;
+
+/** Oxygen in the fresh gas, %, for these flows. Null with no flow at all. */
+export function freshGasO2Pct(o2Flow: number, airFlow: number): number | null {
+  const total = o2Flow + airFlow;
+  return total > 0 ? (100 * o2Flow + AIR_O2_PCT * airFlow) / total : null;
+}
+
+/**
+ * How fast the breathing system's gas follows the fresh gas, seconds: its
+ * volume divided by the fresh gas flow. The change is exponential and takes
+ * three of these to be 95% complete — 3 minutes at 10 L/min, 15 at 2
+ * (Upadya & Saneesh 2018). Oxygen uptake is left out, so at low flows the
+ * sim's inspired oxygen settles at the fresh gas value, not a little under
+ * it. Null with no flow: nothing washes in.
+ */
+export function washInTimeConstantSec(o2Flow: number, airFlow: number): number | null {
+  const total = o2Flow + airFlow;
+  return total > 0 ? (BREATHING_SYSTEM_VOLUME_L / total) * 60 : null;
+}
+
+/** The oxygen and air flows that give this inspired oxygen at this total
+ *  flow, to the flowmeters' two decimals (so within a fraction of a percent).
+ *  Below 21% no mixture of the two can: all air. */
+export function flowsForFio2(fio2: number, totalLMin: number): { o2Flow: number; airFlow: number } {
+  const o2Share = Math.min(1, Math.max(0, (fio2 - AIR_O2_PCT) / (100 - AIR_O2_PCT)));
+  const o2Flow = Math.round(totalLMin * o2Share * 100) / 100;
+  return { o2Flow, airFlow: Math.round((totalLMin - o2Flow) * 100) / 100 };
 }
 
 /**
@@ -237,7 +285,8 @@ export const DEFAULT_VT_ML_PER_KG = 7;
  */
 export function defaultVentilation(patient: Pick<Patient, 'sex' | 'heightCm'>): Ventilation {
   const vt = Math.round((DEFAULT_VT_ML_PER_KG * predictedBodyWeightKg(patient)) / 10) * 10;
-  return { fio2: 50, pip: 18, pplat: 16, peep: 5, vt };
+  // The flows that give the default FiO2 at the default total flow.
+  return { fio2: 50, pip: 18, pplat: 16, peep: 5, vt, ...flowsForFio2(50, DEFAULT_FRESH_GAS_L_MIN) };
 }
 
 /**

@@ -27,6 +27,7 @@ import { EventCard } from '../EventCard';
 import { EventTimeline } from '../EventTimeline';
 import { ListEditor } from '../ListEditor';
 import { PhaseCard } from '../PhaseCard';
+import { ResultsEditor } from '../ResultsEditor';
 import { TemplatePicker, type EventPreset } from '../TemplatePicker';
 import { SectionCard, SectionHead } from './SectionHead';
 
@@ -177,6 +178,7 @@ export function ProgressionSection({
                   count={group.events.length}
                   phases={phases}
                   actions={actions}
+                  results={scenario.results}
                   warnings={warnings.filter((w) => w.path.startsWith(`events.${index}.`))}
                   onToggle={() => setOpenEvent(openEvent === event.id ? null : event.id)}
                   onChange={(patch) => patchEvent(index, patch)}
@@ -258,6 +260,13 @@ export function ProgressionSection({
       >
         <Icon name="plus" size={16} /> Add a phase
       </button>
+
+      <SectionCard
+        title="Results for learners"
+        hint="Blood gases and labs to show on the student display's Extras screen. An event can send them, or faculty send them from the run screen."
+      >
+        <ResultsEditor scenario={scenario} update={update} />
+      </SectionCard>
 
       <SectionCard title="Faculty notes" hint="For whoever runs the case. Learners do not see these.">
         <ListEditor

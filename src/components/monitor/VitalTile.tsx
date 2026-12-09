@@ -14,6 +14,9 @@ interface VitalTileProps {
   /** Selecting the number opens its alarm setup. Absent = not operable. */
   onSetup?: () => void;
   sub?: string;
+  /** Related readings stacked beside the main number, as an anesthesia
+   *  machine groups them (Pmean and PEEP beside Ppeak). */
+  side?: readonly { label: string; value: string }[];
   color: string; // tailwind text color class
   alarm?: 'warning' | 'critical';
   /** The alarm has been silenced: keep its colour, stop the flashing. */
@@ -35,6 +38,7 @@ export function VitalTile({
   alarmsOff = false,
   onSetup,
   sub,
+  side,
   color,
   alarm,
   alarmAcknowledged = false,
@@ -71,7 +75,7 @@ export function VitalTile({
 
   return (
     <div
-      className={`rounded-lg bg-monitor-panel px-3 py-2 ${alarmClass} ${
+      className={`flex flex-col rounded-lg bg-monitor-panel px-3 py-2 ${alarmClass} ${
         onSetup ? 'cursor-pointer hover:bg-monitor-panel/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70' : ''
       }`}
       {...(onSetup
@@ -108,18 +112,34 @@ export function VitalTile({
           {unit && <span>{unit}</span>}
         </span>
       </div>
-      <div className="flex items-baseline gap-1">
-        <span
-          className={`font-mono font-bold leading-none ${color} ${
-            large ? 'text-5xl md:text-6xl' : 'text-3xl md:text-4xl'
-          }`}
-        >
-          {value}
-        </span>
-        {trend && (
-          <span className={`${color} text-lg`} title={trend === 'up' ? 'rising' : 'falling'}>
-            {trend === 'up' ? '▲' : '▼'}
+      {/* Takes the spare height, so a tile stretched beside a trace keeps
+          its numbers in the middle rather than under the label. */}
+      <div className="flex flex-1 items-center justify-between gap-3">
+        <div className="flex items-baseline gap-1">
+          <span
+            className={`font-mono font-bold leading-none ${color} ${
+              large ? 'text-5xl md:text-6xl' : 'text-3xl md:text-4xl'
+            }`}
+          >
+            {value}
           </span>
+          {trend && (
+            <span className={`${color} text-lg`} title={trend === 'up' ? 'rising' : 'falling'}>
+              {trend === 'up' ? '▲' : '▼'}
+            </span>
+          )}
+        </div>
+        {side && side.length > 0 && (
+          <dl className="grid grid-cols-[auto_auto] items-baseline gap-x-2 text-right font-mono">
+            {side.map((s) => (
+              <div key={s.label} className="contents">
+                <dt className="text-[11px] uppercase tracking-wider text-[#8d9688]">{s.label}</dt>
+                <dd className={`font-bold leading-tight ${color} ${large ? 'text-xl md:text-2xl' : 'text-base'}`}>
+                  {s.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
         )}
       </div>
       {sub && <div className="mt-0.5 text-xs font-mono text-[#a8b0a2]">{sub}</div>}

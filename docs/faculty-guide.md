@@ -109,6 +109,24 @@ Tips and pitfalls:
   less often. Warnings were silent before. The monitor's **🔕 Silence** key
   quiets the alarms sounding now; **pause all alarms** above the preview
   stops every alarm sound until you switch it back (§5).
+- **Several screens.** The student monitor has three screens: **Vitals**,
+  **Vent / airway** and **Extras** (results). Each tab has a ⧉ button that opens
+  that screen in a new window, or open `/student?code=CODE&view=vent` (or
+  `vitals`, `extras`) directly on another device. Drag each window to its screen
+  and make it fullscreen. Only the Vitals screen plays sound, so the room hears
+  one pulse tone. While a Vent / airway screen is open anywhere in the session,
+  Vitals screens hide their machine-reading tiles; the **Vent tiles** button on
+  a Vitals screen overrides that (shown / hidden / auto).
+- **Results (blood gases, labs).** The dock under your monitor preview has a
+  **Results** tab beside Log and Patient. Cases can come with prepared results
+  (the MH case has its blood gas): **Send** puts one on the student display's
+  Extras screen, timed now, and **Send again** is a repeat draw. **Type a
+  result…** sends one you write during the session (a name, then rows of
+  measure, value, unit and an optional low / high / critical mark).
+  **Withdraw** takes one off the displays if it went out by mistake. Displays
+  not showing Extras get a "New result" button, and every send is in the log
+  and the debrief timeline. An event can also send results when it fires;
+  authors set that in the case editor (Progression → Results for learners).
 - For a clean projector image, put the browser in fullscreen (F11, or ⌃⌘F on
   Mac) or install Capno as a PWA (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
@@ -166,6 +184,86 @@ own. (On a short window or a smaller tablet the page scrolls instead.)
   budget is set) and turns to "+m:ss over" once you pass it. It is a display
   only — nothing fires or stops because of it.
 
+### Running a case by its rules (optional)
+
+A scenario can ship with rules: what counts as each expected action, and
+what sets off each event. *General Anesthesia Induction with
+Post-Induction Hypotension* is the first. For such a scenario the
+**Before you start** panel has **The case's rules**: **Off**, **Suggest**
+or **Automatic**. It is **Off** unless you choose otherwise, and Off is
+the controller exactly as described in this guide.
+
+- **Automatic**: the case fires events, marks actions and moves the phase
+  by its rules. You can overrule any of it.
+- **Suggest**: each of those waits as a chip in **The rules** panel, with
+  **Accept** and **Pass over**.
+- **Manual** (on the panel's dial once the case is running): the rules
+  decide nothing.
+
+With rules on, everything you do on the controller is written in the log
+under "Instructor override", and the session keeps a record of every
+input: what the learners entered at the station and what you did on the
+controller, each with its moment. That record is saved with the debrief
+on this device, travels in the session's JSON export, and goes to the
+institution archive where its database has the column for it (migration
+`0006`, see [DEPLOYMENT.md](DEPLOYMENT.md)). From it the session can be run
+again exactly. When this device's storage fills, the inputs of older
+sessions are let go along with their vitals history; the debriefs stay. Reset, skipping ahead, clearing a mark and letting learners set
+the alarms from their display are not available with rules on; the
+controller says so if you press one.
+
+**The learner station.** With rules on, the panel also has **Learner
+station**: **Open station** opens it in a new window, and **Copy station
+link** copies its link. The station is where learners enter what they do:
+they give the drugs from a tray, turn the machine's controls, report each
+step, look things up in the chart, and say what they see ("The problem
+is", "It could be", "Reassessed"). The case marks and answers from that,
+by its rules. A press is held for two seconds with **Undo** before it
+counts. The station shows no vital signs, marks or score: the monitor is
+the student display's, and the marks are yours.
+
+With the cloud realtime backend configured (the same condition as a
+student display on another device, section 3), the station can be on any
+device: send it the link, or press **QR code** and point the device's
+camera at it. Without the backend the station works in another window of
+the same browser, on the same machine (a second screen or a touch screen
+attached to it). Its link carries this run's key:
+anyone with the link can enter actions into this run, so give it to the
+learners' screen only. Choosing a rules level again before the start makes
+a new key, and the old link stops working.
+
+**If the controller's page is reloaded.** A run with rules on comes back
+where it stood: the same session code, the same station link, the same
+marks and events, with a line in **The rules** saying so and a note in the
+record. The clock does not run while the page is away. The learner station
+and the student display carry on by themselves. This works in the same
+browser tab only (a reload, or leaving the page and coming back to this
+scenario): closing the tab ends it. A run with rules off is still lost by
+a reload, as before. A learner station that is reloaded also comes back,
+and sends again anything it had not got through.
+
+**With nobody at the controls: the room screen.** A case with rules can
+run by itself, for practice without an instructor. With rules on, **Hand
+this run to the room screen** in the panel opens the room screen with the
+same session, the same code and the same station link (or open
+`/room/<case id>` yourself for a new one). The room screen is this
+device's page: it hosts the case, shows the monitor, and runs the rules
+by themselves. Open the learner station from it, press **Start the
+case**, and leave the page open on the room's screen. The case ends at
+its own end, or with **End** on the screen. It shows what a student
+display shows and no more: not the case's name, not a mark. The record
+is saved on this device, with every input, for you to debrief from
+**Debriefs**. While the page is closed the case does not run; reloaded,
+it comes back where it stood. A case without rules cannot run this way,
+and the screen says so.
+
+Without a station the rules have almost nothing to act on: you still fire
+every event and mark every action by hand, and the one thing the case does
+by itself is end at its own length (15 minutes for this scenario; a chip
+to accept under **Suggest**).
+Every number in the rules comes from the scenario or a published source:
+see [curriculum.md](curriculum.md#clinical-sources-for-a-scenarios-rules).
+
 ## 5. Driving vitals
 
 The **Vitals** panel has a slider per parameter (HR, SBP/DBP, SpO₂, EtCO₂, RR,
@@ -222,9 +320,22 @@ every display — airway pressure (peak, with plateau and PEEP beneath), tidal
 volume (with minute volume) and inspired oxygen — and steppers for each: tap
 − or +, or type a number. A scenario can also start with them. They start
 from values sized to the patient (tidal volume from predicted body weight,
-PEEP 5, peak 18, plateau 16, oxygen 50%) and follow the selected ramp. They
-read only what you set: raising peak pressure does not lower the saturation,
-so move the vitals that go with it. A guide to which numbers to move:
+PEEP 5, peak 18, plateau 16, oxygen 50% from 2 L/min of fresh gas) and follow
+the selected ramp. They read only what you set: raising peak pressure does
+not lower the saturation, so move the vitals that go with it.
+
+**Oxygen and air flows.** Inspired oxygen is the one reading you do not set
+directly: it follows the **O₂ flow** and **Air flow** steppers, as on the
+machine. Turn the air off and the oxygen up and the reading climbs to 100% —
+in about three minutes at 10 L/min, a quarter of an hour at 2 L/min, which is
+the point of turning the flow up. The line under the steppers shows the
+reading now and where it is heading. The Vent / airway screen shows the two
+flowmeters. For a supply fault (a crossed pipeline, an empty cylinder) press
+**Hold FiO₂**: an FiO₂ stepper appears, the reading goes where you put it
+whatever the flowmeters say, and **Follow the flowmeters** ends the fault. A
+scenario event that states an FiO₂ does the same thing.
+
+A guide to which numbers to move:
 
 - **Peak up, plateau unchanged** — airway resistance: bronchospasm, a kinked
   or plugged tube.
@@ -233,7 +344,8 @@ so move the vitals that go with it. A guide to which numbers to move:
 - **Peak near zero, tidal volume zero** — a disconnection (set EtCO₂ to 0 as
   well: the capnogram is the best monitor of one).
 - **Inspired oxygen falling** — a failed or crossed oxygen supply; the
-  saturation follows later.
+  saturation follows later. Hold the FiO₂ (above) so that turning the oxygen
+  flow up does not fix it.
 
 The machine alarms on airway pressure above 40 or below 8 cmH₂O, minute
 volume under 3 or over 12 L/min, and inspired oxygen under 20%. Those are
@@ -522,19 +634,51 @@ debrief.
 > accounts, ended sessions also sync to the shared **Institution archive** on
 > the Debrief page (read-only from other devices; amendments happen on the
 > device that ran the session and re-sync automatically).
+>
+> **Deleting from the Institution archive.** Each archive row has a **⋯** menu
+> with **Delete from archive**. It removes the session from the shared archive
+> for everyone and cannot be undone. The instructor who ran the session can do
+> it, and so can an administrator (on a hosted installation, the owner of your
+> organisation); anyone else is told it was not deleted. **Delete debrief** on
+> a session stored on the device removes the device copy first and then asks
+> whether to delete the archive copy too. Deleting needs a connection. It does
+> not reach copies on other devices or exported JSON files: a device that
+> uploaded the session will not upload it again, but a copy imported from a
+> JSON file on another device can be, if it is amended there.
 
 ## 9. Authoring scenarios (brief)
 
 The **case editor** (**Build a case** on the home page, or **New case** /
 **Edit** in the library) is a set of forms; you never need to read or write
-JSON:
+JSON, except for the finer points of the optional **Rules** step:
 
-- The editor is six steps, in the order a case is written: **Basics** (title,
+- The editor is seven steps, in the order a case is written: **Basics** (title,
   who it is for, objectives, room setup), **Patient**, **Starting state**
   (the vitals at time zero, with a preview of the monitor), **Progression**
-  (phases, what happens, what learners should do, faculty notes), **Debrief**
-  and **Review & publish** (saved versions, publishing, scoring, case ID).
-  Each step shows a count of things to fix or worth a look.
+  (phases, what happens, what learners should do, faculty notes), **Debrief**,
+  **Rules** (optional, below) and **Review & publish** (saved versions,
+  publishing, scoring, case ID). Each step shows a count of things to fix or
+  worth a look.
+- **Rules** is for a case that learners work at a learner station (section
+  4, "Running a case by its rules"): what the station offers, what counts
+  as each expected action, and what sets off each event. A case without
+  rules is faculty-run, and most cases need none. Start from the case's
+  own timed events, or, for the bundled induction-hypotension scenario,
+  **Copy the shipped rules into this case** to change them. Then pick:
+  **From the library** puts items on the station (a medication with its
+  syringe, the anesthesia machine, a set of steps or findings, or a whole
+  problem with its criteria); **Expected actions** lets you choose the one
+  thing a learner does that counts as each action; **Events** lets you
+  choose the one thing that sets each off, or its own time. **Do they
+  run** says "These rules run" with what the station will have, or lists
+  what does not fit. What the lists cannot say (an amount, a combination,
+  a rule that answers every time, a condition such as "while the pressure
+  is low") is written in **The case file**, the same rules as JSON,
+  checked as you type; it also lists the ids a rule can name. Rules that do not run do
+  not stop the case being saved; they are simply not offered at the start
+  of a run. Every number in a rule is clinical content: say where each
+  comes from in the entry's note. The format is in
+  [scenario.schema.md](scenario.schema.md).
 - In **Starting state** the numbers every case sets come first; depth and
   agent, the CO₂ waveform, the anesthesia machine, the twitch monitor, ECG
   detail and alarm limits are in closed groups that say whether anything in

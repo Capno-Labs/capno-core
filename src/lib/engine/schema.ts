@@ -53,6 +53,8 @@ const ventSchema = z
     pplat: ventRange('pplat'),
     peep: ventRange('peep'),
     vt: ventRange('vt'),
+    o2Flow: ventRange('o2Flow'),
+    airFlow: ventRange('airFlow'),
   })
   .partial()
   .strict();
@@ -219,6 +221,23 @@ export const eventSchema = z.object({
   autoAtSec: z.number().min(0).optional(),
   phaseHint: z.string().optional(),
   actionIds: z.array(z.string()).optional(),
+  releasesResults: z.array(z.string()).optional(),
+});
+
+export const resultPanelSchema = z.object({
+  id: idSchema,
+  label: z.string().min(1),
+  items: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        value: z.string().min(1),
+        unit: z.string().optional(),
+        flag: z.enum(['low', 'high', 'critical']).optional(),
+      }),
+    )
+    .min(1),
+  note: z.string().optional(),
 });
 
 const expectedActionSchema = z.object({
@@ -292,6 +311,11 @@ export const scenarioSchema = z
         alarmsOff: z.array(z.enum(ALARM_PARAMS)).optional(),
       })
       .optional(),
+    results: z.array(resultPanelSchema).optional(),
+    // The case's rules: carried, not read here. An object, and no more is
+    // asked of it: the rules runtime checks it when it compiles it
+    // (src/lib/rules/builtin.ts), and an editor shows what it finds.
+    rules: z.record(z.string(), z.unknown()).optional(),
   })
   .superRefine((s, ctx) => {
     // Alarm limits must still make sense once laid over their profile.
@@ -327,6 +351,17 @@ export const scenarioSchema = z
         });
       }
     });
+    const resultIds = new Set<string>();
+    (s.results ?? []).forEach((r, i) => {
+      if (resultIds.has(r.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['results', i, 'id'],
+          message: `duplicate result id "${r.id}"`,
+        });
+      }
+      resultIds.add(r.id);
+    });
     const eventIds = new Set<string>();
     s.events.forEach((e, i) => {
       if (eventIds.has(e.id)) {
@@ -343,6 +378,15 @@ export const scenarioSchema = z
             code: z.ZodIssueCode.custom,
             path: ['events', i, 'actionIds', ai],
             message: `event references unknown action "${aid}"`,
+          });
+        }
+      });
+      (e.releasesResults ?? []).forEach((rid, ri) => {
+        if (!resultIds.has(rid)) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['events', i, 'releasesResults', ri],
+            message: `event releases unknown result "${rid}"`,
           });
         }
       });

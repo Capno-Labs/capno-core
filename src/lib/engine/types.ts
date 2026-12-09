@@ -136,6 +136,12 @@ export const AGENT_TAGS: Record<AnestheticAgent, string> = {
  * these are authored or instructor-set targets, not a lung model: a scenario
  * says what the machine reads (a peak pressure of 45 in bronchospasm, a tidal
  * volume of 0 after a disconnection) and the monitor shows it.
+ *
+ * Inspired oxygen is the one exception. It follows the fresh gas — the
+ * oxygen and air flows — washing in at the breathing system's pace, unless
+ * a scenario or the instructor states an FiO2, which then holds whatever
+ * the flowmeters say (a supply fault: the flowmeter reads oxygen, the
+ * analyzer does not).
  */
 export interface Ventilation {
   /** Inspired oxygen, %. */
@@ -148,9 +154,13 @@ export interface Ventilation {
   peep: number;
   /** Exhaled tidal volume, mL. */
   vt: number;
+  /** Fresh gas: oxygen flow, L/min. */
+  o2Flow: number;
+  /** Fresh gas: air flow, L/min. */
+  airFlow: number;
 }
 
-export const VENT_KEYS = ['fio2', 'pip', 'pplat', 'peep', 'vt'] as const satisfies readonly (keyof Ventilation)[];
+export const VENT_KEYS = ['fio2', 'pip', 'pplat', 'peep', 'vt', 'o2Flow', 'airFlow'] as const satisfies readonly (keyof Ventilation)[];
 export type VentKey = (typeof VENT_KEYS)[number];
 
 export interface VentMeta {
@@ -168,7 +178,13 @@ export const VENT_META: Record<VentKey, VentMeta> = {
   pplat: { label: 'Pplat', unit: 'cmH₂O', min: 0, max: 60, step: 1 },
   peep: { label: 'PEEP', unit: 'cmH₂O', min: 0, max: 25, step: 1 },
   vt: { label: 'VT', unit: 'mL', min: 0, max: 1500, step: 25 },
+  // The flowmeter range is a choice (no manual was consulted for it).
+  o2Flow: { label: 'O₂ flow', unit: 'L/min', min: 0, max: 15, step: 0.1 },
+  airFlow: { label: 'Air flow', unit: 'L/min', min: 0, max: 15, step: 0.1 },
 };
+
+/** The fresh gas flowmeters. Inspired oxygen follows what they deliver. */
+export const FRESH_GAS_KEYS = ['o2Flow', 'airFlow'] as const satisfies readonly VentKey[];
 
 /** Minute ventilation, L/min, from exhaled tidal volume and respiratory rate. */
 export function minuteVentilation(vtMl: number, rr: number): number {
@@ -560,7 +576,54 @@ export interface ScenarioEvent {
    * never fires events or marks actions by itself.
    */
   actionIds?: string[];
+  /**
+   * Results (`Scenario.results` ids) this event sends to the student
+   * display's Extras screen when it fires — the blood gas that comes back as
+   * the crisis develops. Ids must exist in the scenario's results.
+   */
+  releasesResults?: string[];
 }
+
+/** How a result value compares with its reference range. */
+export type ResultFlag = 'low' | 'high' | 'critical';
+
+export interface ResultItem {
+  /** What was measured: "pH", "PaCO₂", "K⁺". */
+  name: string;
+  /** As printed on the result: "7.06", "pending". */
+  value: string;
+  unit?: string;
+  flag?: ResultFlag;
+}
+
+/**
+ * A result learners can read on the student display's Extras screen — a
+ * blood gas, a panel of labs. Authored in the scenario and released by an
+ * event or by faculty, or typed by faculty during the session.
+ */
+export interface ResultPanel {
+  id: string;
+  /** The panel's name as the lab reports it: "Arterial blood gas". */
+  label: string;
+  items: ResultItem[];
+  /** One line under the values: "Drawn on 100% O₂". */
+  note?: string;
+}
+
+/**
+ * A result as sent to displays: the panel, and when it came back. Without
+ * the scenario's result id, which can name the case ("mh-abg") and goes over
+ * the wire to learners — the engine keeps which panel each release came from.
+ */
+export interface ReleasedResult extends Omit<ResultPanel, 'id'> {
+  /** Unique per release (a panel can be sent twice: a repeat gas). */
+  releaseId: string;
+  /** Elapsed scenario seconds at release. */
+  atSec: number;
+}
+
+/** At most this many results are kept on the Extras screen (newest win). */
+export const MAX_RELEASED_RESULTS = 20;
 
 export type ActionStatus = 'pending' | 'done' | 'delayed' | 'missed' | 'incorrect';
 
@@ -700,7 +763,26 @@ export interface Scenario {
   targetDurationSec?: number;
   /** BP monitoring mode. Absent = NIBP cuff cycling at the default interval. */
   monitoring?: MonitoringConfig;
+  /**
+   * Results faculty can send to the student display's Extras screen (blood
+   * gases, labs). Released by events (`releasesResults`) or from the run
+   * screen. Optional: absent = none prepared.
+   */
+  results?: ResultPanel[];
+  /**
+   * The case's rules, for running it with a learner station: what is on
+   * the station, what counts as each expected action, and what sets off
+   * each event. A case file as the rules runtime reads it
+   * (`src/lib/rules/case/schema.ts`), without the names it takes from the
+   * scenario. The engine carries it and never reads it: with no rules, or
+   * with rules turned off, the case is faculty-run. Optional.
+   */
+  rules?: ScenarioRules;
 }
+
+/** A scenario's rules. Opaque here: checked and compiled by the rules
+ *  runtime, so that the engine does not depend on it. */
+export type ScenarioRules = Record<string, unknown>;
 
 // ── Runtime state ────────────────────────────────────────────────────────────
 
@@ -713,7 +795,8 @@ export type LogKind =
   | 'vital_change'
   | 'action'
   | 'note'
-  | 'alarm';
+  | 'alarm'
+  | 'result';
 
 export interface LogEntry {
   /** Elapsed scenario seconds at which this occurred. */
@@ -754,10 +837,12 @@ export interface NibpReading {
 }
 
 /**
- * Full serializable simulation state. This is what the faculty controller
- * broadcasts to student displays and what gets archived for debriefing.
+ * Full serializable simulation state: what the faculty controller holds and
+ * what gets archived for debriefing. Student displays are sent only its
+ * monitor fields (src/lib/sync/displaySnapshot.ts), never the whole thing.
  * Vitals history is deliberately NOT part of the snapshot (it is archive-only,
- * via SimulationEngine.getHistory()) to keep the 2/s broadcasts small.
+ * via SimulationEngine.getHistory()) so a snapshot, rebuilt twice a second,
+ * stays small.
  */
 export interface SimSnapshot {
   scenarioId: string;
@@ -811,10 +896,10 @@ export interface SimSnapshot {
    */
   learnerAlarmSetup?: boolean;
   actions: ActionRecord[];
-  /** In live broadcast snapshots this is a capped tail of the newest entries
-   *  (snapshots go out twice a second — an uncapped log would grow every
-   *  message with session length). Archived snapshots hold the full log via
-   *  `engine.getFullLog()`. */
+  /** In live snapshots this is a capped tail of the newest entries (a
+   *  snapshot is rebuilt twice a second — an uncapped log would grow every
+   *  one with session length). Archived snapshots hold the full log via
+   *  `engine.getFullLog()`. Not sent to displays. */
   log: LogEntry[];
   notes: FacultyNote[];
   firedEventIds: string[];
@@ -826,6 +911,12 @@ export interface SimSnapshot {
    * archived (archives are taken at the end).
    */
   preBrief?: PreBrief;
+  /**
+   * Results released to learners this session, oldest first, capped at
+   * MAX_RELEASED_RESULTS. Shown on the student display's Extras screen.
+   * Optional: absent (= none) in older snapshots.
+   */
+  results?: ReleasedResult[];
   /** Whether autoAtSec events fire on their own timeline this session.
    *  Optional: absent in snapshots archived before the toggle existed. */
   autoEventsEnabled?: boolean;
@@ -880,6 +971,28 @@ export interface VitalsHistorySample {
   temp: number;
 }
 
+/** One input a session accepted, and the step it took effect on: something
+ *  a learner did, or something the instructor did. Its own fields are the
+ *  rules runtime's (`src/lib/rules/protocol`). */
+export type ReplayInput = { step: number } & Record<string, unknown>;
+
+/**
+ * Kept with a session that ran by a case's rules: what it takes to run it
+ * again exactly. The same case, given these inputs to this step, gives the
+ * same record (`src/lib/rules/replayArchive.ts` checks it).
+ */
+export interface SessionReplay {
+  /** The case it ran, and its version. */
+  caseId: string;
+  caseVersion: string;
+  /** The version of the rules runtime's protocol the inputs are in. */
+  protocol: number;
+  started: boolean;
+  /** Steps taken, a tenth of a second each. */
+  steps: number;
+  inputLog: ReplayInput[];
+}
+
 export interface ArchivedSession {
   sessionId: string;
   /**
@@ -903,4 +1016,7 @@ export interface ArchivedSession {
    * always the authoritative copy of what ran.
    */
   scenarioVersionId?: number;
+  /** Every input, for a session that ran by a case's rules. Absent for a
+   *  faculty-run session and in archives from before it was kept. */
+  replay?: SessionReplay;
 }

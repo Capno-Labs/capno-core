@@ -9,6 +9,7 @@ import { CopilotPanel } from '@/components/controller/CopilotPanel';
 import { FlowPanel } from '@/components/controller/FlowPanel';
 import { PhaseStepper } from '@/components/controller/PhaseStepper';
 import { PreStartPanel } from '@/components/controller/PreStartPanel';
+import { RulesPanel } from '@/components/controller/RulesPanel';
 import { RunDock } from '@/components/controller/RunDock';
 import { SessionControls } from '@/components/controller/SessionControls';
 import { VitalControls } from '@/components/controller/VitalControls';
@@ -23,6 +24,7 @@ import { useBeforeUnload } from '@/lib/hooks/useBeforeUnload';
 import { useKeyboardShortcuts } from '@/lib/hooks/useKeyboardShortcuts';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
+import { resumable } from '@/lib/store/resumeRun';
 
 /**
  * Faculty controller for a live session. A command bar (title, clock,
@@ -88,7 +90,11 @@ export default function FacultyRunPage() {
       // Self-open only on first sight; returning users get the Restart button.
       if (!hasSeenDemo()) setTourOpen(true);
     }
-    loadScenario(scenario, turnoverCode.current ?? undefined);
+    // A run with the case's rules on that this tab was hosting comes back
+    // where it stood (a reload, or leaving the page and returning).
+    const back = resumable(scenario);
+    if (back) loadScenario(scenario, undefined, back);
+    else loadScenario(scenario, turnoverCode.current ?? undefined);
     return () => teardown();
   }, [params.scenarioId, loadScenario, teardown]);
 
@@ -230,6 +236,7 @@ export default function FacultyRunPage() {
         {tourOpen && <DemoTour onClose={() => setTourOpen(false)} />}
 
         <PreStartPanel />
+        <RulesPanel />
 
         {/* Cockpit grid. Below `desk` this is the proven two-column layout
             (iPad landscape stays two columns — see tailwind.config.ts); at

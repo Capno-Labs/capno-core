@@ -1,3 +1,5 @@
+import { securityHeaders } from './src/lib/securityHeaders.mjs';
+
 // Search indexing. The home page is the one page worth finding in a search
 // engine; every other route is a tool view rendered in the browser (a live
 // session, the editor, an archive stored on this device), so it is served
@@ -10,6 +12,8 @@ const noindexAll = process.env.ROBOTS_NOINDEX === '1';
 
 const TOOL_ROUTES = [
   '/student',
+  '/station',
+  '/room/:path*',
   '/scenarios/:path*',
   '/editor',
   '/debrief/:path*',
@@ -43,6 +47,14 @@ const nextConfig = {
       ],
     },
     ...indexingHeaders,
+    // Browser security headers on every response (src/lib/securityHeaders.mjs).
+    {
+      source: '/:path*',
+      headers: securityHeaders({
+        env: process.env,
+        dev: process.env.NODE_ENV !== 'production',
+      }),
+    },
   ],
 };
 

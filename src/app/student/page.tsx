@@ -6,27 +6,107 @@ import { useSearchParams } from 'next/navigation';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { BootOverlay } from '@/components/monitor/BootOverlay';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
+import { MonitorTabs } from '@/components/monitor/MonitorTabs';
 import { PreBrief } from '@/components/monitor/PreBrief';
 import { unlockMonitorAudio } from '@/components/monitor/monitorAudioContext';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CodeInput } from '@/components/ui/CodeInput';
 import { Icon } from '@/components/ui/Icon';
 import { DISPLAY_COPY } from '@/lib/displayCopy';
+import {
+  nextVentOnVitals,
+  parseVentOnVitals,
+  VENT_ON_VITALS_KEY,
+  ventShownOnVitals,
+  viewFromParam,
+  type MonitorView,
+  type VentOnVitals,
+} from '@/lib/sync/displayPresence';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
 import { useStudentStore } from '@/lib/store/studentStore';
 
 /**
  * Student display: join a session by code, then show the full-screen monitor.
  * Designed to run on a projector, wall display, or iPad at the head of bed.
- * A ?code=XXXX link (copied from the faculty controller) joins directly.
+ * A ?code=XXXX link (copied from the faculty controller) joins directly, and
+ * &view=vitals|vent|extras picks the screen, so a lab can open one window
+ * per screen, each on its own view.
  */
+
+/** This window's choice for the vitals view's machine readings. */
+function useVentOnVitals(): [VentOnVitals, () => void] {
+  const [mode, setMode] = useState<VentOnVitals>('auto');
+  useEffect(() => {
+    try {
+      setMode(parseVentOnVitals(window.localStorage.getItem(VENT_ON_VITALS_KEY)));
+    } catch {
+      // Storage blocked: keep the default.
+    }
+  }, []);
+  const cycle = () =>
+    setMode((current) => {
+      const next = nextVentOnVitals(current);
+      try {
+        window.localStorage.setItem(VENT_ON_VITALS_KEY, next);
+      } catch {
+        // Storage blocked: the choice lasts until reload.
+      }
+      return next;
+    });
+  return [mode, cycle];
+}
 function StudentContent() {
-  const { sessionId, snapshot, phase, syncHealth, join, leave, requestMonitor } = useStudentStore();
+  const { sessionId, snapshot, phase, syncHealth, join, leave, requestMonitor, otherViews, setOwnViews } =
+    useStudentStore();
   const [code, setCode] = useState('');
   const search = useSearchParams();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [booted, setBooted] = useState(false);
   const hasSnapshot = Boolean(snapshot);
+  const urlCode = search.get('code');
+  const [view, setView] = useState<MonitorView>(() => viewFromParam(search.get('view')));
+  const [ventMode, cycleVentMode] = useVentOnVitals();
+
+  // Results this window has shown on its Extras screen. The others are new:
+  // a badge on the Extras tab, and a "New result" button on the other
+  // screens unless another window is already showing Extras.
+  const [seenResults, setSeenResults] = useState<ReadonlySet<string>>(() => new Set());
+  const results = snapshot?.results ?? [];
+  const resultKey = results.map((r) => r.releaseId).join(',');
+  useEffect(() => {
+    if (view !== 'extras' || !resultKey) return;
+    setSeenResults((seen) => {
+      const ids = resultKey.split(',');
+      return ids.every((id) => seen.has(id)) ? seen : new Set([...seen, ...ids]);
+    });
+  }, [view, resultKey]);
+  const unseen = results.filter((r) => !seenResults.has(r.releaseId));
+  const newResultLabel = otherViews.includes('extras') ? undefined : unseen.at(-1)?.label;
+
+  // Tell the session's other displays which screen this window shows.
+  useEffect(() => setOwnViews([view]), [view, setOwnViews]);
+
+  // Leaving the page (closing the window, navigating away) says so at once,
+  // so another screen gets its machine readings back without a wait.
+  useEffect(() => {
+    window.addEventListener('pagehide', leave);
+    return () => window.removeEventListener('pagehide', leave);
+  }, [leave]);
+
+  const selectView = (next: MonitorView) => {
+    setView(next);
+    // Keep the address in step, so a reload or a copied link keeps the screen.
+    const url = new URL(window.location.href);
+    url.searchParams.set('view', next);
+    window.history.replaceState(window.history.state, '', url);
+  };
+
+  const openWindow = (next: MonitorView) => {
+    const url = new URL('/student', window.location.origin);
+    url.searchParams.set('code', sessionId);
+    url.searchParams.set('view', next);
+    window.open(url.toString(), '_blank');
+  };
 
   // Re-arm the power-on moment for the next join.
   useEffect(() => {
@@ -44,16 +124,16 @@ function StudentContent() {
 
   useEffect(() => () => leave(), [leave]);
 
-  // Auto-join from the URL. Runs only when the search params change, so a
-  // Cancel (store update, same params) doesn't re-trigger it — the code
-  // stays prefilled in the form for manual retry.
+  // Auto-join from the URL. Runs only when the code in it changes, so a
+  // Cancel (store update, same code) doesn't re-trigger it — the code stays
+  // prefilled in the form for manual retry — and neither does a tab switch,
+  // which rewrites only the view in the address.
   useEffect(() => {
-    const c = search.get('code');
-    if (c && c.trim().length >= 4) {
-      setCode(c.toUpperCase());
-      join(c);
+    if (urlCode && urlCode.trim().length >= 4) {
+      setCode(urlCode.toUpperCase());
+      join(urlCode);
     }
-  }, [search, join]);
+  }, [urlCode, join]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -213,6 +293,20 @@ function StudentContent() {
             snapshot={snapshot}
             showRhythmLabel={false}
             soundRole="display"
+            view={view}
+            showVent={ventShownOnVitals(ventMode, otherViews)}
+            toolbar={
+              <MonitorTabs
+                view={view}
+                onSelect={selectView}
+                onOpenWindow={openWindow}
+                otherViews={otherViews}
+                ventMode={ventMode}
+                onVentMode={cycleVentMode}
+                unseenResults={view === 'extras' ? 0 : unseen.length}
+                newResultLabel={newResultLabel}
+              />
+            }
             // Learners operate the alarms (setup and Silence) when faculty allow it. The
             // display changes nothing itself: each press is a request, and
             // the session's next snapshot shows the result.

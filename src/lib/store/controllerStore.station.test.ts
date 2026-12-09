@@ -1,0 +1,274 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Scenario } from '../engine/types';
+import { caseFor } from '../rules/builtin';
+import { learnerViewSchema } from '../rules/case/view';
+import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
+import { hostMessageSchema, STATION_OUT_TYPES, type HostMessage, type StationMessage } from '../station/wire';
+import type { SyncChannel } from '../sync/types';
+
+/**
+ * A learner station and the faculty controller that hosts its session,
+ * stood at the wire: the station's line and the display's transport are
+ * recorders, and the real store, the real session and the shipped case run
+ * on top of them. What is checked is what a station is sent, and that what
+ * it sends is taken once.
+ */
+
+const display = vi.hoisted(() => ({ sent: [] as unknown[] }));
+const line = vi.hoisted(() => ({
+  sent: [] as unknown[],
+  handlers: new Set<(m: unknown) => void>(),
+  opened: [] as { code: string; secret: string }[],
+  closed: 0,
+}));
+
+vi.mock('../sync/broadcast', () => ({
+  createBroadcastChannel: (): SyncChannel => ({
+    kind: 'broadcast',
+    send: (m) => void display.sent.push(JSON.parse(JSON.stringify(m))),
+    onMessage: () => () => {},
+    onStatus: () => () => {},
+    getHealth: () => [{ kind: 'broadcast', state: 'connected' }],
+    close: () => {},
+  }),
+}));
+
+vi.mock('../station/line', async (original) => ({
+  ...(await original<typeof import('../station/line')>()),
+  hostEnd: (code: string, secret: string) => {
+    line.opened.push({ code, secret });
+    return {
+      // What a transport does: serialise. Anything not in the JSON is not sent.
+      send: (m: unknown) => void line.sent.push(JSON.parse(JSON.stringify(m))),
+      onMessage: (h: (m: unknown) => void) => {
+        line.handlers.add(h);
+        return () => line.handlers.delete(h);
+      },
+      close: () => {
+        line.closed += 1;
+        line.handlers.clear();
+      },
+    };
+  },
+}));
+
+vi.mock('./sessionArchive', () => ({ archiveSession: () => ({ ok: true }) }));
+
+import { isStationSecret } from '../station/line';
+import { useControllerStore } from './controllerStore';
+
+const scenario: Scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+const shipped = caseFor(scenario)!;
+const store = () => useControllerStore.getState();
+const pass = (sec: number) => vi.advanceTimersByTime(sec * 1000);
+const sent = () => line.sent as HostMessage[];
+const of = <T extends HostMessage['t']>(t: T) => sent().filter((m): m is Extract<HostMessage, { t: T }> => m.t === t);
+/** Hand the controller a message, as the line would after parsing it. */
+const fromStation = (message: StationMessage) => {
+  for (const h of [...line.handlers]) h(message);
+};
+const input = (seq: number, ...actions: unknown[]): StationMessage => ({ t: 'input', device: 'station-a', seq, actions });
+const propofol = { type: 'give', item: 'propofol', amount: 100, unit: 'mg', route: 'iv' };
+
+function open(level: 'automatic' | 'suggest' | 'manual' = 'automatic') {
+  store().loadScenario(scenario, undefined, { ...shipped, level });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  line.sent.length = 0;
+  line.opened.length = 0;
+  line.closed = 0;
+  display.sent.length = 0;
+});
+
+afterEach(() => {
+  store().teardown();
+  vi.useRealTimers();
+});
+
+describe('a run that takes learner stations', () => {
+  it('is joined by a secret made for the run, not by the session code', () => {
+    open();
+    const secret = store().stationSecret;
+    expect(isStationSecret(secret)).toBe(true);
+    expect(line.opened).toEqual([{ code: store().sessionCode, secret }]);
+    open();
+    expect(store().stationSecret).not.toBe(secret);
+    expect(line.closed).toBe(1);
+  });
+
+  it('takes none without rules, or with a case that lays nothing out', () => {
+    store().loadScenario(scenario);
+    expect(store().stationSecret).toBeNull();
+    store().loadScenario(scenario, undefined, { pack: shipped.pack, level: 'automatic' });
+    expect(store().stationSecret).toBeNull();
+    expect(line.opened).toEqual([]);
+  });
+
+  it('answers a station that opens with how to draw itself and the clock', () => {
+    open();
+    line.sent.length = 0;
+    fromStation({ t: 'hello', device: 'station-a' });
+    expect(sent().map((m) => m.t)).toEqual(['view', 'tick']);
+    expect(of('view')[0].view).toEqual(learnerViewSchema.parse(shipped.view));
+    expect(of('tick')[0]).toEqual({ t: 'tick', elapsedSec: 0, state: 'waiting' });
+  });
+
+  it('acknowledges what a station sends before the start, and does not count it', () => {
+    open();
+    fromStation(input(1, propofol));
+    expect(of('ack')).toEqual([{ t: 'ack', device: 'station-a', seq: 1 }]);
+    store().start();
+    pass(1);
+    expect(store().snapshot?.firedEventIds).not.toContain('propofol-induction');
+  });
+
+  it('hands the session what a learner did, and the case answers by its rules', () => {
+    open();
+    store().start();
+    pass(1);
+    fromStation(input(1, propofol));
+    pass(0.3);
+    expect(of('ack')).toEqual([{ t: 'ack', device: 'station-a', seq: 1 }]);
+    expect(store().snapshot?.firedEventIds).toContain('propofol-induction');
+    expect(store().snapshot?.phaseId).toBe('induction');
+    // In the record as the learner's, with where it came from.
+    expect(store().engine!.getFullLog().map((l) => l.label)).not.toContain('Instructor override');
+  });
+
+  it('takes a message once however often it arrives, and says so each time', () => {
+    open();
+    store().start();
+    pass(1);
+    const half = { type: 'give', item: 'crystalloid', amount: 125, unit: 'mL', route: 'iv' };
+    const bolus = () => store().snapshot?.actions.find((a) => a.actionId === 'give-fluid-bolus')?.status;
+    fromStation(input(1, half));
+    fromStation(input(1, half));
+    pass(0.3);
+    expect(of('ack')).toHaveLength(2);
+    // Twice 125 mL would be the scenario's 250 mL, and the action done.
+    expect(bolus()).toBe('pending');
+    fromStation(input(2, half));
+    pass(0.3);
+    expect(bolus()).toBe('done');
+  });
+
+  it('keeps each station’s count apart', () => {
+    open();
+    store().start();
+    pass(1);
+    fromStation({ t: 'input', device: 'station-a', seq: 1, actions: [{ type: 'perform', what: 'preox' }] });
+    fromStation({ t: 'input', device: 'station-b', seq: 1, actions: [{ type: 'perform', what: 'verify_iv' }] });
+    pass(0.3);
+    const done = (id: string) => store().snapshot?.actions.find((a) => a.actionId === id)?.status;
+    expect(done('preoxygenate')).toBe('done');
+    expect(done('verify-iv')).toBe('done');
+  });
+
+  it('tells a station what it asked to be told, and why a press came to nothing', () => {
+    open();
+    store().start();
+    pass(1);
+    line.sent.length = 0;
+    fromStation(input(1, { type: 'ask', what: 'allergies' }, { type: 'give', item: 'no-such-drug', amount: 1, unit: 'mg' }));
+    pass(0.3);
+    const outs = of('out').flatMap((m) => m.outs);
+    expect(outs).toHaveLength(2);
+    expect(outs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'told', say: `Allergies: ${scenario.patient.allergies.join(', ')}.` }),
+        expect.objectContaining({ type: 'refused' }),
+      ]),
+    );
+  });
+
+  it('sends a station nothing but its view, the clock, acknowledgements and what a learner may see', () => {
+    open('suggest');
+    store().start();
+    fromStation({ t: 'hello', device: 'station-a' });
+    pass(2);
+    fromStation(input(1, { type: 'perform', what: 'verify_iv' }, propofol, { type: 'ask', what: 'history' }));
+    pass(2);
+    store().markAction('preoxygenate', 'missed');
+    store().setVital('hr', 99);
+    store().addNote('A note for the record');
+    pass(2);
+    store().endAndArchive();
+    expect(sent().length).toBeGreaterThan(6);
+    const whole = JSON.stringify(sent());
+    for (const message of sent()) {
+      expect(hostMessageSchema.safeParse(message).success, JSON.stringify(message)).toBe(true);
+      if (message.t === 'out') {
+        for (const out of message.outs) expect(STATION_OUT_TYPES).toContain(out.type);
+      }
+    }
+    // None of what the controller knows: the marks, the vitals, the log,
+    // the notes, the rules' suggestions, the scenario's name for the case.
+    for (const kept of ['actions', 'vitals', 'firedEventIds', 'Instructor override', 'A note for the record', 'suggest', 'points', scenario.title, 'expectedActions', 'director', 'detectors']) {
+      expect(whole, kept).not.toContain(kept);
+    }
+    expect(of('tick').at(-1)).toMatchObject({ state: 'ended' });
+  });
+
+  it('tells stations the clock each second, and when it is held', () => {
+    open();
+    fromStation({ t: 'hello', device: 'station-a' });
+    store().start();
+    pass(3.05);
+    store().pause();
+    pass(2);
+    const ticks = of('tick').map((m) => `${m.state}:${Math.floor(m.elapsedSec)}`);
+    // Once when the run is set up, once more for the station that opened.
+    expect(ticks).toEqual(['waiting:0', 'waiting:0', 'running:0', 'running:1', 'running:2', 'running:3', 'paused:3']);
+  });
+
+  it('runs a case from its start to its own end with nobody at the controls', () => {
+    // What the room screen does: host the run with the rules automatic,
+    // start it, and leave it. Everything else comes from the station.
+    open('automatic');
+    store().start();
+    const send = (() => {
+      let seq = 0;
+      return (...actions: unknown[]) => fromStation(input((seq += 1), ...actions));
+    })();
+    pass(5);
+    send({ type: 'perform', what: 'preox' }, { type: 'perform', what: 'verify_iv' });
+    pass(15);
+    send(propofol);
+    pass(20);
+    send({ type: 'set', target: 'volatile', value: 2, change: 'on' });
+    // The scenario's fall comes at its own time; wait until the pressure is low.
+    pass(200);
+    send({ type: 'state', kind: 'recognise', topic: 'hypotension' });
+    send({ type: 'give', item: 'phenylephrine', amount: 100, unit: 'mcg' });
+    send({ type: 'give', item: 'crystalloid', amount: 250, unit: 'mL' });
+    send({ type: 'set', target: 'volatile', value: 1, change: 'down' });
+    pass(1);
+    expect(store().snapshot?.firedEventIds).toEqual(
+      expect.arrayContaining(['propofol-induction', 'start-sevoflurane', 'post-induction-hypotension', 'phenylephrine-effect', 'vitals-stabilize']),
+    );
+    // Nothing was done on the controller, and nothing is waiting for it.
+    expect(store().engine!.getFullLog().map((l) => l.label)).not.toContain('Instructor override');
+    expect(store().rules?.suggestions).toEqual([]);
+    // It ends by itself at the scenario's length, and the stations are told.
+    pass(scenario.estimatedMinutes * 60);
+    expect(store().snapshot?.status).toBe('ended');
+    expect(store().rules?.endedBy).toBe('time');
+    expect(of('tick').at(-1)).toMatchObject({ state: 'ended' });
+    const done = store().snapshot!.actions.filter((a) => a.status === 'done').map((a) => a.actionId);
+    expect(done).toEqual(expect.arrayContaining(['preoxygenate', 'verify-iv', 'recognize-hypotension', 'administer-vasopressor', 'give-fluid-bolus']));
+  });
+
+  it('stops taking messages past the run’s bound', async () => {
+    const { MAX_STATION_MESSAGES } = await import('./rulesRun');
+    open('manual');
+    store().start();
+    pass(1);
+    for (let seq = 1; seq <= MAX_STATION_MESSAGES; seq++) fromStation(input(seq, { type: 'perform', what: 'mask_ventilate' }));
+    fromStation(input(MAX_STATION_MESSAGES + 1, { type: 'perform', what: 'verify_iv' }));
+    pass(0.5);
+    expect(of('ack').at(-1)).toEqual({ t: 'ack', device: 'station-a', seq: MAX_STATION_MESSAGES + 1 });
+    expect(store().engine!.getFullLog().some((l) => /IV patency/.test(l.label))).toBe(false);
+  });
+});

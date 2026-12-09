@@ -7,6 +7,7 @@ import { eventSchema } from '../engine/schema';
 import { scoreSession } from '../engine/scoring';
 import type {
   ActionStatus,
+  ArchivedSession,
   AlarmProfile,
   AlarmParam,
   AlarmSide,
@@ -16,26 +17,73 @@ import type {
   EcgMorphology,
   NeuromuscularBlock,
   PvcFrequency,
+  ResultPanel,
   Rhythm,
   Scenario,
   ScenarioEvent,
   SimSnapshot,
   Ventilation,
 } from '../engine/types';
+import { useAuthStore } from '../cloud/authStore';
 import { cloudEligible, drain, enqueue, pinnedVersionId } from '../cloud/outbox';
 import '../cloud/sessionCloud'; // registers the session push handler
 import { getVersionHistory } from '../scenarios/customStore';
 import { createSyncChannels, type SyncChannel, type TransportHealth } from '../sync';
 import { applyMonitorRequest, createRequestGate } from '../sync/monitorRequest';
+import type { LearnerView } from '../rules/case/view';
+import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, Suggestion } from '../rules/protocol';
+import { listed, type Pack } from '../rules/session';
+import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
+import { forStation, type HostMessage, type StationMessage } from '../station/wire';
+import { clearKeptRun, placeOf, writeKeptRun, type KeptRun } from './keptRun';
+import { RulesRun, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
+import { toast } from './toastStore';
 
 /**
  * Faculty controller store — owns the authoritative SimulationEngine,
- * ticks it on a wall-clock interval, and broadcasts a snapshot to student
- * displays after every tick and every faculty command.
+ * ticks it on a wall-clock interval, and after every tick and every faculty
+ * command broadcasts the monitor's view of the snapshot to student displays.
+ * The full snapshot (notes, log, rubric marks) is not sent on that channel.
  */
 
 const TICK_MS = 500;
+
+/**
+ * A run can have a case's rules on (`loadScenario` given a pack). Then the
+ * store drives a session of the rules runtime instead of a bare engine:
+ * `engine` is that session's, for reading only, and every control below is
+ * sent to the session as an instructor's input, which the session carries
+ * out, writes in the log as the instructor's and keeps for replay. With no
+ * pack, nothing here differs from before.
+ */
+
+/** A run with rules steps in tenths of a second, so a control shows at once. */
+const RULES_TICK_MS = 100;
+
+/** How the case's rules stand, for the controller's rules panel. */
+export interface RulesView {
+  level: RulesLevel;
+  /** What the rules are offering, while they only suggest. */
+  suggestions: Suggestion[];
+  /** Set once the case's rules have ended it. */
+  endedBy: string | null;
+}
+
+/** A run with rules is kept for a reload when it has a new input, and at
+ *  least this often while its clock runs. */
+const KEEP_EVERY_MS = 2000;
+
+/** Written in the record when a run is brought back after a reload. */
+const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
+
+/** What is not there yet while the rules are on, as the controller says it. */
+const WITH_RULES = {
+  reset: 'Reset is not available while the rules are on. End this session and start a new one.',
+  skip: 'Skipping ahead is not available while the rules are on: the rules run on the clock.',
+  learnerAlarms: 'Letting learners operate the alarm setup from a display is not available while the rules are on.',
+  unmark: 'A mark cannot be cleared while the rules are on. Give the action another mark instead.',
+};
 
 interface ControllerState {
   engine: SimulationEngine | null;
@@ -52,8 +100,27 @@ interface ControllerState {
   archiveWarning: string | null;
   /** Per-transport sync state for the health indicator. */
   syncHealth: TransportHealth[];
+  /** The case's rules, when this run is on them; null when faculty run the
+   *  case by hand. */
+  rules: RulesView | null;
+  /**
+   * The secret a learner station joins this run by, in its link; null when
+   * the run takes no station (no rules, or a case with nothing to lay out).
+   * A station is not joined by the session code: what it sends changes the
+   * session.
+   */
+  stationSecret: string | null;
+  /** This run was brought back after the page that hosted it was reloaded. */
+  resumed: boolean;
 
-  loadScenario: (scenario: Scenario, code?: string) => void;
+  /** `rules` turns a case's rules on for the run: its pack, how much the
+   *  rules do by themselves to begin with, and what a learner station is
+   *  sent to draw itself (with it, the run takes stations). */
+  loadScenario: (
+    scenario: Scenario,
+    code?: string,
+    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun },
+  ) => void;
   start: () => void;
   pause: () => void;
   reset: () => void;
@@ -65,6 +132,9 @@ interface ControllerState {
   setPvcFrequency: (freq: PvcFrequency) => void;
   /** Set anesthesia-machine readings; each ramps over `overSec`. */
   setVent: (patch: Partial<Ventilation>, overSec?: number) => void;
+  /** Hold inspired oxygen where it is (a supply fault), or let it follow
+   *  the fresh gas flows again. */
+  setFio2Held: (held: boolean) => void;
   /** Show or hide the machine tiles on the monitor. */
   setVentShown: (on: boolean) => void;
   setAgent: (agent: AnestheticAgent) => void;
@@ -101,6 +171,12 @@ interface ControllerState {
   setPhase: (phaseId: string) => void;
   markAction: (actionId: string, status: ActionStatus) => void;
   addNote: (text: string) => void;
+  /** Send a prepared result (scenario `results`) to the displays' Extras screen. */
+  releaseResult: (resultId: string) => void;
+  /** Send a result typed during the session. */
+  addAdhocResult: (panel: Omit<ResultPanel, 'id'>) => void;
+  /** Take a released result off the displays. */
+  retractResult: (releaseId: string) => void;
   setAlarmsSilenced: (silenced: boolean) => void;
   /** The monitor's Silence key: acknowledge the alarms active now. */
   acknowledgeAlarms: () => void;
@@ -112,19 +188,68 @@ interface ControllerState {
   setArtLine: (on: boolean) => void;
   /** Add or remove the V5 lead on the monitor. */
   setV5Lead: (on: boolean) => void;
+  /** Set how much the case's rules do by themselves. Only on a run with rules. */
+  setRulesLevel: (level: RulesLevel) => void;
+  /** Do what the rules suggested, or pass it over. Only on a run with rules. */
+  answerSuggestion: (id: string, accept: boolean) => void;
 
   teardown: () => void;
 }
 
 let tickHandle: ReturnType<typeof setInterval> | null = null;
 let channel: SyncChannel | null = null;
+/** The session, on a run with rules. */
+let run: RulesRun | null = null;
+/** The line to the run's learner stations, when it takes any. */
+let stationLine: LineEnd<HostMessage, StationMessage> | null = null;
+/** The last message taken from each station, by its own count. */
+const stationSeen = new Map<string, number>();
+/** What stations were last told of the clock: the second, and the state. */
+let lastStationTick = '';
+/** What of the run was last kept for a reload: how many inputs, and when. */
+let keptInputs = -1;
+let keptAtMs = 0;
+/** Keeps the run now; set by the store. */
+let keepNow: () => void = () => {};
+
+/**
+ * Keep the run as it stands at this moment. The page calls this as it is
+ * left (`pagehide`), so that a reload brings the run back at the step it
+ * had reached; without it a run comes back where it was last kept, which
+ * is at most a couple of seconds earlier.
+ */
+export function keepRunForReload(): void {
+  keepNow();
+}
+let lastAdvanceMs = 0;
+let lastPublishMs = 0;
+/** What was last told on a run with rules: the half second, and the status. */
+let lastTold = '';
+/** A control has been sent that the session carries out on its next step. */
+let dirty = false;
+
+/** The half second of session time a snapshot stands in, and its status. */
+const moment = (snapshot: SimSnapshot) => `${snapshot.status}:${Math.floor(snapshot.elapsedSec / (TICK_MS / 1000))}`;
 
 export const useControllerStore = create<ControllerState>((set, get) => {
   const publish = () => {
+    if (run) {
+      const snapshot = run.snapshot();
+      set({ snapshot, rules: { level: run.level, suggestions: run.suggestions(), endedBy: run.endedBy } });
+      // A display is not offered the alarm setup on a run with rules: what
+      // it asked for would have to be recorded as the learner's.
+      channel?.send({ type: 'snapshot', snapshot: { ...snapshot, learnerAlarmSetup: false } });
+      lastPublishMs = Date.now();
+      lastTold = moment(snapshot);
+      dirty = false;
+      return;
+    }
     const { engine } = get();
     if (!engine) return;
     const snapshot = engine.snapshot();
     set({ snapshot });
+    // The channel sends displays the monitor fields only, whatever is passed
+    // here — see createSyncChannels and sync/displaySnapshot.ts.
     channel?.send({ type: 'snapshot', snapshot });
   };
 
@@ -135,6 +260,122 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     publish();
   };
 
+  /** What the session said back: a control it would not carry out is told
+   *  to the instructor, and what is a learner's to see goes to the
+   *  stations. Marks, vitals and the rest stay here. */
+  const heard = (outs: BrainOut[]) => {
+    for (const out of outs) if (out.type === 'override_refused') toast(`Not done: ${out.reason}.`, 'error');
+    if (!stationLine || !run) return;
+    const cast = run.pack.cast ?? {};
+    const shown = forStation(outs, (speaker) => listed(cast, speaker)?.label);
+    if (shown.length > 0) stationLine.send({ t: 'out', outs: shown });
+  };
+
+  /** Keep where the run stands, in this tab, for a reload of the page. */
+  const keepRun = () => {
+    if (!run) return;
+    const place = run.place();
+    if (!place) return clearKeptRun();
+    const { sessionId, sessionCode, stationSecret } = get();
+    writeKeptRun({
+      scenarioId: run.pack.scenario.id,
+      packId: run.pack.id,
+      packVersion: run.pack.version,
+      sessionId,
+      sessionCode,
+      stationSecret,
+      ...place,
+      stationSeen: Object.fromEntries(stationSeen),
+    });
+    keptInputs = place.inputLog.length;
+    keptAtMs = Date.now();
+  };
+  keepNow = keepRun;
+
+  /** Tell the stations the clock: each second of session time, and when
+   *  the session starts, holds or ends. */
+  const tickStations = (force = false) => {
+    if (!stationLine || !run) return;
+    const now = `${run.state}:${Math.floor(run.elapsedSec)}`;
+    if (!force && now === lastStationTick) return;
+    lastStationTick = now;
+    stationLine.send({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
+  };
+
+  /**
+   * One message from a learner station. It is acknowledged whether or not
+   * it counts, so the station stops sending it; it is handed to the session
+   * once, by the station's own count.
+   */
+  const fromStation = (message: StationMessage) => {
+    if (!stationLine || !run) return;
+    if (message.t === 'hello') {
+      if (run.view) stationLine.send({ t: 'view', view: run.view });
+      tickStations(true);
+      return;
+    }
+    stationLine.send({ t: 'ack', device: message.device, seq: message.seq });
+    if (message.seq <= (stationSeen.get(message.device) ?? 0)) return;
+    stationSeen.set(message.device, message.seq);
+    if (run.post(message.actions, message.device) > 0) dirty = true;
+  };
+
+  /** Send the session what the instructor did. */
+  const sendRun = (...inputs: RunInput[]) => {
+    if (!run || run.state === 'ended') return;
+    heard(run.send(inputs));
+    publish();
+    tickStations();
+    // While the clock runs the session carries a control out on its next
+    // step: the tick after this one tells the screen and the displays.
+    dirty = true;
+  };
+  const command = (c: InstructorCommand) => sendRun({ type: 'command', command: c });
+
+  /** Firing an event or marking an action is live-session work on a run
+   *  with rules too: it starts a case that has not started and lets a held
+   *  clock run. */
+  const live = (action: FacultyAction) => {
+    if (!run) return;
+    if (run.state === 'waiting') sendRun({ type: 'start' }, action);
+    else if (run.state === 'paused') sendRun({ type: 'resume' }, action);
+    else sendRun(action);
+  };
+
+  /** One control: on the engine when faculty run the case by hand, sent to
+   *  the session when the rules are on. */
+  const control = (direct: (engine: SimulationEngine) => void, withRules: () => void) =>
+    run ? withRules() : withEngine(direct);
+
+  /** Keep a finished session: on this device, and in the institution
+   *  archive when there is one. */
+  const keep = (archive: ArchivedSession): string => {
+    // Pin the archive to the cloud version row this scenario's local head
+    // was last pushed as — only when the local head is exactly what the
+    // cloud has (bundled scenarios and unsynced edits pin nothing).
+    const versionId = cloudEligible()
+      ? pinnedVersionId(archive.scenario.id, getVersionHistory(archive.scenario.id)[0]?.savedAtIso)
+      : null;
+    const result = archiveSession({
+      ...archive,
+      sessionCode: get().sessionCode,
+      ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
+    });
+    set({
+      archiveWarning: result.ok
+        ? null
+        : 'Device storage is full — this debrief is held in memory only and will be lost when the tab closes. Export it as JSON from the debrief page.',
+    });
+    // Cloud is additive and non-blocking: the debrief navigation must not wait.
+    if (cloudEligible()) {
+      enqueue('session', archive.sessionId);
+      void drain();
+    }
+    // A finished run is in the archive: there is nothing left to resume.
+    clearKeptRun();
+    return archive.sessionId;
+  };
+
   return {
     engine: null,
     snapshot: null,
@@ -142,15 +383,89 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     sessionCode: '',
     archiveWarning: null,
     syncHealth: [],
+    rules: null,
+    stationSecret: null,
+    resumed: false,
 
-    loadScenario: (scenario, code) => {
+    loadScenario: (scenario, code, rules) => {
       get().teardown();
       // The sessionId (archive key) is always fresh; a passed code reuses the
       // sync channel so student displays from the previous run reconnect on
       // the next snapshot without re-joining ("Run next student").
-      const sessionId = generateSessionId();
+      const freshSessionId = generateSessionId();
       const trimmed = code?.trim().toUpperCase() ?? '';
-      const sessionCode = isValidSessionCode(trimmed) ? trimmed : sessionId;
+      const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
+      // A run that is not being brought back replaces whatever was kept.
+      if (!rules?.resume) clearKeptRun();
+      if (rules) {
+        // The pack's scenario, the pack's own timeline: the case decides
+        // whether its authored events fire on the clock.
+        // A run brought back after a reload is the same session: its id (the
+        // archive's key), its code and its stations' key are the ones it had.
+        const kept = rules.resume;
+        const sessionId = kept?.sessionId ?? freshSessionId;
+        const sessionCode = kept?.sessionCode ?? freshSessionCode;
+        const session = new RulesRun(
+          rules.pack,
+          sessionId,
+          rules.level,
+          useAuthStore.getState().user?.id ?? 'faculty',
+          rules.view ?? null,
+          kept ? placeOf(kept) : undefined,
+        );
+        run = session;
+        if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
+        channel = createSyncChannels(sessionCode);
+        // A display that joins late asks for the monitor at once. What a
+        // display asks of the alarms is not taken on a run with rules.
+        channel.onMessage((m) => {
+          if (m.type === 'hello') publish();
+        });
+        channel.onStatus(() => set({ syncHealth: channel ? channel.getHealth() : [] }));
+        // A case with something to lay out takes learner stations, joined
+        // by a secret made for this run.
+        let secret: string | null = null;
+        if (session.view) {
+          secret = kept?.stationSecret ?? newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
+          stationLine = hostEnd(sessionCode, secret);
+          stationLine.onMessage(fromStation);
+        }
+        set({
+          engine: session.engine,
+          sessionId,
+          sessionCode,
+          syncHealth: channel.getHealth(),
+          stationSecret: secret,
+          resumed: Boolean(kept),
+        });
+        // Said in the record, as an input like any other, so that the
+        // record still replays.
+        if (kept) heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
+        keepRun();
+        if (typeof window !== 'undefined') window.addEventListener('pagehide', keepRunForReload);
+        lastAdvanceMs = Date.now();
+        tickHandle = setInterval(() => {
+          const now = Date.now();
+          heard(session.advance((now - lastAdvanceMs) / 1000));
+          lastAdvanceMs = now;
+          // The case's rules have ended it: keep the record, as End does.
+          if (session.endedBy !== null && session.state !== 'ended') {
+            keep(session.end(new Date().toISOString()));
+            dirty = true;
+            tickStations(true);
+          }
+          // Told at once after a control, each half second of session time,
+          // and at least twice a second whatever the clock does.
+          if (dirty || moment(session.snapshot()) !== lastTold || now - lastPublishMs >= TICK_MS) publish();
+          tickStations();
+          if (session.inputCount !== keptInputs || now - keptAtMs >= KEEP_EVERY_MS) keepRun();
+        }, RULES_TICK_MS);
+        publish();
+        tickStations(true);
+        return;
+      }
+      const sessionId = freshSessionId;
+      const sessionCode = freshSessionCode;
       // Auto-fire defaults off in the controller: the instructor is the
       // pacemaker on a timed lab day. The toggle is an instructor preference,
       // so it carries over from the previous engine (scenario switches and
@@ -180,77 +495,95 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       publish();
     },
 
-    start: () => withEngine((e) => e.start()),
-    pause: () => withEngine((e) => e.pause()),
-    reset: () => withEngine((e) => e.reset()),
+    start: () =>
+      control(
+        (e) => e.start(),
+        () => {
+          if (run?.state === 'waiting') sendRun({ type: 'start' });
+          else if (run?.state === 'paused') sendRun({ type: 'resume' });
+        },
+      ),
+    pause: () => control((e) => e.pause(), () => sendRun({ type: 'pause' })),
+    reset: () => control((e) => e.reset(), () => toast(WITH_RULES.reset, 'error')),
 
     endAndArchive: () => {
+      if (run) {
+        // Ended already by its rules: the record is kept, and this is its id.
+        if (run.state === 'ended') return get().sessionId;
+        const archive = run.end(new Date().toISOString());
+        publish();
+        tickStations();
+        return keep(archive);
+      }
       const { engine } = get();
       if (!engine) return null;
       engine.end();
       publish();
       const snapshot = engine.snapshot();
-      const score = scoreSession(engine.scenario, snapshot.actions);
-      // Pin the archive to the cloud version row this scenario's local head
-      // was last pushed as — only when the local head is exactly what the
-      // cloud has (bundled scenarios and unsynced edits pin nothing).
-      const versionId = cloudEligible()
-        ? pinnedVersionId(engine.scenario.id, getVersionHistory(engine.scenario.id)[0]?.savedAtIso)
-        : null;
-      const result = archiveSession({
+      return keep({
         sessionId: snapshot.sessionId,
-        sessionCode: get().sessionCode,
-        ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
         // The effective scenario (authored + live-added events) keeps the
         // archive self-consistent with firedEventIds and the debrief log.
         scenario: engine.getEffectiveScenario(),
-        // Broadcast snapshots carry only a log tail; the archive gets the
+        // A live snapshot carries only a log tail; the archive gets the
         // full record so the debrief is complete.
         snapshot: { ...snapshot, log: engine.getFullLog() },
         endedAtIso: new Date().toISOString(),
-        score,
+        score: scoreSession(engine.scenario, snapshot.actions),
         history: engine.getHistory(),
       });
-      set({
-        archiveWarning: result.ok
-          ? null
-          : 'Device storage is full — this debrief is held in memory only and will be lost when the tab closes. Export it as JSON from the debrief page.',
-      });
-      // Cloud is additive and non-blocking: the debrief navigation must not wait.
-      if (cloudEligible()) {
-        enqueue('session', snapshot.sessionId);
-        void drain();
-      }
-      return snapshot.sessionId;
     },
 
-    setVital: (key, value, overSec = 3) => withEngine((e) => e.setVital(key, value, overSec)),
-    setRhythm: (rhythm) => withEngine((e) => e.setRhythm(rhythm)),
-    setCapnoShape: (shape) => withEngine((e) => e.setCapnoShape(shape)),
-    setPvcFrequency: (freq) => withEngine((e) => e.setPvcFrequency(freq)),
-    setEcg: (patch, overSec = 0) => withEngine((e) => e.setEcg(patch, overSec)),
-    setPulseless: (on) => withEngine((e) => e.setPulseless(on)),
-    setFico2: (target, overSec = 0) => withEngine((e) => e.setFico2(target, overSec)),
-    setVent: (patch, overSec = 0) => withEngine((e) => e.setVent(patch, overSec)),
-    setVentShown: (on) => withEngine((e) => e.setVentShown(on)),
-    setAgent: (agent) => withEngine((e) => e.setAgent(agent)),
-    setNmb: (patch, overSec = 0) => withEngine((e) => e.setNmb(patch, overSec)),
-    setAlarmProfile: (profile) => withEngine((e) => e.setAlarmProfile(profile)),
-    stepAlarmLimit: (vital, side, direction) => withEngine((e) => e.stepAlarmLimit(vital, side, direction)),
-    setLearnerAlarmSetup: (on) => withEngine((e) => e.setLearnerAlarmSetup(on)),
-    setAlarmOff: (vital, off) => withEngine((e) => e.setAlarmOff(vital, off)),
-    setTofAttached: (on) => withEngine((e) => e.setTofAttached(on)),
-    measureTof: () => withEngine((e) => e.measureTof()),
+    // A number the case's patient computes is held, not set: the monitor
+    // reads it until it is released, and the patient goes on underneath.
+    setVital: (key, value, overSec = 3) =>
+      control(
+        (e) => e.setVital(key, value, overSec),
+        () =>
+          command({ name: run?.pack.kind.ownedVitals.includes(key) ? 'hold_vital' : 'set_vital', key, value, overSec }),
+      ),
+    setRhythm: (rhythm) => control((e) => e.setRhythm(rhythm), () => command({ name: 'set_rhythm', rhythm })),
+    setCapnoShape: (shape) => control((e) => e.setCapnoShape(shape), () => command({ name: 'set_capno_shape', shape })),
+    setPvcFrequency: (freq) =>
+      control((e) => e.setPvcFrequency(freq), () => command({ name: 'set_pvc_frequency', frequency: freq })),
+    setEcg: (patch, overSec = 0) =>
+      control((e) => e.setEcg(patch, overSec), () => command({ name: 'set_ecg', patch, overSec })),
+    setPulseless: (on) => control((e) => e.setPulseless(on), () => command({ name: 'set_pulseless', on })),
+    setFico2: (target, overSec = 0) =>
+      control((e) => e.setFico2(target, overSec), () => command({ name: 'set_fico2', value: target, overSec })),
+    setVent: (patch, overSec = 0) =>
+      control((e) => e.setVent(patch, overSec), () => command({ name: 'set_vent', patch, overSec })),
+    setFio2Held: (held) => control((e) => e.setFio2Held(held), () => command({ name: 'set_fio2_held', held })),
+    setVentShown: (on) => control((e) => e.setVentShown(on), () => command({ name: 'set_vent_shown', on })),
+    setAgent: (agent) => control((e) => e.setAgent(agent), () => command({ name: 'set_agent', agent })),
+    setNmb: (patch, overSec = 0) =>
+      control((e) => e.setNmb(patch, overSec), () => command({ name: 'set_nmb', patch, overSec })),
+    setAlarmProfile: (profile) =>
+      control((e) => e.setAlarmProfile(profile), () => command({ name: 'set_alarm_profile', profile })),
+    stepAlarmLimit: (vital, side, direction) =>
+      control(
+        (e) => e.stepAlarmLimit(vital, side, direction),
+        () => command({ name: 'step_alarm_limit', vital, side, direction }),
+      ),
+    setLearnerAlarmSetup: (on) =>
+      control((e) => e.setLearnerAlarmSetup(on), () => toast(WITH_RULES.learnerAlarms, 'error')),
+    setAlarmOff: (vital, off) =>
+      control((e) => e.setAlarmOff(vital, off), () => command({ name: 'set_alarm_off', vital, off })),
+    setTofAttached: (on) => control((e) => e.setTofAttached(on), () => command({ name: 'set_tof_attached', on })),
+    measureTof: () => control((e) => e.measureTof(), () => command({ name: 'measure_tof' })),
     // Firing an event or marking an action is live-session work: if the
     // session hasn't started (or is paused), the tap also starts/resumes it —
     // faculty shouldn't need a separate Start press to react to the room.
     // Ended sessions are never restarted.
     triggerEvent: (eventId) =>
-      withEngine((e) => {
-        const status = e.getStatus();
-        if (status === 'idle' || status === 'paused') e.start();
-        e.triggerEvent(eventId);
-      }),
+      control(
+        (e) => {
+          const status = e.getStatus();
+          if (status === 'idle' || status === 'paused') e.start();
+          e.triggerEvent(eventId);
+        },
+        () => live({ type: 'fire_event', eventId }),
+      ),
     addAdhocEvent: (event) => {
       const { engine } = get();
       if (!engine) return null;
@@ -261,27 +594,58 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       // invalid event would poison the archive (getEffectiveScenario must
       // stay scenarioSchema-valid for export/import and cloud pull).
       if (!eventSchema.safeParse(candidate).success) return null;
+      if (run) {
+        if (run.state === 'ended') return null;
+        // The id the session will give it: the next free one, by the same
+        // rule, which is the rule the session uses.
+        command({ name: 'add_event', event });
+        return id;
+      }
       if (!engine.addEvent(candidate)) return null;
       publish();
       return id;
     },
-    pinNextEvent: (eventId) => withEngine((e) => e.pinNextEvent(eventId)),
-    setPhase: (phaseId) => withEngine((e) => e.setPhase(phaseId)),
+    pinNextEvent: (eventId) =>
+      control((e) => e.pinNextEvent(eventId), () => command({ name: 'pin_next_event', eventId })),
+    setPhase: (phaseId) => control((e) => e.setPhase(phaseId), () => sendRun({ type: 'set_phase', phaseId })),
     markAction: (actionId, status) =>
-      withEngine((e) => {
-        const simStatus = e.getStatus();
-        if (simStatus === 'idle' || simStatus === 'paused') e.start();
-        e.markAction(actionId, status);
-      }),
-    addNote: (text) => withEngine((e) => e.addNote(text)),
-    setAlarmsSilenced: (silenced) => withEngine((e) => e.setAlarmsSilenced(silenced)),
-    acknowledgeAlarms: () => withEngine((e) => e.acknowledgeAlarms()),
-    setAutoEvents: (on) => withEngine((e) => e.setAutoEvents(on)),
-    setPreBrief: (on) => withEngine((e) => e.setPreBrief(on)),
-    skipAhead: (sec) => withEngine((e) => e.skipAhead(sec)),
-    cycleNibp: () => withEngine((e) => e.cycleNibp()),
-    setArtLine: (on) => withEngine((e) => e.setArtLine(on)),
-    setV5Lead: (on) => withEngine((e) => e.setV5Lead(on)),
+      control(
+        (e) => {
+          const simStatus = e.getStatus();
+          if (simStatus === 'idle' || simStatus === 'paused') e.start();
+          e.markAction(actionId, status);
+        },
+        () => {
+          // An instructor's mark is one of the four; "pending" is not a mark.
+          if (status === 'pending') return toast(WITH_RULES.unmark, 'error');
+          live({ type: 'mark_action', actionId, status });
+        },
+      ),
+    addNote: (text) =>
+      control(
+        (e) => e.addNote(text),
+        () => {
+          const trimmed = text.trim();
+          if (trimmed) command({ name: 'add_note', text: trimmed });
+        },
+      ),
+    releaseResult: (resultId) =>
+      control((e) => e.releaseResult(resultId), () => command({ name: 'release_result', resultId })),
+    addAdhocResult: (panel) => control((e) => e.addAdhocResult(panel), () => command({ name: 'add_result', panel })),
+    retractResult: (releaseId) =>
+      control((e) => e.retractResult(releaseId), () => command({ name: 'retract_result', releaseId })),
+    setAlarmsSilenced: (silenced) =>
+      control((e) => e.setAlarmsSilenced(silenced), () => command({ name: 'set_alarms_silenced', on: silenced })),
+    acknowledgeAlarms: () => control((e) => e.acknowledgeAlarms(), () => command({ name: 'acknowledge_alarms' })),
+    setAutoEvents: (on) => control((e) => e.setAutoEvents(on), () => command({ name: 'set_auto_events', on })),
+    setPreBrief: (on) => control((e) => e.setPreBrief(on), () => command({ name: 'set_pre_brief', on })),
+    skipAhead: (sec) => control((e) => e.skipAhead(sec), () => toast(WITH_RULES.skip, 'error')),
+    cycleNibp: () => control((e) => e.cycleNibp(), () => command({ name: 'cycle_nibp' })),
+    setArtLine: (on) => control((e) => e.setArtLine(on), () => command({ name: 'set_art_line', on })),
+    setV5Lead: (on) => control((e) => e.setV5Lead(on), () => command({ name: 'set_v5_lead', on })),
+
+    setRulesLevel: (level) => sendRun({ type: 'set_rules', level }),
+    answerSuggestion: (id, accept) => sendRun({ type: accept ? 'accept_suggestion' : 'dismiss_suggestion', id }),
 
     teardown: () => {
       if (tickHandle) {
@@ -293,7 +657,23 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         channel.close();
         channel = null;
       }
+      run = null;
+      dirty = false;
+      lastTold = '';
+      if (stationLine) {
+        stationLine.close();
+        stationLine = null;
+      }
+      stationSeen.clear();
+      lastStationTick = '';
+      keptInputs = -1;
+      if (typeof window !== 'undefined') window.removeEventListener('pagehide', keepRunForReload);
+      // What was kept for a reload stays: leaving the page is not ending
+      // the run, and coming back to it brings the run back.
       set({
+        rules: null,
+        stationSecret: null,
+        resumed: false,
         engine: null,
         snapshot: null,
         sessionId: '',

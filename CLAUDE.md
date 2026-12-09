@@ -37,6 +37,10 @@ maintainer instead of working around it.
 1. **`src/lib/engine/` stays framework-free.** No React, Next, zustand, or
    browser-only APIs (except types). It is the Apache-2.0 core and must run
    in Node (the tests do). UI behavior goes in components or stores.
+   `src/lib/rules/` (the rules runtime, `src/lib/rules/README.md`) is held
+   to the same rule, and to one more: no `Date`, `Math.random` or timers
+   outside its tests, because a session must replay from its input log
+   byte for byte.
 2. **`types.ts` and `schema.ts` move together.** `types.ts` is the source of
    truth for shapes; `schema.ts` (zod) must mirror it exactly —
    `schema.test.ts` validates every scenario against it. If you change
@@ -45,15 +49,52 @@ maintainer instead of working around it.
    `SCHEMA_REFERENCE` prompt constant in `src/lib/llm/generator.ts`.
 3. **One authority per session.** Exactly one authoritative engine instance
    drives a session (today: the browser `controllerStore`) — never a second
-   tick loop. Student displays render broadcast snapshots and never change
-   simulation state themselves. They send two things: `hello`, and `monitor`
+   tick loop. On a run with a case's rules on, that one authority is the
+   rules session the store holds (`src/lib/store/rulesRun.ts`): the store
+   sends it every control as an input and reads its engine, and nothing
+   else writes to that engine. A learner station's actions arrive on a
+   line of their own (`src/lib/station/line.ts`), are handed to that same
+   session, and what goes back is sorted in `src/lib/station/wire.ts`:
+   a kind of session output is a station's to see only if it is listed
+   there, and the type check fails until a new kind is listed. A run
+   with rules on is kept in its tab (`src/lib/store/keptRun.ts`,
+   `sessionStorage`, never shared between tabs) and comes back after a
+   reload by replaying its inputs: still one authority, the tab that had it.
+   The room screen (`src/app/room`) hosts a run the same way with nobody
+   at the controls; it is a screen learners see, so like a display it
+   never shows the case's title, a mark or the score. Student displays render what the controller broadcasts — the
+   monitor fields of the snapshot (`src/lib/sync/displaySnapshot.ts`) — and
+   never change simulation state themselves. They send two things: `hello`, and `monitor`
    requests to operate the monitor's alarms (step an alarm limit, switch one
    vital's alarms on or off, press Silence). A request is untrusted input: the
    controller parses it (`src/lib/sync/monitorRequest.ts`), drops anything
    else, and applies it to its own engine, so there is still one authority.
    Requests stay relative and narrow — no vitals, events, session control or
    absolute values. Widening what a display can ask for is a maintainer
-   decision, not an incremental change.
+   decision, not an incremental change. Displays also send `display` — which
+   screens (vitals / vent / extras) a window has open, for the other displays
+   (`src/lib/sync/displayPresence.ts`). The controller ignores it; it is
+   parsed as untrusted and can only hide or show the vitals screen's vent
+   tiles.
+
+   A **learner station** (a touch screen the learners work the case on;
+   maintainer decision, 2026-12-07, binding from the change that adds one)
+   is the one other thing that may send. It sends *learner actions* from
+   one closed list: give a drug, set a control, perform or report a step,
+   ask, call for help. The reasons above bind it the same way. Each action
+   is untrusted input: the controller parses it against one schema, drops
+   anything else, and applies it to its own session, so there is still one
+   authority. An action never carries a vital, an event, session control or
+   a mark; what an action is worth is decided on the controller, by the
+   case's rules or by faculty. Unlike a display's request, an action may
+   carry an absolute value (a dose, a setting), so each one carries its
+   sender's sequence number, and the controller acknowledges and
+   de-duplicates by it: that is what keeps a press from being lost or
+   doubled. A station is joined by a secret in its link, not by the
+   four-character code, because what it sends changes the session. It is
+   sent names, units and ranges only: never the rules, the marks or the
+   vitals. Adding to the list of learner actions is a maintainer decision,
+   like widening what a display may ask for.
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.
@@ -84,7 +125,10 @@ test:
 
 - **Here:** value realized inside a single session on one lab setup —
   engine physiology, monitor fidelity, scenario authoring, the session
-  debrief, local archives, offline operation.
+  debrief, local archives, offline operation. Since 2026-12-07 that
+  names two more: a learner station, and rules that mark what learners
+  do and move the case by criteria. Both run in the controller's page
+  and must work with no network and no server.
 - **Hosted layer, not here:** value across sessions, learners, or an
   organization (cohort analytics, longitudinal records, LMS/LTI, SSO), or
   anything requiring an operated service.
@@ -129,13 +173,40 @@ instead of guessing in either direction.
   Preserve that direction or you'll create silent data loss.
 - All pages are client components (`'use client'`) — the app is
   local-first and stateful. Don't convert to server components.
+- Every response carries a Content-Security-Policy
+  (`src/lib/securityHeaders.mjs`): code, styles, fonts, frames and workers
+  load from this origin only. Anything new that loads from another origin —
+  a script, a font, an embedded frame, an image host — is blocked until it
+  is added there, and the dev server will not show it if the source is a
+  directive only the production build enforces (`'unsafe-eval'` is dev-only).
+  Check a production build (`npm run build && npm run start`) for "Content
+  Security Policy" console messages. Requests (`connect-src`) are open to
+  any https/wss host on purpose.
+- The editor and the run-sheet review turn zod's validation messages into
+  plain sentences by matching zod's English wording (`plainMessage` in
+  `src/components/editor/readiness.ts`). A zod release that rewords a
+  message fails `readiness.test.ts`, which checks each pattern against a
+  message zod really produces — update the patterns there, never the test's
+  expected sentences. Unknown messages are shown as written.
 - Housekeeping: caching changes require bumping `VERSION` in
   `public/sw.js`; the logo, app icons and share card are exports of the
   brand asset pack (`docs/brand.md`) — replace them from the pack, never
   redraw or hand-edit them; vitest runs in Node, so tests must not touch
   DOM.
-- Nothing unbounded goes into `SimSnapshot` — it's rebroadcast in full
-  twice a second, so wire size must not grow with session length. Vitals
+- Displays are sent a `DisplaySnapshot`, not the `SimSnapshot`: only the
+  fields in `DISPLAY_FIELDS` (`src/lib/sync/displaySnapshot.ts`), which are
+  what the monitor draws from. Notes, the log, rubric marks, fired events
+  and the case's id are not sent over the sync channel, and a display drops
+  anything else it hears; both cuts happen in `createSyncChannels`. The cut
+  is by top-level field — `vitals` goes whole, including values the monitor
+  does not print (true pressure between cuff readings, true block, rhythm
+  and capnogram shape by name). A new `SimSnapshot` field must be sorted into
+  `DISPLAY_FIELDS` or `FACULTY_ONLY_FIELDS` — the typecheck fails
+  otherwise. Put it in the first only if the monitor draws it: whatever is
+  listed there can be read by anyone holding the session code.
+- Nothing unbounded goes into `SimSnapshot` — it is rebuilt twice a second
+  and its display fields are broadcast each time, so its size must not grow
+  with session length. Vitals
   history (`engine.getHistory()`) is archive-only (that's why
   `ArchivedSession.history` is a separate field), and the snapshot log is
   capped at `SNAPSHOT_LOG_TAIL` entries with `getFullLog()` for the
@@ -147,8 +218,8 @@ instead of guessing in either direction.
   the session is idle and faculty have turned the pre-brief on (off by
   default — some patient blocks hold faculty notes), and it carries
   the scenario's `patient` and nothing else. Never add the title, summary,
-  objectives or events to it (or to any other snapshot field) — the snapshot
-  is broadcast to learners, and those give the case away.
+  objectives or events to it (or to any other field in `DISPLAY_FIELDS`) —
+  those fields are broadcast to learners, and these give the case away.
 - In NIBP cuff mode (the default), displayed BP and BP alarms come from
   `snapshot.nibp` (last measured), not live values. Only artLine scenarios
   show live pressure. Don't "fix" a stale NIBP tile — the staleness is the

@@ -5,6 +5,13 @@ import {
   AF_FIB_PER_MIN,
   ART_DELAY_MS,
   capnoScaleMax,
+  flowSample,
+  flowScaleMax,
+  INSPIRATION_START,
+  meanAirwayPressure,
+  pawSample,
+  pawScaleMax,
+  staticCompliance,
   dissociatedAtrialPeriodSec,
   FLUTTER_ATRIAL_PER_MIN,
   flutterRatio,
@@ -1020,3 +1027,85 @@ describe('capnogram: rebreathing, cardiogenic oscillations and leak', () => {
   });
 });
 
+
+describe('ventilator traces', () => {
+  const normal = { fio2: 50, pip: 18, pplat: 16, peep: 5, vt: 500 };
+  const spasm = { fio2: 100, pip: 45, pplat: 20, peep: 5, vt: 400 };
+  const phases = Array.from({ length: 2000 }, (_, i) => (i + 0.5) / 2000);
+  /** Volume moved, mL, over the phases where flow has the given sign. */
+  const volume = (vent: typeof normal, rr: number, sign: 1 | -1) =>
+    (phases.reduce((sum, p) => sum + Math.max(0, sign * flowSample(p, rr, vent)), 0) / phases.length) * (1 / rr) * 1000;
+
+  it('pressure runs from PEEP to the peak, and rests at the plateau in the pause', () => {
+    const paw = phases.map((p) => pawSample(p, 12, normal));
+    expect(Math.max(...paw)).toBeCloseTo(18, 0);
+    expect(Math.min(...paw)).toBeCloseTo(5, 1);
+    expect(pawSample(0.999, 12, normal)).toBeCloseTo(16, 1);
+    // Expiration: back at PEEP well before the next breath in.
+    expect(pawSample(INSPIRATION_START - 0.05, 12, normal)).toBeCloseTo(5, 1);
+  });
+
+  it('flow goes in during inspiration, out during expiration, and stops in the pause', () => {
+    expect(flowSample(0.1, 12, normal)).toBeLessThan(0);
+    expect(flowSample(0.7, 12, normal)).toBeGreaterThan(0);
+    expect(flowSample(0.95, 12, normal)).toBe(0);
+  });
+
+  it('moves the tidal volume in and the same volume out', () => {
+    for (const [vent, rr] of [[normal, 12], [normal, 24], [spasm, 14]] as const) {
+      expect(volume(vent, rr, 1)).toBeGreaterThan(vent.vt * 0.99);
+      expect(volume(vent, rr, 1)).toBeLessThanOrEqual(vent.vt * 1.01);
+      expect(volume(vent, rr, -1)).toBeGreaterThan(vent.vt * 0.99);
+      expect(volume(vent, rr, -1)).toBeLessThanOrEqual(vent.vt * 1.01);
+    }
+  });
+
+  it('a wide peak-to-plateau gap slows expiration: flow is still running at the next breath', () => {
+    const end = INSPIRATION_START - 0.01;
+    expect(Math.abs(flowSample(end, 12, normal))).toBeLessThan(0.5);
+    expect(Math.abs(flowSample(end, 14, spasm))).toBeGreaterThan(3);
+    // …and its peak is lower than a normal lung's.
+    const peakOut = (vent: typeof normal, rr: number) => Math.min(...phases.map((p) => flowSample(p, rr, vent)));
+    expect(peakOut(spasm, 14)).toBeGreaterThan(peakOut(normal, 12));
+  });
+
+  it('draws flat lines with no breaths or no volume', () => {
+    for (const p of [0.1, 0.6, 0.95]) {
+      expect(pawSample(p, 0, normal)).toBe(5);
+      expect(flowSample(p, 0, normal)).toBe(0);
+      expect(flowSample(p, 12, { ...normal, vt: 0 })).toBe(0);
+    }
+    // A disconnection: nothing reads, nothing draws, nothing is NaN.
+    const off = { fio2: 21, pip: 0, pplat: 0, peep: 0, vt: 0 };
+    for (const p of phases) {
+      expect(pawSample(p, 12, off)).toBe(0);
+      expect(flowSample(p, 12, off)).toBe(0);
+    }
+    expect(meanAirwayPressure(off, 12)).toBe(0);
+  });
+
+  it('mean pressure sits between PEEP and the plateau', () => {
+    const mean = meanAirwayPressure(normal, 12);
+    expect(mean).toBeGreaterThan(8);
+    expect(mean).toBeLessThan(12);
+    expect(meanAirwayPressure(normal, 0)).toBe(5);
+  });
+
+  it('static compliance is tidal volume over plateau minus PEEP', () => {
+    expect(staticCompliance(normal)).toBeCloseTo(500 / 11, 5);
+    expect(staticCompliance({ ...normal, pplat: 5 })).toBeNull();
+    expect(staticCompliance({ ...normal, vt: 0 })).toBeNull();
+  });
+
+  it('picks the scale that holds the trace', () => {
+    expect(pawScaleMax(18)).toBe(40);
+    expect(pawScaleMax(40)).toBe(40);
+    expect(pawScaleMax(45)).toBe(80);
+    expect(flowScaleMax(normal, 12)).toBe(90);
+    expect(flowScaleMax({ ...normal, vt: 250 }, 12)).toBe(45);
+    expect(flowScaleMax(normal, 0)).toBe(45);
+    for (const p of phases) {
+      expect(Math.abs(flowSample(p, 12, normal))).toBeLessThanOrEqual(flowScaleMax(normal, 12));
+    }
+  });
+});

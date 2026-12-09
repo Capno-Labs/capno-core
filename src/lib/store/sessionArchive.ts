@@ -28,15 +28,19 @@ const MAX_SESSIONS = 50;
 export function quotaFallbacks(sessions: ArchivedSession[]): ArchivedSession[][] {
   const stripHistory = (list: ArchivedSession[], keepNewest: number): ArchivedSession[] =>
     list.map((s, i) => {
-      if (i < keepNewest || !('history' in s) || s.history === undefined) return s;
-      const { history: _history, ...rest } = s;
+      if (i < keepNewest || (s.history === undefined && s.replay === undefined)) return s;
+      // The inputs of a session run by rules go with the history: both are
+      // for looking closely at a recent session, and the record stands
+      // without them.
+      const { history: _history, replay: _replay, ...rest } = s;
       return rest;
     });
   const capped = sessions.slice(0, MAX_SESSIONS);
   return [
     capped,
-    // History (10-second vitals samples) is the bulk of a record — drop it
-    // from older sessions first; recent debriefs keep it for their turning points.
+    // History (10-second vitals samples) and, for a session run by rules,
+    // its inputs are the bulk of a record — drop them from older sessions
+    // first; recent debriefs keep them.
     stripHistory(capped, 10),
     stripHistory(capped.slice(0, 25), 1),
   ];

@@ -17,7 +17,7 @@ CAPNO Studio is an open, installable web app for running realistic anesthesia sc
 - 📋 **Debrief** — **Start debrief** opens a full-screen walkthrough faculty click through with the room, one card at a time, in the order of the PEARLS debriefing framework: setting the scene, reactions, what happened (the key moments from the log), analysis (what went well and what to change, one card per critical action that was missed or delayed, the case's own discussion questions and teaching points), and take-aways, which are saved to the record. Facilitator cues stay hidden until asked for. Behind it is the written record — timeline, turning points, actions taken vs. missed critical actions, faculty notes, the debrief guide — with one-click PDF export. No score and no vitals graph: the debrief is a conversation about the case, not a grade ([sources](docs/curriculum.md#debrief-structure-sources)). Action statuses can be amended post-hoc — marking reliably mid-crisis is unrealistic — and learner names can be added to the printed report. Faculty can also skip uneventful scenario time (+1/+5 min). Session archives export/import as JSON for backup or moving between machines.
 - 📱 **PWA** — installable on iPad/laptop, offline-capable: bundled scenarios and previously-visited views work with no connectivity.
 - 🔌 **Realtime sync** — works with zero configuration on one device (controller window + student window/projector), with a join timeout, a stale-connection watchdog on the student display, and a Local/Cloud sync-health indicator. Add Supabase for cross-device sync (iPad controller → projector PC).
-- 🏫 **Institutional layer (optional)** — with Supabase configured, faculty sign in at `/account` (email/password); custom scenarios and session debriefs then sync to institution-wide storage through an offline-first outbox (local saves always succeed; pushes queue and drain when online). Synced scenarios carry a review state (draft / review / published); faculty **Approve & publish** a saved version from the editor, sessions pin to the approved version, and editing a published scenario returns it to draft. The debrief page gains a read-only institution archive across devices.
+- 🏫 **Institutional layer (optional)** — with Supabase configured, faculty sign in at `/account` (email/password); custom scenarios and session debriefs then sync to institution-wide storage through an offline-first outbox (local saves always succeed; pushes queue and drain when online). Synced scenarios carry a review state (draft / review / published); faculty **Approve & publish** a saved version from the editor, sessions pin to the approved version, and editing a published scenario returns it to draft. The debrief page gains an institution archive across devices: read-only, except that the instructor who ran a session (or an administrator) can delete it from the archive.
 
 ## Quick start
 
@@ -102,7 +102,7 @@ src/
       broadcast.ts   #   BroadcastChannel (default: same-device, offline)
       supabase.ts    #   Supabase Realtime broadcast (cross-device, optional)
     store/           # zustand stores
-      controllerStore.ts  # faculty side: owns the engine, ticks, broadcasts snapshots
+      controllerStore.ts  # faculty side: owns the engine, ticks, broadcasts the monitor's view
       studentStore.ts     # student side: snapshot mirror + liveness watchdog + alarm-setup requests
       sessionArchive.ts   # completed sessions in localStorage (debrief input)
       sessionExport.ts    # JSON export/import of session archives
@@ -123,7 +123,7 @@ public/sw.js         # offline service worker
 
 ### Key design decisions
 
-- **The faculty controller is authoritative.** The engine runs only on the faculty device; student displays are mirrors of broadcast snapshots, and the only thing one can send back is a request to operate the monitor's alarm setup, which the controller validates and applies. Full-state replication (a few KB, twice a second) makes late joins, refreshes, and dropped messages self-healing — a display is always correct within one tick.
+- **The faculty controller is authoritative.** The engine runs only on the faculty device; student displays are mirrors of what it broadcasts, and the only thing one can send back is a request to operate the monitor's alarm setup, which the controller validates and applies. A display is sent the monitor's fields only (`src/lib/sync/displaySnapshot.ts`); faculty notes, the log and rubric marks are not sent over the sync channel. Replicating that whole view each time (1–2 KB, twice a second) makes late joins, refreshes, and dropped messages self-healing — a display is always correct within one tick.
 - **Realtime is an adapter, not a dependency.** `SyncChannel` has two implementations: BroadcastChannel (free, offline, same device) and Supabase Realtime broadcast (cross-device). A WebSocket server adapter can be added without touching UI code.
 - **Scenarios are data.** Plain JSON validated by one zod schema shared by the registry, the editor, and file import. Built-ins are statically bundled — which is what makes them available offline with zero fetches.
 - **PDF export is the browser's print engine.** The debrief report has dedicated print CSS; "Export PDF" opens the native dialog. Zero heavy dependencies, works offline, and produces clean, paginated documents.

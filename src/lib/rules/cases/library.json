@@ -1,0 +1,197 @@
+{
+  "medications/propofol": {
+    "label": "Propofol",
+    "note": "10 mg/mL is the strength of propofol injectable emulsion (DIPRIVAN label). No dose is offered one tap away: the scenario gives its doses per kilogram. The stepper moves by one millilitre.",
+    "medications": {
+      "propofol": {
+        "label": "Propofol",
+        "class": "induction",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 10, "presets": [], "step": 10, "color": "#ffe24a" }
+      }
+    }
+  },
+  "medications/fentanyl": {
+    "label": "Fentanyl",
+    "note": "50 mcg/mL is the strength of fentanyl citrate injection, USP. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by half a millilitre.",
+    "medications": {
+      "fentanyl": {
+        "label": "Fentanyl",
+        "class": "opioid",
+        "unit": "mcg",
+        "route": "iv",
+        "syringe": { "perMl": 50, "presets": [], "step": 25, "color": "#7cc0f2" }
+      }
+    }
+  },
+  "medications/rocuronium": {
+    "label": "Rocuronium",
+    "note": "10 mg/mL is the strength of rocuronium bromide injection. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by one millilitre.",
+    "medications": {
+      "rocuronium": {
+        "label": "Rocuronium",
+        "class": "relaxant",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 10, "presets": [], "step": 10, "color": "#ff7466" }
+      }
+    }
+  },
+  "medications/phenylephrine": {
+    "label": "Phenylephrine",
+    "note": "100 mcg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The dose offered is the scenario's 100 mcg. The stepper moves by half a millilitre.",
+    "medications": {
+      "phenylephrine": {
+        "label": "Phenylephrine",
+        "class": "vasopressor",
+        "unit": "mcg",
+        "route": "iv",
+        "syringe": { "perMl": 100, "presets": [100], "step": 50, "color": "#cfa9ea" }
+      }
+    }
+  },
+  "medications/ephedrine": {
+    "label": "Ephedrine",
+    "note": "5 mg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The doses offered are the two ends of the scenario's 5-10 mg. The stepper moves by one millilitre.",
+    "medications": {
+      "ephedrine": {
+        "label": "Ephedrine",
+        "class": "vasopressor",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 5, "presets": [5, 10], "step": 5, "color": "#cfa9ea" }
+      }
+    }
+  },
+  "medications/crystalloid": {
+    "label": "Lactated Ringer's",
+    "note": "The volumes offered are the two ends of the scenario's 250-500 mL.",
+    "medications": {
+      "crystalloid": {
+        "label": "Lactated Ringer's",
+        "class": "crystalloid",
+        "unit": "mL",
+        "route": "iv",
+        "bag": { "presets": [250, 500], "step": 250 }
+      }
+    }
+  },
+  "machine/anesthesia-machine": {
+    "label": "Anesthesia machine",
+    "note": "The flowmeters' range is the engine's own (0 to 15 L/min); a sevoflurane vaporizer stops at 8 %. The cuff runs from the runtime's shortest cycle to the five minutes the scenario sets at the start. Oxygen and the vaporizer start off, so that turning each on is something the learner does. Steps are the control's, not doses.",
+    "machine": {
+      "o2_flow": { "label": "O2 flow", "unit": "L/min", "min": 0, "max": 15, "step": 0.5, "initial": 0, "dot": "#1d9a52" },
+      "air_flow": { "label": "Air flow", "unit": "L/min", "min": 0, "max": 15, "step": 0.5, "initial": 0, "dot": "#e0b400" },
+      "volatile": { "label": "Sevoflurane", "unit": "%", "min": 0, "max": 8, "step": 0.5, "initial": 0, "dot": "#e0b400" },
+      "cuff": { "label": "NIBP interval", "unit": "s", "effect": "nibp_interval", "min": 30, "max": 300, "step": 30, "initial": null }
+    }
+  },
+  "steps/induction": {
+    "label": "Steps of an induction",
+    "steps": {
+      "preox": "Preoxygenation started",
+      "verify_iv": "IV patency and running fluids checked",
+      "mask_ventilate": "Mask ventilation",
+      "intubate": "Tracheal tube placed",
+      "confirm_etco2": "Tube position confirmed by capnography",
+      "ready_for_incision": "Ready for incision"
+    }
+  },
+  "findings/chart": {
+    "label": "The chart",
+    "note": "What the scenario has a confederate answer for, in the scenario's own words: each quotes its patient.",
+    "findings": {
+      "medications": { "id": "chart-medications", "label": "Medications", "tell": "Medications: {patient.medications}." },
+      "allergies": { "id": "chart-allergies", "label": "Allergies", "tell": "Allergies: {patient.allergies}." },
+      "history": { "id": "chart-history", "label": "Medical history", "tell": "History: {patient.pmh}." }
+    }
+  },
+  "findings/unremarkable-exam": {
+    "label": "An unremarkable examination",
+    "note": "The scenario's management notes: \"confirm no rash, no bronchospasm, normal ECG\".",
+    "findings": {
+      "rash": { "id": "no-rash", "label": "Look for a rash", "tell": "No rash." },
+      "breath_sounds": { "id": "no-bronchospasm", "label": "Listen to the chest", "tell": "No bronchospasm." },
+      "ecg": { "id": "normal-ecg", "label": "Read the ECG", "tell": "Normal ECG." }
+    }
+  },
+  "problems/hypotension-after-induction": {
+    "label": "Hypotension after induction",
+    "note": "What managing post-induction hypotension is, by the bundled induction-hypotension scenario: its phases, what counts as each of its ten expected actions, and what a learner can say. Every number is the scenario's own (docs/curriculum.md, \"Rules for induction hypotension\"). There are no timing windows and no prompts: when to prompt a learner is a teaching decision no source gives.",
+    "use": [
+      "medications/propofol",
+      "medications/phenylephrine",
+      "medications/ephedrine",
+      "medications/crystalloid",
+      "machine/anesthesia-machine",
+      "steps/induction"
+    ],
+    "topics": {
+      "hypotension": "hypotension",
+      "drug_effect": "drug effect",
+      "hypovolemia": "hypovolemia",
+      "anaphylaxis": "anaphylaxis",
+      "measurement_error": "measurement error",
+      "cardiac_ischemia": "cardiac ischemia",
+      "high_intrathoracic_pressure": "high intrathoracic pressure",
+      "pressure_response": "blood pressure after treatment",
+      "hypoxemia": "hypoxemia",
+      "bronchospasm": "bronchospasm",
+      "laryngospasm": "laryngospasm",
+      "bradycardia": "bradycardia",
+      "malignant_hyperthermia": "malignant hyperthermia",
+      "local_anesthetic_toxicity": "local anesthetic toxicity",
+      "air_embolism": "venous air embolism"
+    },
+    "statements": [
+      {
+        "kind": "recognise",
+        "heading": "The problem is",
+        "topics": ["anaphylaxis", "bradycardia", "bronchospasm", "hypotension", "hypoxemia", "laryngospasm", "local_anesthetic_toxicity", "malignant_hyperthermia", "air_embolism"]
+      },
+      {
+        "kind": "differential",
+        "heading": "It could be",
+        "topics": ["anaphylaxis", "cardiac_ischemia", "drug_effect", "high_intrathoracic_pressure", "hypovolemia", "measurement_error"]
+      },
+      { "kind": "reassess", "heading": "Reassessed", "topics": ["pressure_response"] }
+    ],
+    "named": {
+      "low": { "fact": "map", "lt": 65 },
+      "induced": { "give": "propofol" },
+      "vasopressor given": { "giveClass": "vasopressor" },
+      "volatile on": { "turn": "volatile", "change": "on" },
+      "volatile down": { "turn": "volatile", "change": "down" },
+      "fluid given": { "total": "crystalloid", "unit": "mL", "gte": 250 }
+    },
+    "phases": [
+      { "from": "preinduction", "to": "induction", "when": "induced" },
+      { "from": "induction", "to": "post_induction", "when": "low" },
+      { "from": "post_induction", "to": "maintenance", "when": { "step": "ready_for_incision" } }
+    ],
+    "actions": {
+      "preoxygenate": { "done": { "any": [{ "turn": "o2_flow", "change": "on" }, { "step": "preox" }] }, "deadline": "induced" },
+      "verify-iv": { "done": { "step": "verify_iv" }, "deadline": "induced" },
+      "titrate-induction-dose": {
+        "opens": "induced",
+        "done": { "all": [{ "fact": "propofol.totalMgPerKg", "gte": 1, "lte": 1.5 }, "volatile on"] },
+        "incorrect": { "fact": "propofol.totalMgPerKg", "gte": 2 },
+        "note": "The scenario's \"about 1-1.5 mg/kg\", judged once the volatile agent is started; incorrect at the \"full 2 mg/kg\" the scenario lists as a common error. Between the two nothing is marked: that is the instructor's to judge."
+      },
+      "recognize-hypotension": { "opens": "low", "done": { "say": "recognise", "topic": "hypotension" } },
+      "administer-vasopressor": { "opens": "low", "done": "vasopressor given" },
+      "give-fluid-bolus": { "done": "fluid given", "note": "The scenario's \"250-500 mL\": at least the lower figure, in one bolus or several." },
+      "reduce-volatile-agent": { "opens": "low", "done": "volatile down" },
+      "recheck-bp-cycle": { "done": { "set": "cuff", "gte": 60, "lte": 120 }, "note": "The scenario's \"Shorten the NIBP cycle (1-2 min)\"." },
+      "consider-causes": {
+        "done": { "say": "differential", "count": 2, "distinct": "topic" },
+        "note": "Two different causes, the least that is a differential. All six offered are the scenario's own."
+      },
+      "reassess-response": {
+        "opens": { "all": ["vasopressor given", { "fact": "map", "gt": 65 }] },
+        "done": { "say": "reassess", "topic": "pressure_response" }
+      }
+    }
+  }
+}

@@ -66,6 +66,13 @@ export function VentFields({
             />
           </div>
         ))}
+      {(shown || !baseline) && (
+        <p className="basis-full text-xs text-muted">
+          {baseline
+            ? 'Inspired oxygen follows the O₂ and air flows. State the flows, or an FiO₂ and the flows are set to give it. State an FiO₂ the flows do not give and it is held there — a supply fault.'
+            : 'Inspired oxygen follows the O₂ and air flows, faster at higher flow. An FiO₂ stated here is held whatever the flowmeters deliver (a supply fault) until a later effect changes a flow without stating one.'}
+        </p>
+      )}
       <div>
         <span className="label">Agent</span>
         <select
