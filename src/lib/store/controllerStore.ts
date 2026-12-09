@@ -129,18 +129,23 @@ interface ControllerState {
    * session.
    */
   stationSecret: string | null;
+  /** The run's learner stations are kept to this machine: one on another
+   *  device cannot join, whatever is configured. */
+  stationsHere: boolean;
   /** This run was brought back after the page that hosted it was reloaded. */
   resumed: boolean;
 
   /** `rules` turns a case's rules on for the run: its pack, how much the
    *  rules do by themselves to begin with, what a learner station is sent
-   *  to draw itself (with it, the run takes stations), and how much the
-   *  run coaches (`practice` when it is not said). A run brought back
-   *  coaches as it did. */
+   *  to draw itself (with it, the run takes stations), how much the run
+   *  coaches (`practice` when it is not said), and whether its stations
+   *  are kept to this machine (`stationsHere`; any device that can reach
+   *  the run when it is not said). A run brought back coaches as it did
+   *  and keeps its stations where they were. */
   loadScenario: (
     scenario: Scenario,
     code?: string,
-    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun; mode?: SessionMode },
+    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun; mode?: SessionMode; stationsHere?: boolean },
   ) => void;
   start: () => void;
   pause: () => void;
@@ -221,6 +226,13 @@ interface ControllerState {
    * that takes no such signal refuses it.
    */
   signalPatient: (name: string, value?: number) => void;
+  /**
+   * Let go a number the instructor is holding: it goes back to the
+   * patient's own over `overSec`. Only on a run with rules, and only a
+   * number its patient computes can be held; with nothing held the
+   * session refuses it.
+   */
+  releaseVital: (key: keyof NumericVitals, overSec?: number) => void;
 
   teardown: () => void;
 }
@@ -309,7 +321,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     if (!run) return;
     const place = run.place();
     if (!place) return clearKeptRun();
-    const { sessionId, sessionCode, stationSecret } = get();
+    const { sessionId, sessionCode, stationSecret, stationsHere } = get();
     writeKeptRun({
       scenarioId: run.pack.scenario.id,
       packId: run.pack.id,
@@ -318,6 +330,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       sessionCode,
       stationSecret,
       ...(run.mode === 'practice' ? {} : { mode: run.mode }),
+      ...(stationsHere ? { stationsHere: true as const } : {}),
       ...place,
       stationSeen: Object.fromEntries(stationSeen),
     });
@@ -421,6 +434,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     patient: null,
     coaching: null,
     stationSecret: null,
+    stationsHere: false,
     resumed: false,
 
     loadScenario: (scenario, code, rules) => {
@@ -463,10 +477,13 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         channel.onStatus(() => set({ syncHealth: channel ? channel.getHealth() : [] }));
         // A case with something to lay out takes learner stations, joined
         // by a secret made for this run.
+        // A run brought back keeps its stations where they were: a reload
+        // does not open a run to other devices, or close it to them.
+        const here = kept ? kept.stationsHere === true : rules.stationsHere === true;
         let secret: string | null = null;
         if (session.view) {
           secret = kept?.stationSecret ?? newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
-          stationLine = hostEnd(sessionCode, secret);
+          stationLine = hostEnd(sessionCode, secret, here);
           stationLine.onMessage(fromStation);
         }
         set({
@@ -475,6 +492,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           sessionCode,
           syncHealth: channel.getHealth(),
           stationSecret: secret,
+          stationsHere: here,
           coaching: session.mode,
           resumed: Boolean(kept),
         });
@@ -687,6 +705,10 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     setRulesLevel: (level) => sendRun({ type: 'set_rules', level }),
     answerSuggestion: (id, accept) => sendRun({ type: accept ? 'accept_suggestion' : 'dismiss_suggestion', id }),
     signalPatient: (name, value) => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) }),
+    // Nothing is held on a run without rules: its numbers are set.
+    releaseVital: (key, overSec = 3) => {
+      if (run) command({ name: 'release_vital', key, overSec });
+    },
 
     teardown: () => {
       if (tickHandle) {
@@ -716,6 +738,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         patient: null,
         coaching: null,
         stationSecret: null,
+        stationsHere: false,
         resumed: false,
         engine: null,
         snapshot: null,
