@@ -1,7 +1,7 @@
 import type { ArchivedSession, Scenario, SessionReplay } from '../engine';
 import { caseFor } from './builtin';
 import { PROTOCOL_VERSION, type InputLogEntry } from './protocol';
-import { BrainSession, STEP_SEC, type Pack } from './session';
+import { BrainSession, type Pack } from './session';
 
 /**
  * Run a saved session again from its inputs and say whether it comes out
@@ -91,9 +91,8 @@ export function checkReplayOf(archive: ArchivedSession, pack: Pack): ReplayCheck
     };
     while (session.stepCount < replay.steps && session.endOutcome === null) {
       putBack();
-      const before = session.stepCount;
-      session.step(STEP_SEC);
-      if (session.stepCount === before) break;
+      // Held where the log holds it: nothing more can be stepped to.
+      if (!session.stepOne()) break;
     }
     putBack();
   }
