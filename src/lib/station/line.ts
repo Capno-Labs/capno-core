@@ -271,7 +271,13 @@ export function hostEnd(code: string, secret: string, here = false): LineEnd<Hos
   return hostEndOver(transports, hostName());
 }
 
-/** A station's end of the line its link names. */
-export function stationEnd(code: string, secret: string): LineEnd<StationMessage, HostMessage> {
-  return stationEndOver(lineTransports(code, secret));
+/**
+ * A station's end of the line its link names. With `here`, it runs over
+ * this machine's transport and no other, as the controller's end can: a
+ * station drawn on the page that hosts its run has nothing to reach on
+ * another device.
+ */
+export function stationEnd(code: string, secret: string, here = false): LineEnd<StationMessage, HostMessage> {
+  const transports = here ? fixedTransports([broadcastTransport(localName(code, secret))]) : lineTransports(code, secret);
+  return stationEndOver(transports);
 }

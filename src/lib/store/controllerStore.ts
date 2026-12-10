@@ -132,6 +132,9 @@ interface ControllerState {
   /** The run's learner stations are kept to this machine: one on another
    *  device cannot join, whatever is configured. */
   stationsHere: boolean;
+  /** The run's monitor is told to this machine's displays only: a display
+   *  on another device hears nothing, whatever is configured. */
+  displaysHere: boolean;
   /** This run was brought back after the page that hosted it was reloaded. */
   resumed: boolean;
 
@@ -140,12 +143,14 @@ interface ControllerState {
    *  to draw itself (with it, the run takes stations), how much the run
    *  coaches (`practice` when it is not said), and whether its stations
    *  are kept to this machine (`stationsHere`; any device that can reach
-   *  the run when it is not said). A run brought back coaches as it did
-   *  and keeps its stations where they were. */
+   *  the run when it is not said), and whether its monitor is told to
+   *  this machine's displays only (`displaysHere`; with both, the run
+   *  sends nothing over the network). A run brought back coaches as it
+   *  did and keeps its stations and its displays where they were. */
   loadScenario: (
     scenario: Scenario,
     code?: string,
-    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun; mode?: SessionMode; stationsHere?: boolean },
+    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun; mode?: SessionMode; stationsHere?: boolean; displaysHere?: boolean },
   ) => void;
   start: () => void;
   pause: () => void;
@@ -321,7 +326,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     if (!run) return;
     const place = run.place();
     if (!place) return clearKeptRun();
-    const { sessionId, sessionCode, stationSecret, stationsHere } = get();
+    const { sessionId, sessionCode, stationSecret, stationsHere, displaysHere } = get();
     writeKeptRun({
       scenarioId: run.pack.scenario.id,
       packId: run.pack.id,
@@ -331,6 +336,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       stationSecret,
       ...(run.mode === 'practice' ? {} : { mode: run.mode }),
       ...(stationsHere ? { stationsHere: true as const } : {}),
+      ...(displaysHere ? { displaysHere: true as const } : {}),
       ...place,
       stationSeen: Object.fromEntries(stationSeen),
     });
@@ -435,6 +441,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     coaching: null,
     stationSecret: null,
     stationsHere: false,
+    displaysHere: false,
     resumed: false,
 
     loadScenario: (scenario, code, rules) => {
@@ -468,7 +475,10 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         );
         run = session;
         if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
-        channel = createSyncChannels(sessionCode);
+        // A run brought back tells its monitor where it did: a reload does
+        // not open a run to other devices, or close it to them.
+        const displaysHere = kept ? kept.displaysHere === true : rules.displaysHere === true;
+        channel = createSyncChannels(sessionCode, { here: displaysHere });
         // A display that joins late asks for the monitor at once. What a
         // display asks of the alarms is not taken on a run with rules.
         channel.onMessage((m) => {
@@ -493,6 +503,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           syncHealth: channel.getHealth(),
           stationSecret: secret,
           stationsHere: here,
+          displaysHere,
           coaching: session.mode,
           resumed: Boolean(kept),
         });
@@ -739,6 +750,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         coaching: null,
         stationSecret: null,
         stationsHere: false,
+        displaysHere: false,
         resumed: false,
         engine: null,
         snapshot: null,

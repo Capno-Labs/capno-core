@@ -19,11 +19,17 @@ or the vitals.
 | `line.ts` | The line itself and the join secret. A BroadcastChannel always (one machine, no network), and Supabase Realtime broadcast when it is configured (any device), on a channel named from a hash of the secret. The controller numbers what it sends, so a station takes each message once over two transports. |
 | `outbox.ts` | The station's queue: a message is kept and sent again until the controller acknowledges it by its number. What is waiting is kept in the tab, so a reloaded station sends it again. |
 | `tablet.ts` | The station's model: a press is held with Undo before it is sent, a control settles before it is sent, and what the controller said back is kept for the record. |
+| `solo.ts` | The link of a solo run (`/solo/<case id>`): the case and, for a case that coaches, how much. No key rides in it. |
 | `device.ts` | What a station keeps in the tab: its key, its own name, and the number of its next message, so a reload does not start the count again. |
 
 A session is hosted by the faculty controller's page or, with nobody at
 the controls, by the room screen (`/room/<case id>`): the same store with
-the rules doing everything by themselves, showing the monitor.
+the rules doing everything by themselves, showing the monitor. A solo
+run (`/solo/<case id>`) is hosted by one learner's own page the same way
+(`src/lib/hooks/useUnattendedRun.ts` is what both pages share), with the
+station drawn on that page beside the monitor (`Station`'s `embedded`)
+and both ends of the line, and the monitor's broadcast, kept to that
+machine. It is practice: the case and its rules are in that browser.
 
 The controller's side is `src/lib/store/controllerStore.ts` (`fromStation`,
 `heard`, `tickStations`) and `rulesRun.ts` (`post`).

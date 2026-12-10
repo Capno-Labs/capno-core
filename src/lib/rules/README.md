@@ -111,7 +111,10 @@ so a host that parses what it is about to send cannot send more.
    screen of the app draws them: its own cases run the scripted patient.
    A host can also keep a run's learner stations to its own machine
    (`stationsHere`): the line then runs over no server, whatever is
-   configured, and a reload does not change that.
+   configured, and a reload does not change that. It can keep the run's
+   monitor to its own machine's displays the same way (`displaysHere`);
+   with both, a run sends nothing over the network, which is how a solo
+   run (`src/app/solo`) is hosted.
 7. **Scoring and the record are the engine's.** Marks go through
    `engine.markAction`; the archive is an `ArchivedSession` scored by
    `scoreSession`. Coaching cues never enter the snapshot.

@@ -57,6 +57,20 @@ describe('a station’s join secret', () => {
 });
 
 describe('the line', () => {
+  it('kept to this machine at both ends still carries a station drawn beside its host', async () => {
+    const host = keep(hostEnd('AB2C', SECRET, true));
+    const station = keep(stationEnd('AB2C', SECRET, true));
+    const atHost: StationMessage[] = [];
+    const atStation: HostMessage[] = [];
+    host.onMessage((m) => atHost.push(m));
+    station.onMessage((m) => atStation.push(m));
+    station.send({ t: 'hello', device: 'here' });
+    host.send({ t: 'tick', elapsedSec: 0, state: 'waiting' });
+    await soon();
+    expect(atHost).toEqual([{ t: 'hello', device: 'here' }]);
+    expect(atStation).toEqual([{ t: 'tick', elapsedSec: 0, state: 'waiting' }]);
+  });
+
   it('carries a station’s messages to the controller and the controller’s back', async () => {
     const host = keep(hostEnd('AB2C', SECRET));
     const station = keep(stationEnd('ab2c', SECRET));
