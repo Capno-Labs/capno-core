@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import type { AlarmParam, Ventilation } from '@/lib/engine/types';
 import type { DisplaySnapshot } from '@/lib/sync/displaySnapshot';
 import { AGENT_TAGS, minuteVentilation, VENT_META } from '@/lib/engine/types';
+import { FLOW_MARKS, flowLevel } from '@/lib/flowScale';
 import { TofTile } from './TofTile';
 import { VitalTile } from './VitalTile';
 import { Waveform } from './Waveform';
@@ -41,12 +42,8 @@ function TraceLabel({ name, scale, color }: { name: string; scale: string; color
   );
 }
 
-/** Flows marked on the flowmeter tubes, L/min. */
-const FLOW_TICKS = [0.5, 1, 2, 5, 10, 15];
-/** Height up the tube, 0..1. The square root gives the low flows — where
- *  the fresh gas usually sits — most of the tube, as a real flowmeter's
- *  expanded lower scale does. */
-const tubeLevel = (flow: number) => Math.sqrt(Math.min(1, Math.max(0, flow / VENT_META.o2Flow.max)));
+/** Height up the tube, 0..1, on the scale every flowmeter in the app is drawn to. */
+const tubeLevel = (flow: number) => flowLevel(flow, VENT_META.o2Flow.max);
 
 /** One flowmeter: a tube filled to the flow, with the number beneath. */
 function FlowTube({ name, flow, fill }: { name: string; flow: number; fill: string }) {
@@ -76,7 +73,7 @@ function FreshGas({ o2Flow, airFlow }: { o2Flow: number; airFlow: number }) {
       <div className="flex min-h-0 flex-1 items-stretch gap-1">
         <FlowTube name="Air" flow={airFlow} fill="bg-monitor-ink/80" />
         <div className="relative w-5 text-center font-mono text-[10px] text-[#8d9688]" aria-hidden>
-          {FLOW_TICKS.map((tick) => (
+          {FLOW_MARKS.map((tick) => (
             // Same box as the tubes: their height less the label and number.
             <span key={tick} className="absolute inset-x-0 -translate-y-1/2" style={{ top: `calc((100% - 3.25rem) * ${1 - tubeLevel(tick)})` }}>
               {tick}

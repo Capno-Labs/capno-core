@@ -222,8 +222,10 @@ the app have no hints, so the choice does not appear for them.
 **The learner station.** With rules on, the panel also has **Learner
 station**: **Open station** opens it in a new window, and **Copy station
 link** copies its link. The station is where learners enter what they do:
-they give the drugs from a tray, turn the machine's controls, report each
-step, look things up in the chart, and say what they see ("The problem
+they give the drugs from a tray (each drawn up on a syringe graded in
+mL), set the machine's controls (the gas flows are flowmeter tubes, the
+rest dials; a setting counts once it has been still for a second), report
+each step, look things up in the chart, and say what they see ("The problem
 is", "It could be", "Reassessed"). The case marks and answers from that,
 by its rules. A press is held for two seconds with **Undo** before it
 counts. The station shows no vital signs, marks or score: the monitor is

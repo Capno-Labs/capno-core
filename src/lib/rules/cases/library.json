@@ -1,66 +1,66 @@
 {
   "medications/propofol": {
     "label": "Propofol",
-    "note": "10 mg/mL is the strength of propofol injectable emulsion (DIPRIVAN label). No dose is offered one tap away: the scenario gives its doses per kilogram. The stepper moves by one millilitre.",
+    "note": "10 mg/mL is the strength of propofol injectable emulsion (DIPRIVAN label). No dose is offered one tap away: the scenario gives its doses per kilogram. The stepper moves by one millilitre. The syringe is drawn as 20 mL, a volume the label supplies it in.",
     "medications": {
       "propofol": {
         "label": "Propofol",
         "class": "induction",
         "unit": "mg",
         "route": "iv",
-        "syringe": { "perMl": 10, "presets": [], "step": 10, "color": "#ffe24a" }
+        "syringe": { "perMl": 10, "presets": [], "step": 10, "sizeMl": 20, "color": "#ffe24a" }
       }
     }
   },
   "medications/fentanyl": {
     "label": "Fentanyl",
-    "note": "50 mcg/mL is the strength of fentanyl citrate injection, USP. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by half a millilitre.",
+    "note": "50 mcg/mL is the strength of fentanyl citrate injection, USP. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by half a millilitre. The syringe is drawn as 5 mL, a volume the label supplies it in.",
     "medications": {
       "fentanyl": {
         "label": "Fentanyl",
         "class": "opioid",
         "unit": "mcg",
         "route": "iv",
-        "syringe": { "perMl": 50, "presets": [], "step": 25, "color": "#7cc0f2" }
+        "syringe": { "perMl": 50, "presets": [], "step": 25, "sizeMl": 5, "color": "#7cc0f2" }
       }
     }
   },
   "medications/rocuronium": {
     "label": "Rocuronium",
-    "note": "10 mg/mL is the strength of rocuronium bromide injection. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by one millilitre.",
+    "note": "10 mg/mL is the strength of rocuronium bromide injection. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by one millilitre. The syringe is drawn as 10 mL, a volume the label supplies it in.",
     "medications": {
       "rocuronium": {
         "label": "Rocuronium",
         "class": "relaxant",
         "unit": "mg",
         "route": "iv",
-        "syringe": { "perMl": 10, "presets": [], "step": 10, "color": "#ff7466" }
+        "syringe": { "perMl": 10, "presets": [], "step": 10, "sizeMl": 10, "color": "#ff7466" }
       }
     }
   },
   "medications/phenylephrine": {
     "label": "Phenylephrine",
-    "note": "100 mcg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The dose offered is the scenario's 100 mcg. The stepper moves by half a millilitre.",
+    "note": "100 mcg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The dose offered is the scenario's 100 mcg. The stepper moves by half a millilitre. The syringe is drawn as 10 mL, a volume it is supplied ready to use in at this strength.",
     "medications": {
       "phenylephrine": {
         "label": "Phenylephrine",
         "class": "vasopressor",
         "unit": "mcg",
         "route": "iv",
-        "syringe": { "perMl": 100, "presets": [100], "step": 50, "color": "#cfa9ea" }
+        "syringe": { "perMl": 100, "presets": [100], "step": 50, "sizeMl": 10, "color": "#cfa9ea" }
       }
     }
   },
   "medications/ephedrine": {
     "label": "Ephedrine",
-    "note": "5 mg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The doses offered are the two ends of the scenario's 5-10 mg. The stepper moves by one millilitre.",
+    "note": "5 mg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The doses offered are the two ends of the scenario's 5-10 mg. The stepper moves by one millilitre. The syringe is drawn as 10 mL, a volume it is supplied ready to use in at this strength.",
     "medications": {
       "ephedrine": {
         "label": "Ephedrine",
         "class": "vasopressor",
         "unit": "mg",
         "route": "iv",
-        "syringe": { "perMl": 5, "presets": [5, 10], "step": 5, "color": "#cfa9ea" }
+        "syringe": { "perMl": 5, "presets": [5, 10], "step": 5, "sizeMl": 10, "color": "#cfa9ea" }
       }
     }
   },

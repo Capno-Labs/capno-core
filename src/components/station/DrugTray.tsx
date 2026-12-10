@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { counted, drawn, givable, startingAmount, stepAmount, strength, type Drug, type Fluid } from '@/lib/station/tablet';
+import { Syringe } from './Syringe';
 
 type Item = ({ kind: 'drug' } & Drug) | ({ kind: 'fluid' } & Fluid);
 
@@ -10,9 +11,10 @@ const STEP_BUTTON =
 
 /**
  * The drug tray: a syringe for each drug and a bag for each fluid. Tap
- * one, pick an amount (the case's own, one tap away, or the stepper),
- * give. A case that offers no amounts for a drug shows the stepper alone,
- * starting from nothing.
+ * one, set an amount, give. A drug that is drawn up in a syringe has one
+ * to draw the amount up in; every item has the case's own amounts one tap
+ * away, where the case offers any, and a stepper. The amount starts from
+ * nothing.
  */
 export function DrugTray({
   drugs,
@@ -106,6 +108,9 @@ export function DrugTray({
               </button>
             ))}
           </div>
+        )}
+        {item.kind === 'drug' && item.per === undefined && (
+          <Syringe key={item.id} drug={item} amount={amount} onDraw={choose} onStep={(direction) => choose(stepAmount(amount, item.step, direction))} />
         )}
         <div className="flex flex-wrap items-center gap-2">
           <button
