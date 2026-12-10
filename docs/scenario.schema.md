@@ -403,9 +403,9 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 ```
 
 - `use` names items of the app's library (`src/lib/rules/cases/library.json`):
-  medications with their syringe strengths, the anesthesia machine, steps,
-  findings, and a whole problem with its criteria. A case can also define
-  any of these itself, in the same shape.
+  medications with their syringe strengths and sizes, the anesthesia
+  machine, steps, findings, and a whole problem with its criteria. A case
+  can also define any of these itself, in the same shape.
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Rules** section says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run

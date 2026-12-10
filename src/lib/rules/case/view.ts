@@ -22,6 +22,8 @@ export const learnerViewSchema = z.object({
       per: z.enum(['puff']).optional(),
       presets: z.array(z.number().positive()),
       step: z.number().positive(),
+      /** How many mL the syringe holds, where the case says. */
+      sizeMl: z.number().positive().optional(),
       color: z.string(),
     }),
   ),

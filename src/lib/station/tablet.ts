@@ -1,5 +1,7 @@
+import { formatClock } from '../format';
 import type { LearnerView } from '../rules/case/view';
 import type { LearnerAction } from '../rules/protocol';
+import { nearestStop } from './scale';
 import type { StationOut } from './wire';
 
 /**
@@ -13,7 +15,8 @@ import type { StationOut } from './wire';
  * learner meanwhile. Undone, only the close is sent and nothing happened.
  *
  * A control is sent once it has been still for a moment, as one setting,
- * however many times + and − were pressed on the way.
+ * however many times + and − were pressed on the way, and however far a
+ * finger dragged it: while a finger is on it, nothing is sent at all.
  *
  * A station sends learner actions from the protocol's closed list and
  * nothing else (CLAUDE.md, invariant 3): `give`, `set`, `perform`, `ask`,
@@ -93,6 +96,27 @@ export function drawn(drug: Drug, amount: number): string {
 }
 
 /**
+ * What a control's value reads as, and in what unit: a time in seconds is
+ * read in minutes, "2:30" and "min"; anything else as its number and the
+ * case's own unit.
+ */
+export function reading(control: Pick<Control, 'unit'>, value: number): { text: string; unit?: string } {
+  if (control.unit === 's') return { text: formatClock(value), unit: 'min' };
+  return { text: String(value), ...(control.unit ? { unit: control.unit } : {}) };
+}
+
+/** A control's setting as it is said: "2 L/min", "1.5 %", "2:30 min", and a
+ *  bare number for a control without a unit. */
+export function setting(control: Pick<Control, 'unit'>, value: number): string {
+  const { text, unit } = reading(control, value);
+  return unit ? `${text} ${unit}` : text;
+}
+
+/** Whether a control is a gas flow: drawn as a flowmeter tube, with the
+ *  other flows beside it. A control is told by its unit and nothing else. */
+export const isFlowmeter = (control: Pick<Control, 'unit'>): boolean => control.unit === 'L/min';
+
+/**
  * The amount a syringe or a bag opens on: nothing. The learner chooses the
  * amount, from the ones the case offers one tap away or on the stepper. An
  * amount already chosen for them would be a dose suggested in an exercise
@@ -110,6 +134,15 @@ export function startingAmount(_presets: readonly number[]): number | null {
 export function stepAmount(amount: number | null, step: number, direction: 1 | -1): number | null {
   if (amount === null) return direction > 0 ? Math.min(MAX_AMOUNT, step) : null;
   return Math.min(MAX_AMOUNT, Math.max(step, tidy(amount + direction * step)));
+}
+
+/**
+ * The amount a plunger drawn back to `amount` reads: the nearest whole
+ * step, and nothing with the plunger at the tip.
+ */
+export function drawnUp(amount: number, step: number): number | null {
+  const steps = Math.round(amount / step);
+  return steps <= 0 ? null : Math.min(MAX_AMOUNT, tidy(steps * step));
 }
 
 /** Whether an amount is one a `give` may carry. */
@@ -134,13 +167,15 @@ interface Held {
 }
 
 interface Dial {
-  /** What the stepper reads. */
+  /** What the control reads. */
   shown: number | null;
   /** What the controller was last told. */
   settled: number | null;
   timer: unknown;
   /** The record line for the change in progress. */
   ref: string | null;
+  /** A finger is on it: it does not settle until the finger lifts. */
+  held: boolean;
 }
 
 export class StationTablet {
@@ -255,30 +290,73 @@ export class StationTablet {
     return null;
   }
 
-  /** What a control's stepper reads. */
+  /** What a control reads. */
   value(control: Control): number | null {
     return this.dials.get(control.id)?.shown ?? control.initial;
   }
 
+  private dial(control: Control): Dial {
+    let dial = this.dials.get(control.id);
+    if (!dial) {
+      dial = { shown: control.initial, settled: control.initial, timer: null, ref: null, held: false };
+      this.dials.set(control.id, dial);
+    }
+    return dial;
+  }
+
+  /**
+   * Show a control at `next` (null: where it is), and start again the
+   * moment it has to be still for before it is sent. With a finger on it
+   * (`held`) that moment does not start.
+   */
+  private turn(control: Control, next: number | null, held: boolean): void {
+    const dial = this.dial(control);
+    dial.held = held;
+    if (next !== null && next !== dial.shown) {
+      dial.shown = next;
+      const text = `${control.label} ${setting(control, next)}`;
+      const line = dial.ref ? this.entries.find((e) => e.ref === dial.ref) : undefined;
+      if (line) line.text = text;
+      else {
+        dial.ref = this.nextRef();
+        this.entries.push({ ref: dial.ref, kind: 'set', key: control.id, text, atSec: this.clockSec, state: 'held' });
+      }
+    }
+    if (dial.timer !== null) this.deps.clearTimer(dial.timer);
+    // Nothing has moved since the controller was last told: nothing to settle.
+    dial.timer = held || dial.ref === null ? null : this.deps.setTimer(() => this.settle(control), SETTLE_MS);
+    this.deps.changed();
+  }
+
   /** One press of + or −. */
   adjust(control: Control, direction: 1 | -1): void {
-    const dial = this.dials.get(control.id) ?? { shown: control.initial, settled: control.initial, timer: null, ref: null };
-    this.dials.set(control.id, dial);
+    const dial = this.dial(control);
     // A control that reads nothing yet starts from the end being moved away from.
     const from = dial.shown ?? (direction > 0 ? control.min - control.step : control.max + control.step);
     const next = Math.min(control.max, Math.max(control.min, tidy(from + direction * control.step)));
     if (next === dial.shown) return;
-    dial.shown = next;
-    const text = `${control.label} ${next}${control.unit ? ` ${control.unit}` : ''}`;
-    const line = dial.ref ? this.entries.find((e) => e.ref === dial.ref) : undefined;
-    if (line) line.text = text;
-    else {
-      dial.ref = this.nextRef();
-      this.entries.push({ ref: dial.ref, kind: 'set', key: control.id, text, atSec: this.clockSec, state: 'held' });
-    }
-    if (dial.timer !== null) this.deps.clearTimer(dial.timer);
-    dial.timer = this.deps.setTimer(() => this.settle(control), SETTLE_MS);
-    this.deps.changed();
+    this.turn(control, next, false);
+  }
+
+  /**
+   * Put a control where a finger dragged or tapped it: at the stop of its
+   * range nearest `value`. `held`: the finger is still on it, so it is
+   * shown there and not sent; `release` says the finger has lifted. What
+   * is sent in the end is the one setting it was left at, as with + and −.
+   */
+  setTo(control: Control, value: number, held = false): void {
+    if (!Number.isFinite(value)) return;
+    this.turn(control, nearestStop(control, value), held);
+  }
+
+  /** A finger has come down on a control and has not moved it yet. */
+  hold(control: Control): void {
+    this.turn(control, null, true);
+  }
+
+  /** The finger has lifted: the control is sent once it has been still for a moment. */
+  release(control: Control): void {
+    if (this.dials.get(control.id)?.held) this.turn(control, null, false);
   }
 
   private settle(control: Control): void {

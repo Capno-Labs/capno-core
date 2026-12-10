@@ -556,6 +556,11 @@ What a learner station is given for this case (`cases/library.json`):
 | Rocuronium syringe | 10 mg/mL | Rocuronium bromide injection, Dosage forms and strengths (Hikma, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d3a172a5-01ab-47d8-92ac-a8539b1d4dc4)) |
 | Phenylephrine syringe | 100 mcg/mL | The scenario's setup ("phenylephrine 100 mcg/mL"); supplied ready to use at that strength (BIORPHEN, section 3) |
 | Ephedrine syringe | 5 mg/mL | The scenario's setup ("ephedrine 5 mg/mL"); supplied ready to use at that strength (EMERPHED, section 3) |
+| Propofol syringe size | 20 mL | A volume the label supplies it in: a 20 mL single-dose vial (DIPRIVAN, section 16, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e3105799-a4b6-f3f4-e6e2-b2b29bbdb538)). It holds the scenario's 2 mg/kg for its 82 kg patient (164 mg) |
+| Fentanyl syringe size | 5 mL | A volume the label supplies it in: 5 mL single-dose vials (Hikma, How supplied, the label above). It holds the scenario's 2 mcg/kg (164 mcg) |
+| Rocuronium syringe size | 10 mL | A volume the label supplies it in: 10 mL multiple-dose vials of 100 mg (Hikma, section 16, the label above) |
+| Phenylephrine syringe size | 10 mL | A volume it is supplied ready to use in at 100 mcg/mL: 1,000 mcg in 10 mL (IMMPHENTIV, section 16, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e1a7ab4b-0afe-4463-a039-5be0323cf2f7)). BIORPHEN at the same strength is 5 mL |
+| Ephedrine syringe size | 10 mL | A volume it is supplied ready to use in at 5 mg/mL: 50 mg in 10 mL (EMERPHED, section 16, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e1323592-dc57-4c9d-b84d-442648a7b114)) |
 | Dose one tap away: phenylephrine | 100 mcg | The scenario |
 | Doses one tap away: ephedrine | 5 and 10 mg | The scenario |
 | Volumes one tap away: lactated Ringer's | 250 and 500 mL | The scenario |
@@ -569,6 +574,28 @@ them; it has no event for either, so giving one is recorded and changes
 nothing. The amount one press of a stepper changes (half or one
 millilitre of a syringe, half a litre a minute) is the control's, not a
 dose. Syringe label colours are the interface's own.
+
+A syringe's size is the length of the barrel a learner station draws. It
+is not a dose and it is not a limit: an amount that does not fit is drawn
+in a second barrel. Each size above is a volume the drug is supplied in;
+which of a label's volumes a syringe is drawn as is a choice.
+
+## Sources for a learner station's controls
+
+A learner station draws a gas flow as a flowmeter tube, any other control
+as a dial laid flat, and a drug's amount as a syringe. What each is drawn
+from:
+
+| What is drawn | Where it comes from |
+|---|---|
+| A flowmeter's scale: the low flows spread out, numbered at 0.5, 1, 2, 5, 10 and 15 L/min | The monitor's own fresh gas tubes, one definition for both (`src/lib/flowScale.ts`), so a flow set on a station sits at the same height on the monitor. The marks are a choice, as there |
+| A flowmeter's float is a bobbin, read at its top edge | Gurudatt CL. The basic anaesthesia machine. *Indian J Anaesth* 2013;57:438–45 ([PMC3821260](https://pmc.ncbi.nlm.nih.gov/articles/PMC3821260)): "Flow is read from the top of the bobbin." Carter JB. Flowmeters. In: Raj TD, ed. *Data Interpretation in Anesthesia*. Springer; 2017 ([abstract](https://link.springer.com/chapter/10.1007/978-3-319-55862-2_80)): read at the top of a bobbin and the middle of a ball |
+| The marks on a dial and on a syringe's barrel | **No device's graduations.** A mark at each stop the control's own range and step give; a barrel in mL at each step of its drug. A vaporizer's dial and a syringe are graded more finely than a case steps, and a mark a control cannot stop on would mislead |
+| The length of a syringe's barrel | The size the case gives the syringe (the table above for the bundled case). A case that gives none is drawn twenty steps long, or to the largest amount it offers: a drawing, not a figure about the drug |
+| A time in seconds read in minutes ("2:30") | Arithmetic |
+
+None of this changes what a station sends: a setting or an amount, as
+before, from the case's own ranges.
 
 ## Clinical sources for the monitor display
 

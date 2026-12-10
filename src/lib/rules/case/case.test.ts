@@ -507,6 +507,7 @@ describe('a file made to cost more than a case can', () => {
 
   it('a colour is a hex colour and nothing else', () => {
     expect(broken((c) => (c.medications.test_pressor.syringe.color = 'url(https://example.test/x.png)'))).toMatch(/medications\.test_pressor\.syringe\.color/);
+    expect(broken((c) => (c.medications.test_pressor.syringe.sizeMl = -1))).toMatch(/medications\.test_pressor\.syringe\.sizeMl/);
     expect(broken((c) => (c.machine.test_dial.dot = 'red; background: url(x)'))).toMatch(/machine\.test_dial\.dot/);
   });
 });
@@ -785,6 +786,24 @@ describe('the layout, checked against its pack', () => {
     expect(found).toMatch(/syringe "test_fluid" holds something given by volume/);
     expect(found).toMatch(/control "test_dial" has no range/);
     expect(found).toMatch(/control "test_cuff" starts outside its range/);
+  });
+
+  it('takes a size for a syringe, and checks it against what the syringe offers', () => {
+    const sized = clone(compiledCase());
+    // Made up: 3 mL of 3 to the mL holds the 7, 8 and 9 it offers.
+    sized.layout.syringes.test_pressor.sizeMl = 3;
+    const loaded = loadCase(sized);
+    if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+    expect(loaded.loaded.layout.syringes.test_pressor.sizeMl).toBe(3);
+    expect(learnerView(loaded.loaded.pack, loaded.loaded.layout).drugs[0].sizeMl).toBe(3);
+    // Without one, nothing is said of it.
+    expect('sizeMl' in learnerView(pack, layout).drugs[0]).toBe(false);
+
+    expect(problems((raw) => (raw.layout.syringes.test_pressor.sizeMl = 2))).toMatch(/syringe "test_pressor" offers an amount it does not hold/);
+    expect(problems((raw) => Object.assign(raw.layout.syringes.test_pressor, { sizeMl: 3, per: 'puff' }))).toMatch(
+      /syringe "test_pressor" has a size and is not drawn up in a syringe/,
+    );
+    expect(problems((raw) => (raw.layout.syringes.test_pressor.sizeMl = 0))).toMatch(/layout\.syringes\.test_pressor\.sizeMl/);
   });
 
   it('does not load with a layout that is not one, or a pack that is not one', () => {

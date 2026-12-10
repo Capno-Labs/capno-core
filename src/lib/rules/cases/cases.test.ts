@@ -64,6 +64,19 @@ describe('every case the app ships', () => {
     expect(built.pack.scenario).toEqual(scenario);
   });
 
+  it('draws each drug up in a syringe of the size its library item gives', () => {
+    const drugs = caseFor(hypotension)?.view.drugs ?? [];
+    expect(Object.fromEntries(drugs.map((d) => [d.id, d.sizeMl]))).toEqual({
+      propofol: 20,
+      fentanyl: 5,
+      rocuronium: 10,
+      phenylephrine: 10,
+      ephedrine: 10,
+    });
+    // A size is the barrel a station draws: every amount offered fits in it.
+    for (const d of drugs) for (const amount of d.presets) expect(amount, d.id).toBeLessThanOrEqual((d.sizeMl ?? 0) * d.perMl);
+  });
+
   it('offers rules for a scenario that has a case, and none for one that has not', () => {
     expect(caseFor(hypotension)?.pack.id).toBe('induction-hypotension-rules');
     const without = BUILT_IN_SCENARIOS.find((s) => !(s.id in BUILT_IN_CASES));
