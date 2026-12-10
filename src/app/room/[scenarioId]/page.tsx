@@ -2,19 +2,13 @@
 
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { StationLink } from '@/components/controller/StationLink';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 import { Toaster } from '@/components/ui/Toaster';
 import { formatClock } from '@/lib/format';
-import { useBeforeUnload } from '@/lib/hooks/useBeforeUnload';
-import { useWakeLock } from '@/lib/hooks/useWakeLock';
-import { caseFor } from '@/lib/rules/builtin';
-import { getScenario } from '@/lib/scenarios';
-import { useControllerStore } from '@/lib/store/controllerStore';
-import { resumable } from '@/lib/store/resumeRun';
+import { useUnattendedRun } from '@/lib/hooks/useUnattendedRun';
 
 /**
  * The room screen: a case run with nobody at the controls. This page hosts
@@ -37,45 +31,10 @@ export default function RoomPage() {
   );
 }
 
-type Found = 'looking' | 'no-scenario' | 'no-rules' | 'ready';
-
 function Room() {
   const params = useParams<{ scenarioId: string }>();
-  const { engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, loadScenario, teardown, start, endAndArchive, setRulesLevel } =
-    useControllerStore();
-  const [found, setFound] = useState<Found>('looking');
-  /** Bumped to host a fresh session of the same case. */
-  const [again, setAgain] = useState(0);
-
-  useEffect(() => {
-    const scenario = getScenario(params.scenarioId);
-    if (!scenario) {
-      setFound('no-scenario');
-      return;
-    }
-    // A run this tab was already hosting comes here as it stands: set up
-    // on the controller and handed over, or this page reloaded.
-    const back = again === 0 ? resumable(scenario) : null;
-    const shipped = back ?? caseFor(scenario);
-    if (!shipped) {
-      setFound('no-rules');
-      return;
-    }
-    loadScenario(scenario, undefined, back ?? { ...shipped, level: 'automatic' });
-    setFound('ready');
-    return () => teardown();
-  }, [params.scenarioId, again, loadScenario, teardown]);
-
-  // Nobody is here to accept a suggestion: whatever level a run came in
-  // at, on this screen the rules do everything by themselves.
-  const level = rules?.level;
-  const status = snapshot?.status;
-  useEffect(() => {
-    if (level !== undefined && level !== 'automatic' && status !== 'ended') setRulesLevel('automatic');
-  }, [level, status, setRulesLevel]);
-
-  useWakeLock(Boolean(snapshot));
-  useBeforeUnload(status === 'running' || status === 'paused');
+  const { found, runAgain, engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, start, endAndArchive } =
+    useUnattendedRun(params.scenarioId);
 
   if (found === 'no-scenario' || found === 'no-rules') {
     return (
@@ -140,7 +99,7 @@ function Room() {
           {rules?.endedBy ? 'It ran to its end' : 'It was ended here'} at {formatClock(snapshot.elapsedSec)}. The record is saved
           on this device: your instructor opens it from Debriefs.
         </p>
-        <button className="btn-secondary" onClick={() => setAgain((n) => n + 1)} data-testid="room-again">
+        <button className="btn-secondary" onClick={runAgain} data-testid="room-again">
           Run this case again
         </button>
         <p className="text-xs text-faint">Simulation only — not for clinical use.</p>
@@ -150,7 +109,7 @@ function Room() {
 
   return (
     <main className="relative h-screen bg-monitor-bg" data-testid="room-running">
-      <MonitorDisplay snapshot={snapshot} soundRole="display" />
+      <MonitorDisplay snapshot={snapshot} showRhythmLabel={false} soundRole="display" />
       <div className="absolute bottom-3 right-3 flex items-center gap-2">
         {snapshot.status === 'paused' && (
           <button className="btn-primary btn-sm" onClick={start}>

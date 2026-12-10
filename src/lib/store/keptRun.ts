@@ -40,6 +40,8 @@ const keptRunSchema = z
     mode: z.enum(SESSION_MODES).optional(),
     /** Its learner stations are kept to this machine: it comes back so. */
     stationsHere: z.literal(true).optional(),
+    /** Its monitor is told to this machine's displays only: it comes back so. */
+    displaysHere: z.literal(true).optional(),
     started: z.boolean(),
     steps: z.number().int().min(0),
     inputLog: z.array(entry).max(100_000),

@@ -264,6 +264,25 @@ is saved on this device, with every input, for you to debrief from
 it comes back where it stood. A case without rules cannot run this way,
 and the screen says so.
 
+**One learner on their own device: the solo run.** For a case with rules
+the panel also has **Solo run**: **Copy solo link** copies a link to send
+to a learner, and **Open solo run** opens it here. The link opens
+`/solo/<case id>`: one page with the monitor and a learner station on it
+(side by side on a wide screen, the station beneath the monitor on a
+narrow one), hosted by the learner's own browser with the rules running
+by themselves. The learner presses **Start the case**, works it, and can
+**Pause**, **End** and run it again. It needs no account, and once the
+page has loaded it needs no network: nothing of the run is sent anywhere.
+
+It is practice, not an exam. The case, its rules and its marks are all in
+the learner's browser, where a learner who looks can read them, and the
+record of the run stays on the learner's device: nothing comes back to
+you. The page is not behind the faculty PIN. A link opens a case the
+learner's device has, which is the cases that come with the app; a case
+saved in your browser opens only in your browser, and the panel says
+which it is. When the case's rules carry hints, the link coaches at the
+level chosen under **Coaching**.
+
 Without a station the rules have almost nothing to act on: you still fire
 every event and mark every action by hand, and the one thing the case does
 by itself is end at its own length (15 minutes for this scenario; a chip

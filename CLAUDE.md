@@ -62,7 +62,13 @@ maintainer instead of working around it.
    reload by replaying its inputs: still one authority, the tab that had it.
    The room screen (`src/app/room`) hosts a run the same way with nobody
    at the controls; it is a screen learners see, so like a display it
-   never shows the case's title, a mark or the score. Student displays render what the controller broadcasts — the
+   never shows the case's title, a mark or the score. A solo run
+   (`src/app/solo`) is the third host: one learner's own page, the
+   monitor and an embedded learner station on it, the rules by
+   themselves. It is a learner's screen under the same rule, it is not
+   behind the faculty gate, and its run is kept to that device (no
+   station line and no display broadcast over the network). It is
+   practice: the case and its rules are in that browser. Student displays render what the controller broadcasts — the
    monitor fields of the snapshot (`src/lib/sync/displaySnapshot.ts`) — and
    never change simulation state themselves. They send two things: `hello`, and `monitor`
    requests to operate the monitor's alarms (step an alarm limit, switch one

@@ -135,3 +135,25 @@ patient and the rhythm, not for a number.
 - When you've joined from a different device than the instructor's, small
   **Local/Cloud** sync dots sit in the bottom corner; a red Cloud dot means
   the display may be behind until the connection recovers.
+
+## Working a case on your own (a solo run)
+
+Your instructor may send you a link to a **solo run** (`/solo/…`). It
+opens one page with the monitor and a **learner station** on it: side by
+side on a wide screen, the station beneath the monitor on a narrow one.
+A laptop or a tablet keeps both in view; on a phone you scroll between
+them. There is no code to type and nothing to sign in to.
+
+1. Read the patient's line and press **Start the case**.
+2. Watch the monitor and work the case at the station: give drugs and
+   fluids from the tray (tap one, pick an amount, give), turn the
+   machine's controls, tap each step when you have done it, look things
+   up under **Check**, and use **Call out** to say what you see. A press
+   is held for two seconds with **Undo** before it counts.
+3. The case answers by its rules and ends at its own end. **Pause** holds
+   the clock; **End** stops the case; afterwards you can run it again.
+
+It is practice. The case runs in your own browser, nothing is sent to
+your instructor, and the record of your run stays on your device. If the
+page is reloaded the run comes back where it stood; closing the tab ends
+it. If the link says the case is not on this device, ask whoever sent it.

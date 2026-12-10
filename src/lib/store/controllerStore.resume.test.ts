@@ -275,6 +275,34 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     expect(line.opened.at(-1)).toEqual({ code: store().sessionCode, secret: store().stationSecret });
   });
 
+  it('keeps its monitor where it was told: a reload does not open it to displays on other devices, or close it', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic', stationsHere: true, displaysHere: true });
+    expect(store().displaysHere).toBe(true);
+    store().start();
+    pass(1);
+    expect(readKeptRun()?.displaysHere).toBe(true);
+    // Brought back with nothing said, and then with the opposite asked for.
+    expect(reload()).toBe(true);
+    expect(store().displaysHere).toBe(true);
+    keepRunForReload();
+    store().teardown();
+    expect(store().displaysHere).toBe(false);
+    store().loadScenario(scenario, undefined, { ...resumable(scenario)!, displaysHere: false });
+    expect(store().displaysHere).toBe(true);
+
+    // A run told to every display is not closed to them by a reload either,
+    // and keeps nothing more than it did.
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(1);
+    expect(store().displaysHere).toBe(false);
+    expect(readKeptRun()).not.toHaveProperty('displaysHere');
+    keepRunForReload();
+    store().teardown();
+    store().loadScenario(scenario, undefined, { ...resumable(scenario)!, displaysHere: true });
+    expect(store().displaysHere).toBe(false);
+  });
+
   it('is replaced by a run started afresh, with rules or without', () => {
     store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
     const first = store().sessionId;

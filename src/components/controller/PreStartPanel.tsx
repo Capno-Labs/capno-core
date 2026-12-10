@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
+import { SoloLink } from '@/components/controller/SoloLink';
 import { StationLink } from '@/components/controller/StationLink';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
@@ -12,7 +13,7 @@ import { caseFor } from '@/lib/rules/builtin';
 import { coaches } from '@/lib/rules/director';
 import type { RulesLevel, SessionMode } from '@/lib/rules/protocol';
 import { COACHING_ORDER, COACHING_TEXT, RULES_TEXT } from '@/lib/rules/words';
-import { getScenario } from '@/lib/scenarios';
+import { getBuiltInScenario, getCustomScenario, getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
@@ -62,7 +63,11 @@ export function PreStartPanel() {
   // How much the run coaches is chosen before the start too, and only for
   // a case it changes anything in: one with hints, or rules for one level.
   const coached: SessionMode = coaching ?? 'practice';
-  const offersCoaching = Boolean(shipped && chosen !== 'off' && coaches(shipped.pack.director));
+  const caseCoaches = Boolean(shipped && coaches(shipped.pack.director));
+  const offersCoaching = caseCoaches && chosen !== 'off';
+  // A solo run's link opens the case on the learner's own device, which
+  // has the cases that come with the app and nothing saved in this browser.
+  const comesWithTheApp = Boolean(scenarioId && getBuiltInScenario(scenarioId) && !getCustomScenario(scenarioId));
   const chooseRules = (level: RulesLevel | 'off') => {
     if (!authored || !shipped || level === chosen) return;
     loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level, mode: coached });
@@ -199,6 +204,19 @@ export function PreStartPanel() {
                   </span>
                 </div>
               )}
+              <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="solo-link">
+                <span className="font-semibold text-ink">Solo run</span>
+                <SoloLink scenarioId={scenario.id} mode={offersCoaching ? coached : undefined} />
+                <span className="basis-full text-xs text-faint">
+                  One learner works this case alone on their own device: the monitor and a learner station on one page, the
+                  case running by its rules. It is practice, not an exam: the case and its rules are in the learner’s
+                  browser.{' '}
+                  {offersCoaching ? `The link coaches as chosen above (${COACHING_TEXT[coached].name}). ` : ''}
+                  {comesWithTheApp
+                    ? 'Send the link; it needs no account and no network once the page has loaded.'
+                    : 'This case is saved in this browser, so the link opens it only here.'}
+                </span>
+              </div>
             </div>
           )}
         </div>
