@@ -73,7 +73,11 @@ so a host that parses what it is about to send cannot send more.
 ## What it holds to
 
 1. **Deterministic.** No `Date`, `Math.random`, timers, network or browser
-   APIs outside tests. Time moves only in `BrainSession.step`. The same
+   APIs outside tests. Time moves only in `BrainSession.step` (the host
+   gives the time that has passed) and `stepOne` (exactly one step, for a
+   caller that counts them: time given a tenth of a second at a go does
+   not add up exactly over a long run, so whatever puts a session back a
+   step at a time uses this, and asks it whether the clock is held). The same
    pack and the same input log reproduce the same archive, byte for byte;
    the tests check this, including under uneven frame times. Like the
    engine, this folder stays framework-free and runs in Node.

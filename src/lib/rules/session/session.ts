@@ -411,6 +411,27 @@ export class BrainSession {
     while (this.steps < until && this.outcome === null) this.stepOnce();
   }
 
+  /**
+   * Take exactly one step, and say whether it was taken: it is not while
+   * the clock is not running (before the start, while held, once ended) or
+   * after the rules have ended the case.
+   *
+   * For a caller that counts steps itself: putting a recorded session back
+   * a step at a time, or a host that turns the time it owes into steps.
+   * `step` works out how many steps are due from the time it has been
+   * given, and time given a tenth of a second at a go does not add up
+   * exactly: over a long run a call comes up a hair short and takes no
+   * step (the first is the 13,147th). A caller that read that as a held
+   * clock would stop there. This asks the clock itself.
+   */
+  stepOne(): boolean {
+    if (this.engine.getStatus() !== 'running' || this.outcome !== null) return false;
+    this.stepOnce();
+    // The host's time follows the count, so `step` goes on from here.
+    this.hostSec = this.steps * STEP_SEC;
+    return true;
+  }
+
   /** Everything produced since the last call, oldest first. */
   drain(): BrainOut[] {
     return this.out.splice(0, this.out.length);

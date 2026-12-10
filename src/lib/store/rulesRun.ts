@@ -136,10 +136,8 @@ export class RulesRun {
     };
     while (this.session.stepCount < place.steps && this.session.endOutcome === null) {
       putBack();
-      const before = this.session.stepCount;
-      this.session.step(STEP_SEC);
       // Held where the log holds it: nothing more can be stepped to.
-      if (this.session.stepCount === before) break;
+      if (!this.session.stepOne()) break;
     }
     // What was done on the last step it reached, a hold of the clock included.
     putBack();
@@ -243,15 +241,14 @@ export class RulesRun {
     const outs: BrainOut[] = [];
     // The tolerance keeps a tenth owed from reading as a hair under a tenth.
     while (this.owedSec >= STEP_SEC - 1e-9 && this.session.endOutcome === null) {
-      const before = this.session.stepCount;
-      this.session.step(STEP_SEC);
-      this.owedSec = Math.max(0, this.owedSec - STEP_SEC);
-      outs.push(...this.session.drain());
       // Held: no step is taken, and the time is not kept for later.
-      if (this.session.stepCount === before) {
+      if (!this.session.stepOne()) {
+        outs.push(...this.session.drain());
         this.owedSec = 0;
         break;
       }
+      this.owedSec = Math.max(0, this.owedSec - STEP_SEC);
+      outs.push(...this.session.drain());
     }
     return outs;
   }
