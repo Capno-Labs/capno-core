@@ -249,6 +249,30 @@ const expectedActionSchema = z.object({
   points: z.number().int().min(0),
 });
 
+export const assessmentSchema = z.object({
+  title: z.string().optional(),
+  levels: z
+    .array(z.object({ id: idSchema, label: z.string().min(1), value: z.number().optional() }))
+    .min(2),
+  notApplicable: z.string().min(1).optional(),
+  subject: z.enum(['team', 'learner']).optional(),
+  rows: z.array(
+    z.object({
+      id: idSchema,
+      label: z.string().min(1),
+      group: z.string().optional(),
+      descriptors: z.record(z.string(), z.string()).optional(),
+      actionIds: z.array(z.string()).optional(),
+      timing: z
+        .object({
+          fromEventId: z.string(),
+          within: z.record(z.string(), z.number().min(0)).optional(),
+        })
+        .optional(),
+    }),
+  ),
+});
+
 const cueSchema = z.object({
   id: idSchema,
   kind: z.enum(['say', 'do', 'sim', 'if']),
@@ -340,6 +364,7 @@ export const scenarioSchema = z
     // asked of it: the rules runtime checks it when it compiles it
     // (src/lib/rules/builtin.ts), and an editor shows what it finds.
     rules: z.record(z.string(), z.unknown()).optional(),
+    assessment: assessmentSchema.optional(),
   })
   .superRefine((s, ctx) => {
     // Alarm limits must still make sense once laid over their profile.
@@ -416,6 +441,48 @@ export const scenarioSchema = z
         }
       }),
     );
+    // The rating scale: ids unique, and everything a row names exists.
+    if (s.assessment) {
+      const levelIds = new Set<string>();
+      s.assessment.levels.forEach((level, li) => {
+        if (levelIds.has(level.id)) {
+          ctx.addIssue({ code: 'custom', path: ['assessment', 'levels', li, 'id'], message: `duplicate level id "${level.id}"` });
+        }
+        levelIds.add(level.id);
+      });
+      const rowIds = new Set<string>();
+      s.assessment.rows.forEach((row, ri) => {
+        const at = ['assessment', 'rows', ri];
+        if (rowIds.has(row.id)) {
+          ctx.addIssue({ code: 'custom', path: [...at, 'id'], message: `duplicate row id "${row.id}"` });
+        }
+        rowIds.add(row.id);
+        for (const key of Object.keys(row.descriptors ?? {})) {
+          if (!levelIds.has(key)) {
+            ctx.addIssue({ code: 'custom', path: [...at, 'descriptors', key], message: `row describes unknown level "${key}"` });
+          }
+        }
+        (row.actionIds ?? []).forEach((aid, ai) => {
+          if (!actionIds.has(aid)) {
+            ctx.addIssue({ code: 'custom', path: [...at, 'actionIds', ai], message: `row references unknown action "${aid}"` });
+          }
+        });
+        if (row.timing) {
+          if (!knownEvents.has(row.timing.fromEventId)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...at, 'timing', 'fromEventId'],
+              message: `row is timed from unknown event "${row.timing.fromEventId}"`,
+            });
+          }
+          for (const key of Object.keys(row.timing.within ?? {})) {
+            if (!levelIds.has(key)) {
+              ctx.addIssue({ code: 'custom', path: [...at, 'timing', 'within', key], message: `row sets a time limit for unknown level "${key}"` });
+            }
+          }
+        }
+      });
+    }
     const resultIds = new Set<string>();
     (s.results ?? []).forEach((r, i) => {
       if (resultIds.has(r.id)) {

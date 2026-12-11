@@ -4,7 +4,16 @@ import { useMemo, useState } from 'react';
 import { CapnoSymbol } from '@/components/brand/CapnoSymbol';
 import { deriveActionOutcomes } from '@/lib/debrief/actionOutcomes';
 import { deriveTurningPoints, type TurningPoint } from '@/lib/debrief/turningPoints';
-import type { ActionStatus, ArchivedSession, FacultyNote, LogEntry } from '@/lib/engine/types';
+import { AssessmentTable } from '@/components/assessment/AssessmentTable';
+import { RatingPanel } from '@/components/assessment/RatingPanel';
+import { emptyRecord, progress, rate, setSubjects, subjectsToRate } from '@/lib/assessment/rating';
+import type {
+  ActionStatus,
+  ArchivedSession,
+  AssessmentRecord,
+  FacultyNote,
+  LogEntry,
+} from '@/lib/engine/types';
 
 function fmt(t: number): string {
   return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -15,6 +24,8 @@ export interface DebriefAmend {
   markAction: (actionId: string, status: ActionStatus) => void;
   setLearners: (names: string[]) => void;
   setNotes: (notes: FacultyNote[]) => void;
+  /** Complete or amend the ratings on the scenario's rating scale. */
+  setAssessment: (record: AssessmentRecord) => void;
 }
 
 const AMENDABLE_STATUSES: ActionStatus[] = ['done', 'delayed', 'incorrect', 'missed'];
@@ -275,6 +286,57 @@ export function DebriefReport({
           </table>
         </div>
       </section>
+
+      {/* The case's rating scale: filled in on screen, a ticked table on paper. */}
+      {scenario.assessment &&
+        (() => {
+          const scale = scenario.assessment;
+          const record = session.assessment ?? emptyRecord();
+          const rated = subjectsToRate(scale, record);
+          return (
+            <section data-debrief-assessment>
+              <h2 className="mb-2 text-lg font-bold">{scale.title?.trim() || 'Assessment'}</h2>
+              <p className="mb-2 text-sm text-ink-2">
+                {scale.subject === 'learner'
+                  ? record.subjects.length > 0
+                    ? record.subjects
+                        .map((name) => {
+                          const p = progress(scale, record, name);
+                          return `${name}: ${p.rated} of ${p.total} rated`;
+                        })
+                        .join(' · ')
+                    : 'No learners named yet.'
+                  : `${record.subjects[0] ? `${record.subjects[0]}: ` : ''}${progress(scale, record).rated} of ${scale.rows.length} rated`}
+                {record.ratedBy ? ` · rated by ${record.ratedBy}` : ''}
+              </p>
+              <div className="no-print">
+                <RatingPanel
+                  assessment={scale}
+                  record={record}
+                  events={scenario.events}
+                  log={snapshot.log}
+                  actions={snapshot.actions}
+                  readOnly={!amend}
+                  onRate={(rowId, subject, change) => amend?.setAssessment(rate(record, rowId, subject, change))}
+                  onSubjects={(names) => amend?.setAssessment(setSubjects(record, names))}
+                  onRatedBy={(name) => {
+                    const { ratedBy: _old, ...rest } = record;
+                    amend?.setAssessment(name.trim() ? { ...rest, ratedBy: name.trim() } : rest);
+                  }}
+                />
+              </div>
+              <div className="hidden space-y-4 print:block">
+                {rated.map((subject) => (
+                  <div key={subject ?? ''} className="space-y-1">
+                    {subject && <p className="text-sm font-bold">{subject}</p>}
+                    <AssessmentTable assessment={scale} record={record} subject={subject} />
+                  </div>
+                ))}
+                {rated.length === 0 && <AssessmentTable assessment={scale} />}
+              </div>
+            </section>
+          );
+        })()}
 
       {/* Critical actions, promoted (an imported checklist with no critical
           rows has nothing to promote — and "all 0 completed" would mislead). */}

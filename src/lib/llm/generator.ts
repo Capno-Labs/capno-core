@@ -108,6 +108,7 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
   "debrief": { "points": ["facilitator discussion points"], "questions": ["open-ended questions"] },
   "rubric": [{ "id": "...", "label": "...", "actionIds": ["<existing expectedAction ids>"] }],
   "estimatedMinutes": n,
+  // "assessment" (optional: the rating scale faculty rate learners on) is a program's own tool, typed in by faculty in the editor. Never generate it.
   // "rules" (optional: what a learner station offers and what counts as each action) is written by hand in the editor. Never generate it.
   "targetDurationSec"?: n,           // optional hard time budget for a scheduled lab slot (pacing display)
   "results"?: [{ "id": "unique", "label": "Arterial blood gas", "items": [{ "name": "pH", "value": "7.21", "unit"?: "...", "flag"?: "low|high|critical" }], "note"?: "..." }],   // optional lab/blood-gas results faculty send to learners; values as strings. Include only values the source states.

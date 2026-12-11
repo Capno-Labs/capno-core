@@ -272,7 +272,7 @@ export default function FacultyRunPage() {
               one column, and both column wrappers dissolve into the grid
               (`max-lg:contents`) so that the four panes can be put in
               working order: the monitor, then the rail that runs the case
-              (script, events), then the vitals, then the dock.
+              (script, events, assessment), then the vitals, then the dock.
               In DOM order the case rail would come after the whole vitals
               rail, more than two screens down. */}
           <div className="min-w-0 max-lg:contents lg:space-y-3 desk:space-y-0 desk:contents fit2:flex fit2:min-h-0 fit2:flex-col">

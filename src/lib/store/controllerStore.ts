@@ -37,6 +37,7 @@ import { listed, type Pack } from '../rules/session';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { forStation, type HostMessage, type StationMessage } from '../station/wire';
 import { clearKeptRun, placeOf, writeKeptRun, type KeptRun } from './keptRun';
+import { takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
 import { toast } from './toastStore';
@@ -416,10 +417,14 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     const versionId = cloudEligible()
       ? pinnedVersionId(archive.scenario.id, getVersionHistory(archive.scenario.id)[0]?.savedAtIso)
       : null;
+    // The ratings made during the run go into its record; the scale they
+    // are on is in the archived scenario.
+    const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
     const result = archiveSession({
       ...archive,
       sessionCode: get().sessionCode,
       ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
+      ...(assessment ? { assessment } : {}),
     });
     set({
       archiveWarning: result.ok

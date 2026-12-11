@@ -23,6 +23,7 @@ scenario from the library for a complete working example.
 | `estimatedMinutes` | number | Library display only. |
 | `targetDurationSec` | number? | Optional hard time budget for a scheduled lab slot. The run screen counts down against it and flags overruns; pacing display only, never drives engine behavior. |
 | `monitoring` | object? | What the monitor is connected to. Absent = NIBP cuff cycling every 180 s, ECG lead II only. `{ "artLine": true }` = continuous arterial pressure. `{ "nibpIntervalSec": 120 }` overrides the cuff interval (15–1800 s). `{ "v5": true }` adds a V5 ECG trace under lead II, with its own ST level. In cuff mode the monitor and BP alarms use the last *measured* reading; faculty can cycle the cuff, place a line, or add the V5 lead during a session. `alarmProfile`, `alarmLimits` and `alarmsOff` set the alarm limits and which alarms start switched off — see [Alarm limits](#alarm-limits). |
+| `assessment` | object? | The rating scale the case is assessed on — see [`assessment`](#assessment). |
 | `results` | object[]? | Blood gases and labs faculty can send to the student display's Extras screen — see [`results`](#results). |
 
 ## `patient`
@@ -247,6 +248,60 @@ the patient. Stepping back to an earlier phase fires nothing. The first
 phase's `onEnter` never fires — the case starts there, and its values are
 `baselineVitals`. The rule holds whoever moves the case: faculty, or a case's
 rules.
+
+## `assessment`
+
+Optional. The rating scale faculty rate learners on in this case: a
+checklist, a rubric with levels, a program's own tool. It is kept in the
+scenario so the case is whole by itself. The engine never reads it, it
+changes nothing about the patient, the marks on `expectedActions` or the
+score, and it is never sent to a student display.
+
+```json
+"assessment": {
+  "title": "Assessment tool",
+  "levels": [
+    { "id": "met", "label": "Met" },
+    { "id": "partly", "label": "Partly met" },
+    { "id": "not-met", "label": "Not met" }
+  ],
+  "notApplicable": "Not observed",
+  "subject": "team",
+  "rows": [
+    {
+      "id": "recognizes",
+      "label": "Recognizes the change",
+      "group": "Crisis management",
+      "descriptors": { "met": "Says what changed, unprompted", "not-met": "Does not notice" },
+      "actionIds": ["calls-for-help"],
+      "timing": { "fromEventId": "pressure-falls", "within": { "met": 30, "partly": 60 } }
+    }
+  ]
+}
+```
+
+| Field | Notes |
+| --- | --- |
+| `levels` | The scale, in the order shown; at least two. `value` is an optional number for programs that add ratings up — the studio computes no total. |
+| `notApplicable` | The label of an answer outside the scale ("Not applicable", "Not observed"). Absent = none offered. |
+| `subject` | `team` (default): the team is rated as one. `learner`: each named learner is rated. |
+| `rows[].group` | A heading rows are gathered under. |
+| `rows[].descriptors` | Level id → what that level looks like for this row. Optional, per level. |
+| `rows[].actionIds` | Expected actions whose marks are shown beside the row as evidence. |
+| `rows[].timing` | `fromEventId`: the run screen runs a clock from the first time that event fires, and a tap stamps the time on the row. `within` (level id → seconds) proposes a level when the stamp comes within its limit; the tightest limit that holds wins. Faculty always choose the level. |
+
+Level ids and row ids are unique within the scale; a row's descriptors and
+time limits name the scale's levels, its `actionIds` the scenario's expected
+actions, and its `fromEventId` one of the scenario's events.
+
+A session's ratings are not in the scenario: they are in the session's
+record (`assessment: { subjects, ratedBy?, ratings }`, each rating
+`{ rowId, subject?, levelId?, notApplicable?, atSec?, sinceEventSec?, note? }`),
+made on the run screen or at the debrief.
+
+The editor starts a scale from a blank shape (a checklist, three levels,
+four levels) or from one saved on the device. Published instruments are
+their owners' work: none is bundled, and a program enters the one it uses.
 
 ## Alarm limits
 
