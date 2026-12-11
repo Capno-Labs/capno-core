@@ -229,6 +229,13 @@ describe('a patient that computes its own vitals', () => {
     expect(errors(raw)).toMatch(/"phenylephrine-effect" sets hr, sbp, which the counting patient computes/);
   });
 
+  it('may not have a phase start with an authored event that writes what it computes', () => {
+    const raw = counting();
+    const scenario = JSON.parse(JSON.stringify(raw.scenario)) as typeof raw.scenario;
+    scenario.phases[1] = { ...scenario.phases[1]!, onEnter: 'phenylephrine-effect' };
+    expect(errors({ ...raw, scenario })).toMatch(/"phenylephrine-effect" sets hr, sbp, which the counting patient computes/);
+  });
+
   it('may not run the scenario’s timed events where they would do the same', () => {
     expect(errors({ ...counting(), autoEvents: true })).toMatch(/post-induction-hypotension.*counting patient computes/);
   });

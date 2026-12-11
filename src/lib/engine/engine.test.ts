@@ -2267,6 +2267,147 @@ describe('SimulationEngine.applyNamedEffect', () => {
   });
 });
 
+describe('SimulationEngine.returnToStart', () => {
+  it('takes every part of the patient back to where the case started, over the time asked', () => {
+    const e = newEngine();
+    const start = e.getVitals();
+    e.start();
+    e.setVital('hr', 140, 0);
+    e.setVital('sbp', 60, 0);
+    e.setVital('spo2', 82, 0);
+    e.setRhythm('vtach');
+    e.setCapnoShape('bronchospasm');
+    e.setPulseless(true);
+    e.setFico2(8);
+    e.setEcg({ stMm: -2, qrs: 'wide' });
+    e.setAgent('desflurane');
+    e.setVent({ pip: 45, vt: 200 });
+    e.tick(1);
+    e.returnToStart(30);
+    // What is not a number goes back at once; the numbers are on their way.
+    expect(e.getVitals().rhythm).toBe(start.rhythm);
+    expect(e.getVitals().capnoShape ?? 'normal').toBe(start.capnoShape ?? 'normal');
+    expect(e.getVitals().pulseless ?? false).toBe(false);
+    expect(e.getVitals().agent ?? 'sevoflurane').toBe(start.agent ?? 'sevoflurane');
+    expect(e.getVitals().spo2).toBe(82);
+    e.tick(15);
+    expect(e.getVitals().spo2).toBeCloseTo((82 + start.spo2) / 2, 0);
+    e.tick(16);
+    const back = e.getVitals();
+    for (const key of ['hr', 'sbp', 'dbp', 'spo2', 'etco2', 'rr', 'temp'] as const) {
+      expect(back[key], key).toBeCloseTo(start[key], 5);
+    }
+    expect(back.fico2 ?? 0).toBe(start.fico2 ?? 0);
+    expect(back.ecg ?? {}).toEqual(start.ecg ?? {});
+    expect(back.vent).toEqual(start.vent);
+  });
+
+  it('is one line in the log, and leaves the session where it is', () => {
+    const e = newEngine();
+    e.start();
+    const action = e.scenario.expectedActions[0].id;
+    const phase = e.scenario.phases.at(-1)!.id;
+    e.markAction(action, 'done');
+    e.setPhase(phase);
+    e.triggerEvent(e.scenario.events[0].id);
+    e.tick(20);
+    const before = e.getFullLog().length;
+    e.returnToStart(0);
+    const added = e.getFullLog().slice(before);
+    expect(added.filter((entry) => entry.label === 'Returned to start values')).toHaveLength(1);
+    const snap = e.snapshot();
+    expect(snap.elapsedSec).toBe(20);
+    expect(snap.phaseId).toBe(phase);
+    expect(snap.firedEventIds).toContain(e.scenario.events[0].id);
+    expect(snap.actions.find((a) => a.actionId === action)?.status).toBe('done');
+  });
+
+  it('drops what a hand-fired event still had waiting, so the patient stays settled', () => {
+    const base = scenario();
+    const staged: Scenario = {
+      ...base,
+      events: [
+        {
+          id: 'staged',
+          label: 'Staged fall',
+          category: 'circulation',
+          effects: [{ vitals: { hr: 120 } }, { vitals: { sbp: 60, dbp: 35 }, afterSec: 30 }],
+        },
+      ],
+      expectedActions: base.expectedActions.map((a) => ({ ...a })),
+    };
+    const e = new SimulationEngine(staged, 'TEST');
+    e.start();
+    e.triggerEvent('staged');
+    e.tick(5);
+    e.returnToStart(0);
+    e.tick(60);
+    expect(e.getVitals().sbp).toBe(staged.baselineVitals.sbp);
+    expect(e.getVitals().hr).toBe(staged.baselineVitals.hr);
+  });
+});
+
+describe('a phase that starts with a change', () => {
+  const staged = (): Scenario => {
+    const base = scenario();
+    return {
+      ...base,
+      phases: [
+        { id: 'one', label: 'One' },
+        { id: 'two', label: 'Two', onEnter: 'falls' },
+        { id: 'three', label: 'Three' },
+      ],
+      events: [
+        { id: 'falls', label: 'Pressure falls', category: 'circulation', effects: [{ vitals: { sbp: 70, dbp: 40 }, overSec: 20 }] },
+      ],
+      expectedActions: base.expectedActions.map(({ phase: _phase, ...a }) => a),
+    };
+  };
+  const start = () => {
+    const e = new SimulationEngine(staged(), 'TEST');
+    e.start();
+    return e;
+  };
+
+  it('fires it when the case moves forward into the phase, after the phase line in the log', () => {
+    const e = start();
+    expect(e.snapshot().firedEventIds).toEqual([]);
+    e.setPhase('two');
+    expect(e.snapshot().firedEventIds).toEqual(['falls']);
+    expect(e.getFullLog().slice(-2).map((entry) => entry.label)).toEqual(['Phase: Two', 'Pressure falls']);
+    e.tick(10);
+    expect(e.getVitals().sbp).toBeCloseTo((staged().baselineVitals.sbp + 70) / 2, 0);
+    e.tick(11);
+    expect(e.getVitals().sbp).toBe(70);
+  });
+
+  it('fires nothing on the way back, and again on the way forward', () => {
+    const e = start();
+    e.setPhase('three');
+    // Jumping over a phase does not fire what that phase starts with.
+    expect(e.snapshot().firedEventIds).toEqual([]);
+    e.setPhase('two');
+    expect(e.snapshot().firedEventIds).toEqual([]);
+    e.setPhase('one');
+    e.setPhase('two');
+    expect(e.snapshot().firedEventIds).toEqual(['falls']);
+    const fires = () => e.getFullLog().filter((entry) => entry.label === 'Pressure falls').length;
+    expect(fires()).toBe(1);
+    e.setPhase('one');
+    e.setPhase('two');
+    expect(fires()).toBe(2);
+  });
+
+  it('does not fire for the phase the case starts in', () => {
+    const s = staged();
+    s.phases[0] = { ...s.phases[0], onEnter: 'falls' };
+    const e = new SimulationEngine(s, 'TEST');
+    e.start();
+    e.tick(5);
+    expect(e.snapshot().firedEventIds).toEqual([]);
+  });
+});
+
 describe('SimulationEngine.drive', () => {
   it('writes values at once and logs nothing, however often it is called', () => {
     const e = newEngine();

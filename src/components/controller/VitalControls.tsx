@@ -57,7 +57,15 @@ const TRANSITIONS = [
   { label: 'Instant', sec: 0 },
   { label: '3 s', sec: 3 },
   { label: '10 s', sec: 10 },
+  { label: '30 s', sec: 30 },
+  { label: '1 min', sec: 60 },
 ];
+/** The longest ramp that can be typed, in seconds. */
+const MAX_RAMP_SEC = 1800;
+
+/** "over 30 s" / "at once", for the return-to-start control. */
+const rampWords = (sec: number) =>
+  sec <= 0 ? 'at once' : sec % 60 === 0 ? `over ${sec / 60} min` : `over ${sec} s`;
 
 function VitalSlider({
   vitalKey,
@@ -244,7 +252,11 @@ export function VitalControls() {
   const cycleNibp = useControllerStore((s) => s.cycleNibp);
   const setArtLine = useControllerStore((s) => s.setArtLine);
   const setV5Lead = useControllerStore((s) => s.setV5Lead);
+  const returnToStart = useControllerStore((s) => s.returnToStart);
+  const rulesOn = useControllerStore((s) => s.rules !== null);
   const [overSec, setOverSec] = useState(3);
+  /** The return-to-start button asks once before it acts. */
+  const [confirmReturn, setConfirmReturn] = useState(false);
   if (!engine || !snapshot) return null;
 
   const ecg = { ...NORMAL_ECG, ...snapshot.vitals.ecg };
@@ -305,13 +317,15 @@ export function VitalControls() {
 
   return (
     <section className="card space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
         <h2 className="text-sm font-bold uppercase tracking-wider text-muted">Vitals</h2>
-        <div className="flex items-center gap-1" role="radiogroup" aria-label="Transition speed">
+        <div className="flex flex-wrap items-center gap-1" role="radiogroup" aria-label="Transition speed">
           <span className="mr-1 text-[10px] uppercase text-faint">ramp</span>
           {TRANSITIONS.map((t) => (
             <button
               key={t.sec}
+              role="radio"
+              aria-checked={overSec === t.sec}
               onClick={() => setOverSec(t.sec)}
               className={`rounded-ctl px-2 py-1 text-xs font-semibold ${
                 overSec === t.sec
@@ -322,6 +336,28 @@ export function VitalControls() {
               {t.label}
             </button>
           ))}
+          <label
+            className={`flex items-center gap-1 rounded-ctl px-1.5 py-0.5 text-xs font-semibold ${
+              TRANSITIONS.some((t) => t.sec === overSec) ? 'bg-panel-2 text-muted' : 'bg-brand text-on-brand'
+            }`}
+            title="Any other ramp, in seconds: a change made now takes this long to arrive"
+          >
+            <input
+              type="number"
+              inputMode="numeric"
+              min={0}
+              max={MAX_RAMP_SEC}
+              step={1}
+              aria-label="Ramp in seconds"
+              className="w-12 rounded-ctl bg-panel px-1 py-0.5 text-right font-mono text-xs text-ink"
+              value={overSec}
+              onChange={(e) => {
+                const sec = Math.round(Number(e.target.value));
+                if (Number.isFinite(sec)) setOverSec(Math.min(MAX_RAMP_SEC, Math.max(0, sec)));
+              }}
+            />
+            s
+          </label>
         </div>
       </div>
 
@@ -331,6 +367,44 @@ export function VitalControls() {
               <VitalSlider key={k} vitalKey={k} current={snapshot.vitals[k]} overSec={overSec} />
             ))}
           </div>
+
+        {/* The patient answers to the learners on a run with rules, so there
+            is no going back to the start there. */}
+        {!rulesOn && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-ctl bg-panel-2 px-2 py-1.5" data-return-to-start>
+            {confirmReturn ? (
+              <>
+                <span className="min-w-0 flex-1 basis-40 text-xs text-ink-2">
+                  Take every vital, the rhythm and the machine readings back to where the case started,{' '}
+                  {rampWords(overSec)}?
+                </span>
+                <span className="flex shrink-0 gap-1">
+                  <button
+                    className="btn-primary btn-sm"
+                    onClick={() => {
+                      returnToStart(overSec);
+                      setConfirmReturn(false);
+                    }}
+                  >
+                    Return
+                  </button>
+                  <button className="btn-ghost btn-sm" onClick={() => setConfirmReturn(false)}>
+                    Cancel
+                  </button>
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="min-w-0 flex-1 basis-40 text-xs text-muted">
+                  The patient has settled: back to the start values, {rampWords(overSec)}.
+                </span>
+                <button className="btn-secondary btn-sm shrink-0" onClick={() => setConfirmReturn(true)}>
+                  Return to start values
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {snapshot.nibp ? (
           <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">

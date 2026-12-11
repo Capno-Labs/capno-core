@@ -32,6 +32,12 @@ export const FIELD_LABELS: Record<string, string> = {
   targetDurationSec: 'Lab slot',
   learningObjectives: 'Objectives',
   setup: 'Setup steps',
+  scene: 'Set the scene',
+  endsWhen: 'Ends when',
+  cast: 'Cast',
+  'cast.role': 'Cast',
+  'cast.playedBy': 'Cast',
+  'cast.brief': 'Cast',
 
   'patient.name': 'Name',
   'patient.age': 'Age',

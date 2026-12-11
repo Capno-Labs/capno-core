@@ -500,6 +500,37 @@ export interface Patient {
   plan?: string;
 }
 
+/**
+ * What kind of line a script line is: something faculty say (`say`),
+ * something they do in the room (`do`), a change to the patient that fires
+ * one of the scenario's events (`sim`), or a line held back until the
+ * learners do or ask something (`if`).
+ */
+export type CueKind = 'say' | 'do' | 'sim' | 'if';
+
+/**
+ * One line of a phase's script: what a paper run sheet gives the
+ * instructor, in order. Shown on the faculty run screen and nowhere else.
+ * The engine carries it and never reads it; nothing here changes the
+ * patient except through the event a line names, which faculty fire.
+ */
+export interface Cue {
+  /** Unique within the scenario. */
+  id: string;
+  kind: CueKind;
+  /** The line itself. A `sim` line may leave it empty: its event's label
+   *  then stands for it. */
+  text: string;
+  /** `say`, `if`: who faculty speak as ("Surgeon"). Absent = the instructor. */
+  as?: string;
+  /** `if` only: what the learners do or ask that calls for this line, in
+   *  words. Faculty judge it; nothing checks it. */
+  when?: string;
+  /** `sim`: the event this line fires. An `if` line may name one too (a
+   *  change that waits on what the learners do). */
+  eventId?: string;
+}
+
 export interface Phase {
   id: string;
   label: string;
@@ -510,6 +541,33 @@ export interface Phase {
    * engine behavior.
    */
   targetDurationSec?: number;
+  /** The instructor's lines for this phase, in order. Faculty-only. */
+  script?: Cue[];
+  /** What faculty wait for before moving the case on, in words ("Monitors
+   *  on and checked"). Shown beside the next-phase button; nothing checks it. */
+  moveOn?: string;
+  /**
+   * The id of one of the scenario's events that fires when the case moves
+   * forward into this phase: "the patient in this phase", as a state table
+   * would give it. It is an event like any other (only the values it names
+   * change, over the time it gives), so a phase with none changes nothing
+   * by itself. Stepping back to an earlier phase fires nothing, and neither
+   * does the first phase at the start: that is the starting state.
+   */
+  onEnter?: string;
+}
+
+/**
+ * Someone in the room who is part of the case: a surgeon, a nurse, a family
+ * member. Faculty-only, like the script.
+ */
+export interface CastMember {
+  /** Who they are in the case ("Surgeon"). */
+  role: string;
+  /** Who plays them ("second instructor", "a learner"). */
+  playedBy?: string;
+  /** What they need to know to play it: their frame, cues and phrases. */
+  brief?: string;
 }
 
 /**
@@ -742,6 +800,21 @@ export interface Scenario {
   learningObjectives: string[];
   /** Room / equipment / confederate setup instructions for faculty. */
   setup: string[];
+  /**
+   * What faculty read aloud to set the scene before the case starts.
+   * Faculty-only on screen: it is spoken, never sent to a student display.
+   */
+  scene?: string;
+  /** What ends the case, in words ("The patient is handed over"). Shown at
+   *  the end of the script; nothing checks it. */
+  endsWhen?: string;
+  /**
+   * Script lines that belong to no phase: what holds at any point in the
+   * case ("if they give the reversal, …"). Same lines as a phase's `script`.
+   */
+  anytime?: Cue[];
+  /** The people in the room who are part of the case, with their briefs. */
+  cast?: CastMember[];
   patient: Patient;
   baselineVitals: Vitals;
   phases: Phase[];

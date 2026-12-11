@@ -58,6 +58,26 @@ function fmtTime(sec: number): string {
 export function lintScenario(scenario: Scenario): LintWarning[] {
   const warnings: LintWarning[] = [];
   const phaseIds = new Set(scenario.phases.map((p) => p.id));
+
+  // The case starts in its first phase, so nothing ever moves forward into it.
+  if (scenario.phases[0]?.onEnter !== undefined) {
+    warnings.push({
+      severity: 'warning',
+      path: 'phases.0.onEnter',
+      message:
+        'The case starts in this phase, so the change set to fire when it starts never fires. Put those values in the starting state.',
+    });
+  }
+  scenario.phases.forEach((phase, i) => {
+    const event = scenario.events.find((e) => e.id === phase.onEnter);
+    if (event?.autoAtSec !== undefined) {
+      warnings.push({
+        severity: 'info',
+        path: `phases.${i}.onEnter`,
+        message: `“${event.label}” fires when this phase starts and also by itself at ${fmtTime(event.autoAtSec)}.`,
+      });
+    }
+  });
   const runEndSec = scenario.estimatedMinutes * 60;
 
   // Info, not warning: older custom scenarios legitimately predate the

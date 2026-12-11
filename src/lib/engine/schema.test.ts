@@ -334,5 +334,74 @@ describe('scenario schema', () => {
     doc.baselineVitals.agentEt = 19;
     expect(validateScenario(doc).ok).toBe(false);
   });
-});
 
+  it('accepts a script, and says what is wrong with a line', () => {
+    const scripted = () => {
+      const doc = JSON.parse(JSON.stringify(inductionHypotension));
+      doc.scene = 'You are taking over this case.';
+      doc.endsWhen = 'Handed over.';
+      doc.phases[0].moveOn = 'Monitors on.';
+      doc.phases[0].script = [
+        { id: 'ask', kind: 'say', as: 'Surgeon', text: 'Ready when you are.' },
+        { id: 'tidy', kind: 'do', text: 'Hand over the chart.' },
+        { id: 'onset', kind: 'sim', text: '', eventId: doc.events[0].id },
+        { id: 'early', kind: 'if', when: 'They ask early', text: 'Not yet.' },
+      ];
+      return doc;
+    };
+    expect(validateScenario(scripted()).ok).toBe(true);
+
+    const broken: [string, (doc: ReturnType<typeof scripted>) => void, RegExp][] = [
+      ['a patient line with no event', (d) => delete d.phases[0].script[2].eventId, /names the event it fires/],
+      ['an event that is not in the case', (d) => (d.phases[0].script[2].eventId = 'nope'), /unknown event "nope"/],
+      ['a spoken line with no words', (d) => (d.phases[0].script[0].text = ' '), /needs its words/],
+      ['an "if" line with no condition', (d) => delete d.phases[0].script[3].when, /says what the learners do/],
+      ['two lines with one id', (d) => (d.phases[0].script[1].id = 'ask'), /duplicate script line id "ask"/],
+      ['a kind that is not one', (d) => (d.phases[0].script[1].kind = 'shout'), /phases\.0\.script\.1\.kind/],
+    ];
+    for (const [what, breakIt, message] of broken) {
+      const doc = scripted();
+      breakIt(doc);
+      const result = validateScenario(doc);
+      expect(result.ok, what).toBe(false);
+      if (!result.ok) expect(result.errors.join('\n'), what).toMatch(message);
+    }
+  });
+
+  it('line ids are unique across phases, not only within one', () => {
+    const doc = JSON.parse(JSON.stringify(inductionHypotension));
+    expect(doc.phases.length).toBeGreaterThan(1);
+    doc.phases[0].script = [{ id: 'line', kind: 'do', text: 'One.' }];
+    doc.phases[1].script = [{ id: 'line', kind: 'do', text: 'Two.' }];
+    expect(validateScenario(doc).ok).toBe(false);
+  });
+
+  it('accepts case-wide lines, a cast and a change a phase starts with', () => {
+    const doc = JSON.parse(JSON.stringify(inductionHypotension));
+    doc.anytime = [{ id: 'any', kind: 'if', when: 'They ask', text: 'Yes.', eventId: doc.events[0].id }];
+    doc.cast = [{ role: 'Surgeon', playedBy: 'Second instructor', brief: 'In a hurry.' }, { role: 'Nurse' }];
+    doc.phases[1].onEnter = doc.events[0].id;
+    expect(validateScenario(doc).ok).toBe(true);
+
+    const broken: [string, (d: typeof doc) => void, RegExp][] = [
+      ['a phase starting with an event the case has not got', (d) => (d.phases[1].onEnter = 'nope'), /unknown event "nope"/],
+      ['a case-wide line naming an unknown event', (d) => (d.anytime[0].eventId = 'nope'), /unknown event "nope"/],
+      ['a case-wide "if" line with no condition', (d) => delete d.anytime[0].when, /says what the learners do/],
+      ['a cast member with no role', (d) => (d.cast[1].role = ''), /cast\.1\.role/],
+    ];
+    for (const [what, breakIt, message] of broken) {
+      const bad = JSON.parse(JSON.stringify(doc));
+      breakIt(bad);
+      const result = validateScenario(bad);
+      expect(result.ok, what).toBe(false);
+      if (!result.ok) expect(result.errors.join('\n'), what).toMatch(message);
+    }
+  });
+
+  it('a case-wide line cannot share an id with a line in a phase', () => {
+    const doc = JSON.parse(JSON.stringify(inductionHypotension));
+    doc.phases[0].script = [{ id: 'line', kind: 'do', text: 'One.' }];
+    doc.anytime = [{ id: 'line', kind: 'do', text: 'Two.' }];
+    expect(validateScenario(doc).ok).toBe(false);
+  });
+});

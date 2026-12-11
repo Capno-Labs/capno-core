@@ -16,6 +16,10 @@ scenario from the library for a complete working example.
 | `tags.trainingLevels` | enum[] | `medical_student`, `srna`, `saa`, `resident_junior`, `resident_senior`, `crna`, `caa`, `attending` |
 | `learningObjectives` | string[] | ≥1. Shown in library details and debrief. |
 | `setup` | string[] | Room/equipment/confederate instructions for faculty. |
+| `scene` | string? | What faculty read aloud to set the scene before the case starts. Shown on the faculty run screen only. |
+| `endsWhen` | string? | What ends the case, in words. Shown at the end of the script on the faculty run screen; nothing checks it. |
+| `anytime` | object[]? | Script lines that belong to no phase: what holds at any point in the case. Same lines as a phase's `script` — see [The script](#the-script). |
+| `cast` | object[]? | The people in the room who are part of the case: `{ role, playedBy?, brief? }`. `role` is who they are ("Surgeon"), `playedBy` who plays them, `brief` what they need to know to play it. Shown on the faculty run screen only. |
 | `estimatedMinutes` | number | Library display only. |
 | `targetDurationSec` | number? | Optional hard time budget for a scheduled lab slot. The run screen counts down against it and flags overruns; pacing display only, never drives engine behavior. |
 | `monitoring` | object? | What the monitor is connected to. Absent = NIBP cuff cycling every 180 s, ECG lead II only. `{ "artLine": true }` = continuous arterial pressure. `{ "nibpIntervalSec": 120 }` overrides the cuff interval (15–1800 s). `{ "v5": true }` adds a V5 ECG trace under lead II, with its own ST level. In cuff mode the monitor and BP alarms use the last *measured* reading; faculty can cycle the cuff, place a line, or add the V5 lead during a session. `alarmProfile`, `alarmLimits` and `alarmsOff` set the alarm limits and which alarms start switched off — see [Alarm limits](#alarm-limits). |
@@ -176,12 +180,73 @@ drawn as before, and the monitor shows "ST II --" for the last four.
 
 ## `phases`
 
-Ordered list of `{ id, label, description?, targetDurationSec? }` — phases
+Ordered list of `{ id, label, description?, targetDurationSec?, script?,
+moveOn?, onEnter? }` — phases
 of care (e.g. preinduction → induction → maintenance…). The faculty
 controller steps through them; expected actions group by phase. The
 optional `targetDurationSec` is a pacing budget for that phase: the phase
 stepper shows elapsed-in-phase against it and flags overruns (display
 only, no engine behavior).
+
+### The script
+
+`script` is the instructor's lines for a phase, in the order a paper run
+sheet would give them, and `moveOn` is what faculty wait for before moving
+the case on ("Monitors on and checked"). Together with the scenario's `scene` and
+`endsWhen` they put the run sheet on the faculty run screen. All four are
+optional, are words for faculty, and are never sent to a student display.
+Nothing in them is checked by the engine: phases still move, and events
+still fire, when faculty say so.
+
+Each line is `{ id, kind, text, as?, when?, eventId? }`:
+
+| `kind` | What it is | Fields |
+| --- | --- | --- |
+| `say` | Something faculty say. | `text`; `as` = who they speak as ("Surgeon"), absent = the instructor. |
+| `do` | Something faculty do in the room, or a note to themselves. | `text` |
+| `sim` | A change to the patient. The line is a button that fires one of the scenario's `events`. | `eventId` (required); `text` may be empty, and the event's label then stands for it. |
+| `if` | A line held back until the learners do or ask something. | `when` = what they do, in words (required); `text` = the answer; `as?`; `eventId?` = an event to fire with it. |
+
+```json
+{
+  "id": "induction",
+  "label": "Induction",
+  "moveOn": "Monitors on and checked.",
+  "script": [
+    { "id": "ask-ready", "kind": "say", "as": "Surgeon", "text": "Are we ready to start?" },
+    { "id": "pressure", "kind": "sim", "text": "Once the airway is in", "eventId": "pressure-falls" },
+    { "id": "fasting", "kind": "if", "when": "They ask when the patient last ate", "text": "Nothing since midnight." }
+  ]
+}
+```
+
+A scenario's `anytime` list holds lines of the same shape that belong to no
+phase: an answer, or a change to the patient, that applies whenever the
+learners do something. The run screen keeps them in view under the current
+phase.
+
+Line ids are unique across the scenario (phases and `anytime` together), and
+an `eventId` must be one of the scenario's events. A staged change ("first… then, half a minute later…")
+is one event with several effects, each with its own `afterSec` — see
+[`events`](#events).
+
+### The patient in a phase
+
+Many run sheets give each state its own vital signs. Here a phase has no
+values of its own; it may name one event, `onEnter`, that fires when the
+case moves **forward** into the phase:
+
+```json
+{ "id": "deterioration", "label": "Deterioration", "onEnter": "pressure-falls" }
+```
+
+It is an event like any other: only the values its effects name change, over
+the time they give, and it is logged and can be fired again by hand. So a
+phase can carry "its" vital signs without the scenario holding two copies of
+the patient. Stepping back to an earlier phase fires nothing. The first
+phase's `onEnter` never fires — the case starts there, and its values are
+`baselineVitals`. The rule holds whoever moves the case: faculty, or a case's
+rules.
 
 ## Alarm limits
 

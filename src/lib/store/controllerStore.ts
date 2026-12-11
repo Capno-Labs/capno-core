@@ -98,6 +98,7 @@ const WITH_RULES = {
   skip: 'Skipping ahead is not available while the rules are on: the rules run on the clock.',
   learnerAlarms: 'Letting learners operate the alarm setup from a display is not available while the rules are on.',
   unmark: 'A mark cannot be cleared while the rules are on. Give the action another mark instead.',
+  toStart: 'Returning to the start values is not available while the rules are on: the patient answers to what the learners do.',
 };
 
 interface ControllerState {
@@ -189,6 +190,12 @@ interface ControllerState {
   setPulseless: (on: boolean) => void;
   /** Change ECG morphology; the ST level ramps over `overSec`. */
   setEcg: (patch: EcgMorphology, overSec?: number) => void;
+  /**
+   * Take the patient back to the scenario's starting state, the numbers
+   * ramping over `overSec` (the engine's `returnToStart`). Not on a run
+   * with rules.
+   */
+  returnToStart: (overSec?: number) => void;
   triggerEvent: (eventId: string) => void;
   /**
    * Add an instructor-improvised event to the running session. Ad-hoc events
@@ -709,6 +716,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     setAutoEvents: (on) => control((e) => e.setAutoEvents(on), () => command({ name: 'set_auto_events', on })),
     setPreBrief: (on) => control((e) => e.setPreBrief(on), () => command({ name: 'set_pre_brief', on })),
     skipAhead: (sec) => control((e) => e.skipAhead(sec), () => toast(WITH_RULES.skip, 'error')),
+    returnToStart: (overSec = 0) =>
+      control((e) => e.returnToStart(overSec), () => toast(WITH_RULES.toStart, 'error')),
     cycleNibp: () => control((e) => e.cycleNibp(), () => command({ name: 'cycle_nibp' })),
     setArtLine: (on) => control((e) => e.setArtLine(on), () => command({ name: 'set_art_line', on })),
     setV5Lead: (on) => control((e) => e.setV5Lead(on), () => command({ name: 'set_v5_lead', on })),
