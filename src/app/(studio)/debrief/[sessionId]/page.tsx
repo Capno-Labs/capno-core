@@ -65,6 +65,10 @@ export default function DebriefSessionPage() {
             repush(updated.sessionId);
           }
         },
+        setAssessment: (assessment) => {
+          const updated = updateSession(session.sessionId, { assessment });
+          if (updated) setSession(updated);
+        },
         setNotes: (notes) => {
           const updated = updateSession(session.sessionId, {
             snapshot: { ...session.snapshot, notes },

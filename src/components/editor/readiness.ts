@@ -93,9 +93,24 @@ function place(path: string, s: Scenario): Place {
     const phase = s.phases[Number(i)];
     const name = `Phase ${Number(i) + 1}${phase?.label.trim() ? ` ${quoted(phase.label, '')}` : ''}`;
     const anchorId = phase ? `phase-${phase.id}` : undefined;
-    const field = { description: 'What is going on', targetDurationSec: 'Should take' }[rest[0] ?? ''];
+    if (rest[0] === 'script' && isIndex(rest[1])) {
+      const cue = phase?.script?.[Number(rest[1])];
+      return { where: `${name}, script line ${Number(rest[1]) + 1}`, anchorId: cue ? `cue-${cue.id}` : anchorId };
+    }
+    const field = {
+      description: 'What is going on',
+      targetDurationSec: 'Should take',
+      moveOn: 'Move on when',
+      onEnter: 'When this phase starts',
+    }[rest[0] ?? ''];
     const what = field ?? (rest[0] === 'label' ? 'name' : rest[0] === 'id' ? 'ID' : undefined);
     return { where: what ? `${name}, ${what}` : name, anchorId, field };
+  }
+
+  if (head === 'anytime') {
+    if (!isIndex(i)) return { where: 'At any point' };
+    const cue = s.anytime?.[Number(i)];
+    return { where: `At any point, line ${Number(i) + 1}`, anchorId: cue ? `cue-${cue.id}` : undefined };
   }
 
   if (head === 'expectedActions') {

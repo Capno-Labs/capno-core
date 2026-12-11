@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatClock } from '@/lib/format';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
-import { tidy, type Entry } from '@/lib/station/tablet';
+import { isFlowmeter, type Entry } from '@/lib/station/tablet';
 import { SaySheet } from './SaySheet';
+import { Dial } from './Dial';
 import { DrugTray } from './DrugTray';
+import { Flowmeter } from './Flowmeter';
 import { SafetyLine, StationNotice } from './StationNotice';
 import { useStation } from './useStation';
 
@@ -13,9 +15,9 @@ const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', sent: '', 
 const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft' };
 const NOTICE_LOOK = { told: 'bg-panel ring-line-2', refused: 'bg-red-soft ring-red', cue: 'bg-warn-soft ring-warn' } as const;
 
-const PANEL = 'card flex flex-col gap-2 !p-3 lg:min-h-0 lg:overflow-y-auto';
-const STEP_BUTTON =
-  'grid h-11 w-11 shrink-0 place-items-center rounded-ctl bg-panel-2 text-xl font-semibold text-ink ring-1 ring-line transition duration-150 ease-brand hover:bg-panel-3 disabled:cursor-not-allowed disabled:opacity-40';
+const PANEL = 'card flex flex-col gap-2 !p-3';
+/** On its own page each panel scrolls by itself, side by side with the others. */
+const PANEL_OWN_SCROLL = 'lg:min-h-0 lg:overflow-y-auto';
 const ACT_BUTTON =
   'flex min-h-14 flex-col justify-center gap-0.5 rounded-ctl px-3 py-1.5 text-left ring-1 transition duration-150 ease-brand disabled:cursor-not-allowed disabled:opacity-40';
 
@@ -28,9 +30,15 @@ const ACT_BUTTON =
  * It draws what the controller sends it (names, units and ranges) and
  * sends what the learner did. It has no vital sign, mark or score to show:
  * the monitor is the student display's.
+ *
+ * `embedded`: it is drawn inside the page that hosts its run (a solo run),
+ * beside that page's monitor. It then fills the space it is given instead
+ * of the window, as one column that scrolls as a whole, keeps its end of
+ * the line to this machine, and does not show the session's code, which
+ * nobody else is to join by.
  */
-export function Station({ code, secret, device }: { code: string; secret: string; device: string }) {
-  const station = useStation(code, secret, device);
+export function Station({ code, secret, device, embedded = false }: { code: string; secret: string; device: string; embedded?: boolean }) {
+  const station = useStation(code, secret, device, embedded);
   const view = station?.view ?? null;
   const running = view !== null && station?.state === 'running' && !station.lost;
   const [calling, setCalling] = useState(false);
@@ -42,6 +50,13 @@ export function Station({ code, secret, device }: { code: string; secret: string
   // A station sits untouched while the team works: keep its screen on.
   useWakeLock(view !== null);
 
+  if ((!station || !view) && embedded) {
+    return (
+      <div className="flex h-full min-h-40 items-center justify-center p-6 text-sm text-muted" data-testid="station-notice">
+        Setting up the station…
+      </div>
+    );
+  }
   if (!station || !view) {
     return (
       <StationNotice>
@@ -69,12 +84,21 @@ export function Station({ code, secret, device }: { code: string; secret: string
   const undoable = model.undoable;
   const notice = model.notices[model.notices.length - 1];
   const recent = model.entries.slice(-4).reverse();
+  // The gas flows stand together, as the tubes do on a machine; every other control is a dial under them.
+  const flows = view.controls.filter(isFlowmeter);
+  const dials = view.controls.filter((c) => !isFlowmeter(c));
 
+  const Root = embedded ? 'section' : 'main';
+  const panel = embedded ? PANEL : `${PANEL} ${PANEL_OWN_SCROLL}`;
   return (
-    <main className="flex min-h-dvh touch-manipulation select-none flex-col bg-surface text-ink lg:h-dvh" data-testid="station">
+    <Root
+      className={`flex touch-manipulation select-none flex-col bg-surface text-ink ${embedded ? 'lg:h-full lg:min-h-0' : 'min-h-dvh lg:h-dvh'}`}
+      aria-label={embedded ? 'Learner station' : undefined}
+      data-testid="station"
+    >
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-4 py-2">
         <div className="min-w-0">
-          <p className="label !mb-0">Learner station · {code}</p>
+          <p className="label !mb-0">{embedded ? 'Learner station' : `Learner station · ${code}`}</p>
           <p className="truncate text-sm font-semibold text-ink" data-testid="station-patient">
             {view.patient}
           </p>
@@ -122,38 +146,52 @@ export function Station({ code, secret, device }: { code: string; secret: string
         />
       )}
 
-      <div className="grid flex-1 gap-3 p-3 lg:min-h-0 lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]">
-        <section className={PANEL} aria-label="Machine">
-          <h2 className="label !mb-0">Machine</h2>
+      <div
+        className={`grid flex-1 gap-3 p-3 lg:min-h-0 ${
+          embedded ? 'content-start lg:overflow-y-auto' : 'lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]'
+        }`}
+      >
+        {/* In one column the tray comes first: it is what a learner reaches for most. */}
+        <section className={embedded ? `${panel} order-2` : panel} aria-label="Machine">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 className="label !mb-0">Machine</h2>
+            {view.controls.length > 0 && <span className="text-xs text-muted">Drag, tap a mark, or use &minus; and +</span>}
+          </div>
           {view.controls.length === 0 && <p className="text-sm text-muted">This case has no controls to set.</p>}
-          {view.controls.map((c) => {
-            const value = model.value(c);
-            return (
-              <div key={c.id} className="flex min-h-[3.25rem] items-center gap-2 border-t border-line pt-2" data-control={c.id}>
-                {/* The marker's colour is the case's data, so it is a style, never a class. */}
-                <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.dot ?? 'transparent' }} />
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold leading-tight text-ink">{c.label}</div>
-                  {c.unit && <div className="text-xs text-muted">{c.unit}</div>}
-                </div>
-                <div className="w-14 shrink-0 text-right font-mono text-xl font-semibold text-ink" data-testid={`value-${c.id}`}>
-                  {value === null ? '--' : tidy(value)}
-                </div>
-                <button type="button" className={STEP_BUTTON} disabled={!running} aria-label={`Lower ${c.label}`} onClick={() => model.adjust(c, -1)}>
-                  &minus;
-                </button>
-                <button type="button" className={STEP_BUTTON} disabled={!running} aria-label={`Raise ${c.label}`} onClick={() => model.adjust(c, 1)}>
-                  +
-                </button>
-              </div>
-            );
-          })}
+          {flows.length > 0 && (
+            <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-line pt-2" role="group" aria-label="Flowmeters">
+              {flows.map((c) => (
+                <Flowmeter
+                  key={c.id}
+                  control={c}
+                  value={model.value(c)}
+                  disabled={!running}
+                  onStep={(direction) => model.adjust(c, direction)}
+                  onSet={(value, held) => model.setTo(c, value, held)}
+                  onHold={() => model.hold(c)}
+                  onRelease={() => model.release(c)}
+                />
+              ))}
+            </div>
+          )}
+          {dials.map((c) => (
+            <Dial
+              key={c.id}
+              control={c}
+              value={model.value(c)}
+              disabled={!running}
+              onStep={(direction) => model.adjust(c, direction)}
+              onSet={(value, held) => model.setTo(c, value, held)}
+              onHold={() => model.hold(c)}
+              onRelease={() => model.release(c)}
+            />
+          ))}
         </section>
 
-        <section className={`${PANEL} lg:!overflow-hidden`} aria-label="Drugs and fluids">
+        <section className={embedded ? `${panel} order-1` : `${panel} lg:!overflow-hidden`} aria-label="Drugs and fluids">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 className="label !mb-0">Drugs and fluids</h2>
-            <span className="text-xs text-muted">Tap one, pick an amount, give</span>
+            <span className="text-xs text-muted">Tap one, set an amount, give</span>
           </div>
           <DrugTray
             drugs={view.drugs}
@@ -164,7 +202,7 @@ export function Station({ code, secret, device }: { code: string; secret: string
           />
         </section>
 
-        <section className={PANEL} aria-label="Steps and checks">
+        <section className={embedded ? `${panel} order-3` : panel} aria-label="Steps and checks">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 className="label !mb-0">Steps</h2>
             <span className="text-xs text-muted">Tap when done</span>
@@ -250,6 +288,6 @@ export function Station({ code, secret, device }: { code: string; secret: string
         </button>
         <SafetyLine className="basis-full text-right lg:basis-auto" />
       </footer>
-    </main>
+    </Root>
   );
 }

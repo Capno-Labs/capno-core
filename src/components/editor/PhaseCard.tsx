@@ -8,7 +8,7 @@ import { NumberField } from '@/components/ui/NumberField';
 import { ReorderButtons } from '@/components/ui/ReorderButtons';
 import { SelectField } from '@/components/ui/SelectField';
 import { TimeField } from '@/components/ui/TimeField';
-import type { ExpectedAction, Phase } from '@/lib/engine/types';
+import type { ExpectedAction, Phase, ScenarioEvent } from '@/lib/engine/types';
 import { GrowingText } from './ListEditor';
 
 /**
@@ -134,6 +134,8 @@ export function PhaseCard({
   count,
   phases,
   eventCards,
+  script,
+  events = [],
   actions,
   onLabel,
   onChange,
@@ -145,6 +147,8 @@ export function PhaseCard({
   onActionChange,
   onActionMove,
   onActionRemove,
+  onNewEntry,
+  onOpenEvent,
 }: {
   phase: Phase | null;
   number: number;
@@ -152,6 +156,14 @@ export function PhaseCard({
   count: number;
   phases: Phase[];
   eventCards: ReactNode[];
+  /** The phase's script editor, rendered (absent for "no phase"). */
+  script?: ReactNode;
+  /** The case's events, offered as the change this phase starts with. */
+  events?: ScenarioEvent[];
+  /** Make a new change for this phase to start with, and open it. */
+  onNewEntry?: () => void;
+  /** Open an event's own card. */
+  onOpenEvent?: (eventId: string) => void;
   actions: PhaseCardAction[];
   onLabel: (label: string) => void;
   onChange: (patch: Partial<Phase>) => void;
@@ -220,6 +232,44 @@ export function PhaseCard({
               onChange={(targetDurationSec) => onChange({ targetDurationSec })}
             />
           </div>
+          {/* The case starts in its first phase, so there the choice is only
+              shown when one was made (after a reorder), to be undone. */}
+          {(position > 0 || phase.onEnter !== undefined) && (
+            <Field
+              label="When this phase starts"
+              hint="The patient in this phase: a change that fires by itself when you move the case forward into it. Only the values it names change."
+            >
+              <div className="flex items-center gap-1.5">
+                <select
+                  className="input min-w-0 flex-1"
+                  value={phase.onEnter ?? ''}
+                  onChange={(e) => onChange({ onEnter: e.target.value === '' ? undefined : e.target.value })}
+                >
+                  <option value="">Nothing changes by itself</option>
+                  {events.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.label || 'Untitled change'}
+                    </option>
+                  ))}
+                </select>
+                {phase.onEnter !== undefined ? (
+                  <button type="button" className="btn-ghost btn-sm shrink-0" onClick={() => onOpenEvent?.(phase.onEnter!)}>
+                    Edit
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-sm shrink-0"
+                    data-new-entry
+                    title="Make a new change for this phase to start with"
+                    onClick={onNewEntry}
+                  >
+                    New change
+                  </button>
+                )}
+              </div>
+            </Field>
+          )}
         </div>
       ) : (
         <div>
@@ -229,6 +279,8 @@ export function PhaseCard({
           </p>
         </div>
       )}
+
+      {script}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="min-w-0 space-y-2">
@@ -293,6 +345,20 @@ export function PhaseCard({
           </div>
         </div>
       </div>
+
+      {phase && (
+        <Field
+          label="Move on when"
+          hint="Optional. What you wait for before the next phase. Shown beside the next-phase button on the run screen."
+        >
+          <input
+            className="input"
+            value={phase.moveOn ?? ''}
+            placeholder="For example: monitors on and checked"
+            onChange={(e) => onChange({ moveOn: e.target.value === '' ? undefined : e.target.value })}
+          />
+        </Field>
+      )}
     </section>
   );
 }

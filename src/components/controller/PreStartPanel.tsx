@@ -4,14 +4,16 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
+import { SoloLink } from '@/components/controller/SoloLink';
 import { StationLink } from '@/components/controller/StationLink';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
 import { caseFor } from '@/lib/rules/builtin';
-import type { RulesLevel } from '@/lib/rules/protocol';
-import { RULES_TEXT } from '@/lib/rules/words';
-import { getScenario } from '@/lib/scenarios';
+import { coaches } from '@/lib/rules/director';
+import type { RulesLevel, SessionMode } from '@/lib/rules/protocol';
+import { COACHING_ORDER, COACHING_TEXT, RULES_TEXT } from '@/lib/rules/words';
+import { getBuiltInScenario, getCustomScenario, getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
@@ -23,7 +25,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * scenario.
  */
 export function PreStartPanel() {
-  const { engine, snapshot, sessionCode, syncHealth, rules, stationSecret, setPreBrief, loadScenario } =
+  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, setPreBrief, loadScenario } =
     useControllerStore();
   const [dismissed, setDismissed] = useState(false);
   // The scenario as the library has it: with rules on, the engine's copy is
@@ -58,9 +60,21 @@ export function PreStartPanel() {
   // Rules are chosen before the start: the run is set up again on the same
   // session code, so a display that has joined stays joined.
   const chosen: RulesLevel | 'off' = rules?.level ?? 'off';
+  // How much the run coaches is chosen before the start too, and only for
+  // a case it changes anything in: one with hints, or rules for one level.
+  const coached: SessionMode = coaching ?? 'practice';
+  const caseCoaches = Boolean(shipped && coaches(shipped.pack.director));
+  const offersCoaching = caseCoaches && chosen !== 'off';
+  // A solo run's link opens the case on the learner's own device, which
+  // has the cases that come with the app and nothing saved in this browser.
+  const comesWithTheApp = Boolean(scenarioId && getBuiltInScenario(scenarioId) && !getCustomScenario(scenarioId));
   const chooseRules = (level: RulesLevel | 'off') => {
     if (!authored || !shipped || level === chosen) return;
-    loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level });
+    loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level, mode: coached });
+  };
+  const chooseCoaching = (mode: SessionMode) => {
+    if (!authored || !shipped || chosen === 'off' || mode === coached) return;
+    loadScenario(authored, sessionCode, { ...shipped, level: chosen, mode });
   };
 
   return (
@@ -146,13 +160,37 @@ export function PreStartPanel() {
                   ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station: turn them on to open one.'
                   : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset, skipping ahead and learners’ alarm setup are not available with rules on.`}
               </span>
+              {offersCoaching && (
+                <div className="mt-2 border-t border-line pt-2" data-testid="coaching-choice">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-ink">Coaching</span>
+                    <span className="flex gap-1" role="group" aria-label="Coaching">
+                      {COACHING_ORDER.map((mode) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          className={`btn-sm ${mode === coached ? 'btn-primary' : 'btn-ghost'}`}
+                          aria-pressed={mode === coached}
+                          data-coaching={mode}
+                          onClick={() => chooseCoaching(mode)}
+                        >
+                          {COACHING_TEXT[mode].name}
+                        </button>
+                      ))}
+                    </span>
+                  </div>
+                  <span className="mt-1 block text-xs text-faint">
+                    {COACHING_TEXT[coached].says} It is set for the whole run: choose it before you start.
+                  </span>
+                </div>
+              )}
               {stationSecret && (
                 <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
                   <span className="font-semibold text-ink">Learner station</span>
-                  <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice} />
+                  <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} />
                   <span className="basis-full text-xs text-faint">
                     Where learners give the drugs, turn the controls and report each step.{' '}
-                    {crossDevice
+                    {crossDevice && !stationsHere
                       ? 'Open it on the learners’ device with the link or the QR code, or in another window here.'
                       : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'}{' '}
                     The link carries this run’s key, so give it to the learners’ screen only.
@@ -166,6 +204,19 @@ export function PreStartPanel() {
                   </span>
                 </div>
               )}
+              <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="solo-link">
+                <span className="font-semibold text-ink">Solo run</span>
+                <SoloLink scenarioId={scenario.id} mode={offersCoaching ? coached : undefined} />
+                <span className="basis-full text-xs text-faint">
+                  One learner works this case alone on their own device: the monitor and a learner station on one page, the
+                  case running by its rules. It is practice, not an exam: the case and its rules are in the learner’s
+                  browser.{' '}
+                  {offersCoaching ? `The link coaches as chosen above (${COACHING_TEXT[coached].name}). ` : ''}
+                  {comesWithTheApp
+                    ? 'Send the link; it needs no account and no network once the page has loaded.'
+                    : 'This case is saved in this browser, so the link opens it only here.'}
+                </span>
+              </div>
             </div>
           )}
         </div>

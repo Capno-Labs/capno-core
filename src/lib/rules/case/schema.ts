@@ -142,6 +142,9 @@ const medicationSchema = z
          *  amount (a dose per kilogram): the stepper is then the only way. */
         presets: z.array(z.number().positive()).max(4),
         step: z.number().positive(),
+        /** How many mL the syringe holds: the length of the barrel a
+         *  learner station draws. Left out, the station sizes one itself. */
+        sizeMl: z.number().positive().optional(),
         color: colour,
       })
       .strict()

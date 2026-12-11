@@ -261,12 +261,23 @@ function hostName(): string {
   return stationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH))).slice(0, 12);
 }
 
-/** The controller's end of a run's line. */
-export function hostEnd(code: string, secret: string): LineEnd<HostMessage, StationMessage> {
-  return hostEndOver(lineTransports(code, secret), hostName());
+/**
+ * The controller's end of a run's line. With `here`, the line runs over
+ * this machine's transport and no other, whatever is configured: a station
+ * on another device cannot reach the run, with its link or without.
+ */
+export function hostEnd(code: string, secret: string, here = false): LineEnd<HostMessage, StationMessage> {
+  const transports = here ? fixedTransports([broadcastTransport(localName(code, secret))]) : lineTransports(code, secret);
+  return hostEndOver(transports, hostName());
 }
 
-/** A station's end of the line its link names. */
-export function stationEnd(code: string, secret: string): LineEnd<StationMessage, HostMessage> {
-  return stationEndOver(lineTransports(code, secret));
+/**
+ * A station's end of the line its link names. With `here`, it runs over
+ * this machine's transport and no other, as the controller's end can: a
+ * station drawn on the page that hosts its run has nothing to reach on
+ * another device.
+ */
+export function stationEnd(code: string, secret: string, here = false): LineEnd<StationMessage, HostMessage> {
+  const transports = here ? fixedTransports([broadcastTransport(localName(code, secret))]) : lineTransports(code, secret);
+  return stationEndOver(transports);
 }

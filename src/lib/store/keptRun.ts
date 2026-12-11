@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { InputLogEntry } from '../rules/protocol';
+import { SESSION_MODES, type InputLogEntry } from '../rules/protocol';
 import type { RunPlace } from './rulesRun';
 
 /**
@@ -34,6 +34,14 @@ const keptRunSchema = z
     sessionId: id,
     sessionCode: id,
     stationSecret: z.string().min(1).max(64).nullable(),
+    /** How much the run coached, when it was not `practice`: it comes back
+     *  at the level it ran at. Absent in a run kept before the level could
+     *  be chosen, and for a `practice` run. */
+    mode: z.enum(SESSION_MODES).optional(),
+    /** Its learner stations are kept to this machine: it comes back so. */
+    stationsHere: z.literal(true).optional(),
+    /** Its monitor is told to this machine's displays only: it comes back so. */
+    displaysHere: z.literal(true).optional(),
     started: z.boolean(),
     steps: z.number().int().min(0),
     inputLog: z.array(entry).max(100_000),

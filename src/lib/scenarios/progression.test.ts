@@ -13,6 +13,7 @@ import {
   idFromLabel,
   moveWithinGroup,
   removeAction,
+  removeEvent,
   removePhase,
   setActionLabel,
   setEventLabel,
@@ -204,5 +205,48 @@ describe('summaries', () => {
     for (const s of BUILT_IN_SCENARIOS) {
       for (const e of s.events) for (const fx of e.effects) expect(describeEffect(fx), `${s.id}/${e.id}`).not.toBe('');
     }
+  });
+});
+
+describe('events and the script lines that fire them', () => {
+  const scripted = (): Scenario => {
+    const s = anaphylaxis();
+    const [first, second] = s.events;
+    s.phases[0].script = [
+      { id: 'a', kind: 'sim', text: 'First', eventId: first.id },
+      { id: 'b', kind: 'if', when: 'They ask', text: 'Yes.', eventId: first.id },
+      { id: 'c', kind: 'sim', text: '', eventId: second.id },
+    ];
+    return s;
+  };
+
+  it('a renamed event keeps its lines', () => {
+    const s = scripted();
+    const next = apply(s, setEventLabel(s, 0, 'Something else entirely', true));
+    expect(next.events[0].id).toBe('something-else-entirely');
+    expect(next.phases[0].script!.map((c) => c.eventId)).toEqual([
+      'something-else-entirely',
+      'something-else-entirely',
+      s.events[1].id,
+    ]);
+    expect(validateScenario(next).ok).toBe(true);
+    // A saved event keeps its id, and nothing else is touched.
+    expect(setEventLabel(s, 0, 'New words', false).phases).toBeUndefined();
+  });
+
+  it('a removed event takes its patient lines with it and leaves the words of an "if" line', () => {
+    const s = scripted();
+    const next = apply(s, removeEvent(s, 0));
+    expect(next.events).toHaveLength(s.events.length - 1);
+    expect(next.phases[0].script).toEqual([
+      { id: 'b', kind: 'if', when: 'They ask', text: 'Yes.' },
+      { id: 'c', kind: 'sim', text: '', eventId: s.events[1].id },
+    ]);
+    expect(validateScenario(next).ok).toBe(true);
+  });
+
+  it('removing an event no line fires leaves the phases alone', () => {
+    const s = scripted();
+    expect(removeEvent(s, 2).phases).toBeUndefined();
   });
 });

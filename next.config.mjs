@@ -14,6 +14,7 @@ const TOOL_ROUTES = [
   '/student',
   '/station',
   '/room/:path*',
+  '/solo/:path*',
   '/scenarios/:path*',
   '/editor',
   '/debrief/:path*',

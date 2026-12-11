@@ -500,6 +500,37 @@ export interface Patient {
   plan?: string;
 }
 
+/**
+ * What kind of line a script line is: something faculty say (`say`),
+ * something they do in the room (`do`), a change to the patient that fires
+ * one of the scenario's events (`sim`), or a line held back until the
+ * learners do or ask something (`if`).
+ */
+export type CueKind = 'say' | 'do' | 'sim' | 'if';
+
+/**
+ * One line of a phase's script: what a paper run sheet gives the
+ * instructor, in order. Shown on the faculty run screen and nowhere else.
+ * The engine carries it and never reads it; nothing here changes the
+ * patient except through the event a line names, which faculty fire.
+ */
+export interface Cue {
+  /** Unique within the scenario. */
+  id: string;
+  kind: CueKind;
+  /** The line itself. A `sim` line may leave it empty: its event's label
+   *  then stands for it. */
+  text: string;
+  /** `say`, `if`: who faculty speak as ("Surgeon"). Absent = the instructor. */
+  as?: string;
+  /** `if` only: what the learners do or ask that calls for this line, in
+   *  words. Faculty judge it; nothing checks it. */
+  when?: string;
+  /** `sim`: the event this line fires. An `if` line may name one too (a
+   *  change that waits on what the learners do). */
+  eventId?: string;
+}
+
 export interface Phase {
   id: string;
   label: string;
@@ -510,6 +541,33 @@ export interface Phase {
    * engine behavior.
    */
   targetDurationSec?: number;
+  /** The instructor's lines for this phase, in order. Faculty-only. */
+  script?: Cue[];
+  /** What faculty wait for before moving the case on, in words ("Monitors
+   *  on and checked"). Shown beside the next-phase button; nothing checks it. */
+  moveOn?: string;
+  /**
+   * The id of one of the scenario's events that fires when the case moves
+   * forward into this phase: "the patient in this phase", as a state table
+   * would give it. It is an event like any other (only the values it names
+   * change, over the time it gives), so a phase with none changes nothing
+   * by itself. Stepping back to an earlier phase fires nothing, and neither
+   * does the first phase at the start: that is the starting state.
+   */
+  onEnter?: string;
+}
+
+/**
+ * Someone in the room who is part of the case: a surgeon, a nurse, a family
+ * member. Faculty-only, like the script.
+ */
+export interface CastMember {
+  /** Who they are in the case ("Surgeon"). */
+  role: string;
+  /** Who plays them ("second instructor", "a learner"). */
+  playedBy?: string;
+  /** What they need to know to play it: their frame, cues and phrases. */
+  brief?: string;
 }
 
 /**
@@ -731,6 +789,84 @@ export interface MonitoringConfig {
   alarmsOff?: AlarmParam[];
 }
 
+/** One level of a rating scale ("Met", "Partly met"; "4", "3", …). */
+export interface AssessmentLevel {
+  /** Unique within the scale. Descriptors, time limits and ratings refer to it. */
+  id: string;
+  label: string;
+  /** What the level counts for, where a program adds ratings up. Optional:
+   *  nothing in the studio computes a total from it. */
+  value?: number;
+}
+
+/** A row measured from one of the scenario's events. */
+export interface AssessmentTiming {
+  /** The event the clock runs from (the first time it fires). */
+  fromEventId: string;
+  /**
+   * Level id → seconds. A row stamped within that many seconds of the event
+   * is proposed that level; the quickest limit that holds wins. Optional:
+   * without it the time is only measured. Faculty always choose the level.
+   */
+  within?: Record<string, number>;
+}
+
+/** One thing rated: a task, a behaviour, a checklist item. */
+export interface AssessmentRow {
+  /** Unique within the scale. */
+  id: string;
+  label: string;
+  /** A heading rows are gathered under ("Communication"). */
+  group?: string;
+  /** Level id → what that level looks like for this row. Optional per level. */
+  descriptors?: Record<string, string>;
+  /** Expected actions whose marks are this row's evidence, shown beside it. */
+  actionIds?: string[];
+  timing?: AssessmentTiming;
+}
+
+/**
+ * A rating scale the case is assessed on: a program's own instrument, kept
+ * with the case so that the case is whole by itself. The engine carries it
+ * and never reads it; it changes nothing about the patient, the marks on
+ * expected actions or the score. Faculty-only.
+ */
+export interface Assessment {
+  title?: string;
+  /** The scale, in the order it is shown. At least two levels. */
+  levels: AssessmentLevel[];
+  /** The label of an answer outside the scale ("Not applicable", "Not
+   *  observed"). Absent = every row is rated on the scale or left blank. */
+  notApplicable?: string;
+  /** Who is rated: the team as one (the default), or each learner by name. */
+  subject?: 'team' | 'learner';
+  rows: AssessmentRow[];
+}
+
+/** One row's rating for one subject. */
+export interface Rating {
+  rowId: string;
+  /** The learner rated, when the scale rates each learner; absent = the team. */
+  subject?: string;
+  /** The level chosen; absent with `notApplicable`, or while only stamped. */
+  levelId?: string;
+  notApplicable?: boolean;
+  /** Elapsed scenario seconds when the level was chosen during the run. */
+  atSec?: number;
+  /** For a timed row: seconds from its event to the stamp. */
+  sinceEventSec?: number;
+  note?: string;
+}
+
+/** A session's ratings on its scenario's `assessment`. Faculty's record,
+ *  kept beside the session; it can be completed or amended at the debrief. */
+export interface AssessmentRecord {
+  /** Who was rated: the team's name (one entry, optional), or the learners. */
+  subjects: string[];
+  ratedBy?: string;
+  ratings: Rating[];
+}
+
 export interface Scenario {
   /** Stable identifier, kebab-case. */
   id: string;
@@ -742,6 +878,21 @@ export interface Scenario {
   learningObjectives: string[];
   /** Room / equipment / confederate setup instructions for faculty. */
   setup: string[];
+  /**
+   * What faculty read aloud to set the scene before the case starts.
+   * Faculty-only on screen: it is spoken, never sent to a student display.
+   */
+  scene?: string;
+  /** What ends the case, in words ("The patient is handed over"). Shown at
+   *  the end of the script; nothing checks it. */
+  endsWhen?: string;
+  /**
+   * Script lines that belong to no phase: what holds at any point in the
+   * case ("if they give the reversal, …"). Same lines as a phase's `script`.
+   */
+  anytime?: Cue[];
+  /** The people in the room who are part of the case, with their briefs. */
+  cast?: CastMember[];
   patient: Patient;
   baselineVitals: Vitals;
   phases: Phase[];
@@ -778,6 +929,8 @@ export interface Scenario {
    * with rules turned off, the case is faculty-run. Optional.
    */
   rules?: ScenarioRules;
+  /** The rating scale the case is assessed on. Optional. */
+  assessment?: Assessment;
 }
 
 /** A scenario's rules. Opaque here: checked and compiled by the rules
@@ -990,6 +1143,10 @@ export interface SessionReplay {
   started: boolean;
   /** Steps taken, a tenth of a second each. */
   steps: number;
+  /** How much the run coached, when it was not `practice`: some rules and
+   *  hints are for one level only, so the inputs give the same record only
+   *  under the level they were taken at. Absent reads as `practice`. */
+  mode?: 'guided' | 'practice' | 'exam';
   inputLog: ReplayInput[];
 }
 
@@ -1009,6 +1166,8 @@ export interface ArchivedSession {
   history?: VitalsHistorySample[];
   /** Names of the learners in the session, entered at debrief. */
   learnerNames?: string[];
+  /** Ratings on the scenario's `assessment`, when it has one. */
+  assessment?: AssessmentRecord;
   /**
    * Cloud `scenario_versions.id` the run was pinned to — the exact approved
    * definition the session ran against. Absent offline, for unsynced

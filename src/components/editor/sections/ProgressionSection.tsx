@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { Dialog } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
 import type { LintWarning } from '@/lib/engine/lint';
-import type { NumericVitals, Scenario, ScenarioEvent } from '@/lib/engine/types';
+import type { CueKind, NumericVitals, Scenario, ScenarioEvent } from '@/lib/engine/types';
 import { NUMERIC_VITAL_KEYS } from '@/lib/engine/types';
 import { moveItem } from '@/lib/formFields';
 import { payloadFromEvent, savedEventPayloadSchema } from '@/lib/scenarios/eventLibrary';
@@ -17,17 +17,30 @@ import {
   groupByPhase,
   moveWithinGroup,
   removeAction,
+  removeEvent,
   removePhase,
   setActionLabel,
   setEventLabel,
   setPhaseLabel,
 } from '@/lib/scenarios/progression';
+import {
+  addCastMember,
+  addCue,
+  moveCue,
+  removeCastMember,
+  removeCue,
+  scriptedEventIds,
+  setCastMember,
+  setCue,
+  type ScriptPlace,
+} from '@/lib/scenarios/script';
 import { toast } from '@/lib/store/toastStore';
 import { EventCard } from '../EventCard';
 import { EventTimeline } from '../EventTimeline';
 import { ListEditor } from '../ListEditor';
 import { PhaseCard } from '../PhaseCard';
 import { ResultsEditor } from '../ResultsEditor';
+import { ScriptEditor } from '../ScriptEditor';
 import { TemplatePicker, type EventPreset } from '../TemplatePicker';
 import { SectionCard, SectionHead } from './SectionHead';
 
@@ -122,6 +135,45 @@ export function ProgressionSection({
     }
   };
 
+  /**
+   * Add a line to a phase's script. A patient-change line fires an event:
+   * the first one of this phase that no line fires yet, or a new one, made
+   * here and opened so its changes can be set.
+   */
+  const addScriptLine = (at: ScriptPlace, kind: CueKind) => {
+    if (kind !== 'sim') {
+      update(addCue(scenario, at, kind).patch);
+      return;
+    }
+    // Case-wide lines go with the events that belong to no phase.
+    const phaseId = at === 'anytime' ? undefined : phases[at].id;
+    const taken = scriptedEventIds(scenario);
+    const waiting = events.find((e) => e.phaseHint === phaseId && !taken.has(e.id));
+    if (waiting) {
+      update(addCue(scenario, at, 'sim', { eventId: waiting.id }).patch);
+      return;
+    }
+    const added = addEvent(scenario, phaseId, { category: 'physiology', effects: [{}] });
+    fresh.events.add(added.id);
+    // One update: the new event and the line that fires it arrive together.
+    update({ ...added.patch, ...addCue(scenario, at, 'sim', { eventId: added.id }).patch });
+    revealEvent(added.id);
+  };
+
+  /** A new change for a phase to start with, made and opened in one step. */
+  const addEntryChange = (phaseIndex: number) => {
+    const phase = phases[phaseIndex];
+    const added = addEvent(scenario, phase.id, { category: 'physiology', effects: [{}] });
+    fresh.events.add(added.id);
+    update({
+      ...added.patch,
+      phases: phases.map((p, i) => (i === phaseIndex ? { ...p, onEnter: added.id } : p)),
+    });
+    revealEvent(added.id);
+  };
+
+  const castRoles = (scenario.cast ?? []).map((m) => m.role.trim()).filter((role) => role !== '');
+
   const saveToLibrary = (event: ScenarioEvent) => {
     const payload = payloadFromEvent(event);
     if (!savedEventPayloadSchema.safeParse(payload).success) {
@@ -155,6 +207,69 @@ export function ProgressionSection({
           />
         </SectionCard>
       )}
+
+      <SectionCard
+        title="Set the scene"
+        hint="Optional. What you read aloud before the case starts. It is on the run screen until you press Start; learners' screens never show it."
+      >
+        <textarea
+          className="input"
+          rows={3}
+          aria-label="Set the scene"
+          value={scenario.scene ?? ''}
+          placeholder="What the learners are told as they walk in"
+          onChange={(e) => update({ scene: e.target.value === '' ? undefined : e.target.value })}
+        />
+      </SectionCard>
+
+      <SectionCard
+        title="Cast"
+        hint="Optional. The people in the room who are part of the case, who plays each, and what they need to know. Faculty see it on the run screen."
+      >
+        {(scenario.cast ?? []).length > 0 && (
+          <ul className="space-y-2" data-cast-editor>
+            {(scenario.cast ?? []).map((member, index) => (
+              <li key={index} className="space-y-1.5 rounded-ctl bg-panel-2/60 p-2 ring-1 ring-line">
+                <div className="flex items-start gap-1.5">
+                  <input
+                    className="input w-40 shrink-0"
+                    value={member.role}
+                    aria-label={`Cast ${index + 1}: role`}
+                    placeholder="Role, for example Surgeon"
+                    onChange={(e) => update(setCastMember(scenario, index, { role: e.target.value }))}
+                  />
+                  <input
+                    className="input min-w-0 flex-1"
+                    value={member.playedBy ?? ''}
+                    aria-label={`Cast ${index + 1}: played by`}
+                    placeholder="Played by (optional)"
+                    onChange={(e) => update(setCastMember(scenario, index, { playedBy: e.target.value }))}
+                  />
+                  <button
+                    type="button"
+                    className="btn-ghost btn-sm shrink-0"
+                    aria-label={`Remove: ${member.role || `cast ${index + 1}`}`}
+                    onClick={() => update(removeCastMember(scenario, index))}
+                  >
+                    <Icon name="trash" size={14} />
+                  </button>
+                </div>
+                <textarea
+                  className="input"
+                  rows={2}
+                  value={member.brief ?? ''}
+                  aria-label={`Cast ${index + 1}: brief`}
+                  placeholder="Their brief: what they know, how they act, what they say if asked"
+                  onChange={(e) => update(setCastMember(scenario, index, { brief: e.target.value }))}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+        <button type="button" className="btn-secondary btn-sm" data-add-cast onClick={() => update(addCastMember(scenario))}>
+          <Icon name="plus" size={14} /> Add a person
+        </button>
+      </SectionCard>
 
       {groups.map((group, g) => {
         const phaseIndex = phases.findIndex((p) => p.id === group.phaseId);
@@ -191,7 +306,7 @@ export function ProgressionSection({
                   }}
                   onSetAuto={(auto) => setTrigger(index, auto)}
                   onMove={(by) => update({ events: moveWithinGroup(events, group.events, index, by) })}
-                  onRemove={() => update({ events: events.filter((_, i) => i !== index) })}
+                  onRemove={() => update(removeEvent(scenario, index))}
                   onDuplicate={() => {
                     const dup = duplicateEvent(scenario, index);
                     fresh.events.add(dup.id);
@@ -202,6 +317,24 @@ export function ProgressionSection({
                 />
               );
             })}
+            script={
+              phase ? (
+                <ScriptEditor
+                  phaseName={phase.label || `phase ${g + 1}`}
+                  script={phase.script ?? []}
+                  roles={castRoles}
+                  events={events}
+                  onAdd={(kind) => addScriptLine(phaseIndex, kind)}
+                  onChange={(cueIndex, change) => update(setCue(scenario, phaseIndex, cueIndex, change))}
+                  onMove={(from, to) => update(moveCue(scenario, phaseIndex, from, to))}
+                  onRemove={(cueIndex) => update(removeCue(scenario, phaseIndex, cueIndex))}
+                  onOpenEvent={revealEvent}
+                />
+              ) : undefined
+            }
+            events={events}
+            onNewEntry={() => addEntryChange(phaseIndex)}
+            onOpenEvent={revealEvent}
             actions={group.actions.map((index) => ({
               index,
               action: actions[index],
@@ -260,6 +393,38 @@ export function ProgressionSection({
       >
         <Icon name="plus" size={16} /> Add a phase
       </button>
+
+      <SectionCard
+        title="At any point"
+        hint="Optional. Lines that hold whatever phase the case is in: what you answer, or what happens to the patient, if the learners do something."
+      >
+        <ScriptEditor
+          phaseName="the whole case"
+          title="Lines for any point"
+          hint="On the run screen these stay in view under the current phase."
+          script={scenario.anytime ?? []}
+          roles={castRoles}
+          events={events}
+          onAdd={(kind) => addScriptLine('anytime', kind)}
+          onChange={(cueIndex, change) => update(setCue(scenario, 'anytime', cueIndex, change))}
+          onMove={(from, to) => update(moveCue(scenario, 'anytime', from, to))}
+          onRemove={(cueIndex) => update(removeCue(scenario, 'anytime', cueIndex))}
+          onOpenEvent={revealEvent}
+        />
+      </SectionCard>
+
+      <SectionCard
+        title="Ends when"
+        hint="Optional. What ends the case, in your words. Shown at the end of the script on the run screen; nothing checks it."
+      >
+        <input
+          className="input"
+          aria-label="Ends when"
+          value={scenario.endsWhen ?? ''}
+          placeholder="For example: the patient is handed over"
+          onChange={(e) => update({ endsWhen: e.target.value === '' ? undefined : e.target.value })}
+        />
+      </SectionCard>
 
       <SectionCard
         title="Results for learners"

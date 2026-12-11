@@ -184,6 +184,7 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   endAndArchive: { host: 'a host ends the session and keeps the archive it is given' },
   teardown: { host: 'a host lets go of the session' },
   skipAhead: { host: 'not a control: it would move the clock without the patient and the rules' },
+  returnToStart: { host: 'not a control: the patient answers to what the learners do, and a held number is let go by `release_vital`' },
   triggerEvent: { action: 'fire_event' },
   setPhase: { action: 'set_phase' },
   markAction: { action: 'mark_action' },
@@ -221,15 +222,17 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   setRulesLevel: { action: 'set_rules' },
   // Passing one over is `dismiss_suggestion`.
   answerSuggestion: { action: 'accept_suggestion' },
+  signalPatient: { action: 'signal' },
+  releaseVital: { command: 'release_vital' },
 };
 
 describe('a control of the instructor’s run screen', () => {
   it('is there for every control of the faculty controller’s store, and for nothing else', () => {
     const listed = instructorCommandSchema.options.map((o) => o.shape.name.value);
     const taken = Object.values(STORE).flatMap((how) => ('command' in how ? [how.command] : []));
-    // The two that are only for a patient that computes its numbers, which
-    // the controller's store has no method for.
-    expect([...taken, 'hold_vital', 'release_vital'].sort()).toEqual([...listed].sort());
+    // Holding a number a patient computes has no method of its own: the
+    // store's `setVital` holds one where it would set another.
+    expect([...taken, 'hold_vital'].sort()).toEqual([...listed].sort());
     const actions = facultyActionSchema.options.map((o) => o.shape.type.value);
     for (const how of Object.values(STORE)) {
       if ('action' in how) expect(actions).toContain(how.action);

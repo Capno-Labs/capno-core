@@ -41,14 +41,16 @@ export function tabStorage(): TabStorage | null {
   }
 }
 
-export function useStation(code: string, secret: string, device: string): Linked | null {
+/** `here`: the station is drawn on the page that hosts its run, so its end
+ *  of the line stays on this machine. */
+export function useStation(code: string, secret: string, device: string, here = false): Linked | null {
   const [linked, setLinked] = useState<Linked | null>(null);
   const [, redraw] = useState(0);
 
   useEffect(() => {
     const changed = () => redraw((n) => n + 1);
     const storage = tabStorage();
-    const line = stationEnd(code, secret);
+    const line = stationEnd(code, secret, here);
     const setTimer = (run: () => void, ms: number) => window.setTimeout(run, ms);
     const clearTimer = (timer: unknown) => window.clearTimeout(timer as number);
     const outbox = new Outbox({
@@ -107,7 +109,7 @@ export function useStation(code: string, secret: string, device: string): Linked
       outbox.close();
       line.close();
     };
-  }, [code, secret, device]);
+  }, [code, secret, device, here]);
 
   return linked;
 }

@@ -212,11 +212,20 @@ sessions are let go along with their vitals history; the debriefs stay. Reset, s
 the alarms from their display are not available with rules on; the
 controller says so if you press one.
 
+**Coaching.** When a case's rules carry hints for learners, the panel
+also has **Coaching**: **Guided** (a learner station shows every hint as
+it comes due), **Practice** (only the last-resort hints; this is what a
+run uses when nothing is chosen) or **Exam** (no hints). It is set for
+the whole run, so choose it before you start. The cases that ship with
+the app have no hints, so the choice does not appear for them.
+
 **The learner station.** With rules on, the panel also has **Learner
 station**: **Open station** opens it in a new window, and **Copy station
 link** copies its link. The station is where learners enter what they do:
-they give the drugs from a tray, turn the machine's controls, report each
-step, look things up in the chart, and say what they see ("The problem
+they give the drugs from a tray (each drawn up on a syringe graded in
+mL), set the machine's controls (the gas flows are flowmeter tubes, the
+rest dials; a setting counts once it has been still for a second), report
+each step, look things up in the chart, and say what they see ("The problem
 is", "It could be", "Reassessed"). The case marks and answers from that,
 by its rules. A press is held for two seconds with **Undo** before it
 counts. The station shows no vital signs, marks or score: the monitor is
@@ -256,6 +265,25 @@ is saved on this device, with every input, for you to debrief from
 **Debriefs**. While the page is closed the case does not run; reloaded,
 it comes back where it stood. A case without rules cannot run this way,
 and the screen says so.
+
+**One learner on their own device: the solo run.** For a case with rules
+the panel also has **Solo run**: **Copy solo link** copies a link to send
+to a learner, and **Open solo run** opens it here. The link opens
+`/solo/<case id>`: one page with the monitor and a learner station on it
+(side by side on a wide screen, the station beneath the monitor on a
+narrow one), hosted by the learner's own browser with the rules running
+by themselves. The learner presses **Start the case**, works it, and can
+**Pause**, **End** and run it again. It needs no account, and once the
+page has loaded it needs no network: nothing of the run is sent anywhere.
+
+It is practice, not an exam. The case, its rules and its marks are all in
+the learner's browser, where a learner who looks can read them, and the
+record of the run stays on the learner's device: nothing comes back to
+you. The page is not behind the faculty PIN. A link opens a case the
+learner's device has, which is the cases that come with the app; a case
+saved in your browser opens only in your browser, and the panel says
+which it is. When the case's rules carry hints, the link coaches at the
+level chosen under **Coaching**.
 
 Without a station the rules have almost nothing to act on: you still fire
 every event and mark every action by hand, and the one thing the case does

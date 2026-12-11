@@ -18,12 +18,29 @@ or the vitals.
 | `wire.ts` | The messages both ways, as zod schemas, and the one place that sorts what a session says back into what a station is sent and what stays on the controller. |
 | `line.ts` | The line itself and the join secret. A BroadcastChannel always (one machine, no network), and Supabase Realtime broadcast when it is configured (any device), on a channel named from a hash of the secret. The controller numbers what it sends, so a station takes each message once over two transports. |
 | `outbox.ts` | The station's queue: a message is kept and sent again until the controller acknowledges it by its number. What is waiting is kept in the tab, so a reloaded station sends it again. |
-| `tablet.ts` | The station's model: a press is held with Undo before it is sent, a control settles before it is sent, and what the controller said back is kept for the record. |
+| `tablet.ts` | The station's model: a press is held with Undo before it is sent, a control settles before it is sent (and is not sent at all while a finger is dragging it), and what the controller said back is kept for the record. |
+| `scale.ts` | How the graded controls are drawn: where a value sits along a flowmeter tube, a dial or a syringe's barrel, the value a touch means, and where the marks go. Every number on a scale is the case's own; a flowmeter's marks are the monitor's (`src/lib/flowScale.ts`). |
+| `solo.ts` | The link of a solo run (`/solo/<case id>`): the case and, for a case that coaches, how much. No key rides in it. |
 | `device.ts` | What a station keeps in the tab: its key, its own name, and the number of its next message, so a reload does not start the count again. |
 
 A session is hosted by the faculty controller's page or, with nobody at
 the controls, by the room screen (`/room/<case id>`): the same store with
-the rules doing everything by themselves, showing the monitor.
+the rules doing everything by themselves, showing the monitor. A solo
+run (`/solo/<case id>`) is hosted by one learner's own page the same way
+(`src/lib/hooks/useUnattendedRun.ts` is what both pages share), with the
+station drawn on that page beside the monitor (`Station`'s `embedded`)
+and both ends of the line, and the monitor's broadcast, kept to that
+machine. It is practice: the case and its rules are in that browser.
+
+On the screen (`src/components/station`) a gas flow is a flowmeter tube
+(`Flowmeter`), any other control a dial laid flat (`Dial`), and a drug's
+amount a syringe (`Syringe`); a control is told from another by its unit
+alone. All three are touched the same way (`useSlide`): drag, tap a place
+on the scale, or use − and +, with the arrow keys, Page Up and Down, Home
+and End for a keyboard. They send what − and + send: one `set` when the
+control has been still for a moment, and for a drug nothing until Give.
+The sources for what is drawn are in `docs/curriculum.md` ("Sources for a
+learner station's controls").
 
 The controller's side is `src/lib/store/controllerStore.ts` (`fromStation`,
 `heard`, `tickStations`) and `rulesRun.ts` (`post`).

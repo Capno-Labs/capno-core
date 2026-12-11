@@ -5,10 +5,14 @@ import {
   changeOf,
   counted,
   drawn,
+  drawnUp,
   givable,
   HOLD_MS,
+  isFlowmeter,
   MAX_AMOUNT,
+  reading,
   SETTLE_MS,
+  setting,
   startingAmount,
   StationTablet,
   stepAmount,
@@ -298,6 +302,20 @@ describe('a dose on its stepper', () => {
     expect(stepAmount(MAX_AMOUNT, 1000, 1)).toBe(MAX_AMOUNT);
   });
 
+  it('drawn up on a plunger is a whole number of steps, and nothing at the tip', () => {
+    expect(drawnUp(0, 10)).toBeNull();
+    expect(drawnUp(4, 10)).toBeNull();
+    expect(drawnUp(5, 10)).toBe(10);
+    expect(drawnUp(163, 10)).toBe(160);
+    expect(drawnUp(0.26, 0.1)).toBe(0.3);
+    expect(drawnUp(MAX_AMOUNT * 2, 1000)).toBe(MAX_AMOUNT);
+    // What a plunger reads is something + and − also reach.
+    let stepped: number | null = null;
+    for (let i = 0; i < 16; i++) stepped = stepAmount(stepped, 10, 1);
+    expect(drawnUp(163, 10)).toBe(stepped);
+    expect(givable(drawnUp(163, 10))).toBe(true);
+  });
+
   it('reads as it is said', () => {
     expect(counted(50, 'mcg')).toBe('50 mcg');
     expect(counted(1, 'units')).toBe('1 unit');
@@ -390,6 +408,122 @@ describe('a control on the station', () => {
     expect(sent.flat()).toEqual([expect.objectContaining({ target: 'flow' })]);
     run(500);
     expect(sent.flat().map((a) => (a.type === 'set' ? a.target : a.type))).toEqual(['flow', 'agent']);
+  });
+
+  it('dragged is shown as it goes and sent once, when the finger has lifted and it has been still', () => {
+    const { model, sent, run } = station();
+    model.setClock(3);
+    model.hold(flow);
+    expect(model.entries).toEqual([]);
+    // A long, slow drag: a hundred moves over ten seconds.
+    for (let i = 1; i <= 100; i++) {
+      model.setTo(flow, i * 0.06, true);
+      run(100);
+    }
+    expect(model.value(flow)).toBe(6);
+    expect(model.entries).toEqual([expect.objectContaining({ kind: 'set', key: 'flow', text: 'Gas flow 6 L/min', atSec: 3, state: 'held' })]);
+    // Held still for as long as you like, nothing is sent.
+    run(SETTLE_MS * 5);
+    expect(sent).toEqual([]);
+    model.release(flow);
+    run(SETTLE_MS - 100);
+    expect(sent).toEqual([]);
+    run(100);
+    expect(sent).toEqual([[{ type: 'set', target: 'flow', value: 6, change: 'on', utteranceId: 'station-one-1' }]]);
+    expect(model.entries.map((e) => e.state)).toEqual(['sent']);
+  });
+
+  it('put somewhere sends exactly what + and − to the same place send', () => {
+    const pressed = station();
+    for (let i = 0; i < 12; i++) pressed.model.adjust(flow, 1);
+    pressed.run(SETTLE_MS);
+    pressed.model.adjust(agent, 1);
+    pressed.model.adjust(agent, 1);
+    pressed.run(SETTLE_MS);
+    for (let i = 0; i < 12; i++) pressed.model.adjust(flow, -1);
+    pressed.run(SETTLE_MS);
+
+    const put = station();
+    put.model.setTo(flow, 6);
+    put.run(SETTLE_MS);
+    put.model.setTo(agent, 2.2);
+    put.run(SETTLE_MS);
+    put.model.setTo(flow, 0);
+    put.run(SETTLE_MS);
+
+    expect(put.sent).toEqual(pressed.sent);
+    expect(put.model.entries).toEqual(pressed.model.entries);
+  });
+
+  it('put between two stops goes to the nearer, and never outside its range', () => {
+    const { model, sent, run } = station();
+    model.setTo(flow, 6.2);
+    expect(model.value(flow)).toBe(6);
+    model.setTo(flow, 6.3);
+    expect(model.value(flow)).toBe(6.5);
+    model.setTo(flow, 400);
+    expect(model.value(flow)).toBe(flow.max);
+    model.setTo(flow, -1);
+    expect(model.value(flow)).toBe(flow.min);
+    model.setTo(flow, Number.NaN);
+    expect(model.value(flow)).toBe(flow.min);
+    // Back where the controller last heard it: nothing was set.
+    run(SETTLE_MS);
+    expect(sent).toEqual([]);
+    expect(model.entries).toEqual([]);
+  });
+
+  it('dragged away and back sends nothing, and a touch that moves nothing leaves no line', () => {
+    const { model, sent, run, pending } = station();
+    model.hold(agent);
+    model.release(agent);
+    expect(model.entries).toEqual([]);
+    expect(pending()).toBe(0);
+    model.hold(agent);
+    model.setTo(agent, 5, true);
+    model.setTo(agent, 2, true);
+    model.release(agent);
+    run(SETTLE_MS);
+    expect(sent).toEqual([]);
+    expect(model.entries).toEqual([]);
+  });
+
+  it('pressed while a finger holds it still waits for the finger, and a second release is nothing', () => {
+    const { model, sent, run } = station();
+    model.setTo(cuff, 4, true);
+    run(SETTLE_MS * 2);
+    expect(sent).toEqual([]);
+    model.release(cuff);
+    model.release(cuff);
+    run(SETTLE_MS);
+    expect(sent).toEqual([[{ type: 'set', target: 'cuff', value: 4, utteranceId: 'station-one-1' }]]);
+    // A release with nothing held does not start anything.
+    model.release(flow);
+    run(SETTLE_MS);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('held when the page goes is not sent', () => {
+    const { model, sent, run } = station();
+    model.setTo(flow, 3, true);
+    model.close();
+    model.release(flow);
+    run(SETTLE_MS * 2);
+    expect(sent).toEqual([]);
+  });
+
+  it('reads as it is said: a time in seconds as minutes', () => {
+    expect(setting(flow, 2.5)).toBe('2.5 L/min');
+    expect(setting({}, 3)).toBe('3');
+    expect(setting({ unit: 's' }, 150)).toBe('2:30 min');
+    expect(reading({ unit: 's' }, 150)).toEqual({ text: '2:30', unit: 'min' });
+    expect(reading(agent, 0.5)).toEqual({ text: '0.5', unit: '%' });
+    expect(reading({}, 3)).toEqual({ text: '3' });
+    // A gas flow is told by its unit.
+    expect([flow, agent, cuff].map(isFlowmeter)).toEqual([true, false, false]);
+    const { model } = station();
+    model.setTo({ ...cuff, unit: 's', min: 30, max: 300, step: 30 }, 90);
+    expect(model.entries[0].text).toBe('Cuff interval 1:30 min');
   });
 
   it('says how it moved in the words the rules use', () => {

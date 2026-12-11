@@ -18,6 +18,10 @@ export { supabaseConfigured };
  * direction, so it is where a snapshot is cut down to the display's fields
  * (displaySnapshot.ts): on the way out, whatever the caller passed, and on
  * the way in, whatever was sent. No transport sees anything else.
+ *
+ * With `here`, the fan-out is this machine's channel and no other, whatever
+ * is configured: a run that nobody watches from another device sends
+ * nothing over the network.
  */
 function forWire(message: SyncMessage): SyncMessage {
   return message.type === 'snapshot'
@@ -34,9 +38,9 @@ function fromWire(message: SyncMessage): SyncMessage | null {
   return forWire(message);
 }
 
-export function createSyncChannels(sessionId: string): SyncChannel {
+export function createSyncChannels(sessionId: string, options: { here?: boolean } = {}): SyncChannel {
   const channels: SyncChannel[] = [createBroadcastChannel(sessionId)];
-  const supa = createSupabaseChannel(sessionId);
+  const supa = options.here ? null : createSupabaseChannel(sessionId);
   if (supa) channels.push(supa);
 
   return {

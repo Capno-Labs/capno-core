@@ -29,6 +29,10 @@ const syringeSchema = z
     presets: z.array(z.number().positive()).max(4),
     /** What one press of + or − changes the amount by. */
     step: z.number().positive(),
+    /** How many mL the syringe holds: the length of the barrel on the
+     *  screen. It is not a limit on what can be given. Left out, the
+     *  station sizes a barrel itself. */
+    sizeMl: z.number().positive().optional(),
     /** The label colour: a hex colour and nothing else. */
     color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/),
   })
@@ -129,6 +133,13 @@ export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
     const measured = measures(entry.unit);
     if (kind === 'bag' && measured !== 'volume') problems.push(`bag "${item}" holds something given in ${entry.unit}`);
     if (kind === 'syringe' && measured === 'volume') problems.push(`syringe "${item}" holds something given by volume`);
+  }
+  for (const [item, syringe] of Object.entries(layout.syringes)) {
+    if (syringe.sizeMl === undefined) continue;
+    if (syringe.per !== undefined) problems.push(`syringe "${item}" has a size and is not drawn up in a syringe`);
+    else if (syringe.presets.some((amount) => amount > syringe.sizeMl! * syringe.perMl + 1e-9)) {
+      problems.push(`syringe "${item}" offers an amount it does not hold`);
+    }
   }
   for (const item of Object.keys(formulary)) {
     if (!listed(layout.syringes, item) && !listed(layout.bags, item)) {

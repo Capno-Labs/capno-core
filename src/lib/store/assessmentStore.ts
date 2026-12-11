@@ -1,0 +1,94 @@
+'use client';
+
+import { create } from 'zustand';
+import { emptyRecord, rate, setSubjects, type RatingChange } from '../assessment/rating';
+import type { AssessmentRecord } from '../engine/types';
+
+/**
+ * The ratings being made on the session this tab is running.
+ *
+ * They are faculty's record of the learners, not part of the simulation:
+ * nothing here reaches the engine, a case's rules, a learner station or a
+ * student display, and a rating is not an input to the session. So they are
+ * kept beside the run, in their own store, and go into the session's
+ * archive when it is kept (controllerStore's `keep`). After that the
+ * archive is the record, and the debrief amends it there.
+ *
+ * Kept in this tab's sessionStorage as they are made, so that a run brought
+ * back after a reload (a run with rules) has its ratings back too.
+ */
+
+const KEY = 'capno:assessment:v1';
+
+interface Kept {
+  sessionId: string;
+  record: AssessmentRecord;
+}
+
+function readKept(sessionId: string): AssessmentRecord | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(KEY);
+    const kept = raw ? (JSON.parse(raw) as Kept) : null;
+    if (!kept || kept.sessionId !== sessionId) return null;
+    if (!Array.isArray(kept.record?.subjects) || !Array.isArray(kept.record?.ratings)) return null;
+    return kept.record;
+  } catch {
+    return null;
+  }
+}
+
+function writeKept(kept: Kept | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (kept) window.sessionStorage.setItem(KEY, JSON.stringify(kept));
+    else window.sessionStorage.removeItem(KEY);
+  } catch {
+    // Storage full or unavailable: the ratings stay in memory for this page.
+  }
+}
+
+interface AssessmentState {
+  /** The session these ratings are for ('' before any). */
+  sessionId: string;
+  record: AssessmentRecord;
+  /** Point the store at a session: a new one starts empty, the one this tab
+   *  was already rating (or had kept before a reload) keeps its ratings. */
+  attend: (sessionId: string) => void;
+  rate: (rowId: string, subject: string | undefined, change: RatingChange) => void;
+  setSubjects: (subjects: string[]) => void;
+  setRatedBy: (name: string) => void;
+}
+
+export const useAssessmentStore = create<AssessmentState>((set, get) => {
+  const change = (next: AssessmentRecord) => {
+    set({ record: next });
+    writeKept({ sessionId: get().sessionId, record: next });
+  };
+  return {
+    sessionId: '',
+    record: emptyRecord(),
+    attend: (sessionId) => {
+      if (!sessionId || sessionId === get().sessionId) return;
+      set({ sessionId, record: readKept(sessionId) ?? emptyRecord() });
+    },
+    rate: (rowId, subject, what) => change(rate(get().record, rowId, subject, what)),
+    setSubjects: (subjects) => change(setSubjects(get().record, subjects)),
+    setRatedBy: (name) => {
+      const { ratedBy: _old, ...rest } = get().record;
+      change(name.trim() ? { ...rest, ratedBy: name.trim() } : rest);
+    },
+  };
+});
+
+/**
+ * The ratings made for a session, handed over as it is archived. Whatever
+ * was kept for a reload is cleared: the archive has them now. An empty
+ * record is still a record: the debrief fills it in.
+ */
+export function takeAssessment(sessionId: string): AssessmentRecord {
+  const state = useAssessmentStore.getState();
+  const record = state.sessionId === sessionId ? state.record : (readKept(sessionId) ?? emptyRecord());
+  writeKept(null);
+  return record;
+}

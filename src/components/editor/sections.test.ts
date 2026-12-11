@@ -27,7 +27,7 @@ describe('editor sections', () => {
   it('resolves current and pre-redesign hashes', () => {
     for (const s of SECTIONS) expect(sectionOfHash(`#${s.id}`)).toBe(s.id);
     expect(sectionOfHash('#timeline')).toBe('progression');
-    expect(sectionOfHash('#assessment')).toBe('progression');
+    expect(sectionOfHash('#assessment')).toBe('assessment');
     expect(sectionOfHash('#vitals')).toBe('start');
     expect(sectionOfHash('#history')).toBe('review');
     expect(sectionOfHash('#nope')).toBeNull();

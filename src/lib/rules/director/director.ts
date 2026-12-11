@@ -461,6 +461,19 @@ export function lintDirector(
 }
 
 /** Every scenario event a rule set can fire. */
+/**
+ * Whether how much a session coaches changes anything in this case: it has
+ * a hint to show, or a rule or a reaction that is for some levels only. A
+ * screen offers the choice only then.
+ */
+export function coaches(spec: DirectorSpec): boolean {
+  return (
+    spec.detectors.some((d) => (d.hints?.length ?? 0) > 0) ||
+    spec.rules.some((r) => r.modes !== undefined) ||
+    spec.reactions.some((r) => r.modes !== undefined)
+  );
+}
+
 export function firedEvents(spec: DirectorSpec): string[] {
   const ids = new Set<string>();
   for (const d of spec.detectors) if (d.openEventId) ids.add(d.openEventId);

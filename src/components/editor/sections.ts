@@ -9,7 +9,15 @@
  * issue counts and the active surface can show only its own issues.
  */
 
-export type SectionId = 'basics' | 'patient' | 'start' | 'progression' | 'debrief' | 'rules' | 'review';
+export type SectionId =
+  | 'basics'
+  | 'patient'
+  | 'start'
+  | 'progression'
+  | 'debrief'
+  | 'assessment'
+  | 'rules'
+  | 'review';
 
 export interface SectionMeta {
   id: SectionId;
@@ -23,6 +31,7 @@ export const SECTIONS: SectionMeta[] = [
   { id: 'start', label: 'Starting state' },
   { id: 'progression', label: 'Progression' },
   { id: 'debrief', label: 'Debrief' },
+  { id: 'assessment', label: 'Assessment' },
   { id: 'rules', label: 'Rules' },
   { id: 'review', label: 'Review & publish' },
 ];
@@ -40,6 +49,10 @@ const KEY_TO_SECTION: Record<string, SectionId> = {
   patient: 'patient',
   baselineVitals: 'start',
   monitoring: 'start',
+  scene: 'progression',
+  endsWhen: 'progression',
+  anytime: 'progression',
+  cast: 'progression',
   phases: 'progression',
   events: 'progression',
   expectedActions: 'progression',
@@ -48,6 +61,7 @@ const KEY_TO_SECTION: Record<string, SectionId> = {
   correctManagement: 'progression',
   commonErrors: 'progression',
   debrief: 'debrief',
+  assessment: 'assessment',
   rules: 'rules',
   // Scoring and the case's identity sit behind "Review & publish".
   rubric: 'review',
@@ -74,7 +88,6 @@ const LEGACY_SECTIONS: Record<string, SectionId> = {
   overview: 'basics',
   vitals: 'start',
   timeline: 'progression',
-  assessment: 'progression',
   teaching: 'debrief',
   history: 'review',
 };

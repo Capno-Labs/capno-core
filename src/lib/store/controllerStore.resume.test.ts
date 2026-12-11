@@ -14,7 +14,7 @@ import type { SyncChannel } from '../sync/types';
 const line = vi.hoisted(() => ({
   sent: [] as unknown[],
   handlers: new Set<(m: unknown) => void>(),
-  opened: [] as { code: string; secret: string }[],
+  opened: [] as { code: string; secret: string; here?: boolean }[],
 }));
 const kept = vi.hoisted(() => ({ archives: [] as unknown[] }));
 const tab = vi.hoisted(() => {
@@ -42,8 +42,8 @@ vi.mock('../sync/broadcast', () => ({
 
 vi.mock('../station/line', async (original) => ({
   ...(await original<typeof import('../station/line')>()),
-  hostEnd: (code: string, secret: string) => {
-    line.opened.push({ code, secret });
+  hostEnd: (code: string, secret: string, here = false) => {
+    line.opened.push({ code, secret, ...(here ? { here } : {}) });
     return {
       send: (m: unknown) => void line.sent.push(JSON.parse(JSON.stringify(m))),
       onMessage: (h: (m: unknown) => void) => {
@@ -241,6 +241,66 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     expect((kept.archives[0] as ArchivedSession).sessionId).toBe(id);
     expect(readKeptRun()).toBeNull();
     expect(resumable(scenario)).toBeNull();
+  });
+
+  it('keeps its learner stations where they were: a reload does not open it to other devices, or close it', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic', stationsHere: true });
+    const { sessionCode, stationSecret } = store();
+    expect(store().stationsHere).toBe(true);
+    expect(line.opened.at(-1)).toEqual({ code: sessionCode, secret: stationSecret, here: true });
+    store().start();
+    pass(1);
+    expect(readKeptRun()?.stationsHere).toBe(true);
+    // Brought back with nothing said, and then with the opposite asked for.
+    expect(reload()).toBe(true);
+    expect(store().stationsHere).toBe(true);
+    expect(line.opened.at(-1)).toEqual({ code: sessionCode, secret: stationSecret, here: true });
+    keepRunForReload();
+    store().teardown();
+    store().loadScenario(scenario, undefined, { ...resumable(scenario)!, stationsHere: false });
+    expect(store().stationsHere).toBe(true);
+    expect(line.opened.at(-1)).toEqual({ code: sessionCode, secret: stationSecret, here: true });
+
+    // A run open to other devices is not closed to them by a reload either,
+    // and keeps nothing more than it did.
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(1);
+    expect(store().stationsHere).toBe(false);
+    expect(readKeptRun()).not.toHaveProperty('stationsHere');
+    keepRunForReload();
+    store().teardown();
+    store().loadScenario(scenario, undefined, { ...resumable(scenario)!, stationsHere: true });
+    expect(store().stationsHere).toBe(false);
+    expect(line.opened.at(-1)).toEqual({ code: store().sessionCode, secret: store().stationSecret });
+  });
+
+  it('keeps its monitor where it was told: a reload does not open it to displays on other devices, or close it', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic', stationsHere: true, displaysHere: true });
+    expect(store().displaysHere).toBe(true);
+    store().start();
+    pass(1);
+    expect(readKeptRun()?.displaysHere).toBe(true);
+    // Brought back with nothing said, and then with the opposite asked for.
+    expect(reload()).toBe(true);
+    expect(store().displaysHere).toBe(true);
+    keepRunForReload();
+    store().teardown();
+    expect(store().displaysHere).toBe(false);
+    store().loadScenario(scenario, undefined, { ...resumable(scenario)!, displaysHere: false });
+    expect(store().displaysHere).toBe(true);
+
+    // A run told to every display is not closed to them by a reload either,
+    // and keeps nothing more than it did.
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'automatic' });
+    store().start();
+    pass(1);
+    expect(store().displaysHere).toBe(false);
+    expect(readKeptRun()).not.toHaveProperty('displaysHere');
+    keepRunForReload();
+    store().teardown();
+    store().loadScenario(scenario, undefined, { ...resumable(scenario)!, displaysHere: true });
+    expect(store().displaysHere).toBe(false);
   });
 
   it('is replaced by a run started afresh, with rules or without', () => {

@@ -15,6 +15,25 @@ describe('lintScenario', () => {
     }
   });
 
+  it('flags a change set to fire when the first phase starts: it never would', () => {
+    const s = clone();
+    s.phases[0] = { ...s.phases[0], onEnter: s.events[0].id };
+    const found = lintScenario(s).find((w) => w.path === 'phases.0.onEnter');
+    expect(found?.severity).toBe('warning');
+    // On a later phase it is what the field is for.
+    const later = clone();
+    later.phases[1] = { ...later.phases[1], onEnter: later.events[0].id };
+    expect(lintScenario(later).filter((w) => w.path.endsWith('.onEnter') && w.severity === 'warning')).toEqual([]);
+  });
+
+  it('notes a change that a phase starts with and that also fires on the clock', () => {
+    const s = clone();
+    const timed = s.events.findIndex((e) => e.autoAtSec !== undefined);
+    expect(timed).toBeGreaterThanOrEqual(0);
+    s.phases[1] = { ...s.phases[1], onEnter: s.events[timed].id };
+    expect(lintScenario(s).find((w) => w.path === 'phases.1.onEnter')?.severity).toBe('info');
+  });
+
   it('flags a phase hint that matches no phase id', () => {
     const s = clone();
     s.events[1].phaseHint = 'no-such-phase';

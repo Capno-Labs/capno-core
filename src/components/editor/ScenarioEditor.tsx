@@ -49,6 +49,7 @@ import { ReadinessList } from './ReadinessList';
 import { itemsFor, readinessItems, type ReadinessItem } from './readiness';
 import { SECTIONS, sectionOfHash, sectionOfIssue, type SectionId } from './sections';
 import { BasicsSection } from './sections/BasicsSection';
+import { AssessmentSection } from './sections/AssessmentSection';
 import { DebriefSection } from './sections/DebriefSection';
 import { PatientSection } from './sections/PatientSection';
 import { ProgressionSection, noFreshIds } from './sections/ProgressionSection';
@@ -651,6 +652,8 @@ export function ScenarioEditor({
         return <DebriefSection scenario={scenario} update={update} />;
       case 'rules':
         return <RulesSection scenario={scenario} update={update} />;
+      case 'assessment':
+        return <AssessmentSection scenario={scenario} update={update} savedId={savedId} />;
       case 'review':
         return (
           <ReviewSection

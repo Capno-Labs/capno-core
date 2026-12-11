@@ -6,7 +6,7 @@ import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { CopilotPanel } from '@/components/controller/CopilotPanel';
-import { FlowPanel } from '@/components/controller/FlowPanel';
+import { FlowRail } from '@/components/controller/FlowRail';
 import { PhaseStepper } from '@/components/controller/PhaseStepper';
 import { PreStartPanel } from '@/components/controller/PreStartPanel';
 import { RulesPanel } from '@/components/controller/RulesPanel';
@@ -266,13 +266,20 @@ export default function FacultyRunPage() {
             utility that must override `md:`/`desk:` on the same element is
             written stacked (`desk:fit3:…`). */}
         <div className="grid gap-3 lg:grid-cols-2 desk:grid-cols-[minmax(340px,0.8fr)_minmax(0,1.6fr)_minmax(340px,0.8fr)] desk:grid-rows-[auto_1fr] fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit2:grid-rows-[minmax(0,1fr)] fit3:[container-type:size] desk:fit3:grid-rows-[auto_minmax(108px,1fr)]">
-          {/* lg left column (first in DOM so the single-column stack leads
-              with the monitor): preview + physiology controls. */}
-          <div className="min-w-0 space-y-3 desk:space-y-0 desk:contents fit2:flex fit2:min-h-0 fit2:flex-col">
+          {/* lg left column: preview + physiology controls.
+
+              Below `lg` (a tablet held upright, a narrow window) there is
+              one column, and both column wrappers dissolve into the grid
+              (`max-lg:contents`) so that the four panes can be put in
+              working order: the monitor, then the rail that runs the case
+              (script, events, assessment), then the vitals, then the dock.
+              In DOM order the case rail would come after the whole vitals
+              rail, more than two screens down. */}
+          <div className="min-w-0 max-lg:contents lg:space-y-3 desk:space-y-0 desk:contents fit2:flex fit2:min-h-0 fit2:flex-col">
             {/* The frame keeps the monitor's natural height (no explicit
                 height: the alarm-setup overlay and the monitor's own h-full
                 size against it). */}
-            <div className="min-w-0 desk:col-start-2 desk:row-start-1 fit2:shrink-0">
+            <div className="min-w-0 max-lg:order-1 desk:col-start-2 desk:row-start-1 fit2:shrink-0">
               <div className="overflow-hidden rounded-xl ring-1 ring-line">
                 <div className="flex items-center justify-between bg-panel px-3 py-1.5">
                   <span className="text-xs font-semibold uppercase tracking-wider text-faint">
@@ -296,7 +303,7 @@ export default function FacultyRunPage() {
             {/* Physiology rail. The 1px padding keeps the cards' rings from
                 being clipped by the rail's own scroll box. */}
             <div
-              className="min-w-0 space-y-3 desk:col-start-3 desk:row-start-1 desk:row-span-2 desk:self-start fit:overflow-y-auto fit:overscroll-contain fit:p-px fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]"
+              className="min-w-0 space-y-3 max-lg:order-3 desk:col-start-3 desk:row-start-1 desk:row-span-2 desk:self-start fit:overflow-y-auto fit:overscroll-contain fit:p-px fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]"
               data-tour="vitals"
             >
               <VitalControls />
@@ -306,11 +313,11 @@ export default function FacultyRunPage() {
 
           {/* lg right column: case flow (events + linked actions), then the
               notes/log/patient dock (which sits under the monitor at desk). */}
-          <div className="min-w-0 space-y-3 desk:space-y-0 desk:contents fit2:flex fit2:min-h-0 fit2:flex-col">
-            <div className="min-w-0 desk:col-start-1 desk:row-start-1 desk:row-span-2 desk:self-start fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]">
-              <FlowPanel />
+          <div className="min-w-0 max-lg:contents lg:space-y-3 desk:space-y-0 desk:contents fit2:flex fit2:min-h-0 fit2:flex-col">
+            <div className="min-w-0 max-lg:order-2 desk:col-start-1 desk:row-start-1 desk:row-span-2 desk:self-start fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]">
+              <FlowRail />
             </div>
-            <div className="min-w-0 desk:col-start-2 desk:row-start-2 desk:self-start fit2:h-56 fit2:shrink-0 fit3:min-h-0 desk:fit3:self-stretch">
+            <div className="min-w-0 max-lg:order-4 desk:col-start-2 desk:row-start-2 desk:self-start fit2:h-56 fit2:shrink-0 fit3:min-h-0 desk:fit3:self-stretch">
               <RunDock />
             </div>
           </div>
