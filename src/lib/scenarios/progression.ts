@@ -16,6 +16,12 @@ import { VITAL_META } from '../engine/vitals';
 import { formatTime } from '../formFields';
 import { uniquifyId } from './collections';
 import { slugifyScenarioTitle } from './scenarioId';
+import {
+  dropActionFromAssessment,
+  dropEventFromAssessment,
+  renameActionInAssessment,
+  renameEventInAssessment,
+} from '../assessment/edit';
 import { dropEventFromScripts, renameEventInScripts } from './script';
 
 /**
@@ -100,14 +106,16 @@ export function setEventLabel(s: Scenario, index: number, label: string, followI
   const before = s.events[index].id;
   const id = followId ? idFromLabel(label, idsExcept(s.events, index), 'event') : before;
   const events = s.events.map((e, i) => (i === index ? { ...e, label, id } : e));
-  return id === before ? { events } : { events, ...renameEventInScripts(s, before, id) };
+  return id === before
+    ? { events }
+    : { events, ...renameEventInScripts(s, before, id), ...renameEventInAssessment(s, before, id) };
 }
 
 /** Remove an event together with the script lines that fire it and any
  *  phase's "starts with" link to it. */
 export function removeEvent(s: Scenario, index: number): Patch {
   const { id } = s.events[index];
-  return { events: without(s.events, index), ...dropEventFromScripts(s, id) };
+  return { events: without(s.events, index), ...dropEventFromScripts(s, id), ...dropEventFromAssessment(s, id) };
 }
 
 /** A copy of an event, placed right after it. */
@@ -141,6 +149,7 @@ export function setActionLabel(s: Scenario, index: number, label: string, follow
     expectedActions,
     events: s.events.map((e) => (e.actionIds?.includes(action.id) ? { ...e, actionIds: swap(e.actionIds) } : e)),
     rubric: s.rubric.map((c) => (c.actionIds.includes(action.id) ? { ...c, actionIds: swap(c.actionIds) } : c)),
+    ...renameActionInAssessment(s, action.id, id),
   };
 }
 
@@ -159,6 +168,7 @@ export function removeAction(s: Scenario, index: number): Patch {
     rubric: s.rubric.map((c) =>
       c.actionIds.includes(id) ? { ...c, actionIds: c.actionIds.filter((x) => x !== id) } : c,
     ),
+    ...dropActionFromAssessment(s, id),
   };
 }
 

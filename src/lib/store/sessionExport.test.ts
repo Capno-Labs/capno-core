@@ -101,6 +101,23 @@ describe('sessionExport', () => {
     expect(validateArchivedSession({ ...unpinned, scenarioVersionId: 4.5 }).ok).toBe(false);
   });
 
+  it('ratings on a rating scale survive validation and the export file', () => {
+    const plain = makeSession('AS55', '2026-01-02T10:00:00.000Z');
+    const assessment = {
+      subjects: ['Ana'],
+      ratedBy: 'Dr. Lee',
+      ratings: [{ rowId: 'row', subject: 'Ana', levelId: 'met', atSec: 40, sinceEventSec: 12, note: 'Prompted once' }],
+    };
+    const rated = { ...plain, assessment };
+    const result = validateArchivedSession(rated);
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.session.assessment).toEqual(assessment);
+    const roundTrip = parseSessionExport(serializeSessions([rated]));
+    expect(roundTrip.ok && roundTrip.sessions[0].assessment).toEqual(assessment);
+    // A record that is not one is refused, not kept.
+    expect(validateArchivedSession({ ...plain, assessment: { subjects: 'Ana', ratings: [] } }).ok).toBe(false);
+  });
+
   it('merge: local record wins on sessionId collision', () => {
     const local = makeSession('AB12', '2026-01-01T09:00:00.000Z');
     local.learnerNames = ['Local Truth'];

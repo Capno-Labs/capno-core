@@ -58,6 +58,23 @@ const archivedSessionSchema = z
       .array(z.object({ t: z.number() }).passthrough())
       .optional(),
     learnerNames: z.array(z.string()).optional(),
+    assessment: z
+      .object({
+        subjects: z.array(z.string()),
+        ratedBy: z.string().optional(),
+        ratings: z.array(
+          z.object({
+            rowId: z.string(),
+            subject: z.string().optional(),
+            levelId: z.string().optional(),
+            notApplicable: z.boolean().optional(),
+            atSec: z.number().optional(),
+            sinceEventSec: z.number().optional(),
+            note: z.string().optional(),
+          }),
+        ),
+      })
+      .optional(),
     scenarioVersionId: z.number().int().optional(),
     // Every input of a session run by a case's rules. Each is parsed again
     // by the rules runtime if the session is ever replayed.
