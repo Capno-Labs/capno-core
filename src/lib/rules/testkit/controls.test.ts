@@ -184,6 +184,7 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   endAndArchive: { host: 'a host ends the session and keeps the archive it is given' },
   teardown: { host: 'a host lets go of the session' },
   skipAhead: { host: 'not a control: it would move the clock without the patient and the rules' },
+  returnToStart: { host: 'not a control: the patient answers to what the learners do, and a held number is let go by `release_vital`' },
   triggerEvent: { action: 'fire_event' },
   setPhase: { action: 'set_phase' },
   markAction: { action: 'mark_action' },

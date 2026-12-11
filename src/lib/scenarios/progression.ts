@@ -16,6 +16,7 @@ import { VITAL_META } from '../engine/vitals';
 import { formatTime } from '../formFields';
 import { uniquifyId } from './collections';
 import { slugifyScenarioTitle } from './scenarioId';
+import { dropEventFromScripts, renameEventInScripts } from './script';
 
 /**
  * The editor's Progression page as pure operations on a scenario: phases,
@@ -94,10 +95,19 @@ export function addEvent(
   return { patch: { events: [...s.events, event] }, index: s.events.length, id };
 }
 
-/** Relabel an event. With `followId` its id follows the label (nothing refers to event ids). */
+/** Relabel an event. With `followId` its id follows the label, and so do the script lines that fire it. */
 export function setEventLabel(s: Scenario, index: number, label: string, followId: boolean): Patch {
-  const id = followId ? idFromLabel(label, idsExcept(s.events, index), 'event') : s.events[index].id;
-  return { events: s.events.map((e, i) => (i === index ? { ...e, label, id } : e)) };
+  const before = s.events[index].id;
+  const id = followId ? idFromLabel(label, idsExcept(s.events, index), 'event') : before;
+  const events = s.events.map((e, i) => (i === index ? { ...e, label, id } : e));
+  return id === before ? { events } : { events, ...renameEventInScripts(s, before, id) };
+}
+
+/** Remove an event together with the script lines that fire it and any
+ *  phase's "starts with" link to it. */
+export function removeEvent(s: Scenario, index: number): Patch {
+  const { id } = s.events[index];
+  return { events: without(s.events, index), ...dropEventFromScripts(s, id) };
 }
 
 /** A copy of an event, placed right after it. */

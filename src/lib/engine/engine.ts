@@ -112,6 +112,9 @@ function baselineVentilation(
   return { vent, fio2Held: mix === null || Math.abs(mix - vent.fio2) > 0.5 };
 }
 
+/** A scenario's starting inspired CO2: none unless the baseline states it. */
+const fico2Start = (stated: number | undefined): number => clampFico2(stated ?? 0);
+
 /**
  * Fewer than four twitches means there is no fourth to compare, so the ratio
  * is 0 unless stated — and a later recovery climbs from there, not from the
@@ -319,7 +322,7 @@ export class SimulationEngine {
       scenario.baselineVitals;
     this.rhythm = rhythm;
     this.capnoShape = capnoShape ?? 'normal';
-    this.fico2 = clampFico2(fico2 ?? 0);
+    this.fico2 = fico2Start(fico2);
     ({ vent: this.vent, fio2Held: this.fio2Held } = baselineVentilation(scenario.patient, vent));
     this.ventShown = vent !== undefined;
     this.agent = agent ?? 'sevoflurane';
@@ -1234,6 +1237,40 @@ export class SimulationEngine {
   }
 
   /**
+   * Take the patient back to where the scenario started: every vital, the
+   * rhythm and its pulse, both waveforms' shapes, the machine readings, the
+   * agent and the block, the numbers ramping over `overSec`. One log entry.
+   * It is the patient that goes back, not the session: the clock, the phase,
+   * marks, fired events, the monitor's setup and its alarm limits stay as
+   * they are. A change that an event fired by hand still has waiting (an
+   * effect with `afterSec`) is dropped, so a staged deterioration does not
+   * resume once the patient has been settled; changes on the automatic
+   * schedule are left to fire at their times.
+   */
+  returnToStart(overSec = 0): void {
+    const { rhythm, capnoShape, pvcFrequency, ecg, pulseless, fico2, vent, agent, nmb, ...numeric } =
+      this.scenario.baselineVitals;
+    this.pendingEffects = this.pendingEffects.filter((p) => p.fromAuto);
+    const start = baselineVentilation(this.scenario.patient, vent);
+    // Unless the case starts with a supply fault, inspired oxygen is left to
+    // follow the flows it started with.
+    const { fio2, ...flowsAndPressures } = start.vent;
+    this.applyNamedEffect('Returned to start values', {
+      vitals: { ...numeric, dbp: Math.min(numeric.dbp, maxDbpFor(numeric.sbp)) },
+      rhythm,
+      capnoShape: capnoShape ?? 'normal',
+      fico2: fico2Start(fico2),
+      pvcFrequency: pvcFrequency ?? 'occasional',
+      ecg: { ...NORMAL_ECG, ...ecg },
+      pulseless: pulseless ?? false,
+      vent: start.fio2Held ? { ...flowsAndPressures, fio2 } : flowsAndPressures,
+      agent: agent ?? 'sevoflurane',
+      nmb: baselineNmb(nmb),
+      overSec,
+    });
+  }
+
+  /**
    * Write values straight into the session, for an embedder whose own model
    * computes them every step (the faculty setters are for a person's
    * occasional, deliberate changes). Each value in the patch is clamped to its
@@ -1282,12 +1319,22 @@ export class SimulationEngine {
     }
   }
 
+  /**
+   * Move the case to a phase. Moving forward into a phase that names an
+   * event (`onEnter`) fires it, after the phase's own log line: whoever
+   * moved the case (faculty, or a case's rules) gets the patient that phase
+   * starts with. Stepping back fires nothing.
+   */
   setPhase(phaseId: string): void {
-    const phase = this.scenario.phases.find((p) => p.id === phaseId);
-    if (!phase || phaseId === this.phaseId) return;
+    const phases = this.scenario.phases;
+    const to = phases.findIndex((p) => p.id === phaseId);
+    if (to === -1 || phaseId === this.phaseId) return;
+    const from = phases.findIndex((p) => p.id === this.phaseId);
+    const phase = phases[to];
     this.phaseId = phaseId;
     this.phaseChangedAtSec = this.elapsedSec;
     this.addLog('phase', `Phase: ${phase.label}`);
+    if (phase.onEnter !== undefined && to > from) this.triggerEvent(phase.onEnter);
   }
 
   markAction(actionId: string, status: ActionStatus): void {

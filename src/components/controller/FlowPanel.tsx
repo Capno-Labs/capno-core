@@ -22,6 +22,7 @@ import { formatClock } from '@/lib/format';
 import { useKeyboardShortcuts } from '@/lib/hooks/useKeyboardShortcuts';
 import { payloadFromEvent } from '@/lib/scenarios/eventLibrary';
 import { saveEventToLibrary } from '@/lib/scenarios/eventLibraryStore';
+import { phaseStartedBy } from '@/lib/scenarios/script';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { toast } from '@/lib/store/toastStore';
 
@@ -279,6 +280,7 @@ export function FlowPanel() {
   }
   const hiddenCount = criticalOnly ? scenario.expectedActions.filter((a) => !a.critical).length : 0;
   const progressIndex = flowProgressPhaseIndex(scenario.phases, snapshot.phaseId, events, fired, next);
+  const currentPhase = scenario.phases.find((p) => p.id === snapshot.phaseId);
 
   const isOpen = (id: string, byDefault: boolean) =>
     showAll || q !== '' || (openOverride[id] ?? ((held[id] ?? 0) > 0 || byDefault));
@@ -290,6 +292,10 @@ export function FlowPanel() {
   // auto will never auto-fire (the engine schedules only future events when
   // the toggle flips on mid-run), so it shows as a suggestion, not a countdown.
   const timing = (ev: ScenarioEvent): { long: string; short: string | null; imminent: boolean } => {
+    const starts = phaseStartedBy(scenario.phases, ev.id);
+    if (starts && !fired.has(ev.id)) {
+      return { long: `by itself when “${starts.label}” starts`, short: 'on phase', imminent: false };
+    }
     if (ev.autoAtSec === undefined) return { long: 'when ready', short: null, imminent: false };
     const remaining = ev.autoAtSec - snapshot.elapsedSec;
     if (!snapshot.autoEventsEnabled || remaining <= 0) {
@@ -673,6 +679,14 @@ export function FlowPanel() {
       >
         {/* Inside the scrolling list, so its buttons are always reachable. */}
         {showAddForm && <AddEventForm onDone={() => setShowAddForm(false)} />}
+        {/* The author's line for the phase the case is in. On the phase
+            stepper it is a hover title, which a tablet never shows. */}
+        {currentPhase?.description && (
+          <p className="rounded-ctl bg-panel-2 px-2.5 py-1.5 text-xs leading-snug text-muted" data-phase-note>
+            <span className="font-semibold text-ink-2">{currentPhase.label}: </span>
+            {currentPhase.description}
+          </p>
+        )}
         {doneEvents.length > 0 && (
           <div
             data-flow-done-group

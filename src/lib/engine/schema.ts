@@ -249,6 +249,15 @@ const expectedActionSchema = z.object({
   points: z.number().int().min(0),
 });
 
+const cueSchema = z.object({
+  id: idSchema,
+  kind: z.enum(['say', 'do', 'sim', 'if']),
+  text: z.string(),
+  as: z.string().optional(),
+  when: z.string().optional(),
+  eventId: z.string().optional(),
+});
+
 export const scenarioSchema = z
   .object({
     id: idSchema,
@@ -275,6 +284,18 @@ export const scenarioSchema = z
     }),
     learningObjectives: z.array(z.string()).min(1),
     setup: z.array(z.string()),
+    scene: z.string().optional(),
+    endsWhen: z.string().optional(),
+    anytime: z.array(cueSchema).optional(),
+    cast: z
+      .array(
+        z.object({
+          role: z.string().min(1),
+          playedBy: z.string().optional(),
+          brief: z.string().optional(),
+        }),
+      )
+      .optional(),
     patient: patientSchema,
     baselineVitals: vitalsSchema,
     phases: z
@@ -284,6 +305,9 @@ export const scenarioSchema = z
           label: z.string().min(1),
           description: z.string().optional(),
           targetDurationSec: z.number().positive().optional(),
+          script: z.array(cueSchema).optional(),
+          moveOn: z.string().optional(),
+          onEnter: z.string().optional(),
         }),
       )
       .min(1),
@@ -351,6 +375,47 @@ export const scenarioSchema = z
         });
       }
     });
+    // Script lines: ids unique across the case, a line says something or
+    // fires something, and the event it names exists.
+    const knownEvents = new Set(s.events.map((e) => e.id));
+    const cueIds = new Set<string>();
+    s.phases.forEach((phase, pi) => {
+      if (phase.onEnter !== undefined && !knownEvents.has(phase.onEnter)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['phases', pi, 'onEnter'],
+          message: `phase starts with unknown event "${phase.onEnter}"`,
+        });
+      }
+    });
+    const scripts: [path: (string | number)[], lines: z.infer<typeof cueSchema>[]][] = [
+      ...s.phases.map((phase, pi): [(string | number)[], z.infer<typeof cueSchema>[]] => [
+        ['phases', pi, 'script'],
+        phase.script ?? [],
+      ]),
+      [['anytime'], s.anytime ?? []],
+    ];
+    scripts.forEach(([where, lines]) =>
+      lines.forEach((cue, ci) => {
+        const at = [...where, ci];
+        if (cueIds.has(cue.id)) {
+          ctx.addIssue({ code: 'custom', path: [...at, 'id'], message: `duplicate script line id "${cue.id}"` });
+        }
+        cueIds.add(cue.id);
+        if (cue.kind === 'sim' && !cue.eventId) {
+          ctx.addIssue({ code: 'custom', path: [...at, 'eventId'], message: 'a patient-change line names the event it fires' });
+        }
+        if (cue.kind !== 'sim' && !cue.text.trim()) {
+          ctx.addIssue({ code: 'custom', path: [...at, 'text'], message: 'a script line needs its words' });
+        }
+        if (cue.kind === 'if' && !cue.when?.trim()) {
+          ctx.addIssue({ code: 'custom', path: [...at, 'when'], message: 'an "if" line says what the learners do' });
+        }
+        if (cue.eventId && !knownEvents.has(cue.eventId)) {
+          ctx.addIssue({ code: 'custom', path: [...at, 'eventId'], message: `script line names unknown event "${cue.eventId}"` });
+        }
+      }),
+    );
     const resultIds = new Set<string>();
     (s.results ?? []).forEach((r, i) => {
       if (resultIds.has(r.id)) {

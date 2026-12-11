@@ -57,6 +57,10 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
   },
   "learningObjectives": ["at least 1"],
   "setup": ["room/equipment/confederate instructions for faculty"],
+  "scene"?: "what faculty read aloud to set the scene",   // optional; only when the source gives the words
+  "endsWhen"?: "what ends the case, in words",   // optional; only when the source states it
+  "anytime"?: [{ script lines, same shape as phases[].script }],   // optional lines that belong to no phase; only from words the source gives
+  "cast"?: [{ "role": "who they are in the case", "playedBy"?: "...", "brief"?: "what they need to know to play it" }],   // optional; only people the source names
   "patient": {
     "name": "...", "age": 0-120, "sex": "male|female", "weightKg": n, "heightCm": n,
     "asa": 1-6, "allergies": [], "medications": [], "pmh": [],
@@ -77,7 +81,10 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
     "pvcFrequency"?: "rare|occasional|trigeminy|bigeminy",   // PVC coupling rate (pvc rhythm only); default occasional
     "ecg"?: { "stMm"?: -5..5, "stV5Mm"?: -5..5, "tWave"?: "normal|peaked|flat|inverted", "qrs"?: "normal|wide", "qt"?: "normal|long" }   // ECG complex morphology; omit entirely for a normal ECG. stMm = ST level in lead II, stV5Mm = in lead V5 (needs monitoring.v5): negative = ST depression, positive = elevation
   },
-  "phases": [{ "id": "...", "label": "...", "description"?: "...", "targetDurationSec"?: n }],   // ordered phases of care, at least 1; target = optional pacing budget in seconds
+  "phases": [{ "id": "...", "label": "...", "description"?: "...", "targetDurationSec"?: n,
+               "moveOn"?: "what faculty wait for before moving on, in words",
+               "onEnter"?: "<existing events id that fires when the case moves forward into this phase>",   // optional; never on the first phase (its values are baselineVitals)
+               "script"?: [{ "id": "unique in the scenario", "kind": "say|do|sim|if", "text": "...", "as"?: "who faculty speak as", "when"?: "what the learners do (if lines, required)", "eventId"?: "<existing events id> (sim lines, required)" }] }],   // ordered phases of care, at least 1; target = optional pacing budget in seconds. script and moveOn are the instructor's own lines: write them ONLY from words the source gives, never invent them
   "events": [{
     "id": "unique", "label": "...", "description"?: "...",
     "category": "physiology|airway|circulation|drug|equipment|surgical|resolution|other",

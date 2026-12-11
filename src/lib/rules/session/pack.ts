@@ -133,6 +133,8 @@ export function lintPack(pack: Pack): { problems: string[]; unobserved: string[]
   const { kind } = pack;
 
   const fired = new Set(firedEvents(pack.director));
+  // An event a phase fires when it starts is fired whoever moves the case.
+  for (const phase of pack.scenario.phases) if (phase.onEnter !== undefined) fired.add(phase.onEnter);
   for (const event of pack.scenario.events) {
     const timed = pack.autoEvents === true && event.autoAtSec !== undefined;
     if (!fired.has(event.id) && !timed) continue;
