@@ -84,7 +84,7 @@ maintainer instead of working around it.
    tiles.
 
    A **learner station** (a touch screen the learners work the case on;
-   maintainer decision, 2026-12-07, binding from the change that adds one)
+   maintainer decision, 2026-12-07; in the app as `/station`)
    is the one other thing that may send. It sends *learner actions* from
    one closed list: give a drug, set a control, perform or report a step,
    ask, call for help. The reasons above bind it the same way. Each action
@@ -144,9 +144,11 @@ test:
 - **No clawbacks:** anything already shipped in this repo stays free —
   scope is enforced by declining to add, never by removing.
 
-Where new curriculum ships is a maintainer placement decision — for
-anything beyond fixes to the bundled scenarios, open an issue before
-writing content. If a request sits on the boundary, ask the maintainer
+**No new bundled scenarios** (maintainer decision, 2026-12-09). The
+twelve in `src/scenarios/` stay, and fixes to them are welcome; they
+stand in for an institution's own cases, which are written in the case
+editor or imported. Do not add a scenario to `src/scenarios/`, or rules
+for a bundled one, unless the maintainer asks for it in the task. If a request sits on the boundary, ask the maintainer
 instead of guessing in either direction.
 
 ## Known traps
