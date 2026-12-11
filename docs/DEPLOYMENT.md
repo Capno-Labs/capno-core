@@ -92,7 +92,10 @@ all work offline (localStorage).
 5. Redeploy. Faculty controller and student displays on **different
    devices** now sync through Supabase Realtime broadcast using the session
    code. The anon key is safe to expose client-side because RLS is enabled
-   on all tables.
+   on all tables. The same condition lets a learner station (`/station`)
+   run on a separate device; without Supabase it works in another window
+   of the controller's browser. A solo run (`/solo/…`) sends nothing over
+   the network either way.
 
 ### Faculty accounts
 

@@ -11,6 +11,12 @@ Each recipe lists every file that must move together. The invariants in
 
 ## Add a scenario
 
+**Read first:** no new bundled scenarios are added to this repo
+(CLAUDE.md "Where features belong", maintainer decision 2026-12-09).
+Use this recipe to fix a bundled scenario, to write a custom one for the
+case editor or import, or when the maintainer has asked for a new
+bundled one in the task.
+
 Copy an existing file in `src/scenarios/` — the bundled scenarios are the
 structural reference. Ids are lowercase `a-z0-9_-`. Every
 `rubric.actionIds` entry must exist in `expectedActions`, and every action
@@ -20,10 +26,8 @@ treatment-response events must not. Then register it: static import in
 `src/lib/engine/schema.test.ts`. `npm test` validates every scenario file
 against the zod schema and the scenario lint rules (`lint.test.ts`).
 
-Where new curriculum ships is a maintainer placement decision (see
-CLAUDE.md "Where features belong") — for anything beyond fixes to the
-bundled set, open an issue before writing content, and cite clinical
-sources in `docs/curriculum.md`.
+Cite clinical sources in `docs/curriculum.md` for any clinical content
+you change.
 
 ## Add a numeric vital
 
