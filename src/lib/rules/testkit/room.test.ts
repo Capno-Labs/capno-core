@@ -406,8 +406,9 @@ describe('an instructor and a patient that computes its own vitals', () => {
 
 /**
  * A stand-in for a patient that can be told things: it owns the heart rate,
- * adds a made-up amount to it for each "nudge", and shows a rhythm of its
- * own when it is told "collapse" and "recover" (not physiology).
+ * adds a made-up amount to it for each "nudge", shows a rhythm of its
+ * own when it is told "collapse" and "recover", and a capnogram shape of
+ * its own when it is told "leak" and "sealed" (not physiology).
  */
 function telltalePatient(): PatientKind {
   return {
@@ -415,24 +416,28 @@ function telltalePatient(): PatientKind {
     ownedVitals: ['hr'],
     usesFormulary: false,
     parseSpec: (raw) => ({ ok: true, spec: raw }),
-    signalNames: () => ['nudge', 'collapse', 'recover'],
+    signalNames: () => ['nudge', 'collapse', 'recover', 'leak', 'sealed'],
     create: (): Patient => {
       let nudged = 0;
       let rhythm: 'pea' | 'sinus' | undefined;
+      let capnoShape: 'leak' | 'normal' | undefined;
       return {
         apply: () => ({}),
         step: () => undefined,
         project: () => {
           const shown = rhythm;
+          const shape = capnoShape;
           // Given on the step it changes, and not again.
           rhythm = undefined;
-          return { vitals: { hr: 60 + nudged }, ...(shown ? { rhythm: shown } : {}) };
+          capnoShape = undefined;
+          return { vitals: { hr: 60 + nudged }, ...(shown ? { rhythm: shown } : {}), ...(shape ? { capnoShape: shape } : {}) };
         },
         facts: () => ({ nudged }),
         traceSample: () => ({ nudged }),
         glotticExposure: () => 0,
         signal: (name, value) => {
           if (name === 'nudge') nudged += value ?? 10;
+          else if (name === 'leak' || name === 'sealed') capnoShape = name === 'leak' ? 'leak' : 'normal';
           else rhythm = name === 'collapse' ? 'pea' : 'sinus';
         },
       };
@@ -444,6 +449,7 @@ describe('an instructor telling the patient something has happened', () => {
   const { formulary: _none, ...rest } = room();
   const told = load({ ...rest, id: 'test-room-telltale', patient: 'telltale', director: { end: rest.director.end } }, [telltalePatient()]);
   const rhythmLines = (labels: string[]) => labels.filter((l) => l.startsWith('Rhythm'));
+  const shapeLines = (labels: string[]) => labels.filter((l) => l.startsWith('CO₂ waveform'));
 
   it('parses with a name, and a value when there is one', () => {
     expect(facultyActionSchema.safeParse({ type: 'signal', name: 'nudge' }).success).toBe(true);
@@ -520,5 +526,58 @@ describe('an instructor telling the patient something has happened', () => {
     const run = play([[5, 'instructor', { type: 'signal', name: 'nudge' }]], 20, told);
     expect(run.archive.snapshot.vitals.rhythm).toBe(play([], 20, told).archive.snapshot.vitals.rhythm);
     expect(rhythmLines(run.labels)).toEqual([]);
+  });
+
+  it('a patient shows a capnogram shape on the step it changes it, once, and nothing else moves', () => {
+    const before = play([], 20, told);
+    expect(shapeLines(before.labels)).toEqual([]);
+    const leaking = play([[5, 'instructor', { type: 'signal', name: 'leak' }]], 20, told);
+    expect(leaking.archive.snapshot.vitals.capnoShape).toBe('leak');
+    expect(shapeLines(leaking.labels)).toEqual(['CO₂ waveform → Cuff / circuit leak']);
+    // The rhythm and the numbers are as they were.
+    expect(leaking.archive.snapshot.vitals.rhythm).toBe(before.archive.snapshot.vitals.rhythm);
+    expect(leaking.archive.snapshot.vitals.hr).toBe(60);
+    expect(leaking.archive.snapshot.vitals.etco2).toBe(before.archive.snapshot.vitals.etco2);
+    const back = play(
+      [
+        [5, 'instructor', { type: 'signal', name: 'leak' }],
+        [12, 'instructor', { type: 'signal', name: 'sealed' }],
+      ],
+      20,
+      told,
+    );
+    expect(back.archive.snapshot.vitals.capnoShape ?? 'normal').toBe('normal');
+    expect(shapeLines(back.labels)).toHaveLength(2);
+  });
+
+  it('a patient that shows the shape the monitor already has writes nothing', () => {
+    // "sealed" asks for the normal shape, which is what the scenario starts with.
+    const run = play([[5, 'instructor', { type: 'signal', name: 'sealed' }]], 20, told);
+    expect(shapeLines(run.labels)).toEqual([]);
+  });
+
+  it('an instructor who changes the shape afterwards is not overruled: the patient says it once', () => {
+    const run = play(
+      [
+        [5, 'instructor', { type: 'signal', name: 'leak' }],
+        [9, 'instructor', { type: 'command', command: { name: 'set_capno_shape', shape: 'cardiogenic' } }],
+      ],
+      20,
+      told,
+    );
+    expect(run.archive.snapshot.vitals.capnoShape).toBe('cardiogenic');
+  });
+
+  it('a shape the patient showed is reproduced exactly from the input log', () => {
+    const run = play(
+      [
+        [5, 'instructor', { type: 'signal', name: 'leak' }],
+        [12, 'instructor', { type: 'signal', name: 'sealed' }],
+      ],
+      20,
+      told,
+    );
+    const again = replaySession({ pack: told, inputLog: run.inputLog, totalSteps: run.steps });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(run.archive));
   });
 });
