@@ -6,7 +6,7 @@
  * events move the vitals, fired by the director's rules).
  */
 import { z } from 'zod';
-import type { DrivePatch, NumericVitals, Rhythm, Scenario, Vitals } from '../../engine';
+import type { CapnoShape, DrivePatch, NumericVitals, Rhythm, Scenario, Vitals } from '../../engine';
 import type { Scalar } from '../director';
 import { GIVE_UNITS, ROUTES, type GiveUnit, type LearnerAction, type Route } from '../protocol';
 
@@ -107,7 +107,8 @@ export interface Applied {
 
 /**
  * What a patient writes into the session on a step: the values it
- * computes, and, on the step it changes, the rhythm it shows.
+ * computes, and, on the step it changes either, the rhythm and the
+ * capnogram's shape it shows.
  */
 export interface Projection extends DrivePatch {
   /**
@@ -118,6 +119,14 @@ export interface Projection extends DrivePatch {
    * never fights either. Only the rhythm is set: no rate is implied.
    */
   rhythm?: Rhythm;
+  /**
+   * The shape of the capnogram from this step on, for a patient that has
+   * something to say about it (its airway has narrowed; it has eased).
+   * Given only on the step it changes, like the rhythm: left out, the
+   * shape stays whatever the scenario's events, the instructor and the
+   * session itself (a tube placed) last made it.
+   */
+  capnoShape?: CapnoShape;
 }
 
 export interface Patient {
