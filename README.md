@@ -193,4 +193,6 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — covers Vercel, self-hosted Node
 
 Core: [Apache-2.0](LICENSE). The twelve starter scenarios are provided under the same license — no additional restrictions. Institutional/hosted features are intended to live outside this repository.
 
+Built and maintained by [Arthur Ke Jr., CAA](https://www.linkedin.com/in/arthurke/), founder of Capno Labs LLC.
+
 © 2026 Capno Labs LLC · Apache-2.0
