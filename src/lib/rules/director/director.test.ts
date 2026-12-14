@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cue, SessionMode } from '../protocol';
-import { coaches, Director, type DirectorHost, type Facts } from './director';
+import { coaches, Director, namedFacts, type DirectorHost, type Facts } from './director';
 import { directorSchema, type DirectorSpec } from './schema';
 
 function setup(input: unknown, mode: SessionMode = 'guided') {
@@ -299,6 +299,55 @@ describe('Director rules, transitions, hints and endings', () => {
     const exam = setup(spec, 'exam');
     exam.run(0, 30, { v: 0 });
     expect(exam.cues).toEqual([]);
+  });
+
+  it('keeps a hint that is for one situation until it has waited in it, and starts the wait again when it comes back', () => {
+    const spec = {
+      detectors: [
+        {
+          actionId: 'x',
+          done: { fact: 'v', gt: 0 },
+          hints: [
+            { tier: 3, afterSec: 10, say: 'still in', when: { fact: 'in', eq: true } },
+            { tier: 3, afterSec: 10, say: 'now out', when: { fact: 'in', eq: false } },
+            { tier: 3, afterSec: 25, say: 'either way' },
+          ],
+        },
+      ],
+    };
+    const s = setup(spec, 'practice');
+    const said = () => s.cues.map((c) => c.say);
+    // In for 6 s, out for 7, in again: neither has waited 10 s in its own situation.
+    s.run(0, 5, { v: 0, in: true });
+    s.run(6, 12, { v: 0, in: false });
+    s.run(13, 22, { v: 0, in: true });
+    expect(said()).toEqual([]);
+    // In since 13: said at 23, not at 10 by the window's own clock.
+    s.run(23, 23, { v: 0, in: true });
+    expect(said()).toEqual(['still in']);
+    // A hint with no situation goes by how long the window has been open, as before.
+    s.run(24, 25, { v: 0, in: true });
+    expect(said()).toEqual(['still in', 'either way']);
+    // Out from 26: its hint at 36, and each is said once however often its situation returns.
+    s.run(26, 35, { v: 0, in: false });
+    expect(said()).toEqual(['still in', 'either way']);
+    s.run(36, 36, { v: 0, in: false });
+    s.run(37, 80, { v: 0, in: true });
+    expect(said()).toEqual(['still in', 'either way', 'now out']);
+    expect(s.cues.every((c) => c.actionId === 'x')).toBe(true);
+
+    // Never in its situation, never said; and an exam shows none of them.
+    const never = setup(spec, 'practice');
+    never.run(0, 80, { v: 0, in: true });
+    expect(never.cues.map((c) => c.say)).toEqual(['still in', 'either way']);
+    const exam = setup(spec, 'exam');
+    exam.run(0, 80, { v: 0, in: true });
+    expect(exam.cues).toEqual([]);
+
+    // The fact it reads is one of the rule set's facts, so a pack that cannot supply it is refused.
+    expect(namedFacts(directorSchema.parse(spec))).toEqual(['v', 'in']);
+    // A rule's own `coach` is said when the rule fires: it has `when` on the rule, not on the hint.
+    expect(() => directorSchema.parse({ rules: [{ id: 'r', when: { fact: 'v', gt: 0 }, do: [{ coach: { tier: 1, say: 'x', when: { fact: 'in', eq: true } } }] }] })).toThrow();
   });
 
   it('ends the session once and then stops evaluating', () => {

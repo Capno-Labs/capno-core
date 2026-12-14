@@ -378,6 +378,8 @@ describe('a case file with a problem', () => {
     expect(done('no such name')).toMatch(/there is no named criterion "no such name"/);
     expect(broken((c) => (c.statements[0].topics = ['no_such_topic']))).toMatch(/statements\.0: "no_such_topic" is not one of the case's topics/);
     expect(broken((c) => (c.findings.test_look.instead[0].when = 'no such name'))).toMatch(/findings\.test_look\.instead\.0: there is no named criterion "no such name"/);
+    expect(broken((c) => (c.actions['recognize-hypotension'].hints[0].when = 'no such name'))).toMatch(/actions\.recognize-hypotension\.hints\.0: there is no named criterion "no such name"/);
+    expect(broken((c) => (c.actions['recognize-hypotension'].hints[0].when = { step: 'no_such_step' }))).toMatch(/actions\.recognize-hypotension\.hints\.0: "no_such_step" is not one of the case's steps/);
     expect(broken((c) => (c.named['the fall has come'] = { not: 'the fall has come' }))).toMatch(/the named criterion "the fall has come" refers to itself/);
   });
 
@@ -733,6 +735,35 @@ describe('a compiled case run by the rules runtime', () => {
   it('says its hint to a learner who waits, in a mode that coaches', () => {
     const idle = runSession({ pack, learner: learner()(), mode: 'guided', maxSec: 300 });
     expect(idle.outs.flatMap((o) => (o.type === 'cue' ? [o.say] : []))).toContain('Test hint: say what you see.');
+  });
+
+  it('says a hint that is for one situation only in that situation', () => {
+    const HINT = 'Test hint: say what you see.';
+    /** The case with its hint made a hint for one situation. */
+    const hintFor = (when: unknown) => {
+      const c = whole();
+      c.actions['recognize-hypotension'].hints[0].when = when;
+      const compiled = compileCase(c, scenario);
+      if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+      const result = loadCase(compiled.case);
+      if (!result.ok) throw new Error(result.errors.join('; '));
+      return result.loaded.pack;
+    };
+    const cues = (of: typeof pack, ...script: ReturnType<typeof at>[]) =>
+      runSession({ pack: of, learner: learner(...script)(), mode: 'guided', maxSec: 300 }).outs.flatMap((o) => (o.type === 'cue' ? [{ say: o.say, atSec: Math.round(o.atSec) }] : []));
+    const falls = event('post-induction-hypotension').autoAtSec!;
+    const step = at(falls + 30, { type: 'perform', what: 'test_step_one' });
+    // For a learner who has not yet done the step: said to one who waits, 11 s into the window.
+    const before = hintFor({ not: { step: 'test_step_one' } });
+    expect(cues(before)).toEqual([{ say: HINT, atSec: falls + 11 }]);
+    // For one who has done it: not said until then, and 11 s after it, not 11 s into the window.
+    const after = hintFor({ step: 'test_step_one' });
+    expect(cues(after)).toEqual([]);
+    expect(cues(after, step)).toEqual([{ say: HINT, atSec: falls + 41 }]);
+    // The condition is written out with the rest of the rules, a named one included.
+    const named = hintFor('pressor was given');
+    const detector = (named as unknown as Loose).director.detectors.find((d: Loose) => d.actionId === 'recognize-hypotension');
+    expect(detector.hints).toEqual([{ tier: 1, afterSec: 11, say: HINT, when: { fact: expect.stringMatching(/^test_pressor\.total/), gt: 0 } }]);
   });
 
   it('is reproduced from its input log byte for byte, under even and uneven frame times', () => {

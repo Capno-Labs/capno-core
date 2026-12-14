@@ -126,7 +126,8 @@ so a host that parses what it is about to send cannot send more.
    scenario's own reviewed events and text. Timing windows and coaching
    text are teaching decisions that belong to whoever reviews a pack.
 9. **How much a session coaches is fixed when it is built** (`mode`):
-   `guided` shows every hint, `practice` only the last, `exam` none, and
+   `guided` shows every hint, `practice` only the last, `exam` none (a
+   hint can also be for one situation only, its own `when`), and
    a rule or a reaction can be for some of the three only. The faculty
    controller's store takes it with the case (`practice` when it is not
    said), brings a reloaded run back at the level it ran at, and writes

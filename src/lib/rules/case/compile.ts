@@ -452,7 +452,7 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
       done: condition(where, a.done),
       deadline: a.deadline === undefined ? undefined : condition(where, a.deadline),
       incorrectWhen: a.incorrect === undefined ? undefined : condition(where, a.incorrect),
-      hints: a.hints,
+      hints: a.hints?.map((hint, i) => only({ ...hint, when: hint.when === undefined ? undefined : condition(`${where}.hints.${i}`, hint.when) })),
     });
   });
   const transitions = file.phases.map((p, i) => {

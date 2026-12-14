@@ -68,6 +68,8 @@ interface DetectorState {
   from: Place;
   resolved: Resolved | null;
   hintsFired: Set<number>;
+  /** For each hint that is for one situation and is in it: since when. */
+  hintHeldSince: Map<number, number>;
   /** The window was found shut at an earlier evaluation and is only being
    *  held open for speech that began before it shut. */
   shutSeen: boolean;
@@ -128,7 +130,7 @@ export class Director {
   ) {
     this.detectors = spec.detectors.map((d) => ({
       spec: d,
-      state: { openedAtSec: null, from: START, resolved: null, hintsFired: new Set(), shutSeen: false },
+      state: { openedAtSec: null, from: START, resolved: null, hintsFired: new Set(), hintHeldSince: new Map(), shutSeen: false },
     }));
   }
 
@@ -200,7 +202,20 @@ export class Director {
         this.resolve(state, spec, 'missed');
       } else {
         spec.hints?.forEach((hint, h) => {
-          if (state.hintsFired.has(h) || openFor < hint.afterSec || !hintAllowed(this.mode, hint.tier)) return;
+          if (state.hintsFired.has(h) || !hintAllowed(this.mode, hint.tier)) return;
+          // A hint for one situation waits in it: from when the situation
+          // came to hold in the open window, and afresh if it comes again.
+          let waited = openFor;
+          if (hint.when) {
+            if (!this.test(hint.when, facts, nowSec, START, `${key}:hint${h}`)) {
+              state.hintHeldSince.delete(h);
+              return;
+            }
+            const heldSince = state.hintHeldSince.get(h) ?? nowSec;
+            state.hintHeldSince.set(h, heldSince);
+            waited = nowSec - heldSince;
+          }
+          if (waited < hint.afterSec) return;
           state.hintsFired.add(h);
           this.host.cue({ tier: hint.tier, say: hint.say, highlight: hint.highlight, actionId: spec.actionId });
         });
@@ -408,7 +423,7 @@ export function namedFacts(spec: DirectorSpec): string[] {
     else if ('fact' in cond) names.add(cond.fact);
   };
   for (const t of spec.transitions) walk(t.when);
-  for (const d of spec.detectors) [d.opens, d.done, d.deadline, d.incorrectWhen].forEach(walk);
+  for (const d of spec.detectors) [d.opens, d.done, d.deadline, d.incorrectWhen, ...(d.hints ?? []).map((hint) => hint.when)].forEach(walk);
   for (const r of spec.rules) walk(r.when);
   for (const r of spec.reactions) walk(r.when);
   for (const e of spec.end) walk(e.when);
@@ -509,7 +524,7 @@ export function namedActions(spec: DirectorSpec): ActionMatch[] {
     else if ('action' in cond) found.push({ action: cond.action, where: cond.where });
   };
   for (const t of spec.transitions) walk(t.when);
-  for (const d of spec.detectors) [d.opens, d.done, d.deadline, d.incorrectWhen].forEach(walk);
+  for (const d of spec.detectors) [d.opens, d.done, d.deadline, d.incorrectWhen, ...(d.hints ?? []).map((hint) => hint.when)].forEach(walk);
   for (const r of spec.rules) walk(r.when);
   for (const r of spec.reactions) {
     found.push(r.on);
