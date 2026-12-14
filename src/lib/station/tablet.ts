@@ -63,6 +63,19 @@ export interface Notice {
   text: string;
 }
 
+/** How many of the lines a station was told it keeps on the screen. */
+export const NOTICES_SHOWN = 6;
+
+/**
+ * The lines a station shows of what it was told: the newest first, and no
+ * more than fit. A second answer does not replace the first, so a learner
+ * who asks for three things in a row can still read all three, and each
+ * keeps its time, so a line that is no longer true is seen to be old.
+ */
+export function shownNotices(notices: readonly Notice[], most = NOTICES_SHOWN): Notice[] {
+  return notices.slice(-most).reverse();
+}
+
 /** What a held press becomes. */
 type PressAction = Extract<LearnerAction, { type: 'give' | 'perform' | 'ask' | 'state' | 'call_help' }>;
 

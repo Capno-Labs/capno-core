@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatClock } from '@/lib/format';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
-import { isFlowmeter, type Entry } from '@/lib/station/tablet';
+import { isFlowmeter, shownNotices, type Entry } from '@/lib/station/tablet';
 import { SaySheet } from './SaySheet';
 import { Dial } from './Dial';
 import { DrugTray } from './DrugTray';
@@ -82,7 +82,8 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
             ? 'Paused'
             : 'Case ended';
   const undoable = model.undoable;
-  const notice = model.notices[model.notices.length - 1];
+  // What it was told, newest first: the newest in full, the ones before it under it.
+  const [notice, ...earlier] = shownNotices(model.notices);
   const recent = model.entries.slice(-4).reverse();
   // The gas flows stand together, as the tubes do on a machine; every other control is a dial under them.
   const flows = view.controls.filter(isFlowmeter);
@@ -258,6 +259,16 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
           <span className="font-mono text-xs text-muted">{formatClock(notice.atSec)}</span>
           <span className="select-text">{notice.text}</span>
         </div>
+      )}
+      {earlier.length > 0 && (
+        <ul className="mx-3 mb-2 max-h-24 shrink-0 space-y-0.5 overflow-y-auto rounded-ctl bg-panel px-3 py-1.5 ring-1 ring-line" aria-label="Told before" data-testid="station-said-before">
+          {earlier.map((one, i) => (
+            <li key={`${one.atSec}-${i}`} className="flex items-baseline gap-3 text-sm text-ink-2" data-kind={one.kind}>
+              <span className="font-mono text-xs text-muted">{formatClock(one.atSec)}</span>
+              <span className="select-text">{one.text}</span>
+            </li>
+          ))}
+        </ul>
       )}
 
       <footer className="card mx-3 mb-3 flex shrink-0 flex-wrap items-center gap-2 !p-2" aria-label="Recorded">

@@ -11,8 +11,10 @@ import {
   isFlowmeter,
   MAX_AMOUNT,
   reading,
+  NOTICES_SHOWN,
   SETTLE_MS,
   setting,
+  shownNotices,
   startingAmount,
   StationTablet,
   stepAmount,
@@ -547,6 +549,32 @@ describe('what comes back to a station', () => {
       { atSec: 10, kind: 'told', text: 'Nothing to see.' },
       { atSec: 12, kind: 'told', text: 'Surgeon: Go ahead.' },
     ]);
+  });
+
+  it('keeps what it was told on the screen: a second answer does not replace the first, the newest is first, and only so many fit', () => {
+    const { model } = station();
+    expect(shownNotices(model.notices)).toEqual([]);
+    // Three findings asked for in a row, as a learner in a hurry does.
+    model.receive([
+      { type: 'told', atSec: 396, say: 'Made-up finding one.' },
+      { type: 'told', atSec: 398, say: 'Made-up finding two.' },
+      { type: 'told', atSec: 400, say: 'Made-up finding three.' },
+    ]);
+    expect(shownNotices(model.notices).map((n) => n.text)).toEqual(['Made-up finding three.', 'Made-up finding two.', 'Made-up finding one.']);
+    // Each keeps its time, so a line that is no longer true is seen to be old.
+    expect(shownNotices(model.notices).map((n) => n.atSec)).toEqual([400, 398, 396]);
+    // A prompt and a refusal are lines like any other, of their own kind.
+    model.receive([
+      { type: 'cue', atSec: 410, tier: 2, say: 'Made-up prompt.' },
+      { type: 'refused', atSec: 412, reason: 'not now' },
+    ]);
+    expect(shownNotices(model.notices).map((n) => n.kind)).toEqual(['refused', 'cue', 'told', 'told', 'told']);
+    // Only so many are shown; the model still has them all.
+    model.receive(Array.from({ length: NOTICES_SHOWN }, (_, i) => ({ type: 'told' as const, atSec: 420 + i, say: `Made-up line ${i}.` })));
+    expect(shownNotices(model.notices)).toHaveLength(NOTICES_SHOWN);
+    expect(shownNotices(model.notices)[0]!.text).toBe(`Made-up line ${NOTICES_SHOWN - 1}.`);
+    expect(model.notices).toHaveLength(5 + NOTICES_SHOWN);
+    expect(shownNotices(model.notices, 2).map((n) => n.atSec)).toEqual([420 + NOTICES_SHOWN - 1, 420 + NOTICES_SHOWN - 2]);
   });
 
   it('a prompt, when it has words', () => {
