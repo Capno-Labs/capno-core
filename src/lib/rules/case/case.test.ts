@@ -412,6 +412,15 @@ describe('a case file with a problem', () => {
     expect(broken((c) => (c.events[0] = { log: 'A line', when: 'the fall has come' }))).toMatch(/events\.0: needs an id/);
   });
 
+  it('does not compile for a line given to someone who is not in the cast, or a speaker with no line', () => {
+    const said = { id: 'said', tell: 'Made-up line.', speaker: 'made_up_surgeon', when: 'the fall has come' };
+    expect(broken((c) => (c.events[0] = said))).toMatch(/events\.0: "made_up_surgeon" is not one of the case's cast/);
+    expect(broken((c) => ((c.cast = { made_up_surgeon: 'The made-up surgeon' }), (c.events[0] = said)))).toBe('');
+    expect(broken((c) => (c.events[0] = { id: 'silent', log: 'A line', speaker: 'made_up_surgeon', when: 'the fall has come' }))).toMatch(/names a speaker and no line/);
+    // A line with nothing else has nothing to be named after, like a log line.
+    expect(broken((c) => (c.events[0] = { tell: 'Made-up line.', when: 'the fall has come' }))).toMatch(/events\.0: needs an id/);
+  });
+
   it('does not compile for a response that cannot be scaled', () => {
     const twice = { ...scenario, events: scenario.events.map((e) => (e.id === 'phenylephrine-effect' ? { ...e, effects: [...e.effects, ...e.effects] } : e)) };
     expect(errorsOf(whole(), {}, twice).join('\n')).toMatch(/events\.2: "phenylephrine-effect" must have exactly one effect to be scaled/);
@@ -672,6 +681,34 @@ describe('a compiled case run by the rules runtime', () => {
     expect(labels(run)).toContain('Test pressor 8 mcg IV');
     expect(labels(run)).toContain(`Help is coming. Next: ${event('surgical-incision').label}`);
     expect(told(run)).toEqual([`On the list: ${scenario.patient.allergies.join('; ')}`, 'Nothing new to see.', 'Something new to see.']);
+  });
+
+  it('tells the learners a line when something happens, from one of the cast or from nobody, and a case with no cast compiles as it did', () => {
+    expect(compiledCase().pack.cast).toBeUndefined();
+    const withLines = whole();
+    withLines.cast = { made_up_surgeon: 'The made-up surgeon' };
+    withLines.events = [
+      ...withLines.events,
+      { id: 'surgeon-speaks', tell: 'Made-up line: starting now.', speaker: 'made_up_surgeon', when: { fact: 'elapsedSec', gte: 5 } },
+      { id: 'room-is-told', tell: 'Made-up line: nobody in particular.', when: { fact: 'elapsedSec', gte: 8 } },
+      { id: 'answered', tell: 'Made-up line: help is on its way.', speaker: 'made_up_surgeon', on: { calledForHelp: true } },
+    ];
+    const spoken = compiledCase(withLines, {});
+    expect(spoken.pack.cast).toEqual({ made_up_surgeon: { label: 'The made-up surgeon' } });
+    const parsed = parsePack(spoken.pack);
+    if (!parsed.ok) throw new Error(parsed.errors.join('; '));
+    expect(lintPack(parsed.pack).problems).toEqual([]);
+    const r = runSession({ pack: parsed.pack, learner: learner(at(12, { type: 'call_help' }), at(14, { type: 'call_help' }))(), maxSec: 20 });
+    const lines = r.outs.flatMap((o) => (o.type === 'told' ? [{ atSec: Math.round(o.atSec), say: o.say, speaker: o.speaker }] : []));
+    expect(lines).toEqual([
+      { atSec: 5, say: 'Made-up line: starting now.', speaker: 'made_up_surgeon' },
+      { atSec: 8, say: 'Made-up line: nobody in particular.', speaker: undefined },
+      // What answers something a learner does is said every time.
+      { atSec: 12, say: 'Made-up line: help is on its way.', speaker: 'made_up_surgeon' },
+      { atSec: 14, say: 'Made-up line: help is on its way.', speaker: 'made_up_surgeon' },
+    ]);
+    // In the log under the speaker's name, as a finding's answer is.
+    expect(labels(r)).toEqual(expect.arrayContaining(['The made-up surgeon: Made-up line: starting now.', 'Told: Made-up line: nobody in particular.']));
   });
 
   it('answers an amount by the band its total falls in', () => {
