@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { map } from '../../engine';
+import { map, type EcgMorphology } from '../../engine';
 import { validateArchivedSession } from '../../store/sessionExport';
 import { BrainSession, parsePack, STEP_SEC, type Pack, type Patient, type PatientKind } from '../session';
 import {
@@ -407,8 +407,11 @@ describe('an instructor and a patient that computes its own vitals', () => {
 /**
  * A stand-in for a patient that can be told things: it owns the heart rate,
  * adds a made-up amount to it for each "nudge", shows a rhythm of its
- * own when it is told "collapse" and "recover", and a capnogram shape of
- * its own when it is told "leak" and "sealed" (not physiology).
+ * own when it is told "collapse" and "recover", a capnogram shape of
+ * its own when it is told "leak" and "sealed", and an ECG shape of its
+ * own when it is told "ischemic" (an ST depression in both leads, at once
+ * or over the seconds given), "peaked" (the T wave) and "settled" (not
+ * physiology).
  */
 function telltalePatient(): PatientKind {
   return {
@@ -416,11 +419,12 @@ function telltalePatient(): PatientKind {
     ownedVitals: ['hr'],
     usesFormulary: false,
     parseSpec: (raw) => ({ ok: true, spec: raw }),
-    signalNames: () => ['nudge', 'collapse', 'recover', 'leak', 'sealed'],
+    signalNames: () => ['nudge', 'collapse', 'recover', 'leak', 'sealed', 'ischemic', 'peaked', 'settled'],
     create: (): Patient => {
       let nudged = 0;
       let rhythm: 'pea' | 'sinus' | undefined;
       let capnoShape: 'leak' | 'normal' | undefined;
+      let ecg: { ecg: EcgMorphology; ecgOverSec?: number } | undefined;
       return {
         apply: () => ({}),
         step: () => undefined,
@@ -430,7 +434,9 @@ function telltalePatient(): PatientKind {
           // Given on the step it changes, and not again.
           rhythm = undefined;
           capnoShape = undefined;
-          return { vitals: { hr: 60 + nudged }, ...(shown ? { rhythm: shown } : {}), ...(shape ? { capnoShape: shape } : {}) };
+          const complexes = ecg;
+          ecg = undefined;
+          return { vitals: { hr: 60 + nudged }, ...(shown ? { rhythm: shown } : {}), ...(shape ? { capnoShape: shape } : {}), ...(complexes ?? {}) };
         },
         facts: () => ({ nudged }),
         traceSample: () => ({ nudged }),
@@ -438,6 +444,9 @@ function telltalePatient(): PatientKind {
         signal: (name, value) => {
           if (name === 'nudge') nudged += value ?? 10;
           else if (name === 'leak' || name === 'sealed') capnoShape = name === 'leak' ? 'leak' : 'normal';
+          else if (name === 'ischemic') ecg = { ecg: { stMm: -2, stV5Mm: -2 }, ...(value ? { ecgOverSec: value } : {}) };
+          else if (name === 'peaked') ecg = { ecg: { tWave: 'peaked' } };
+          else if (name === 'settled') ecg = { ecg: { stMm: 0, stV5Mm: 0, tWave: 'normal' } };
           else rhythm = name === 'collapse' ? 'pea' : 'sinus';
         },
       };
@@ -450,6 +459,7 @@ describe('an instructor telling the patient something has happened', () => {
   const told = load({ ...rest, id: 'test-room-telltale', patient: 'telltale', director: { end: rest.director.end } }, [telltalePatient()]);
   const rhythmLines = (labels: string[]) => labels.filter((l) => l.startsWith('Rhythm'));
   const shapeLines = (labels: string[]) => labels.filter((l) => l.startsWith('CO₂ waveform'));
+  const ecgLines = (labels: string[]) => labels.filter((l) => l.startsWith('ST ') || l.startsWith('T wave'));
 
   it('parses with a name, and a value when there is one', () => {
     expect(facultyActionSchema.safeParse({ type: 'signal', name: 'nudge' }).success).toBe(true);
@@ -573,6 +583,80 @@ describe('an instructor telling the patient something has happened', () => {
       [
         [5, 'instructor', { type: 'signal', name: 'leak' }],
         [12, 'instructor', { type: 'signal', name: 'sealed' }],
+      ],
+      20,
+      told,
+    );
+    const again = replaySession({ pack: told, inputLog: run.inputLog, totalSteps: run.steps });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(run.archive));
+  });
+
+  it('a patient shows an ECG shape on the step it changes it, once, and nothing else moves', () => {
+    const before = play([], 20, told);
+    expect(ecgLines(before.labels)).toEqual([]);
+    expect(before.archive.snapshot.vitals.ecg).toMatchObject({ stMm: 0, stV5Mm: 0, tWave: 'normal' });
+    const ischemic = play([[5, 'instructor', { type: 'signal', name: 'ischemic' }]], 20, told);
+    expect(ischemic.archive.snapshot.vitals.ecg).toMatchObject({ stMm: -2, stV5Mm: -2, tWave: 'normal' });
+    // One line a lead, on the step it changed, and none after.
+    expect(ecgLines(ischemic.labels)).toEqual(['ST II → −2.0 mm', 'ST V5 → −2.0 mm']);
+    // The rhythm, the capnogram and the numbers are as they were.
+    expect(ischemic.archive.snapshot.vitals.rhythm).toBe(before.archive.snapshot.vitals.rhythm);
+    expect(ischemic.archive.snapshot.vitals.capnoShape).toBe(before.archive.snapshot.vitals.capnoShape);
+    expect(ischemic.archive.snapshot.vitals.hr).toBe(60);
+    const back = play(
+      [
+        [5, 'instructor', { type: 'signal', name: 'ischemic' }],
+        [12, 'instructor', { type: 'signal', name: 'settled' }],
+      ],
+      20,
+      told,
+    );
+    expect(back.archive.snapshot.vitals.ecg).toMatchObject({ stMm: 0, stV5Mm: 0 });
+    expect(ecgLines(back.labels)).toHaveLength(4);
+  });
+
+  it('only the fields a patient gives change: the T wave by itself leaves the ST segment alone', () => {
+    const run = play(
+      [
+        [5, 'instructor', { type: 'signal', name: 'ischemic' }],
+        [9, 'instructor', { type: 'signal', name: 'peaked' }],
+      ],
+      20,
+      told,
+    );
+    expect(run.archive.snapshot.vitals.ecg).toMatchObject({ stMm: -2, stV5Mm: -2, tWave: 'peaked' });
+    expect(ecgLines(run.labels)).toEqual(['ST II → −2.0 mm', 'ST V5 → −2.0 mm', 'T wave → Peaked']);
+  });
+
+  it('given a time, the ST level moves there over it', () => {
+    const run = play([[5, 'instructor', { type: 'signal', name: 'ischemic', value: 20 }]], 15, told);
+    // Ten of the twenty seconds have passed: half way.
+    expect(run.archive.snapshot.vitals.ecg?.stMm).toBeCloseTo(-1, 1);
+    expect(play([[5, 'instructor', { type: 'signal', name: 'ischemic', value: 20 }]], 30, told).archive.snapshot.vitals.ecg?.stMm).toBe(-2);
+  });
+
+  it('a patient that shows the ECG shape the monitor already has writes nothing', () => {
+    // "settled" asks for the normal shape, which is what the scenario starts with.
+    expect(ecgLines(play([[5, 'instructor', { type: 'signal', name: 'settled' }]], 20, told).labels)).toEqual([]);
+  });
+
+  it('an instructor who changes the ECG afterwards is not overruled: the patient says it once', () => {
+    const run = play(
+      [
+        [5, 'instructor', { type: 'signal', name: 'ischemic' }],
+        [9, 'instructor', { type: 'command', command: { name: 'set_ecg', patch: { stMm: 1 } } }],
+      ],
+      20,
+      told,
+    );
+    expect(run.archive.snapshot.vitals.ecg).toMatchObject({ stMm: 1, stV5Mm: -2 });
+  });
+
+  it('an ECG shape the patient showed is reproduced exactly from the input log', () => {
+    const run = play(
+      [
+        [5, 'instructor', { type: 'signal', name: 'ischemic', value: 8 }],
+        [14, 'instructor', { type: 'signal', name: 'settled' }],
       ],
       20,
       told,

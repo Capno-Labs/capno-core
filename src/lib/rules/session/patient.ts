@@ -6,7 +6,7 @@
  * events move the vitals, fired by the director's rules).
  */
 import { z } from 'zod';
-import type { CapnoShape, DrivePatch, NumericVitals, Rhythm, Scenario, Vitals } from '../../engine';
+import type { CapnoShape, DrivePatch, EcgMorphology, NumericVitals, Rhythm, Scenario, Vitals } from '../../engine';
 import type { Scalar } from '../director';
 import { GIVE_UNITS, ROUTES, type GiveUnit, type LearnerAction, type Route } from '../protocol';
 
@@ -107,8 +107,8 @@ export interface Applied {
 
 /**
  * What a patient writes into the session on a step: the values it
- * computes, and, on the step it changes either, the rhythm and the
- * capnogram's shape it shows.
+ * computes, and, on the step it changes any of them, the rhythm, the
+ * capnogram's shape and the ECG's shape it shows.
  */
 export interface Projection extends DrivePatch {
   /**
@@ -127,6 +127,21 @@ export interface Projection extends DrivePatch {
    * session itself (a tube placed) last made it.
    */
   capnoShape?: CapnoShape;
+  /**
+   * The shape of the ECG's complexes from this step on, for a patient
+   * that has something to say about it (its ST segment has moved; it has
+   * come back). Given only on the step it changes, like the rhythm, and
+   * only the fields given change: left out, each stays whatever the
+   * scenario's events and the instructor last made it. Display only, as
+   * everywhere: no number, rhythm or alarm moves with it.
+   */
+  ecg?: EcgMorphology;
+  /**
+   * With `ecg`: the seconds over which the ST level moves to what is
+   * given. Left out, it is there at once. The other fields of the shape
+   * switch at once either way.
+   */
+  ecgOverSec?: number;
 }
 
 export interface Patient {

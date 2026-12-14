@@ -211,14 +211,18 @@ export class BrainSession {
     this.show();
   }
 
-  /** Write what the patient computes into the session, and the rhythm and
-   *  the capnogram's shape it shows when it has changed them. */
+  /** Write what the patient computes into the session, and the rhythm, the
+   *  capnogram's shape and the ECG's shape it shows when it has changed
+   *  them. */
   private show(): void {
-    const { rhythm, capnoShape, ...patch } = this.patient.project();
+    const { rhythm, capnoShape, ecg, ecgOverSec, ...patch } = this.patient.project();
     this.driven = patch;
     this.engine.drive(this.held(patch));
     if (rhythm !== undefined && rhythm !== this.engine.getVitals().rhythm) this.engine.setRhythm(rhythm, false);
     if (capnoShape !== undefined && capnoShape !== (this.engine.getVitals().capnoShape ?? 'normal')) this.engine.setCapnoShape(capnoShape);
+    // The engine changes, and logs, only the fields that differ from what
+    // the monitor has or is already moving to.
+    if (ecg !== undefined) this.engine.setEcg(ecg, ecgOverSec ?? 0);
   }
 
   /** Something the rules have decided: done, offered, or left alone. */
