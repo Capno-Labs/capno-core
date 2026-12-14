@@ -30,6 +30,8 @@ next-env.d.ts
 
 # test
 coverage/
+/test-results/
+/playwright-report/
 
 # demo reel captures (see .claude/skills/demo-reel)
 /demo-reel-out/
