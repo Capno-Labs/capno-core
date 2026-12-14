@@ -219,19 +219,29 @@ const actionSchema = z
 /**
  * What happens: one of the scenario's events fires, the patient is told
  * something by one of the names its kind takes, a line is written in the
- * log, the case moves to a phase. At least one of the first three. In a
- * log line, `{notice}` is the case's notice and `{label:<event id>}` the
- * label of one of the scenario's events.
+ * log, the learners are told a line, the case moves to a phase. At least
+ * one of the first four. In a log line, `{notice}` is the case's notice
+ * and `{label:<event id>}` the label of one of the scenario's events.
+ *
+ * `tell` is a line the learners are told when it happens, without having
+ * asked: what someone in the room says ("Insufflating now"). `speaker`
+ * gives it to one of the case's `cast`. It is written content, like a
+ * finding's answer, and it goes in the session log.
  */
 const happens = {
   id: id.optional(),
   fire: id.optional(),
   signal: id.optional(),
   log: words.optional(),
+  tell: words.optional(),
+  speaker: id.optional(),
   note,
 };
-const something = (e: { fire?: string; signal?: string; log?: string }) => e.fire !== undefined || e.signal !== undefined || e.log !== undefined;
-const NOTHING = 'says nothing that happens: give it "fire", "signal" or "log"';
+type Happening = { fire?: string; signal?: string; log?: string; tell?: string; speaker?: string };
+const something = (e: Happening) => e.fire !== undefined || e.signal !== undefined || e.log !== undefined || e.tell !== undefined;
+const NOTHING = 'says nothing that happens: give it "fire", "signal", "log" or "tell"';
+const spoken = (e: Happening) => e.speaker === undefined || e.tell !== undefined;
+const NOBODY_SPEAKS = 'names a speaker and no line: give it "tell"';
 
 /** Once, when a criterion is met. */
 const startsSchema = z
@@ -242,13 +252,15 @@ const startsSchema = z
     then: z.object({ phase: id }).strict().optional(),
   })
   .strict()
-  .refine(something, NOTHING);
+  .refine(something, NOTHING)
+  .refine(spoken, NOBODY_SPEAKS);
 
 /** Every time a learner does something, when `when` holds. */
 const answersSchema = z
   .object({ ...happens, on: criterionSchema, when: criterionSchema.optional() })
   .strict()
-  .refine(something, NOTHING);
+  .refine(something, NOTHING)
+  .refine(spoken, NOBODY_SPEAKS);
 
 /** A line in the log, once, when more than `total` of a medication has
  *  been given in all. */
@@ -334,6 +346,9 @@ const parts = {
   /** What can be said that the case looks for: each topic and how the log
    *  names it. */
   topics: z.record(id, words).default({}),
+  /** Who can say a line to the learners (the surgeon, the circulating
+   *  nurse): each one's id and the name shown beside what they say. */
+  cast: z.record(id, words).default({}),
   /** How the topics are offered, by kind of statement. */
   statements: z
     .array(z.object({ kind: z.enum(STATEMENT_KINDS), heading: z.string().min(1).max(40), topics: z.array(id).min(1).max(64) }).strict())

@@ -90,7 +90,7 @@ export function tooMuch(raw: unknown): string | undefined {
   return undefined;
 }
 
-const RECORDS = ['medications', 'machine', 'steps', 'findings', 'topics', 'named', 'actions'] as const;
+const RECORDS = ['medications', 'machine', 'steps', 'findings', 'topics', 'cast', 'named', 'actions'] as const;
 const LISTS = ['statements', 'phases', 'events', 'copies', 'ends'] as const;
 
 /**
@@ -369,12 +369,14 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
         if (!event) bad(where, `the scenario has no event "${eventId}"`);
         return event?.label ?? '';
       });
-  const happens = (where: string, e: { fire?: string; signal?: string; log?: string; then?: { phase: string } }) => {
+  const happens = (where: string, e: { fire?: string; signal?: string; log?: string; tell?: string; speaker?: string; then?: { phase: string } }) => {
     if (e.then && !scenario.phases.some((p) => p.id === e.then?.phase)) bad(where, `the scenario has no phase "${e.then.phase}"`);
+    if (e.speaker !== undefined && !has(file.cast, e.speaker)) bad(where, `"${e.speaker}" is not one of the case's cast`);
     return [
       ...(e.fire === undefined ? [] : [fires(where, e.fire)]),
       ...(e.signal === undefined ? [] : [{ signal: e.signal }]),
       ...(e.log === undefined ? [] : [{ log: line(where, e.log) }]),
+      ...(e.tell === undefined ? [] : [{ tell: e.tell, ...(e.speaker === undefined ? {} : { speaker: e.speaker }) }]),
       ...(e.then ? [{ setPhase: e.then.phase }] : []),
     ];
   };
@@ -488,6 +490,9 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     controls: Object.fromEntries(Object.entries(file.machine).map(([k, c]) => [k, only({ label: c.label, unit: c.unit, effect: c.effect })])),
     procedures: labelled(file.steps),
     topics: labelled(file.topics),
+    // Only when the case has one, so that a case with nobody to speak
+    // compiles to what it did.
+    ...(Object.keys(file.cast).length > 0 ? { cast: labelled(file.cast) } : {}),
     questions: Object.fromEntries(Object.entries(file.findings).map(([k, f]) => [k, { label: f.label }])),
     director: { transitions, detectors, rules, reactions, end },
   });
