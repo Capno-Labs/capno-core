@@ -195,8 +195,15 @@ const findingSchema = z
   })
   .strict();
 
+/**
+ * A hint: what the case says while it waits for an action, after it has
+ * waited `afterSec`. `when` makes it a hint for one situation ("withdraw
+ * the tube" is for a tube that is still in): it is not said while `when`
+ * does not hold, and `afterSec` is then how long the case has waited in
+ * that situation, counted afresh each time it comes to hold.
+ */
 const hintSchema = z
-  .object({ tier: z.union([z.literal(1), z.literal(2), z.literal(3)]), afterSec: z.number().nonnegative(), say: words })
+  .object({ tier: z.union([z.literal(1), z.literal(2), z.literal(3)]), afterSec: z.number().nonnegative(), say: words, when: criterionSchema.optional() })
   .strict();
 
 /** What counts as one of the scenario's expected actions. */
@@ -210,7 +217,8 @@ const actionSchema = z
     deadline: criterionSchema.optional(),
     /** Marked incorrect when this is so. */
     incorrect: criterionSchema.optional(),
-    /** What the case says while it waits, by how long it has waited. */
+    /** What the case says while it waits, by how long it has waited, each
+     *  one in any situation or in one of its own. */
     hints: z.array(hintSchema).max(12).optional(),
     note,
   })

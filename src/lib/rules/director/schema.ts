@@ -60,8 +60,14 @@ const actionStatus = z.enum(['done', 'delayed', 'missed', 'incorrect']);
 const hintSchema = z
   .object({
     tier: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-    /** Seconds the detector has been open, unresolved, before the hint fires. */
+    /** Seconds the detector has been open, unresolved, before the hint fires.
+     *  With `when`: seconds it has been open with `when` holding without a
+     *  break. */
     afterSec: z.number().min(0),
+    /** The situation the hint is for (absent: any). It is not shown while
+     *  this does not hold, and its wait starts again each time it comes to
+     *  hold: "withdraw the tube" is for a tube that is still in. */
+    when: conditionSchema.optional(),
     say: z.string().min(1).optional(),
     highlight: z.string().min(1).optional(),
   })
@@ -114,7 +120,7 @@ const ruleEffect = z.union([
   /** One line in the session log, for the debrief timeline. */
   z.object({ log: z.string().min(1) }).strict(),
   z.object({ setPhase: z.string().min(1) }).strict(),
-  z.object({ coach: hintSchema.omit({ afterSec: true }) }).strict(),
+  z.object({ coach: hintSchema.omit({ afterSec: true, when: true }) }).strict(),
   /** Something the learner is told because of what they did or asked (a
    *  finding, a result). Authored text; it goes in the session log.
    *  `speaker` gives the line to one of the pack's cast (the surgeon, the
