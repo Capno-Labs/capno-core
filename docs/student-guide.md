@@ -155,7 +155,8 @@ them. There is no code to type and nothing to sign in to.
    up under **Check**, and use **Call out** to say what you see. A press
    is held for two seconds with **Undo** before it counts. What you are
    told stays on the station in the order it was said, each line with its
-   time, so you can read back an earlier answer.
+   time, so you can read back an earlier answer. If a line arrives while
+   you are reading back, **New line below** takes you to it.
 3. The case answers by its rules and ends at its own end. **Pause** holds
    the clock; **End** stops the case; afterwards you can run it again.
 

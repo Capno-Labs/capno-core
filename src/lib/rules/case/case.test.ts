@@ -1172,6 +1172,16 @@ describe('a case’s opening for learners', () => {
     long.layout.opening = Array.from({ length: OPENING_LIMITS.lines + 1 }, () => ({ say: 'Fixture.' }));
     const refused = loadCase(long);
     expect(refused.ok ? '' : refused.errors.join('\n')).toMatch(/^layout\.opening/);
+    // The name goes to a station with the line, and a station takes a name no longer than a line. The case
+    // format holds a cast's names to that already; a pack written by hand does not, and without this check
+    // the case loads and its station refuses the whole view.
+    const named = clone(compiledCase(opened(), {}));
+    named.pack.cast.made_up_nurse.label = 'x'.repeat(OPENING_LIMITS.length + 1);
+    const tooLong = loadCase(named);
+    expect(tooLong.ok ? '' : tooLong.errors.join('\n')).toMatch(/opening line 2 is given to "made_up_nurse", whose name is longer than 400 characters/);
+    named.pack.cast.made_up_nurse.label = 'x'.repeat(OPENING_LIMITS.length);
+    const fits = loadedCase(named);
+    expect(learnerViewSchema.safeParse(learnerView(fits.pack, fits.layout)).success).toBe(true);
   });
 
   it('arrives at a station no longer and no wider than it was sent: the view’s own schema holds the same limits and drops any other key', () => {

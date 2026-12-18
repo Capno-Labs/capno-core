@@ -199,8 +199,17 @@ export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
     if (!offered.has(topic)) problems.push(`"${topic}" is in the pack's topics and nowhere on the learner's screen`);
   }
   for (const [i, line] of (layout.opening ?? []).entries()) {
-    if (line.speaker !== undefined && !listed(pack.cast ?? {}, line.speaker)) {
+    if (line.speaker === undefined) continue;
+    const who = listed(pack.cast ?? {}, line.speaker);
+    if (!who) {
       problems.push(`opening line ${i + 1} is given to "${line.speaker}", who is not in the pack's cast`);
+      continue;
+    }
+    // The name is sent with the line, and a station takes a name no longer
+    // than a line. The case format holds a cast's names to that; a pack
+    // written by hand does not, and its station would refuse the whole view.
+    if (who.label.length > OPENING_LIMITS.length) {
+      problems.push(`opening line ${i + 1} is given to "${line.speaker}", whose name is longer than ${OPENING_LIMITS.length} characters`);
     }
   }
   return problems;

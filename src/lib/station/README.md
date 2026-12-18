@@ -51,6 +51,14 @@ the same lines (`useUnattendedRun` hands them the opening the station is
 sent). It is layout: the station's model does not hold it, and it is not
 part of the conversation.
 
+The conversation is drawn by `Conversation`. Its lines are read out by a
+region (`role="log"`) that is on the page before anything is said, so
+the first line is read out too. The list follows a line that arrives
+only while it stands at its end: scrolled back, it stays, and a button
+takes the learner to the line that came. A sheet (`Sheet`) has the
+keyboard while it is open: Tab stays inside it, and closing it puts the
+keyboard back on the button that opened it.
+
 The controller's side is `src/lib/store/controllerStore.ts` (`fromStation`,
 `heard`, `tickStations`) and `rulesRun.ts` (`post`).
 

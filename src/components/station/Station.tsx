@@ -185,6 +185,8 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
         <section
           className="card mx-3 mt-3 flex shrink-0 flex-col gap-2 !p-4 lg:max-h-[45%] lg:overflow-y-auto"
           aria-label="Opening"
+          // On a wide screen a long opening scrolls inside this card, and a keyboard scrolls only what it can focus.
+          tabIndex={0}
           data-testid="station-opening"
         >
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">

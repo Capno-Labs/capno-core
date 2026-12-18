@@ -231,9 +231,10 @@ by its rules. A press is held for two seconds with **Undo** before it
 counts. What the case says back (the answer to something looked up, a
 line from someone in the room, a press that came to nothing, a hint)
 stays on the station in the order it was said, each line with its time:
-the list scrolls, and the newest line is at its end. The station shows
-no vital signs, marks or score: the monitor is the student display's,
-and the marks are yours.
+the list scrolls, and the newest line is at its end. A learner who has
+scrolled back to read is not pulled away when a line arrives: **New line
+below** takes them to it. The station shows no vital signs, marks or
+score: the monitor is the student display's, and the marks are yours.
 
 A case can come with an **opening**: a few lines for the learners to read
 before the start (where they are, what they are handed), each under the

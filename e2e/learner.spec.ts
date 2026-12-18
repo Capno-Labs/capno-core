@@ -114,16 +114,38 @@ test('a learner station works a case run from the room screen', async ({ context
     `History: ${scenario.patient.pmh.join('; ')}.`,
   ]);
   // Asked again and again, the list grows longer than its window, keeps
-  // every line, and stands at its end, where the newest line is.
+  // every line, and stands at its end, where the newest line is. The
+  // window is the region that reads the lines out, and the list is in it.
+  const log = station.getByRole('log', { name: 'What you were told' });
+  await expect(log.getByTestId('station-said')).toHaveCount(1);
   const findings = station.locator('[data-finding]');
   const each = await findings.count();
   for (let round = 0; round < 2; round++) for (let i = 0; i < each; i++) await findings.nth(i).click();
   await expect(said.locator('li')).toHaveCount(2 + 2 * each);
   await expect(said.locator('li').first()).toContainText('Allergies:');
-  await expect
-    .poll(() => said.evaluate((list) => list.scrollHeight > list.clientHeight && list.scrollTop + list.clientHeight >= list.scrollHeight - 1))
-    .toBe(true);
+  const atItsEnd = () => log.evaluate((box) => box.scrollTop + box.clientHeight >= box.scrollHeight - 1);
+  await expect.poll(() => log.evaluate((box) => box.scrollHeight > box.clientHeight)).toBe(true);
+  await expect.poll(atItsEnd).toBe(true);
   expect(await fitsAcross(station), 'nothing wider than the window').toBe(true);
+
+  // A learner who has scrolled back to read is left there when a line
+  // arrives: a button says one has come, and takes them to it.
+  const newLine = station.getByTestId('station-said-newest');
+  await expect(newLine).toHaveCount(0);
+  await log.evaluate(
+    (box) =>
+      new Promise<void>((moved) => {
+        box.addEventListener('scroll', () => moved(), { once: true });
+        box.scrollTop = 0;
+      }),
+  );
+  await findings.first().click();
+  await expect(said.locator('li')).toHaveCount(3 + 2 * each);
+  await expect(newLine).toBeVisible();
+  expect(await log.evaluate((box) => box.scrollTop)).toBeLessThan(2);
+  await newLine.click();
+  await expect(newLine).toHaveCount(0);
+  await expect.poll(atItsEnd).toBe(true);
 
   // Ended on the room screen, the run is kept for the instructor's debrief.
   await page.bringToFront();
@@ -172,7 +194,21 @@ test('a case with an opening: learners read it before the start, and open it aga
   await expect(sheet.locator('li')).toHaveText(OPENING_AS_READ);
   await sheet.getByRole('button', { name: 'Close' }).click();
   await expect(sheet).toHaveCount(0);
+  // From the keyboard: the sheet opens with Close in focus, Tab does not
+  // leave it for the screen behind, and Escape puts the keyboard back on
+  // the button that opened it.
+  const opener = station.getByTestId('opening-open');
+  await opener.press('Enter');
+  const close = sheet.getByRole('button', { name: 'Close' });
+  await expect(close).toBeFocused();
+  await station.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await station.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(opener).toBeFocused();
   // It is not something the case said during the run, and it names no case.
+  // The region that reads lines out is there from the start, with nothing in it.
+  await expect(station.getByRole('log', { name: 'What you were told' })).toBeEmpty();
   await expect(station.getByTestId('station-said')).toHaveCount(0);
   await expect(station.getByText(opened.title)).toHaveCount(0);
   await expect(station.locator('[data-step]').first()).toBeEnabled();
