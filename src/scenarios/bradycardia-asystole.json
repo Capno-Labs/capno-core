@@ -1,6 +1,6 @@
 {
   "id": "bradycardia-asystole",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Unstable Bradycardia During Laparoscopic Insufflation",
   "summary": "A healthy 34-year-old woman undergoing laparoscopic ovarian cystectomy becomes profoundly bradycardic as the surgeon insufflates the abdomen — a vagal reflex from peritoneal stretch. Learners must recognize the trigger, have the surgeon release the pneumoperitoneum, give atropine per ACLS, and run the asystole algorithm if the rhythm degenerates.",
   "tags": {
@@ -47,7 +47,7 @@
       "thyromentalCm": 8,
       "neckMobility": "normal",
       "dentition": "Intact",
-      "notes": "Grade 1 view at intubation; 7.0 ETT secured at 21 cm; already intubated at scenario start."
+      "notes": "Grade 1 view at intubation; 7.0 ETT secured at 21 cm."
     },
     "plan": "Laparoscopic ovarian cystectomy under general endotracheal anesthesia with sevoflurane maintenance; pneumoperitoneum to 15 mmHg."
   },

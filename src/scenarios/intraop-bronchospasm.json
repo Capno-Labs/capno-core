@@ -1,6 +1,6 @@
 {
   "id": "intraop-bronchospasm",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "title": "Severe Intraoperative Bronchospasm in an Asthmatic Patient",
   "summary": "A 28-year-old man with poorly controlled asthma develops severe bronchospasm shortly after intubation, when incision begins under a still-light anesthetic. Learners must read the shark-fin capnograph, exclude mechanical causes, deepen the anesthetic, escalate bronchodilators to epinephrine, and recognize breath-stacking hypotension that only a circuit disconnect will fix.",
   "tags": {
@@ -50,9 +50,9 @@
       "thyromentalCm": 7.5,
       "neckMobility": "normal",
       "dentition": "Intact",
-      "notes": "Grade 1 view; 8.0 ETT secured at 22 cm; intubated 2 minutes before scenario start with breath sounds initially equal."
+      "notes": "Grade 1 view; 8.0 ETT secured at 22 cm; breath sounds equal after intubation."
     },
-    "plan": "Open umbilical hernia repair under general endotracheal anesthesia; sevoflurane maintenance being established at scenario start."
+    "plan": "Open umbilical hernia repair under general endotracheal anesthesia; sevoflurane maintenance."
   },
   "baselineVitals": {
     "hr": 88,

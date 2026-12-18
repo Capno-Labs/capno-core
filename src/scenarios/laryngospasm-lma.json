@@ -1,6 +1,6 @@
 {
   "id": "laryngospasm-lma",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Laryngospasm After LMA Placement",
   "summary": "A 24-year-old smoker with a recent upper respiratory infection develops partial and then complete laryngospasm shortly after LMA placement for a knee arthroscopy. Learners must recognize the obstruction, apply CPAP with jaw thrust, deepen the anesthetic, and escalate to succinylcholine and intubation if refractory."
   ,
@@ -22,7 +22,7 @@
     "Labeled syringes: propofol (both induction dose and a 'deepening' aliquot), succinylcholine 20 mg/mL, atropine 0.4 mg/mL.",
     "Suction on and within reach under the pillow; manikin configured to allow jaw thrust and CPAP.",
     "Program or simulate stridor audio for the partial laryngospasm phase and silent chest for the complete phase.",
-    "Chart documents a URI 2 weeks ago (resolved cough) and a half-pack-per-day smoking history.",
+    "Chart documents a URI 2 weeks ago (resolved cough) and a half-pack-per-day smoking history. Recent URI and smoking increase airway reactivity risk.",
     "Confederate circulating nurse available to fetch drugs and call for help when asked."
   ],
   "patient": {
@@ -46,7 +46,7 @@
       "thyromentalCm": 8,
       "neckMobility": "normal",
       "dentition": "Full natural dentition, good condition",
-      "notes": "Easy-appearing airway. Recent URI and smoking increase airway reactivity risk."
+      "notes": "Easy-appearing airway."
     },
     "plan": "Right knee arthroscopy under general anesthesia with a size 4 LMA, spontaneous ventilation, sevoflurane maintenance."
   },

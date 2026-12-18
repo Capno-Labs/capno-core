@@ -1,6 +1,6 @@
 {
   "id": "myocardial-ischemia",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "title": "Intraoperative Myocardial Ischemia",
   "summary": "A 68-year-old man with coronary disease undergoing open lower-extremity revascularization develops demand ischemia when light anesthesia and blood loss drive tachycardia and hypertension. Learners must read the ST-segment change and new ectopy, restore the myocardial oxygen supply-demand balance with oxygen, analgesia/depth, rate control, and coronary perfusion pressure, use nitroglycerin without dropping the pressure too far, and be ready for the ventricular fibrillation that follows if ischemia is left to run.",
   "tags": {
@@ -52,7 +52,7 @@
       "thyromentalCm": 7,
       "neckMobility": "normal",
       "dentition": "Intact",
-      "notes": "Already intubated with a 8.0 ETT at 22 cm; grade 1 view at induction."
+      "notes": "Intubated with an 8.0 ETT at 22 cm; grade 1 view at induction."
     },
     "plan": "Open femoral-popliteal bypass under general endotracheal anesthesia with an arterial line; goal is a controlled heart rate and a coronary-protective blood pressure throughout."
   },
@@ -92,7 +92,7 @@
     {
       "id": "st-depression-onset",
       "label": "New ST-segment depression",
-      "description": "Faculty report: 'lead II and V5 now show 2 mm of new horizontal ST depression.' Demand ischemia has begun; heart rate stays high and the pressure is strained.",
+      "description": "On the monitor, with no alarm, lead II and V5 now show 2 mm of new horizontal ST depression — learners have to notice it. Demand ischemia has begun; heart rate stays high and the pressure is strained.",
       "category": "physiology",
       "actionIds": ["recognize-ischemia"],
       "effects": [
@@ -104,7 +104,7 @@
     {
       "id": "ischemic-ectopy",
       "label": "Ischemic ectopy and pump strain",
-      "description": "Multiform PVCs appear and the pressure begins to sag as the ischemic ventricle contracts poorly (faculty: 'frequent multiform PVCs, ST depression now 3 mm'). This is the window before ventricular fibrillation.",
+      "description": "Multiform PVCs appear and the pressure begins to sag as the ischemic ventricle contracts poorly; the ST depression is now 3 mm on the monitor. The PVCs it draws are uniform (faculty: 'frequent multiform PVCs'). This is the window before ventricular fibrillation.",
       "category": "physiology",
       "effects": [
         { "vitals": { "hr": 118, "sbp": 96, "dbp": 58, "spo2": 95, "etco2": 31 }, "rhythm": "pvc", "ecg": { "stMm": -3, "stV5Mm": -3 }, "overSec": 120 }
@@ -125,7 +125,7 @@
     {
       "id": "defibrillation-rosc",
       "label": "Defibrillation and ROSC",
-      "description": "High-quality CPR, a 200 J biphasic shock, epinephrine 1 mg, and amiodarone 300 mg restore an organized rhythm and a pulse (faculty: 'sinus rhythm, ST changes improving'). Fire after the team defibrillates.",
+      "description": "High-quality CPR, a 200 J biphasic shock, epinephrine 1 mg, and amiodarone 300 mg restore an organized rhythm and a pulse (the monitor shows sinus rhythm, ST changes improving). Fire after the team defibrillates.",
       "category": "resolution",
       "actionIds": ["manage-vf-arrest"],
       "effects": [
@@ -180,7 +180,7 @@
     {
       "id": "ischemia-resolves",
       "label": "Ischemia resolves",
-      "description": "Faculty: 'ST segments back to baseline, ectopy gone.' With demand controlled and supply protected, the ECG normalizes. The team turns to the 12-lead, troponin, and disposition.",
+      "description": "The monitor shows the ST segments back to baseline and the ectopy gone. With demand controlled and supply protected, the ECG normalizes. The team turns to the 12-lead, troponin, and disposition.",
       "category": "resolution",
       "actionIds": ["twelve-lead-troponin", "plan-disposition"],
       "effects": [
@@ -265,7 +265,7 @@
   ],
   "expectedProgression": [
     "The case is stable until light anesthesia and ongoing blood loss drive the heart rate over 100 with hypertension — rising myocardial oxygen demand in a patient with fixed coronary supply.",
-    "Around 5 minutes new ST-segment depression appears (faculty-reported); the diagnosis is demand ischemia, not a primary rhythm problem.",
+    "Around 5 minutes new ST-segment depression appears on the monitor in leads II and V5, with no alarm; the diagnosis is demand ischemia, not a primary rhythm problem.",
     "Learners should go to 100% oxygen, deepen anesthesia and add analgesia, ask the surgeon to pause and control bleeding, and start rate control while defending the pressure.",
     "If ischemia is untreated, ectopy and pump strain appear and the pressure falls — the hypotensive-ischemia trap where nitrates and beta-blockers are dangerous until perfusion pressure is restored.",
     "Unmanaged, the rhythm degenerates into ventricular fibrillation; the team must pivot instantly to the ACLS shockable-arrest pathway and defibrillate.",
@@ -288,7 +288,7 @@
     "Leaving the anesthetic light and the patient in pain while reaching for cardiac drugs — the sympathetic drive is the engine of the ischemia.",
     "Ignoring ongoing blood loss and anemia, which starve myocardial oxygen supply no matter what drugs are given.",
     "Chasing the tachycardia with a beta-blocker before restoring perfusion pressure in a hypotensive patient.",
-    "Missing new ectopy and ST changes because the simulated monitor doesn't draw ST segments — the faculty cue must be acted on.",
+    "Missing new ectopy and ST changes — the monitor draws them with no alarm, so they have to be noticed.",
     "Delaying defibrillation when ischemia degenerates into VF, or forgetting this is now a shockable-arrest algorithm.",
     "Forgetting the after-care: no 12-lead, no troponin, no cardiology, and a routine PACU disposition for a patient who had intraoperative ischemia."
   ],
