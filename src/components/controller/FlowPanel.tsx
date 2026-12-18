@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   ACTION_LEGEND,
   ActionMarkRow,
@@ -8,8 +8,10 @@ import {
   STATUS_TEXT,
 } from '@/components/controller/ActionMarkRow';
 import { AddEventForm } from '@/components/controller/AddEventForm';
+import { criticalOnlyAtStart, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
+import { useTabPanel } from '@/components/ui/Tabs';
 import {
   flowCardState,
   flowProgressPhaseIndex,
@@ -77,11 +79,18 @@ function Chevron({ open }: { open: boolean }) {
  * Actions no event links sit in "Also watch for", grouped by phase; a group
  * opens once the case has reached its phase. "Critical only" trims actions
  * (never events) to critical ones with larger, labelled tap targets; it arms
- * itself once when the scenario first starts running. "+ Add event"
- * improvises a session-only event (see AddEventForm).
+ * itself once when the scenario first starts running, unless the instructor
+ * switched it off during an earlier run (that choice is remembered on this
+ * device, see runLayout.ts). "+ Add event" improvises a session-only event
+ * (see AddEventForm).
  *
  * In the viewport-fit cockpit the header and legend stay put and the list
  * between them scrolls; otherwise the panel is as tall as its content.
+ *
+ * On a case with a script or a rating scale the panel sits behind a tab of
+ * the left rail and stays mounted while another tab is open. Hidden, it
+ * keeps everything it held and does not scroll; back on screen, it takes up
+ * its place in the list again and catches up with what fired meanwhile.
  */
 export function FlowPanel() {
   const { engine, snapshot, triggerEvent, markAction, pinNextEvent } = useControllerStore();
@@ -102,23 +111,53 @@ export function FlowPanel() {
   const addFormOpen = useRef(false);
   addFormOpen.current = showAddForm;
   const running = snapshot?.status === 'running';
+  // Whether the panel is on screen (it can sit behind a tab of the rail).
+  const { active, show } = useTabPanel();
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  // Where the list was scrolled to: not every browser keeps a hidden list's place.
+  const scrolledTo = useRef(0);
+  // The last event to fire while the panel was hidden.
+  const missedFire = useRef<string | null>(null);
+  // "/" was pressed while the panel was hidden.
+  const wantFilter = useRef(false);
 
-  // First run: trim to the critical actions and fold the read-through view.
+  // First run: fold the read-through view, and trim to the critical actions
+  // unless the instructor switched that off during an earlier run.
   useEffect(() => {
     if (running && !autoArmed.current) {
       autoArmed.current = true;
-      setCriticalOnly(true);
+      setCriticalOnly(criticalOnlyAtStart(loadRunLayout()));
       setShowAll(false);
     }
   }, [running]);
 
-  // "/" jumps to the flow filter from anywhere on the run screen, with the
-  // same guards as every other shortcut.
-  useKeyboardShortcuts({ '/': () => filterRef.current?.focus() });
+  // "Critical only" as the instructor sets it. Once the case has run it is
+  // their working choice and the next run starts with it; before the start
+  // the Flow is for reading the case through, and that is not remembered.
+  const chooseCriticalOnly = (on: boolean) => {
+    setCriticalOnly(on);
+    if (autoArmed.current) saveRunLayout({ criticalOnly: on });
+  };
 
-  // The rail's scroll box, unless the instructor is busy in it (typing in the
-  // filter or the add-event form) or it has nothing to scroll.
+  // "/" jumps to the flow filter from anywhere on the run screen, with the
+  // same guards as every other shortcut. Behind another tab, the panel is
+  // shown first: a hidden field cannot take the focus.
+  useKeyboardShortcuts({
+    '/': () => {
+      const input = filterRef.current;
+      if (!input) return;
+      if (active) return input.focus();
+      wantFilter.current = true;
+      show();
+    },
+  });
+
+  // The rail's scroll box, unless the panel is hidden, the instructor is
+  // busy in it (typing in the filter or the add-event form) or it has
+  // nothing to scroll.
   const scrollBox = useCallback((): HTMLDivElement | null => {
+    if (!activeRef.current) return null;
     const box = bodyRef.current;
     if (!box || box.scrollHeight <= box.clientHeight + 1) return null;
     if (addFormOpen.current) return null;
@@ -163,13 +202,18 @@ export function FlowPanel() {
   // Keep the just-fired card and the new next-up card in view. Scrolls the
   // rail's own box only (never the page), and stays out of the way while the
   // instructor is typing in the rail or adding an event.
-  const follow = useCallback((firedId: string) => {
+  //
+  // `orNext` is for catching up after the panel was hidden: by then a fired
+  // event with nothing to mark has gone to the Done line and has no card, and
+  // the next event is still worth bringing into view.
+  const follow = useCallback((firedId: string, orNext = false) => {
     requestAnimationFrame(() => {
       const box = scrollBox();
       if (!box) return;
-      const firedCard = box.querySelector<HTMLElement>(`[data-flow-card="${CSS.escape(firedId)}"]`);
-      if (!firedCard) return;
       const nextCard = box.querySelector<HTMLElement>('[data-flow-state="next"]');
+      const firedCard =
+        box.querySelector<HTMLElement>(`[data-flow-card="${CSS.escape(firedId)}"]`) ?? (orNext ? nextCard : null);
+      if (!firedCard) return;
       const boxTop = box.getBoundingClientRect().top;
       // Positions in the scroll content's own coordinates.
       const span = (el: HTMLElement) => {
@@ -220,8 +264,26 @@ export function FlowPanel() {
     // animationend event) never runs.
     window.setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 400);
     hold(id);
-    follow(id);
+    // A hidden list has nothing to measure: the fire is followed when the
+    // panel is next on screen.
+    if (activeRef.current) follow(id);
+    else missedFire.current = id;
   }, [firedKey, hold, follow]);
+
+  // Back on screen: the list where it was left, then whatever fired while
+  // it was hidden, then the filter if "/" asked for it.
+  useLayoutEffect(() => {
+    if (!active) return;
+    const box = bodyRef.current;
+    if (box && box.scrollTop !== scrolledTo.current) box.scrollTop = scrolledTo.current;
+    const missed = missedFire.current;
+    missedFire.current = null;
+    if (missed !== null) follow(missed, true);
+    if (wantFilter.current) {
+      wantFilter.current = false;
+      filterRef.current?.focus();
+    }
+  }, [active, follow]);
 
   if (!engine || !snapshot) return null;
 
@@ -615,7 +677,11 @@ export function FlowPanel() {
   }
 
   return (
-    <section className="card flex flex-col gap-2 fit:h-full fit:min-h-0" data-tour="flow">
+    <section
+      className="card flex flex-col gap-2 fit:h-full fit:min-h-0"
+      // The tour's anchor is on whichever of the rail's panels is on screen.
+      data-tour={active ? 'flow' : undefined}
+    >
       <div className="flex items-center justify-between gap-2">
         <h2 className="whitespace-nowrap text-sm font-bold uppercase tracking-wider text-muted">
           Flow
@@ -641,7 +707,7 @@ export function FlowPanel() {
           </button>
           <button
             className={HEADER_TOGGLE(criticalOnly, 'red')}
-            onClick={() => setCriticalOnly(!criticalOnly)}
+            onClick={() => chooseCriticalOnly(!criticalOnly)}
             aria-pressed={criticalOnly}
           >
             ● Critical only
@@ -676,6 +742,10 @@ export function FlowPanel() {
       <div
         ref={bodyRef}
         className="space-y-1.5 fit:-m-0.5 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-0.5"
+        data-flow-list
+        onScroll={(e) => {
+          if (activeRef.current) scrolledTo.current = e.currentTarget.scrollTop;
+        }}
       >
         {/* Inside the scrolling list, so its buttons are always reachable. */}
         {showAddForm && <AddEventForm onDone={() => setShowAddForm(false)} />}
@@ -782,7 +852,7 @@ export function FlowPanel() {
         {hiddenCount > 0 && (
           <button
             className="px-1 text-xs text-brand-strong hover:underline"
-            onClick={() => setCriticalOnly(false)}
+            onClick={() => chooseCriticalOnly(false)}
           >
             {hiddenCount} non-critical action{hiddenCount === 1 ? '' : 's'} hidden — show{' '}
             {hiddenCount === 1 ? 'it' : 'them'}

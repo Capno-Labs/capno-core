@@ -44,7 +44,9 @@ export function SessionControls() {
           <span>code</span>
         </span>
         <div className="flex items-center gap-2 font-mono text-xl font-bold tracking-[0.3em] text-ink">
-          {sessionCode}
+          {/* `data-session-code` holds the code and nothing else: the marker
+              the browser tests, the verify steps and the demo script read. */}
+          <span data-session-code>{sessionCode}</span>
           {status === 'running' && (
             <span
               className="h-1.5 w-1.5 rounded-full bg-green motion-safe:animate-pulse"

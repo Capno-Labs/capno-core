@@ -69,7 +69,10 @@ permissions — the account page says so and everything stays device-local.
 4. Press **▶ Run** to open the controller for that scenario.
 
 The controller loads with the scenario at baseline, **not yet running** — you
-have time to connect the student display and brief the room.
+have time to connect the student display and brief the room. While the
+controller is open it keeps the device's screen awake, as the student display
+does, so a tablet does not dim or lock in the middle of a case. (A browser
+without the screen wake lock keeps its usual sleep behaviour.)
 
 ## 3. Connecting the student display
 
@@ -153,9 +156,12 @@ Top-bar controls:
   and opens the debrief report.
 
 Keyboard: **Space** starts/pauses, **N** fires the next event, **/** jumps to
-the Flow filter. Keys are ignored while you're typing in any field or a
-confirmation dialog is open. N and / keep working after you click a button or
-drag a slider; Space pressed on a focused button presses that button.
+the Flow filter (on a case with a script it opens the event list first). Keys
+are ignored while you're typing in any field or a confirmation dialog is open.
+N and / keep working after you click a button or drag a slider; Space pressed
+on a focused button presses that button. A row of tabs is one stop for the Tab
+key: the left and right arrow keys move along it, and Home and End go to its
+ends.
 
 Orientation on the controller. On a laptop or desktop the controller fits the
 window: nothing scrolls off screen, and each of the three zones scrolls on its
@@ -169,7 +175,9 @@ own. (On a short window or a smaller tablet the page scrolls instead.)
   and flashing on every connected display until you switch it back.
 - **Notes, Log and Patient** (under the monitor): **Faculty notes** beside a
   card that switches between the live **Log** and the **Patient** background.
-  The patient opens first; the card turns to the log when you start.
+  The patient opens first; the card turns to the log when you start, or to
+  the tab you chose during your last run. What you had typed on a tab is
+  still there when you come back to it.
 - **Vitals** (right): the sliders, then rhythm and CO₂ waveform, then the
   monitor setup (machine readings, agent, alarm limits, twitch monitor, V5
   lead) — see §5.
@@ -183,6 +191,15 @@ own. (On a short window or a smaller tablet the page scrolls instead.)
   the lab slot (the scenario's time budget, or its estimated run time when no
   budget is set) and turns to "+m:ss over" once you pass it. It is a display
   only — nothing fires or stops because of it.
+
+**What the controller remembers.** Three choices carry over to your next run
+in the same browser on the same device: the **ramp** on the Vitals panel;
+**Critical only**, as you last set it while a case was running; and the tab
+under the monitor you last chose while a case was running. Before you press
+Start the controller is always laid out for reading the case through (every
+action shown, the patient open), and what you open then is not remembered.
+Nothing about a case or a session is kept this way. Another browser or device
+starts from the usual layout.
 
 ### Running a case by its rules (optional)
 
@@ -299,7 +316,8 @@ Temp, and end-tidal agent — shown on the monitor under the agent's tag (SEV,
 ISO or DES); the inspired concentration follows it, and anesthetic depth is
 set by scenario events, not a slider). A slider commits when you release it, and
 the value changes over the selected **ramp** speed — **Instant / 3 s / 10 s**
-(default 3 s). A short ramp keeps the change readable on the monitor without
+(3 s until you choose another; your choice is remembered on this device). A
+short ramp keeps the change readable on the monitor without
 stalling a timed session; Instant is for corrections.
 
 **Rhythm** buttons switch the ECG: Sinus Rhythm, Sinus Bradycardia, Sinus
@@ -567,7 +585,8 @@ everything else — vigilance, communication, planning — is in **Also watch
 for** at the end of the list, grouped by phase. A group opens once the case
 has reached its phase (from the phase you've selected or the events you've
 fired), and you can open any group yourself. ● marks a critical action, and
-the **Critical only** toggle (which arms itself when the scenario starts)
+the **Critical only** toggle (which arms itself when the scenario starts,
+unless you switched it off during your last run)
 trims the action rows to the critical ones with bigger, labelled tap targets.
 As the team works, tap a status on each action:
 

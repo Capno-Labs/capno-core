@@ -120,6 +120,8 @@ export function VitalTile({
             className={`font-mono font-bold leading-none ${color} ${
               large ? 'text-5xl md:text-6xl' : 'text-3xl md:text-4xl'
             }`}
+            // The reading itself, for the browser tests to find.
+            data-tile-value
           >
             {value}
           </span>

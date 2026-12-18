@@ -37,6 +37,7 @@ import {
 } from '@/lib/engine/types';
 import { VITAL_META, blockDepth, BLOCK_DEPTH_LABELS, clampVital, roundVital } from '@/lib/engine/vitals';
 import { useControllerStore } from '@/lib/store/controllerStore';
+import { clampRampSec, loadRunLayout, MAX_RAMP_SEC, saveRunLayout } from '@/components/controller/runLayout';
 import { limitsText } from '@/components/monitor/readouts';
 
 // 'depth' is intentionally omitted: it drives no alarms, waveforms, or
@@ -60,8 +61,6 @@ const TRANSITIONS = [
   { label: '30 s', sec: 30 },
   { label: '1 min', sec: 60 },
 ];
-/** The longest ramp that can be typed, in seconds. */
-const MAX_RAMP_SEC = 1800;
 
 /** "over 30 s" / "at once", for the return-to-start control. */
 const rampWords = (sec: number) =>
@@ -254,7 +253,15 @@ export function VitalControls() {
   const setV5Lead = useControllerStore((s) => s.setV5Lead);
   const returnToStart = useControllerStore((s) => s.returnToStart);
   const rulesOn = useControllerStore((s) => s.rules !== null);
-  const [overSec, setOverSec] = useState(3);
+  // The ramp is the instructor's own setting and is remembered on this
+  // device (runLayout.ts). It is read as the card mounts: the card is drawn
+  // only once a run has loaded in the browser, never by the server, so the
+  // stored value cannot disagree with a server render.
+  const [overSec, setRamp] = useState(() => loadRunLayout().rampSec);
+  const setOverSec = (sec: number) => {
+    setRamp(sec);
+    saveRunLayout({ rampSec: sec });
+  };
   /** The return-to-start button asks once before it acts. */
   const [confirmReturn, setConfirmReturn] = useState(false);
   if (!engine || !snapshot) return null;
@@ -352,8 +359,8 @@ export function VitalControls() {
               className="w-12 rounded-ctl bg-panel px-1 py-0.5 text-right font-mono text-xs text-ink"
               value={overSec}
               onChange={(e) => {
-                const sec = Math.round(Number(e.target.value));
-                if (Number.isFinite(sec)) setOverSec(Math.min(MAX_RAMP_SEC, Math.max(0, sec)));
+                const sec = Number(e.target.value);
+                if (Number.isFinite(sec)) setOverSec(clampRampSec(sec));
               }}
             />
             s

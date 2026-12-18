@@ -14,7 +14,7 @@ test('a student display follows the faculty controller, and the run ends in a re
   // The controller, before the start: it shows the code a display joins by.
   await page.goto('/faculty/run/quick-start');
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
-  const code = (await page.locator('.font-mono.text-xl').first().innerText()).trim();
+  const code = (await page.locator('[data-session-code]').first().innerText()).trim();
   expect(code).toMatch(/^[A-Z0-9]{4}$/);
 
   // A display in the same browser: with nothing configured the two talk

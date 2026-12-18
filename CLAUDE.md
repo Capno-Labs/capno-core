@@ -26,7 +26,8 @@ npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `br
 ```
 
 Never commit with failing checks. The browser tests (`e2e/`) run the
-flows a lab depends on: a display following the controller, a solo run,
+flows a lab depends on: a display following the controller, the run
+screen's tabs and what it remembers, a solo run,
 a learner station beside the room screen. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill
@@ -207,6 +208,16 @@ instead of guessing in either direction.
   not touch DOM: what needs a page is a browser test in `e2e/`
   (`*.spec.ts`, Playwright), which is the only thing that directory
   holds.
+- The faculty run screen's panels stay mounted behind their tabs
+  (`src/components/ui/Tabs.tsx`): a hidden panel keeps its state, has no
+  size and takes no focus. A panel that measures the page, moves focus or
+  carries a `data-tour` anchor asks `useTabPanel()` first (`FlowPanel` does
+  all three). `src/lib/runScreenGuard.test.ts` fails when an action of the
+  controller store is left with no control on the screen, or when the
+  monitor is drawn twice (a second `MonitorDisplay` is a second heartbeat
+  clock). What the screen remembers between runs is one key,
+  `capno:run-layout:v1` (`src/components/controller/runLayout.ts`): how the
+  instructor likes the screen, never anything about a case.
 - Displays are sent a `DisplaySnapshot`, not the `SimSnapshot`: only the
   fields in `DISPLAY_FIELDS` (`src/lib/sync/displaySnapshot.ts`), which are
   what the monitor draws from. Notes, the log, rubric marks, fired events
