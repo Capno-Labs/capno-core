@@ -335,12 +335,16 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
           <div className="text-[11px] text-muted">newest first</div>
         </div>
         {recent.map((e) => (
-          <div key={e.ref} className={`min-w-0 max-w-64 flex-1 basis-40 rounded-ctl px-2.5 py-1.5 ${ENTRY_LOOK[e.state]}`} data-entry={e.state}>
+          <div key={e.ref} className={`min-w-0 max-w-64 flex-1 basis-40 self-stretch rounded-ctl px-2.5 py-1.5 ${ENTRY_LOOK[e.state]}`} data-entry={e.state}>
             <div className="font-mono text-xs text-muted">
               {formatClock(e.atSec)}
               {ENTRY_NOTE[e.state] && <span> · {ENTRY_NOTE[e.state]}</span>}
             </div>
-            <div className={`truncate text-sm font-medium text-ink ${e.state === 'refused' ? 'line-through' : ''}`} title={e.reason}>
+            {/* A recorded line is never cut short: a name can end in its strength
+                ("Epinephrine 100 mcg/mL"), and cut off after that the strength
+                would stand where the amount given is read. It goes on to another
+                line instead. */}
+            <div className={`text-sm font-medium leading-snug text-ink [overflow-wrap:anywhere] ${e.state === 'refused' ? 'line-through' : ''}`} title={e.reason} data-entry-text>
               {e.text}
             </div>
           </div>

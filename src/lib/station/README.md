@@ -10,10 +10,10 @@ The rules for what a station is and may do are CLAUDE.md, invariant 3. In
 short: the faculty controller hosts the session and is the one authority; a
 station sends learner actions from the rules runtime's closed list and
 nothing else; it is joined by a secret in its link, not by the session
-code; and it is sent names, units and ranges, a bag's strength and the
-shelves its tray is laid out in where the case has them, and its case's
-opening for learners when the case has one, never the rules, the marks or
-the vitals.
+code; and it is sent names, units and ranges, a bag's strength, a
+syringe's marking and the shelves its tray is laid out in where the case
+has them, and its case's opening for learners when the case has one,
+never the rules, the marks or the vitals.
 
 | File | What it is |
 |---|---|
@@ -61,7 +61,13 @@ screen, a solo run) it stops at four and a half rows, or at what the
 column has left once a dose panel is open under it, measured with the tabs
 as tall as they stand. It is never under one row, the one the picked
 tile is in: past that the column scrolls, or on the station's own page
-the tray's card does. Nothing is picked until a tile is tapped. Whenever the
+the tray's card does. A shelf with more below what its tab shows says so:
+a band across its foot reads "More below", and a tap on it moves the
+shelf on by a screen. The band is drawn over the shelf's last 24 px and
+takes no room, it goes at the shelf's end, and a tile is brought clear of
+it when it is picked. It is not drawn on a shelf under two rows tall,
+where it would hide too much. Without it a shelf whose edge falls between
+two rows would look finished. Nothing is picked until a tile is tapped. Whenever the
 shelf in view does not hold what is picked (the learner changed shelf, or
 the tray was sent other shelves) the pick and its amount are put away, and
 coming back does not bring them back: what is in the dose panel always has
@@ -71,6 +77,23 @@ column. A bag reads its strength on its tile where the case gives it one,
 and "bag" where not. With no shelves the tray is one list under its
 heading with its first item picked, as it was before a case could have
 them.
+
+A syringe's tile carries its label (`label.ts`): a band of the colour the
+case gives it down the tile's left edge, with a hairline along it so that
+a white label is seen on a light panel. A case may give a syringe one
+marking. `stripes` draws diagonal white stripes across the band, and
+along the colour on the barrel in the dose panel; `bar` draws the drug's
+name in white on a black bar, on the tile and in the dose panel. No words
+are ever written on the colour, so a name is the page's own ink on its
+own panel, or white on black, whatever colour a case picks and in either
+theme. A marking the page does not know is drawn as none. A name too long
+for its tile goes on to a second line, in the middle of a word if it
+must, so no letter of a drug's name is cut off.
+
+The record at the foot shows the last four things done, each line whole.
+A line that does not fit goes on to a second line and is never cut short:
+a name can end in its strength ("Epinephrine 100 mcg/mL"), and cut off
+after that the strength would stand where the amount given is read.
 
 A case's opening for learners comes with the view, so a station has it
 before the start. While it waits to start, the station draws it in a

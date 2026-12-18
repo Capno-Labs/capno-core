@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { TabList, TabPanel } from '@/components/ui/Tabs';
+import { labelFill, nameStyle } from '@/lib/station/label';
 import { counted, drawn, givable, startingAmount, stepAmount, strength, type Control, type Drug, type Fluid } from '@/lib/station/tablet';
 import { givables, pickedOn, type Givable, type TrayShelf } from '@/lib/station/tray';
 import { Syringe } from './Syringe';
@@ -52,21 +53,56 @@ const SHELF_FILLS = 'lg:max-h-none lg:min-h-[3.75rem] lg:flex-1';
  *  where the case gives it one. */
 const reads = (item: Givable): string => (item.kind === 'drug' ? strength(item) : (item.strength ?? 'bag'));
 
+/**
+ * A name on its label's black bar: the bar is as wide as the name and no
+ * wider, a little room each side of it. Any other name is the page's own
+ * ink on its own panel, as it always was.
+ */
+const ON_BAR = 'self-start rounded-sm px-1';
+
 /** How far a picked tile's ring is drawn outside the tile, in px (`ring-2`). */
 const RING = 2;
+/** A tile's own height, in px (`min-h-14`). */
+const TILE = 56;
+/** The gap between two rows of a shelf, in px (`gap-2`). */
+const GAP = 8;
+/**
+ * A shelf with more on it than its tab shows says so: a band across its
+ * foot reads "More below", and a tap on the band moves the shelf on by a
+ * screen. Where a shelf's edge falls between two rows nothing else would
+ * tell a learner that the shelf goes on. The band is drawn over the
+ * shelf's last `BAND` px (`h-6`) and takes no room of its own, so nothing
+ * else on the page moves when it comes or goes. It goes when the shelf is
+ * at its end. It is not drawn on a shelf under two rows tall (a short
+ * screen with a dose panel open): there it would hide too much of the
+ * little that is in view, and a shelf that short is one a learner has
+ * already picked from.
+ */
+const BAND = 24;
+const BAND_FITS = 2 * TILE + GAP + BAND;
+
+/** The shelf in view, where the tray has shelves. */
+const shelfInView = (tray: Element | null): HTMLElement | null => tray?.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])') ?? null;
+
+/** Whether a shelf has more below what it shows, and room to say so. */
+const hasMoreBelow = (shelf: HTMLElement): boolean => shelf.clientHeight >= BAND_FITS && shelf.scrollTop + shelf.clientHeight < shelf.scrollHeight - 1;
 
 /**
  * Scroll the shelf in view just far enough that its picked tile is all in
- * view, ring and all, where it has one. Nothing else on the page moves.
+ * view, ring and all, where it has one, and clear of the band at the
+ * shelf's foot while that is drawn. Nothing else on the page moves.
  */
 function showPick(tray: Element): void {
-  const shelf = tray.querySelector('[role="tabpanel"]:not([hidden])');
+  const shelf = shelfInView(tray);
   const tile = shelf?.querySelector('[data-item][aria-pressed="true"]');
   if (!shelf || !tile) return;
   const outer = shelf.getBoundingClientRect();
   const inner = tile.getBoundingClientRect();
-  if (inner.top - RING < outer.top) shelf.scrollTop -= outer.top - inner.top + RING;
-  else if (inner.bottom + RING > outer.bottom) shelf.scrollTop += inner.bottom - outer.bottom + RING;
+  const foot = outer.bottom - (hasMoreBelow(shelf) ? BAND : 0);
+  const above = inner.top - RING - outer.top;
+  if (above < 0) shelf.scrollTop += above;
+  // Never so far that the tile's own top, where its name is, goes out of view.
+  else if (inner.bottom + RING > foot) shelf.scrollTop += Math.min(inner.bottom + RING - foot, above);
 }
 
 /**
@@ -76,6 +112,14 @@ function showPick(tray: Element): void {
  * away, where the case offers any, and a stepper. The amount starts from
  * nothing.
  *
+ * A syringe's tile carries its label: a band of the colour the case gives
+ * it down its left edge, striped where the case marks it so, and its name
+ * on a black bar where the case marks it so (`src/lib/station/label.ts`).
+ * The band has a hairline along it, so that a white label is seen on a
+ * light panel. No words stand on the colour. A name too long for its tile
+ * goes on to a second line, in the middle of a word if it must: no letter
+ * of a drug's name is cut off.
+ *
  * A case can lay the tray out in shelves. The tray then has a row of tabs
  * in place of its heading, one shelf to a tab, and a shelf can hold a
  * control too (an infusion's dial), drawn in its tab. Every tab is on the
@@ -83,8 +127,10 @@ function showPick(tray: Element): void {
  * never cut or scrolled, so no shelf is out of sight. There is still one
  * dose panel. Nothing is picked until a tile is tapped, and changing to
  * another shelf puts the pick away: what is in the dose panel always has
- * its tile in view. Without shelves the tray is one list with its first
- * item picked, as it was before a case could have them.
+ * its tile in view. A shelf longer than its tab scrolls inside it, and
+ * says so with a band across its foot (`BAND`). Without shelves the tray
+ * is one list with its first item picked, as it was before a case could
+ * have them.
  */
 export function DrugTray({
   drugs,
@@ -117,6 +163,8 @@ export function DrugTray({
   // The amount set for the picked item; picking another starts it afresh.
   const [dose, setDose] = useState<{ id: string; amount: number | null } | null>(null);
   const [tab, setTab] = useState<string | null>(null);
+  // Whether the shelf in view has more below what it shows (`BAND`).
+  const [more, setMore] = useState(false);
   const panels = useId();
   const tray = useRef<HTMLDivElement | null>(null);
 
@@ -156,6 +204,41 @@ export function DrugTray({
     if (tray.current && shelfId !== undefined && itemId !== undefined) showPick(tray.current);
   }, [shelfId, itemId]);
 
+  // Whether the shelf in view goes on below what it shows. It is looked at
+  // again whenever that can change: the shelf is scrolled, it or another
+  // shelf changes size (a tab is chosen, the dose panel opens, the window
+  // is turned), or the tray is sent other shelves. A scroll does not
+  // bubble, so it is heard on its way down.
+  useEffect(() => {
+    const root = tray.current;
+    if (!root || shelfId === undefined) return;
+    const look = () => {
+      const shelf = shelfInView(root);
+      setMore(shelf !== null && hasMoreBelow(shelf));
+    };
+    look();
+    root.addEventListener('scroll', look, true);
+    const sized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(look);
+    for (const panel of root.querySelectorAll('[role="tabpanel"]')) sized?.observe(panel);
+    return () => {
+      root.removeEventListener('scroll', look, true);
+      sized?.disconnect();
+    };
+  }, [shelves, shelfId, itemId]);
+
+  // A tap on the band: on by a screen, less the band and one row, so the
+  // row that was cut at the foot is whole at the top. At the shelf's end
+  // the band goes; if it had the focus, the last thing on the shelf takes
+  // it, so the focus is not left on nothing.
+  const showMore = (e: MouseEvent<HTMLButtonElement>) => {
+    const shelf = shelfInView(tray.current);
+    if (!shelf) return;
+    shelf.scrollTop += Math.max(TILE, shelf.clientHeight - BAND - TILE);
+    if (hasMoreBelow(shelf) || document.activeElement !== e.currentTarget) return;
+    const stops = shelf.querySelectorAll<HTMLElement>('button:not([disabled])');
+    stops[stops.length - 1]?.focus({ preventScroll: true });
+  };
+
   if (!shelf && !item) return <p className="text-sm text-muted">This case has nothing to give.</p>;
 
   const amount = item === null ? null : dose && dose.id === item.id ? dose.amount : startingAmount(item.presets);
@@ -176,11 +259,20 @@ export function DrugTray({
         } ${on ? 'ring-2 ring-brand-strong' : 'ring-1 ring-line hover:bg-panel-3'}`}
         aria-pressed={on}
         data-item={i.id}
+        data-marking={i.kind === 'drug' ? i.marking : undefined}
         onClick={() => setPicked(i.id)}
       >
         {/* The syringe label's colour is the case's data, so it is a style, never a class. */}
-        {i.kind === 'drug' && <span aria-hidden className="absolute inset-y-0 left-0 w-2.5" style={{ background: i.color }} />}
-        <span className="text-sm font-semibold leading-tight text-ink">{i.label}</span>
+        {i.kind === 'drug' && (
+          <span aria-hidden className="absolute inset-y-0 left-0 w-2.5 border-r border-line-2" style={{ background: labelFill(i) }} data-label-band />
+        )}
+        <span
+          className={`text-sm font-semibold leading-tight [overflow-wrap:anywhere] ${i.kind === 'drug' && nameStyle(i) ? ON_BAR : 'text-ink'}`}
+          style={i.kind === 'drug' ? nameStyle(i) : undefined}
+          data-label-name
+        >
+          {i.label}
+        </span>
         <span className="text-xs text-muted">{reads(i)}</span>
       </button>
     );
@@ -227,6 +319,20 @@ export function DrugTray({
           )}
         </TabPanel>
       ))}
+      {more && (
+        // No height of its own, so the dose panel stays where it is: `-mt-2`
+        // takes back the gap the tray's card would put before it.
+        <div className="relative z-10 -mt-2 h-0 shrink-0">
+          <button
+            type="button"
+            className="absolute inset-x-0 bottom-0 flex h-6 items-center justify-center gap-1 border-t border-line-2 bg-panel text-xs font-semibold text-ink-2 hover:text-ink focus-visible:-outline-offset-2"
+            data-testid="shelf-more"
+            onClick={showMore}
+          >
+            More below <span aria-hidden>&darr;</span>
+          </button>
+        </div>
+      )}
       {dosing ??
         (givables(shelf).length > 0 && (
           <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-3" data-testid="dose">
@@ -257,7 +363,12 @@ function Dose({
   return (
     <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-3" data-testid="dose">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <strong className="text-lg font-bold tracking-tight text-ink">{item.label}</strong>
+        <strong
+          className={`text-lg font-bold tracking-tight ${item.kind === 'drug' && nameStyle(item) ? 'rounded-sm px-1.5' : 'text-ink'}`}
+          style={item.kind === 'drug' ? nameStyle(item) : undefined}
+        >
+          {item.label}
+        </strong>
         <span className="text-xs text-muted">{reads(item)}</span>
         <span className="flex-1" />
         {item.kind === 'drug' && ready && (

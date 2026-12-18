@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { LearnerAction } from '../protocol';
 import { listed, measures, type Pack } from '../session';
-import { OPENING_LIMITS, TRAY_LIMITS, type LearnerView } from './view';
+import { OPENING_LIMITS, SYRINGE_MARKINGS, TRAY_LIMITS, type LearnerView } from './view';
 
 /**
  * How a case is laid out on a learner station. A pack says what a learner
@@ -37,6 +37,9 @@ const syringeSchema = z
     sizeMl: z.number().positive().optional(),
     /** The label colour: a hex colour and nothing else. */
     color: z.string().regex(/^#[0-9a-fA-F]{3,8}$/),
+    /** How the label is drawn besides its colour: striped, or with its
+     *  name on a black bar. Nothing reads it but the screen. */
+    marking: z.enum(SYRINGE_MARKINGS).optional(),
   })
   .strict();
 
@@ -258,9 +261,10 @@ export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
 
 /**
  * What a learner station is sent for a case: the names, units and ranges
- * of what the layout offers, in the layout's order, the shelves they are
- * laid out on when the case names any, and the case's opening for learners
- * when it has one. Built from the lists a learner's actions
+ * of what the layout offers, in the layout's order, a syringe's label
+ * (its colour, and its marking where the case gives one), the shelves they
+ * are laid out on when the case names any, and the case's opening for
+ * learners when it has one. Built from the lists a learner's actions
  * name things from and from nothing else of the pack: no rule, no
  * criterion, no expected action, no event, and not the scenario's title,
  * which names the problem the learners are there to find. Of the scenario
