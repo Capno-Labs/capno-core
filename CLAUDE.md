@@ -220,13 +220,19 @@ instead of guessing in either direction.
   holds.
 - The faculty run screen is one part, `RunCockpit`
   (`src/components/controller/RunCockpit.tsx`): the top bar, the zones,
-  their breakpoints and the fit to the window are laid out there and
-  nowhere else. A host loads a run into the controller store, draws the
-  part, and hands it its own pieces as plain nodes in named places; the
-  open app's host is the run page (`/faculty/run/[scenarioId]`), inside
-  the shell. The part does not need the shell: with none it frames
-  itself (`e2e/run-screen-alone.spec.ts`). A new piece of a host's goes
-  in a place, or in a new place; a host writes no layout of its own.
+  their breakpoints and the fit to the window are laid out there. A host
+  loads a run into the controller store, draws the part, and hands it
+  its own pieces as plain nodes in named places; the studio's host is
+  the run page (`/faculty/run/[scenarioId]`), inside the shell, and the
+  shell's half of the fit (it clamps itself to the window and hides its
+  own top bar there) is in `AppShell.tsx` and `TopBar.tsx`. The part
+  does not need the shell: with none it frames itself as the page's
+  `<main>`, and must then be the only thing that takes room in the
+  window (`e2e/run-screen-alone.spec.ts`). A new piece of a host's goes
+  in a place, or in a new place: the part lays the places out, and a
+  host lays out only the inside of its own piece (a tall piece under
+  the bar caps its own height in a fitted window, as `PreStartPanel`
+  does).
 - The faculty run screen's panels stay mounted behind their tabs
   (`src/components/ui/Tabs.tsx`): a hidden panel keeps its state, has no
   size and takes no focus. A panel that measures the page, moves focus or
@@ -235,8 +241,10 @@ instead of guessing in either direction.
   through what it really draws, and fails when an action of the controller
   store is left with no control on the screen (a panel the page no longer
   draws and a handler no button calls do not count), when a component in
-  `src/components/controller/` is no longer drawn, or when the monitor is
-  drawn twice (a second `MonitorDisplay` is a second heartbeat clock).
+  `src/components/controller/` is no longer drawn, when `RunCockpit`
+  takes a place from its host and does not draw it once, or when the
+  monitor is drawn twice (a second `MonitorDisplay` is a second
+  heartbeat clock).
   What the screen remembers between runs is one key,
   `capno:run-layout:v1` (`src/components/controller/runLayout.ts`): how the
   instructor likes the screen, never anything about a case.

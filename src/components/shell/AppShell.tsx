@@ -34,12 +34,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     useAuthStore.getState().init();
   }, []);
 
-  // `useBeforeUnload` on the run page guards reload/close but not client-side
-  // navigation — and the shell puts nav links on screen during a live session.
-  // Capture-phase guard on both nav surfaces so one stray tap can't silently
-  // tear the session down (unmount runs the cockpit's teardown()). The dialog
-  // is async, so the click is always cancelled first and the navigation is
-  // replayed only after the faculty confirms.
+  // `useBeforeUnload` on the run screen (`RunCockpit`) guards reload/close but
+  // not client-side navigation — and the shell puts nav links on screen during
+  // a live session. Capture-phase guard on both nav surfaces so one stray tap
+  // can't silently tear the session down (leaving unmounts the run page, which
+  // runs the store's teardown()). The dialog is async, so the click is always
+  // cancelled first and the navigation is replayed only after the faculty
+  // confirms.
   const guardLiveSession = (e: React.MouseEvent) => {
     if (!runFocus || !sessionLive || !(e.target instanceof Element)) return;
     const link = e.target.closest('a');

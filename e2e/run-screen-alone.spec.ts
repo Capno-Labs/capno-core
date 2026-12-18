@@ -9,15 +9,16 @@ import { expect, fitsAcross, test } from './fixtures';
  *
  * The app always draws the screen inside its shell, which gives it its
  * width and height. The screen does not need the shell: a host with none
- * draws `RunCockpit` and gets the whole window. No page of the app is such
- * a host, so this test makes the case itself. React draws the screen to a
- * string in Node with nothing around it (`drawRunScreen.ts`), and a browser
- * shows that string with the app's own stylesheet. Nothing in it runs: it
- * is the screen's boxes, which is what a frame is.
+ * draws `RunCockpit` and gets the whole window, as the page's `<main>`. No
+ * page of the app is such a host, so this test makes the case itself.
+ * React draws the screen to a string in Node with nothing around it
+ * (`drawRunScreen.ts`), and a browser shows that string with the app's own
+ * stylesheet. Nothing in it runs: it is the screen's boxes, which is what
+ * a frame is.
  */
 
 /** The places a host can fill (`RunCockpitProps`), by the name each marker says. */
-const PLACES = ['eyebrow', 'beforeControls', 'barEnd', 'underBar', 'panel', 'extra'];
+const PLACES = ['eyebrow', 'beforeControls', 'barEnd', 'underBar', 'overVitals', 'underVitals'];
 const ZONES = ['monitor', 'vitals', 'flow', 'dock'];
 const BARE = '/drawn-run-screen';
 
@@ -52,6 +53,20 @@ async function showAlone(page: Page, screen: string) {
   await page.goto(BARE);
 }
 
+/**
+ * True when the first of `first` comes before the first of `second` on the
+ * page and does not hold it: the order a reader, a screen reader and the
+ * Tab key all meet them in.
+ */
+const comesBefore = (page: Page, first: string, second: string) =>
+  page.evaluate(
+    ([a, b]) => {
+      const at = document.querySelector(a)!.compareDocumentPosition(document.querySelector(b)!);
+      return (at & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && (at & Node.DOCUMENT_POSITION_CONTAINED_BY) === 0;
+    },
+    [first, second],
+  );
+
 /** Where the screen and its top bar are in the window, and how tall the page and the window are. */
 const measure = (page: Page) =>
   page.evaluate(() => {
@@ -84,29 +99,52 @@ test('with no shell around it, the run screen frames itself and draws each of a 
   expect(at.barTop).toBe(0);
   expect(await fitsAcross(page)).toBe(true);
 
+  // Alone, the screen is the page's main part. Its bar's `<header>` is
+  // inside it, so the bar is not taken for the page's banner.
+  await expect(page.getByRole('main')).toHaveCount(1);
+  await expect(page.locator('main[data-run-screen]')).toHaveCount(1);
+  await expect(page.getByRole('banner')).toHaveCount(0);
+
   // Each of the host's pieces is on the screen once, where its place is.
   await expect(page.locator('[data-place]')).toHaveCount(PLACES.length);
   for (const place of PLACES) {
     await expect(page.locator(`[data-place="${place}"]`), place).toHaveCount(1);
     await expect(page.locator(`[data-place="${place}"]`), place).toBeVisible();
   }
-  const bar = page.locator('[data-run-screen] > :first-child');
+  const BAR = '[data-run-screen] > :first-child';
+  const bar = page.locator(BAR);
   for (const place of ['eyebrow', 'beforeControls', 'barEnd']) {
     await expect(bar.locator(`[data-place="${place}"]`), place).toHaveCount(1);
   }
+  // In the bar: the line over the title, the piece before the session
+  // controls (the session's code is the first thing in them), and the
+  // piece after the phases.
+  expect(await comesBefore(page, '[data-place="eyebrow"]', 'h1'), 'eyebrow, then the title').toBe(true);
+  expect(
+    await comesBefore(page, '[data-place="beforeControls"]', `${BAR} [data-session-code]`),
+    'beforeControls, then the session controls',
+  ).toBe(true);
+  expect(
+    await comesBefore(page, `${BAR} nav[aria-label="Phase of care"]`, '[data-place="barEnd"]'),
+    'the phases, then barEnd',
+  ).toBe(true);
   // Under the bar and above the zones, as a box of the screen's own column.
   await expect(page.locator('[data-run-screen] > [data-place="underBar"]')).toHaveCount(1);
+  expect(await comesBefore(page, BAR, '[data-place="underBar"]'), 'the bar, then underBar').toBe(true);
+  expect(await comesBefore(page, '[data-place="underBar"]', '[data-run-zone]'), 'underBar, then the zones').toBe(true);
+  // The two in the vitals rail are drawn bare: boxes of the rail itself,
+  // with no box and no name of the screen's around them.
   const vitals = page.locator('[data-run-zone="vitals"]');
-  await expect(vitals.getByRole('region', { name: 'Fixture panel' }).locator('[data-place="panel"]')).toHaveCount(1);
-  await expect(vitals.locator('[data-place="extra"]')).toHaveCount(1);
-  // The host's panel is over the vitals, its extra under them.
+  await expect(page.locator('[data-run-zone="vitals"] > [data-place="overVitals"]')).toHaveCount(1);
+  await expect(page.locator('[data-run-zone="vitals"] > [data-place="underVitals"]')).toHaveCount(1);
+  // One is over the vitals, the other under them.
   const order = await vitals.evaluate((rail) => {
     const top = (selector: string) => rail.querySelector(selector)!.getBoundingClientRect().top;
     const slider = rail.querySelector('input[type="range"]')!.getBoundingClientRect().top;
-    return { panel: top('[data-place="panel"]'), slider, extra: top('[data-place="extra"]') };
+    return { over: top('[data-place="overVitals"]'), slider, under: top('[data-place="underVitals"]') };
   });
-  expect(order.panel).toBeLessThan(order.slider);
-  expect(order.slider).toBeLessThan(order.extra);
+  expect(order.over).toBeLessThan(order.slider);
+  expect(order.slider).toBeLessThan(order.under);
 
   // The screen's own parts are all there, once, with the one monitor.
   for (const zone of ZONES) {
@@ -129,15 +167,17 @@ test('with no shell around it, the run screen frames itself and draws each of a 
 
 test('the run screen keeps its own frame inside a box of the host’s', async ({ page }, testInfo) => {
   // A host may draw the screen inside a box of its own, and a page-high
-  // column is a common one. The screen is still the window, side to side
-  // and top to bottom: it takes both itself, where in the shell it is
-  // handed them.
+  // column is a common one. With no padding on the box and nothing in it
+  // above the screen, the screen is still the window, side to side and
+  // top to bottom: it takes both itself, where in the shell it is handed
+  // them. (The box is not a `<main>`: alone, the screen is the page's.)
   const screen = drawn(testInfo.outputPath('run-screen.html'));
-  await showAlone(page, `<main style="display: flex; flex-direction: column; min-height: 100vh">${screen}</main>`);
+  await showAlone(page, `<div style="display: flex; flex-direction: column; min-height: 100vh">${screen}</div>`);
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(page.locator('[data-run-screen]')).toBeVisible();
   const at = await measure(page);
   expect(at.screen).toEqual({ left: 0, top: 0, width: 1440, height: 900 });
   expect(at.page, 'the page does not scroll').toBeLessThanOrEqual(900);
   expect(await fitsAcross(page)).toBe(true);
+  await expect(page.getByRole('main')).toHaveCount(1);
 });

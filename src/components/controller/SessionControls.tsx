@@ -11,7 +11,8 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
  * Start / pause / reset / end controls plus the session code for students.
- * Elapsed time lives in the run page's sticky command bar, not here.
+ * Elapsed time lives in the run screen's sticky command bar (`RunCockpit`),
+ * not here.
  */
 export function SessionControls() {
   const router = useRouter();

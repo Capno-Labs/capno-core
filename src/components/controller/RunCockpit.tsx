@@ -18,8 +18,9 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
  * The places a host can put something of its own on the run screen. Each
- * takes a plain node and is left empty when it is not given. The screen
- * lays them out; a host writes no layout.
+ * takes a plain node, is drawn bare (no box and no label of the screen's
+ * around it) and is left empty when it is not given. The screen lays the
+ * places out; a host lays out only the inside of its own piece.
  */
 export interface RunCockpitProps {
   /** The small line above the case's title. Left out, it reads "Live session". */
@@ -31,20 +32,26 @@ export interface RunCockpitProps {
   /**
    * Under the top bar, above the rules and the zones: what the host shows
    * before the start, and anything else of its own that is not a panel.
-   * The host decides when each is shown.
+   * The host decides when each is shown. In a fitted window whatever
+   * stands here takes its height from the zones, so a tall piece caps its
+   * own height and scrolls inside it (`PreStartPanel` does, with
+   * `fit:max-h-[38dvh] fit:shrink-0 fit:overflow-y-auto`).
    */
   underBar?: ReactNode;
   /**
-   * A panel of the host's own, at the top of the vitals rail. Its label
-   * names it for a screen reader.
+   * A panel of the host's own over the vitals, at the top of their rail.
+   * If it is to have a name for a screen reader it gives itself one, and
+   * when it draws nothing it leaves no gap.
    */
-  panel?: { label: string; node: ReactNode };
+  overVitals?: ReactNode;
   /** One more panel, under the vitals. */
-  extra?: ReactNode;
+  underVitals?: ReactNode;
   /**
    * True where the host already gives the screen its width, its margins
    * and, when the window has room, its height (the studio's shell does).
-   * Left out, the screen frames itself: it is the whole window.
+   * Left out, the screen frames itself and is the page's `<main>`. It must
+   * then be the only thing that takes room in the window: no padding
+   * around it, nothing above it, and no `<main>` of the host's around it.
    */
   framed?: boolean;
 }
@@ -58,15 +65,26 @@ const FRAMED = 'space-y-3 fit:flex fit:min-h-0 fit:flex-1 fit:flex-col';
 /**
  * With no frame it is its own: margins for the top bar to reach across,
  * and the window's height when it is fitted. It takes that height itself
- * and asks its parent for none, so it holds in whatever box a host draws
- * it in.
+ * and asks its parent for none, so a box of the host's around it needs no
+ * height of its own. The box must have no padding and nothing above the
+ * screen: either pushes a fitted screen past the end of the window, and
+ * the page scrolls by as much.
  */
 const ALONE = 'mx-auto w-full max-w-[1760px] space-y-3 px-4 pb-6 md:px-7 fit:flex fit:h-dvh fit:flex-col fit:pb-3';
 
 /**
  * The run screen: the faculty controller for a live session, on whatever is
  * loaded in the controller store. A host loads the run and draws this; the
- * open app's host is `/faculty/run/[scenarioId]`.
+ * studio's host is `/faculty/run/[scenarioId]`.
+ *
+ * Besides the run, a host gives it four things. Next's router: End goes
+ * to `/debrief/<session id>`, so the host has a page there, or draws
+ * something else once the session has ended. A student display at
+ * `/student`, where the join link in the bar points. A mounted `Toaster`
+ * (the app's root layout has one): what was copied, and what a run with
+ * its rules on would not do, are said in toasts. And a stylesheet built
+ * over this folder with the `desk` breakpoint and the `fit` variants of
+ * tailwind.config.ts.
  *
  * A command bar (title, clock, session controls, phase stepper) sits over
  * the cockpit. Up to `desk` the cockpit is two columns (monitor preview +
@@ -83,8 +101,8 @@ const ALONE = 'mx-auto w-full max-w-[1760px] space-y-3 px-4 pb-6 md:px-7 fit:fle
  *
  * It does not need the studio's shell. Inside the shell (`framed`) it
  * takes the shell's width and height, and its bar sticks under the shell's
- * (`--topbar-h`). With no shell it frames itself and its bar sticks at the
- * top of the window.
+ * (`--topbar-h`). With no shell it frames itself, as the page's `<main>`,
+ * and its bar sticks at the top of the window.
  *
  * The four zones carry `data-run-zone` (monitor, vitals, flow, dock), the
  * clock `data-run-clock` and the screen `data-run-screen`: fixed markers
@@ -99,8 +117,8 @@ export function RunCockpit({
   beforeControls,
   barEnd,
   underBar,
-  panel,
-  extra,
+  overVitals,
+  underVitals,
   framed = false,
 }: RunCockpitProps) {
   const {
@@ -165,8 +183,13 @@ export function RunCockpit({
   const hardBudget = engine.scenario.targetDurationSec !== undefined;
   const paceLive = snapshot.status === 'running' || snapshot.status === 'paused';
 
+  // In a host's frame the screen is a box of the frame's `<main>`. Alone
+  // it is the page's main part itself, so the page has that landmark and
+  // the bar's `<header>` is not taken for the page's banner.
+  const Frame = framed ? 'div' : 'main';
+
   return (
-    <div className={framed ? FRAMED : ALONE} data-run-screen>
+    <Frame className={framed ? FRAMED : ALONE} data-run-screen>
       {/* Command bar: title, clock, and session controls. Sticky while the
           page scrolls; in the viewport-fit cockpit nothing scrolls past it.
           Kept compact so the monitor preview keeps its height on iPad
@@ -299,21 +322,18 @@ export function RunCockpit({
               />
             </div>
           </div>
-          {/* Physiology rail: the host's own panel when it has one, the
-              vitals, then the host's extra. The 1px padding keeps the
-              cards' rings from being clipped by the rail's own scroll box. */}
+          {/* Physiology rail: the host's own panel over the vitals when it
+              has one, the vitals, then the host's panel under them. The
+              1px padding keeps the cards' rings from being clipped by the
+              rail's own scroll box. */}
           <div
             className="min-w-0 space-y-3 max-lg:order-3 desk:col-start-3 desk:row-start-1 desk:row-span-2 desk:self-start fit:overflow-y-auto fit:overscroll-contain fit:p-px fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]"
             data-tour="vitals"
             data-run-zone="vitals"
           >
-            {panel && (
-              <section className="min-w-0" aria-label={panel.label}>
-                {panel.node}
-              </section>
-            )}
+            {overVitals}
             <VitalControls />
-            {extra}
+            {underVitals}
           </div>
         </div>
 
@@ -334,6 +354,6 @@ export function RunCockpit({
           </div>
         </div>
       </div>
-    </div>
+    </Frame>
   );
 }

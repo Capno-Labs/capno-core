@@ -28,8 +28,8 @@ const places: Required<Omit<RunCockpitProps, 'framed'>> = {
   beforeControls: mark('beforeControls'),
   barEnd: mark('barEnd'),
   underBar: mark('underBar'),
-  panel: { label: 'Fixture panel', node: mark('panel') },
-  extra: mark('extra'),
+  overVitals: mark('overVitals'),
+  underVitals: mark('underVitals'),
 };
 
 async function draw(file: string) {

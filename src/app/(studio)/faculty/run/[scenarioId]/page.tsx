@@ -16,11 +16,11 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 import { resumable } from '@/lib/store/resumeRun';
 
 /**
- * The open app's host of the run screen. It loads the case named in the
+ * The studio's host of the run screen. It loads the case named in the
  * address into the controller store, keeps the screen behind the faculty
  * gate, and runs the guided tour. The screen itself is `RunCockpit`
  * (`src/components/controller/RunCockpit.tsx`), which lays out everything
- * drawn here; this page hands it the pieces that are the open app's own:
+ * drawn here; this page hands it the pieces that are the studio's own:
  * the tour and its button, the band shown before the start, the co-pilot,
  * and the shell's sync pill and theme toggle.
  */
@@ -117,7 +117,7 @@ export default function FacultyRunPage() {
             <PreStartPanel />
           </>
         }
-        extra={<CopilotPanel />}
+        underVitals={<CopilotPanel />}
       />
     </FacultyGate>
   );
