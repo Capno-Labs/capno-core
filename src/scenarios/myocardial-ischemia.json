@@ -21,7 +21,7 @@
   "setup": [
     "OR mid-case for an open femoral-popliteal bypass in a vasculopath: general endotracheal anesthesia established, moderate ongoing surgical blood loss, arterial line transducing.",
     "This is an arterial-line case: the monitor shows live beat-to-beat pressure and an arterial trace.",
-    "The monitor shows leads II and V5 and draws the ST change in both, printed as 'ST II' and 'ST V5', with no alarm — learners have to notice it. The PVCs it draws are uniform, so say so when they appear: 'the PVCs are multiform'.",
+    "The monitor shows leads II and V5 and draws the ST change in both, printed as 'ST II' and 'ST V5', with no ST alarm — learners have to notice it. The PVCs it draws are uniform, so say so when they appear: 'the PVCs are multiform'.",
     "Labeled props: esmolol, metoprolol, phenylephrine 100 mcg/mL, norepinephrine infusion, nitroglycerin infusion, aspirin 325 mg, heparin, and a defibrillator with pads on the patient.",
     "Confederate circulator/surgeon who can quantify blood loss ('another 400 mL in the field') and pause when asked.",
     "Preop note: prior drug-eluting stent to the RCA two years ago, still on aspirin; exertional angina climbing stairs; last echo EF 45%."
@@ -92,7 +92,7 @@
     {
       "id": "st-depression-onset",
       "label": "New ST-segment depression",
-      "description": "On the monitor, with no alarm, lead II and V5 now show 2 mm of new horizontal ST depression — learners have to notice it. Demand ischemia has begun; heart rate stays high and the pressure is strained.",
+      "description": "On the monitor, with no ST alarm, lead II and V5 now show 2 mm of new horizontal ST depression — learners have to notice it. Demand ischemia has begun; heart rate stays high and the pressure is strained.",
       "category": "physiology",
       "actionIds": ["recognize-ischemia"],
       "effects": [
@@ -265,7 +265,7 @@
   ],
   "expectedProgression": [
     "The case is stable until light anesthesia and ongoing blood loss drive the heart rate over 100 with hypertension — rising myocardial oxygen demand in a patient with fixed coronary supply.",
-    "Around 5 minutes new ST-segment depression appears on the monitor in leads II and V5, with no alarm; the diagnosis is demand ischemia, not a primary rhythm problem.",
+    "Around 5 minutes new ST-segment depression appears on the monitor in leads II and V5, with no ST alarm; the diagnosis is demand ischemia, not a primary rhythm problem.",
     "Learners should go to 100% oxygen, deepen anesthesia and add analgesia, ask the surgeon to pause and control bleeding, and start rate control while defending the pressure.",
     "If ischemia is untreated, ectopy and pump strain appear and the pressure falls — the hypotensive-ischemia trap where nitrates and beta-blockers are dangerous until perfusion pressure is restored.",
     "Unmanaged, the rhythm degenerates into ventricular fibrillation; the team must pivot instantly to the ACLS shockable-arrest pathway and defibrillate.",
@@ -288,7 +288,7 @@
     "Leaving the anesthetic light and the patient in pain while reaching for cardiac drugs — the sympathetic drive is the engine of the ischemia.",
     "Ignoring ongoing blood loss and anemia, which starve myocardial oxygen supply no matter what drugs are given.",
     "Chasing the tachycardia with a beta-blocker before restoring perfusion pressure in a hypotensive patient.",
-    "Missing new ectopy and ST changes — the monitor draws them with no alarm, so they have to be noticed.",
+    "Missing new ectopy and ST changes — the monitor draws them but has no alarm for either, so they have to be noticed.",
     "Delaying defibrillation when ischemia degenerates into VF, or forgetting this is now a shockable-arrest algorithm.",
     "Forgetting the after-care: no 12-lead, no troponin, no cardiology, and a routine PACU disposition for a patient who had intraoperative ischemia."
   ],

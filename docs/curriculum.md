@@ -267,10 +267,10 @@ clinical content is authored against published guidance:
   *1.0.4:* the scenario's sentences now agree with the monitor. Four event
   descriptions, one line of the expected progression and one common error
   still had faculty reporting the ST change, from before the monitor drew
-  it. The monitor draws and prints it with no alarm, so nobody announces
-  it. The one thing faculty still say is that the PVCs are multiform,
-  because the monitor draws them all alike. No ST level and no effect
-  changed.
+  it. The monitor draws and prints it and has no ST alarm, so nobody
+  announces it. The one thing faculty still say is that the PVCs are
+  multiform, because the monitor draws them all alike. No ST level and no
+  effect changed.
 - **hypoxemia** — Stanford *Emergency Manual* (Hypoxemia event: 100% O2 at
   10–15 L/min, hand-ventilate, exclude gas analyzer/circuit/probe,
   auscultate and suction the ETT, differential of mainstem intubation /

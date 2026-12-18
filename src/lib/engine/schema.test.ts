@@ -42,8 +42,9 @@ describe('scenario schema', () => {
   it('a built-in patient block has no word written for whoever runs the case', () => {
     // Learners can read the block (the pre-brief prints it), so it says what
     // a chart would. A remark for faculty goes in `setup`, the debrief or
-    // the event it belongs to.
-    const forFaculty = /\b(scenario|learners?|students?|faculty|instructors?|confederate|debrief)\b/i;
+    // the event it belongs to. "Student" and "instructor" are left out of
+    // the list: a history can give either as the patient's occupation.
+    const forFaculty = /\b(scenario|learners?|faculty|confederate|debrief)\b/i;
     const strings = (value: unknown): string[] => {
       if (typeof value === 'string') return [value];
       if (Array.isArray(value)) return value.flatMap(strings);
