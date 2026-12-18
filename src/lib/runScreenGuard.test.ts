@@ -19,12 +19,27 @@ import { useControllerStore } from './store/controllerStore';
  * and neither does a handler that is still written but that no button calls.
  * Only what is found in `src/components/controller/` and in the run page
  * itself counts as a control of this screen.
+ *
+ * The page hands some of its pieces to the screen (`RunCockpit`) as nodes,
+ * for the screen to put in its places. Naming a piece is where the follow
+ * above stops, so the last test here reads the screen itself: each place
+ * it offers a host must be drawn, once.
  */
 
 const SRC = join(__dirname, '..');
 const CONTROLLER_DIR = join(SRC, 'components', 'controller');
 const RUN_PAGE = join(SRC, 'app', '(studio)', 'faculty', 'run', '[scenarioId]', 'page.tsx');
 const MONITOR = join(SRC, 'components', 'monitor', 'MonitorDisplay.tsx');
+const COCKPIT = join(CONTROLLER_DIR, 'RunCockpit.tsx');
+
+/**
+ * What the screen takes from its host that is not a place for a piece of
+ * the host's. Each says why. A new one goes here with its reason; a new
+ * place does not, and is counted.
+ */
+const NOT_A_PLACE: Record<string, string> = {
+  framed: 'says whether the host gives the screen its frame; it draws nothing',
+};
 const STORE_HOOK = 'useControllerStore';
 
 /**
@@ -386,6 +401,62 @@ function follow(page: string, read: (path: string) => string | null, root = SRC)
   return { files, drawn, uses, places };
 }
 
+/**
+ * The places a part offers its host, and how many times the part draws
+ * each. A place is a member of the part's props that takes a node
+ * (`ReactNode`); it is drawn where the part writes `{name}` among what it
+ * returns. Naming it in a condition, or handing it to an attribute, puts
+ * nothing on the screen and does not count. Members of any other type
+ * come back as `others`.
+ *
+ * It knows the one way this codebase takes props: named in the function's
+ * first parameter (`({ top, side: rail })`). A part that took them another
+ * way would be read as drawing none, and the test below would say so.
+ */
+function placesDrawn(source: string, propsName: string, partName: string): { places: Map<string, number>; others: string[] } {
+  const file = parse(source);
+  const props = file.statements.find(
+    (statement): statement is ts.InterfaceDeclaration => ts.isInterfaceDeclaration(statement) && statement.name.text === propsName,
+  );
+  const part = file.statements.find(
+    (statement): statement is ts.FunctionDeclaration => ts.isFunctionDeclaration(statement) && statement.name?.text === partName,
+  );
+  const places = new Map<string, number>();
+  const others: string[] = [];
+  if (!props || !part) return { places, others };
+
+  for (const member of props.members) {
+    if (!ts.isPropertySignature(member) || !ts.isIdentifier(member.name)) continue;
+    const type = member.type;
+    const node = type !== undefined && ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName) && type.typeName.text === 'ReactNode';
+    if (node) places.set(member.name.text, 0);
+    else others.push(member.name.text);
+  }
+
+  /** The name a place goes by inside the part → the place. */
+  const named = new Map<string, string>();
+  const taken = part.parameters[0]?.name;
+  if (taken && ts.isObjectBindingPattern(taken)) {
+    for (const element of taken.elements) {
+      if (!ts.isIdentifier(element.name)) continue;
+      const from = element.propertyName && ts.isIdentifier(element.propertyName) ? element.propertyName.text : element.name.text;
+      if (places.has(from)) named.set(element.name.text, from);
+    }
+  }
+
+  const dead = deadLocals(part);
+  const visit = (node: ts.Node) => {
+    if (dead.has(node)) return;
+    if (ts.isJsxExpression(node) && !ts.isJsxAttribute(node.parent) && node.expression && ts.isIdentifier(node.expression)) {
+      const place = named.get(node.expression.text);
+      if (place !== undefined) places.set(place, (places.get(place) ?? 0) + 1);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(part);
+  return { places, others };
+}
+
 /** The files on disk. */
 const onDisk = (path: string) => (existsSync(path) && statSync(path).isFile() ? readFileSync(path, 'utf8') : null);
 
@@ -570,6 +641,48 @@ describe('the scan itself', () => {
     expect(places('components/Frame.tsx', 'Frame')).toBe(2);
   });
 
+  it('counts each place a part draws, and tells a place from anything else it takes', () => {
+    const { places, others } = placesDrawn(
+      `
+      export interface SampleProps {
+        top?: ReactNode;
+        side?: ReactNode;
+        twice?: ReactNode;
+        asTitle?: ReactNode;
+        onlyAsked?: ReactNode;
+        leftBehind?: ReactNode;
+        notTaken?: ReactNode;
+        wide?: boolean;
+        pair?: { label: string; node: ReactNode };
+      }
+      export function Sample({ top = 'Top', side: rail, twice, asTitle, onlyAsked, leftBehind, wide, pair }: SampleProps) {
+        const spare = () => <i>{leftBehind}</i>;
+        return (
+          <main title={asTitle}>
+            {top}
+            <div>{rail}{twice}{twice}</div>
+            {onlyAsked && wide ? <b /> : null}
+            {pair && pair.label}
+          </main>
+        );
+      }`,
+      'SampleProps',
+      'Sample',
+    );
+    expect(Object.fromEntries(places)).toEqual({
+      top: 1,
+      side: 1,
+      twice: 2,
+      asTitle: 0,
+      onlyAsked: 0,
+      leftBehind: 0,
+      notTaken: 0,
+    });
+    expect(others).toEqual(['wide', 'pair']);
+    // A part or props it cannot find are no places, not a pass.
+    expect(placesDrawn('export function Sample() { return null; }', 'SampleProps', 'Sample').places.size).toBe(0);
+  });
+
   it('reads the screen and the store', () => {
     // A guard that found nothing to check would pass for the wrong reason.
     expect(ours.length).toBeGreaterThan(15);
@@ -619,5 +732,23 @@ describe('the faculty run screen', () => {
     // and is itself drawn twice (once per width, say) counts as two. They
     // are places in the source: write the monitor once, outside any branch.
     expect(screen.places(MONITOR, 'MonitorDisplay')).toBe(1);
+  });
+
+  it('draws each place it offers a host, once', () => {
+    // The page hands the screen its own pieces as nodes (the band before
+    // the start, the co-pilot, the tour): the tests above count such a
+    // piece as drawn once the page names it. Whether the screen then puts
+    // it anywhere is read here. A place listed below is one the screen
+    // takes and does not draw (0), so whatever a host hands it is off the
+    // screen; or draws more than once. Draw it once, or take the place
+    // out of `RunCockpitProps`.
+    expect(screen.drawn.has(COCKPIT), 'the run page draws RunCockpit').toBe(true);
+    const { places, others } = placesDrawn(readFileSync(COCKPIT, 'utf8'), 'RunCockpitProps', 'RunCockpit');
+    // A guard that found no places would pass for the wrong reason.
+    expect(places.size).toBeGreaterThan(3);
+    expect([...places].filter(([, times]) => times !== 1)).toEqual([]);
+    // What is not a place is listed, with its reason.
+    expect(others.sort()).toEqual(Object.keys(NOT_A_PLACE).sort());
+    for (const [name, why] of Object.entries(NOT_A_PLACE)) expect(why.length, `${name} needs its reason`).toBeGreaterThan(10);
   });
 });
