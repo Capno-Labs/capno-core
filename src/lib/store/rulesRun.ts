@@ -198,6 +198,24 @@ export class RulesRun {
     return this.session.endOutcome;
   }
 
+  /**
+   * Whether the patient can be taken back to the scenario's start values:
+   * only one that writes nothing to the monitor itself. For the controller
+   * to offer the control or not; sent all the same, the session refuses it.
+   */
+  get returnsToStart(): boolean {
+    return this.session.returnsToStart;
+  }
+
+  /**
+   * Whether the rules have handed over a verdict for an expected action. A
+   * mark cleared on such an action leaves it to the instructor for the rest
+   * of the run; cleared on any other, the rules carry on with it.
+   */
+  judged(actionId: string): boolean {
+    return this.session.judged(actionId);
+  }
+
   snapshot(): SimSnapshot {
     return this.archive ? this.archive.snapshot : this.session.snapshot();
   }

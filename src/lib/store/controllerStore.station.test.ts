@@ -211,6 +211,49 @@ describe('a run that takes learner stations', () => {
     expect(of('tick').at(-1)).toMatchObject({ state: 'ended' });
   });
 
+  it('sends a station nothing more when a mark is cleared or the patient is taken back to its start values', () => {
+    /** One run, with the clearings and the return or without them. */
+    const wire = (steer: boolean) => {
+      store().teardown();
+      line.sent.length = 0;
+      open();
+      store().start();
+      fromStation({ t: 'hello', device: 'station-a' });
+      pass(2);
+      // The rules mark this one; the instructor marks another.
+      fromStation(input(1, { type: 'perform', what: 'verify_iv' }, { type: 'ask', what: 'history' }));
+      pass(2);
+      store().markAction('preoxygenate', 'done');
+      pass(2);
+      if (steer) {
+        store().markAction('verify-iv', 'pending');
+        store().markAction('preoxygenate', 'pending');
+        store().returnToStart(3);
+      }
+      pass(5);
+      if (steer) {
+        const status = (id: string) => store().snapshot?.actions.find((a) => a.actionId === id)?.status;
+        expect(status('verify-iv')).toBe('pending');
+        expect(status('preoxygenate')).toBe('pending');
+        expect(store().engine!.getFullLog().map((l) => l.label)).toContain('Returned to start values');
+      }
+      store().endAndArchive();
+      return JSON.parse(JSON.stringify(sent())) as HostMessage[];
+    };
+    const plain = wire(false);
+    const steered = wire(true);
+    // Message for message what a station is sent without them.
+    expect(steered).toEqual(plain);
+    for (const message of steered) {
+      expect(hostMessageSchema.safeParse(message).success, JSON.stringify(message)).toBe(true);
+      if (message.t === 'out') for (const out of message.outs) expect(STATION_OUT_TYPES).toContain(out.type);
+    }
+    const whole = JSON.stringify(steered);
+    for (const word of ['mark', 'pending', 'cleared', 'Returned to start values', 'Instructor override', 'actions', 'vitals']) {
+      expect(whole, word).not.toContain(word);
+    }
+  });
+
   it('tells stations the clock each second, and when it is held', () => {
     open();
     fromStation({ t: 'hello', device: 'station-a' });
