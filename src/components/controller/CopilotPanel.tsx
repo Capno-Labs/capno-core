@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   applyCopilotCommand,
+  proposalsOffered,
   runCopilot,
   type CopilotProposal,
   type CopilotResult,
@@ -27,6 +28,7 @@ export function CopilotPanel() {
   const hydrate = useLlmSettingsStore((s) => s.hydrate);
   const store = useControllerStore();
   const { engine, snapshot } = store;
+  const rulesOn = store.rules !== null;
 
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -57,9 +59,12 @@ export function CopilotPanel() {
     const res = await runCopilot(provider, engine.scenario, snapshot, request, controller.signal);
     if (controller.signal.aborted) return;
     setLoading(false);
-    setProposals(res.proposals.map((p) => ({ ...p, applied: false })));
-    setResult({ reply: res.reply, errors: res.errors });
-    if (res.proposals.length > 0) setInput('');
+    // Skipping ahead is not offered on a run with a case's rules on, by the
+    // co-pilot either: such a proposal is dropped, and the panel says so.
+    const offered = proposalsOffered(res.proposals, rulesOn);
+    setProposals(offered.proposals.map((p) => ({ ...p, applied: false })));
+    setResult({ reply: res.reply, errors: [...res.errors, ...offered.notes] });
+    if (offered.proposals.length > 0) setInput('');
   };
 
   const apply = (index: number) => {

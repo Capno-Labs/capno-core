@@ -252,6 +252,7 @@ export function VitalControls() {
   const setArtLine = useControllerStore((s) => s.setArtLine);
   const setV5Lead = useControllerStore((s) => s.setV5Lead);
   const returnToStart = useControllerStore((s) => s.returnToStart);
+  const returnsToStart = useControllerStore((s) => s.returnsToStart);
   const rulesOn = useControllerStore((s) => s.rules !== null);
   // The ramp is the instructor's own setting and is remembered on this
   // device (runLayout.ts). It is read as the card mounts: the card is drawn
@@ -375,15 +376,24 @@ export function VitalControls() {
             ))}
           </div>
 
-        {/* The patient answers to the learners on a run with rules, so there
-            is no going back to the start there. */}
-        {!rulesOn && (
+        {/* Not offered for a patient that computes its own numbers: it has
+            no start values to go back to (the store's `returnsToStart`). On
+            a run with rules the question says what else the return does
+            there, and what the rules do afterwards. */}
+        {returnsToStart && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-ctl bg-panel-2 px-2 py-1.5" data-return-to-start>
             {confirmReturn ? (
               <>
                 <span className="min-w-0 flex-1 basis-40 text-xs text-ink-2">
                   Take every vital, the rhythm and the machine readings back to where the case started,{' '}
                   {rampWords(overSec)}?
+                  {rulesOn && (
+                    <span className="mt-1 block text-muted">
+                      Changes still on their way from an event that has fired are dropped; with Auto events on, timed
+                      events still come. The clock, the marks and what the learners have given stay. The rules go on
+                      reading the numbers, and do not fire again what they have fired.
+                    </span>
+                  )}
                 </span>
                 <span className="flex shrink-0 gap-1">
                   <button
@@ -738,15 +748,19 @@ export function VitalControls() {
             Select a number on the monitor preview to set its high and low limit or switch its alarm
             off.
           </span>
-          <label className="flex basis-full cursor-pointer items-center gap-2 text-xs text-ink-2">
-            <input
-              type="checkbox"
-              className="accent-brand"
-              checked={snapshot.learnerAlarmSetup ?? false}
-              onChange={(e) => setLearnerAlarmSetup(e.target.checked)}
-            />
-            Learners can do the same on their display, and press Silence — each is logged as theirs
-          </label>
+          {/* Not on a run with rules: a display is not offered the alarm
+              setup there, so there is nothing to switch. */}
+          {!rulesOn && (
+            <label className="flex basis-full cursor-pointer items-center gap-2 text-xs text-ink-2">
+              <input
+                type="checkbox"
+                className="accent-brand"
+                checked={snapshot.learnerAlarmSetup ?? false}
+                onChange={(e) => setLearnerAlarmSetup(e.target.checked)}
+              />
+              Learners can do the same on their display, and press Silence — each is logged as theirs
+            </label>
+          )}
         </div>
 
         <div className="space-y-1.5">
