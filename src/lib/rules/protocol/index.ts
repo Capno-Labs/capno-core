@@ -280,6 +280,10 @@ export const instructorCommandSchema = z.discriminatedUnion('name', [
   z.object({ name: z.literal('set_ecg'), patch: effectPart('ecg'), overSec }),
   z.object({ name: z.literal('set_pulseless'), on: onOff }),
   z.object({ name: z.literal('set_fico2'), value: effectPart('fico2'), overSec }),
+  /** Take the patient back to where the scenario started, the numbers over
+   *  `overSec`. Only for a patient that writes nothing to the monitor itself:
+   *  one that does has no start values to go back to, and is refused. */
+  z.object({ name: z.literal('return_to_start'), overSec }),
   // The anesthesia machine and the block.
   z.object({ name: z.literal('set_vent'), patch: effectPart('vent'), overSec }),
   /** Hold inspired oxygen where it reads (a supply fault), or let it follow

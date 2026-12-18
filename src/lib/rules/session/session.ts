@@ -97,6 +97,14 @@ function written(part: object | undefined): string[] {
     .map(([key]) => key);
 }
 
+/** Whether what a patient wrote on a step holds anything at all: a number,
+ *  a machine reading, a rhythm, a shape. */
+function holdsAnything(projection: object): boolean {
+  return Object.values(projection).some(
+    (part) => part !== undefined && (typeof part !== 'object' || part === null || Object.values(part).some((value) => value !== undefined)),
+  );
+}
+
 /** An input waiting for the next step. */
 type Queued = ({ action: LearnerAction } & InputFrom) | { override: QueuedOverride; by?: string };
 
@@ -150,6 +158,9 @@ export class BrainSession {
   /** What the patient wrote into the session on the last step: an
    *  instructor's change to any of it would be gone on the next. */
   private driven: DrivePatch = {};
+  /** The patient has written something to the monitor itself, on this step
+   *  or an earlier one: see `returnsToStart`. */
+  private patientWrote = false;
   /**
    * Numbers the patient computes that an instructor is holding: the value
    * the monitor is taken to and kept at, from where it stood, starting
@@ -215,7 +226,9 @@ export class BrainSession {
    *  capnogram's shape and the ECG's shape it shows when it has changed
    *  them. */
   private show(): void {
-    const { rhythm, capnoShape, ecg, ecgOverSec, ...patch } = this.patient.project();
+    const projection = this.patient.project();
+    if (!this.patientWrote && holdsAnything(projection)) this.patientWrote = true;
+    const { rhythm, capnoShape, ecg, ecgOverSec, ...patch } = projection;
     this.driven = patch;
     this.engine.drive(this.held(patch));
     if (rhythm !== undefined && rhythm !== this.engine.getVitals().rhythm) this.engine.setRhythm(rhythm, false);
@@ -449,6 +462,20 @@ export class BrainSession {
    */
   openWindows(): OpenWindow[] {
     return this.director.openWindows();
+  }
+
+  /**
+   * Whether the patient can be taken back to the scenario's start values
+   * (`return_to_start`). Only a patient that writes nothing to the monitor
+   * itself can: its numbers are the scenario's baseline and what events and
+   * the instructor made of them, so the baseline is somewhere to go back
+   * to. False for a kind that declares numbers of its own, and for any
+   * patient from the first step on which it writes anything (a number, a
+   * machine reading, a rhythm, a shape): what it writes is its own state,
+   * which the session cannot put back.
+   */
+  get returnsToStart(): boolean {
+    return this.pack.kind.ownedVitals.length === 0 && !this.patientWrote;
   }
 
   /**
@@ -706,7 +733,8 @@ export class BrainSession {
    * it. Where the engine logs nothing (the pre-brief, the alarm silence, the
    * next-event pointer) nothing is added, and a note is the instructor's own
    * words already. Refused: a change to a number the patient computes, which
-   * would be gone on the next step.
+   * would be gone on the next step, and for the same reason a return to the
+   * start values for a patient that writes anything to the monitor itself.
    */
   private carryOut(command: InstructorCommand, refuse: (reason: string) => void, byInstructor: () => void): void {
     const engine = this.engine;
@@ -744,6 +772,13 @@ export class BrainSession {
         engine.applyNamedEffect(`Released: ${named(key)}`, {});
         return this.show();
       }
+      case 'return_to_start':
+        // Refused before anything is written. What the engine puts back is
+        // the scenario's baseline, and a patient that writes to the monitor
+        // would write over it on its next step.
+        if (!this.returnsToStart) return refuse(`the ${kind.id} patient runs its own numbers: it has no start values to go back to`);
+        byInstructor();
+        return engine.returnToStart(command.overSec ?? 0);
       case 'set_rhythm':
         byInstructor();
         // A brady or tachy rhythm brings the rate with it, unless the rate
