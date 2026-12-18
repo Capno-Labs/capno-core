@@ -5,7 +5,9 @@ import { formatClock } from '@/lib/format';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
 import { isFlowmeter, type Entry } from '@/lib/station/tablet';
 import { Conversation } from './Conversation';
+import { OpeningLines } from './Opening';
 import { SaySheet } from './SaySheet';
+import { Sheet } from './Sheet';
 import { Dial } from './Dial';
 import { DrugTray } from './DrugTray';
 import { Flowmeter } from './Flowmeter';
@@ -31,6 +33,13 @@ const ACT_BUTTON =
  * sends what the learner did. It has no vital sign, mark or score to show:
  * the monitor is the student display's.
  *
+ * A case can come with an opening: a few lines for the learners to read
+ * before the start. While the station waits to start it draws them in a
+ * card above the panels, where there is nothing else to do yet; once the
+ * case is running the card makes way for the work, and an Opening button
+ * beside the clock opens the same lines again. A case with no opening has
+ * neither.
+ *
  * `embedded`: it is drawn inside the page that hosts its run (a solo run),
  * beside that page's monitor. It then fills the space it is given instead
  * of the window, as one column that scrolls as a whole, keeps its end of
@@ -47,6 +56,14 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
   useEffect(() => {
     if (!running) setCalling(false);
   }, [running]);
+  // The opening is on the screen while the station waits to start, and one
+  // tap away after that: held or ended, it can still be read.
+  const waiting = station?.state === 'waiting';
+  const [reading, setReading] = useState(false);
+  const closeOpening = useCallback(() => setReading(false), []);
+  useEffect(() => {
+    if (waiting) setReading(false);
+  }, [waiting]);
   // A station sits untouched while the team works: keep its screen on.
   useWakeLock(view !== null);
 
@@ -86,6 +103,7 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
   // The gas flows stand together, as the tubes do on a machine; every other control is a dial under them.
   const flows = view.controls.filter(isFlowmeter);
   const dials = view.controls.filter((c) => !isFlowmeter(c));
+  const opening = view.opening ?? [];
 
   const Root = embedded ? 'section' : 'main';
   const panel = embedded ? PANEL : `${PANEL} ${PANEL_OWN_SCROLL}`;
@@ -110,6 +128,18 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
         <p className="font-mono text-2xl font-bold tabular-nums text-ink" data-testid="station-clock">
           {formatClock(elapsedSec)}
         </p>
+        {opening.length > 0 && !waiting && (
+          <button
+            type="button"
+            className="btn-secondary min-h-11 px-4"
+            aria-haspopup="dialog"
+            aria-expanded={reading}
+            data-testid="opening-open"
+            onClick={() => setReading(true)}
+          >
+            Opening
+          </button>
+        )}
         {view.statements.length > 0 && (
           <button
             type="button"
@@ -143,6 +173,26 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
             setCalling(false);
           }}
         />
+      )}
+
+      {reading && !waiting && opening.length > 0 && (
+        <Sheet title="Opening" testId="opening-sheet" onClose={closeOpening}>
+          <OpeningLines lines={opening} />
+        </Sheet>
+      )}
+
+      {opening.length > 0 && waiting && (
+        <section
+          className="card mx-3 mt-3 flex shrink-0 flex-col gap-2 !p-4 lg:max-h-[45%] lg:overflow-y-auto"
+          aria-label="Opening"
+          data-testid="station-opening"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 className="label !mb-0">Opening</h2>
+            <span className="text-xs text-muted">Read this while you wait. Once the case starts it is under Opening, by the clock.</span>
+          </div>
+          <OpeningLines lines={opening} />
+        </section>
       )}
 
       <div

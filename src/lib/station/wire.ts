@@ -9,10 +9,11 @@ import type { BrainOut } from '../rules/protocol';
  *
  * A station sends what the learner did, as learner actions of the rules
  * runtime, numbered so the controller takes each once and can say it has.
- * The controller answers with how to draw the station, the session clock,
- * and the part of what the session said back that is a learner's to see.
- * A station is never sent the rules, the marks or the vitals: the monitor
- * is the student display's.
+ * The controller answers with how to draw the station (with the case's
+ * opening for learners, when it has one), the session clock, and the part
+ * of what the session said back that is a learner's to see. A station is
+ * never sent the rules, the marks or the vitals: the monitor is the
+ * student display's.
  */
 
 const id = z.string().min(1).max(64);
@@ -72,7 +73,8 @@ export const SESSION_STATES = ['waiting', 'running', 'paused', 'ended'] as const
 export type SessionState = (typeof SESSION_STATES)[number];
 
 export const hostMessageSchema = z.discriminatedUnion('t', [
-  /** How to draw the station: names, units and ranges. */
+  /** How to draw the station: names, units and ranges, and the case's
+   *  opening for learners when it has one. */
   z.object({ t: z.literal('view'), view: learnerViewSchema }).strict(),
   /** The session clock and whether it is running. */
   z.object({ t: z.literal('tick'), elapsedSec: z.number(), state: z.enum(SESSION_STATES) }).strict(),

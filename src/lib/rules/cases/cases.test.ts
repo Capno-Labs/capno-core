@@ -77,6 +77,13 @@ describe('every case the app ships', () => {
     for (const d of drugs) for (const amount of d.presets) expect(amount, d.id).toBeLessThanOrEqual((d.sizeMl ?? 0) * d.perMl);
   });
 
+  it.each(Object.keys(BUILT_IN_CASES))('%s ships no opening for learners: a station is sent for it what it always was', (id) => {
+    expect(BUILT_IN_CASES[id]).not.toHaveProperty('opening');
+    const view = caseFor(bundled(id))!.view;
+    expect('opening' in view).toBe(false);
+    expect(Object.keys(view).sort()).toEqual(['controls', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+  });
+
   it('offers rules for a scenario that has a case, and none for one that has not', () => {
     expect(caseFor(hypotension)?.pack.id).toBe('induction-hypotension-rules');
     const without = BUILT_IN_SCENARIOS.find((s) => !(s.id in BUILT_IN_CASES));
@@ -268,6 +275,38 @@ describe('a scenario that carries its own rules', () => {
     expect(built.pack.director).toEqual(pack().director);
     const { archive } = runSession({ pack: built.pack, learner: learner(...induction(100))(), maxSec: 60 });
     expect(fired(archive)).toContain('propofol-induction');
+  });
+
+  it('can carry an opening for learners in its rules, sent with the view and no part of how it runs', () => {
+    // A FIXTURE: lines made up for the test, which say nothing about a patient.
+    const opening = [{ tell: 'Fixture opening line: made up for the test.' }, { tell: 'Fixture line for someone to say.', speaker: 'fixture_nurse' }];
+    const plain = compileRulesFor(copy(shippedRules));
+    const opened = compileRulesFor(copy({ ...shippedRules, cast: { fixture_nurse: 'The fixture nurse' }, opening }));
+    if (!plain.ok || !opened.ok) throw new Error('the rules do not compile');
+    expect(opened.view.opening).toEqual([{ say: 'Fixture opening line: made up for the test.' }, { say: 'Fixture line for someone to say.', speaker: 'The fixture nurse' }]);
+    const { opening: _opening, ...rest } = opened.view;
+    expect(rest).toEqual(plain.view);
+    // The rules are the same rules: only the cast, which the opening's speaker needs, is added.
+    expect(opened.pack.director).toEqual(plain.pack.director);
+    const { cast, scenario: openedScenario, kind: _kind, ...packRest } = opened.pack;
+    const { scenario: plainScenario, kind: _plainKind, ...plainRest } = plain.pack;
+    expect(cast).toEqual({ fixture_nurse: { label: 'The fixture nurse' } });
+    expect(JSON.stringify(packRest)).toBe(JSON.stringify(plainRest));
+    expect(JSON.stringify(packRest)).not.toContain('Fixture');
+    // The scenario is carried as it was written, its rules block whole, as
+    // it always is: that block is where this scenario's opening is written.
+    const { rules: openedRules, ...openedDoc } = openedScenario;
+    const { rules: _plainRules, ...plainDoc } = plainScenario;
+    expect(openedDoc).toEqual(plainDoc);
+    expect(openedRules).toHaveProperty('opening', opening);
+    // Run the same way, the two leave the same log, marks, score and history.
+    const worked = (of: Pack) => runSession({ pack: of, learner: learner(...induction(100), at(50, { type: 'ask', what: 'allergies' }))(), maxSec: 120 });
+    const a = worked(opened.pack).archive;
+    const b = worked(plain.pack).archive;
+    expect(JSON.stringify([a.snapshot, a.score, a.history])).toBe(JSON.stringify([b.snapshot, b.score, b.history]));
+    expect(JSON.stringify([a.snapshot, a.score, a.history])).not.toContain('Fixture');
+    const refused = compileRulesFor(copy({ ...shippedRules, opening }));
+    expect(refused.ok ? '' : refused.errors.join(' ')).toMatch(/opening\.1: "fixture_nurse" is not one of the case's cast/);
   });
 
   it('runs by its own before the ones the app ships for its id', () => {

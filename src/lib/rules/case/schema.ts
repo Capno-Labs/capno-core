@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { GIVE_UNITS, ROUTES } from '../protocol';
 import { STATEMENT_KINDS } from './layout';
+import { OPENING_LIMITS } from './view';
 
 /**
  * A case as data.
@@ -410,6 +411,28 @@ export const caseFileSchema = z
     offer: z.object({ name: z.string().min(1).max(80), says: words }).strict().optional(),
     notice: words.optional(),
     note,
+    /**
+     * The opening: what the learners are told before the case starts
+     * (where they are, what they are handed). A short list of lines, read
+     * in order; `speaker` gives a line to one of the case's `cast`.
+     *
+     * It is written for learners and it is sent to them: a learner station
+     * has it before the start, with the names of what it offers (CLAUDE.md,
+     * invariant 3), and can open it again during the run. So it is the one
+     * part of a case file that must not say what faculty alone should
+     * know. It is not the scenario's `scene`, which is what faculty read
+     * aloud and is never sent to a learner's screen.
+     *
+     * It is shown as it is written: nothing is put into it (`{patient.x}`
+     * is not read here), and nothing decides when a line is said. It goes
+     * into the layout and into no rule, so the session never reads it or
+     * logs it, and a record replays the same with it or without. A line
+     * that should be in the log is an event's `tell`.
+     */
+    opening: z
+      .array(z.object({ tell: words, speaker: id.optional(), note }).strict())
+      .max(OPENING_LIMITS.lines)
+      .optional(),
     /**
      * For a patient that is not scripted: its own settings, as its kind
      * reads them. The compiler adds `gives` and `turns` (each medication's

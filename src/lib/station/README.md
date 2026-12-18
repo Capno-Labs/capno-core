@@ -10,8 +10,8 @@ The rules for what a station is and may do are CLAUDE.md, invariant 3. In
 short: the faculty controller hosts the session and is the one authority; a
 station sends learner actions from the rules runtime's closed list and
 nothing else; it is joined by a secret in its link, not by the session
-code; and it is sent names, units and ranges, never the rules, the marks
-or the vitals.
+code; and it is sent names, units and ranges, and its case's opening for
+learners when the case has one, never the rules, the marks or the vitals.
 
 | File | What it is |
 |---|---|
@@ -41,6 +41,15 @@ and End for a keyboard. They send what − and + send: one `set` when the
 control has been still for a moment, and for a drug nothing until Give.
 The sources for what is drawn are in `docs/curriculum.md` ("Sources for a
 learner station's controls").
+
+A case's opening for learners comes with the view, so a station has it
+before the start. While it waits to start, the station draws it in a
+card above the panels (`Opening`); once the case runs, an **Opening**
+button by the clock opens it again in a sheet (`Sheet`, which the Call
+out list uses too). A solo run's start card and the room screen's draw
+the same lines (`useUnattendedRun` hands them the opening the station is
+sent). It is layout: the station's model does not hold it, and it is not
+part of the conversation.
 
 The controller's side is `src/lib/store/controllerStore.ts` (`fromStation`,
 `heard`, `tickStations`) and `rulesRun.ts` (`post`).

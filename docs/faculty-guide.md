@@ -235,6 +235,17 @@ the list scrolls, and the newest line is at its end. The station shows
 no vital signs, marks or score: the monitor is the student display's,
 and the marks are yours.
 
+A case can come with an **opening**: a few lines for the learners to read
+before the start (where they are, what they are handed), each under the
+name of whoever says it. While the station waits to start it shows the
+opening above its panels; once the case is running, **Opening** by the
+station's clock opens it again. The start card of the room screen and of
+a solo run show it too. The cases that ship with the app have none. For
+a case of your own it is written in the case file (section 9, **Rules**)
+as `opening`, and it is sent to the learners' screen as written, so put
+nothing in it that is for you alone. What you read aloud yourself is the
+scenario's scene, which stays on your screen.
+
 With the cloud realtime backend configured (the same condition as a
 student display on another device, section 3), the station can be on any
 device: send it the link, or press **QR code** and point the device's

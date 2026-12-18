@@ -144,7 +144,9 @@ side on a wide screen, the station beneath the monitor on a narrow one.
 A laptop or a tablet keeps both in view; on a phone you scroll between
 them. There is no code to type and nothing to sign in to.
 
-1. Read the patient's line and press **Start the case**.
+1. Read the patient's line, and the **Opening** under it if the case has
+   one, and press **Start the case**. Once the case is running, the
+   opening is under **Opening** on the station.
 2. Watch the monitor and work the case at the station: give drugs and
    fluids from the tray (tap one, draw the amount up on its syringe or
    tap an amount, give), set the machine's controls (drag a flowmeter's

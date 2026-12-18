@@ -13,15 +13,45 @@ const scenario = JSON.parse(readFileSync(join(__dirname, '..', 'src', 'scenarios
   patient: { name: string; allergies: string[]; pmh: string[] };
 };
 
+/**
+ * A FIXTURE for the opening: the bundled case has none, so this is a copy
+ * of the bundled scenario under another name, carrying the rules the app
+ * ships for it with a made-up cast member and a made-up opening. The
+ * lines say nothing about a patient and are not something to teach from.
+ * It is put in the browser the way the case editor saves a case.
+ */
+const OPENING = ['Fixture opening line one: made up for the browser test.', 'Fixture opening line two: it says nothing about the patient.'];
+const OPENING_AS_READ = [OPENING[0], `The fixture nurse: ${OPENING[1]}`];
+const opened = (() => {
+  const shipped = JSON.parse(readFileSync(join(__dirname, '..', 'src', 'lib', 'rules', 'cases', `${CASE}.json`), 'utf8')) as Record<string, unknown>;
+  // A scenario's own rules are a case file less the names it takes from the scenario.
+  const rules = Object.fromEntries(Object.entries(shipped).filter(([key]) => !['id', 'version', 'scenario', 'patient'].includes(key)));
+  return {
+    ...scenario,
+    id: 'fixture-opening',
+    title: 'Fixture: a case with an opening',
+    rules: {
+      ...rules,
+      cast: { fixture_nurse: 'The fixture nurse' },
+      opening: [{ tell: OPENING[0] }, { tell: OPENING[1], speaker: 'fixture_nurse' }],
+    },
+  };
+})();
+// src/lib/scenarios/customStore.ts.
+const SAVED = JSON.stringify([{ id: opened.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: opened }] }]);
+
 test('a solo run: start, give a drug, reload, end', async ({ page }) => {
   await page.goto(`/solo/${CASE}`);
   await expect(page.getByTestId('solo-patient')).toContainText(scenario.patient.name);
   await expect(page.getByTestId('solo-practice')).toBeVisible();
+  // The bundled case has no opening: its start card is as it always was.
+  await expect(page.getByTestId('solo-opening')).toHaveCount(0);
 
   await page.getByTestId('solo-start').click();
   await expect(page.getByTestId('solo-running')).toBeVisible();
   const station = page.getByTestId('station');
   await expect(station.getByTestId('station-patient')).toBeVisible();
+  await expect(station.getByTestId('opening-open')).toHaveCount(0);
 
   // A learner's screen never names the case.
   await expect(page.getByText(scenario.title)).toHaveCount(0);
@@ -54,6 +84,10 @@ test('a learner station works a case run from the room screen', async ({ context
   await expect(station.getByTestId('station-patient')).toBeVisible();
   // The key is taken out of the address bar as the page opens.
   expect(new URL(station.url()).hash).toBe('');
+  // The bundled case has no opening: nothing is drawn for one, here or there.
+  await expect(station.getByTestId('station-status')).toHaveText('Waiting to start');
+  await expect(station.getByTestId('station-opening')).toHaveCount(0);
+  await expect(page.getByTestId('room-opening')).toHaveCount(0);
 
   await page.bringToFront();
   await page.getByTestId('room-start').click();
@@ -99,4 +133,69 @@ test('a learner station works a case run from the room screen', async ({ context
 
   await page.goto('/debrief');
   await expect(page.locator('a[href^="/debrief/"]').first()).toBeVisible();
+});
+
+test('a case with an opening: learners read it before the start, and open it again during the run', async ({ context, page }) => {
+  await context.addInitScript((saved) => {
+    // A new window is a blank page first, and a blank page has no storage.
+    try {
+      localStorage.setItem('capno:custom-scenarios:v1', saved);
+    } catch {
+      return;
+    }
+  }, SAVED);
+
+  // The room screen's start card draws it, under the names the cast gives.
+  await page.goto(`/room/${opened.id}`);
+  await expect(page.getByTestId('room-opening').locator('li')).toHaveText(OPENING_AS_READ);
+
+  // A station has it before the start: on the screen while it waits.
+  const [station] = await Promise.all([context.waitForEvent('page'), page.getByTestId('open-station').click()]);
+  await expect(station.getByTestId('station-status')).toHaveText('Waiting to start');
+  const card = station.getByTestId('station-opening');
+  await expect(card.locator('li')).toHaveText(OPENING_AS_READ);
+  await expect(station.getByTestId('opening-open')).toHaveCount(0);
+  expect(await fitsAcross(station), 'nothing wider than the window').toBe(true);
+
+  // Started, the room screen is the monitor and nothing of the opening.
+  await page.bringToFront();
+  await page.getByTestId('room-start').click();
+  await expect(page.getByTestId('room-running')).toBeVisible();
+  await expect(page.getByText(OPENING[0])).toHaveCount(0);
+
+  // At the station the card has made way for the work, and Opening opens the same lines again.
+  await station.bringToFront();
+  await expect(station.getByTestId('station-status')).toHaveText('Running');
+  await expect(card).toHaveCount(0);
+  await station.getByTestId('opening-open').click();
+  const sheet = station.getByTestId('opening-sheet');
+  await expect(sheet.locator('li')).toHaveText(OPENING_AS_READ);
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(sheet).toHaveCount(0);
+  // It is not something the case said during the run, and it names no case.
+  await expect(station.getByTestId('station-said')).toHaveCount(0);
+  await expect(station.getByText(opened.title)).toHaveCount(0);
+  await expect(station.locator('[data-step]').first()).toBeEnabled();
+
+  await page.bringToFront();
+  await page.getByRole('button', { name: '■ End' }).click();
+  await page.getByRole('button', { name: 'Confirm: end the case' }).click();
+  await expect(page.getByTestId('room-ended')).toBeVisible();
+
+  // A solo run draws it on its start card, and its station opens it again.
+  await page.goto(`/solo/${opened.id}`);
+  await expect(page.getByTestId('solo-opening').locator('li')).toHaveText(OPENING_AS_READ);
+  await page.getByTestId('solo-start').click();
+  await expect(page.getByTestId('solo-running')).toBeVisible();
+  await expect(page.getByTestId('solo-opening')).toHaveCount(0);
+  await page.getByTestId('opening-open').click();
+  await expect(page.getByTestId('opening-sheet').locator('li')).toHaveText(OPENING_AS_READ);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('opening-sheet')).toHaveCount(0);
+  await expect(page.getByText(opened.title)).toHaveCount(0);
+  expect(await fitsAcross(page), 'nothing wider than the window').toBe(true);
+
+  await page.getByRole('button', { name: '■ End' }).click();
+  await page.getByRole('button', { name: 'Confirm: end the case' }).click();
+  await expect(page.getByTestId('solo-ended')).toBeVisible();
 });

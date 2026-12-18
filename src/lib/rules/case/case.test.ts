@@ -14,6 +14,7 @@ import {
   LIMITS,
   loadCase,
   mustCompile,
+  OPENING_LIMITS,
   paced,
   STATEMENT_KINDS,
   tooMuch,
@@ -1036,5 +1037,151 @@ describe('what a learner’s screen is sent', () => {
     expect(fewer.drugs).toEqual([]);
     expect(fewer.fluids).toEqual([]);
     expect(fewer.controls).toEqual([]);
+  });
+});
+
+describe('a case’s opening for learners', () => {
+  /**
+   * A FIXTURE: lines made up for the test. They say nothing about a
+   * patient or a case and are not something to teach from.
+   */
+  const OPENING = [
+    { tell: 'Fixture opening line one: made up for the test.' },
+    { tell: 'Fixture opening line two: someone in the room says it.', speaker: 'made_up_nurse', note: 'Made up for the test.' },
+    { tell: 'Fixture opening line three: nobody in particular.' },
+  ];
+  const CAST = { made_up_nurse: 'The made-up nurse' };
+  const opened = (change: (c: Loose) => void = () => undefined) => {
+    const c = whole();
+    c.cast = { ...CAST };
+    c.opening = clone(OPENING);
+    change(c);
+    return c;
+  };
+  const errors = (change: (c: Loose) => void) => errorsOf(opened(change)).join('\n');
+  const loadedCase = (raw: RawCase) => {
+    const result = loadCase(raw);
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  };
+  const withOpening = loadedCase(compiledCase(opened(), {}));
+  const view = learnerView(withOpening.pack, withOpening.layout);
+
+  it('is laid out in the order written, each line with the cast member who says it, and the notes left behind', () => {
+    expect(withOpening.layout.opening).toStrictEqual([
+      { say: 'Fixture opening line one: made up for the test.' },
+      { say: 'Fixture opening line two: someone in the room says it.', speaker: 'made_up_nurse' },
+      { say: 'Fixture opening line three: nobody in particular.' },
+    ]);
+  });
+
+  it('is sent to a learner’s screen with the view, under the names the cast gives its speakers, and nothing else is', () => {
+    expect(view.opening).toStrictEqual([
+      { say: 'Fixture opening line one: made up for the test.' },
+      { say: 'Fixture opening line two: someone in the room says it.', speaker: 'The made-up nurse' },
+      { say: 'Fixture opening line three: nobody in particular.' },
+    ]);
+    // Everything else of the view is what the case is sent without one.
+    const { opening: _opening, ...rest } = view;
+    expect(rest).toEqual(learnerView(pack, layout));
+    // Plain JSON its own schema takes unchanged: what a station parses on arrival.
+    const sent = JSON.stringify(view);
+    expect(learnerViewSchema.parse(JSON.parse(sent))).toStrictEqual(view);
+    // The lines and the speaker's name, and nothing of how the case wrote them.
+    for (const key of ['tell', 'note', 'when', 'made_up_nurse', 'Made up for the test.']) expect(sent, key).not.toContain(`"${key}"`);
+    expect(sent).not.toContain(scenario.title);
+  });
+
+  it('is not there at all for a case that has none: the layout and the view are what they were', () => {
+    expect('opening' in compiledCase().layout).toBe(false);
+    expect('opening' in layout).toBe(false);
+    expect('opening' in learnerView(pack, layout)).toBe(false);
+    expect(Object.keys(learnerViewSchema.parse(learnerView(pack, layout))).sort()).toEqual(['controls', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+    // An opening written and left empty is none.
+    const empty = compiledCase(opened((c) => (c.opening = [])), {});
+    expect('opening' in empty.layout).toBe(false);
+    expect(JSON.stringify(empty.layout)).toBe(JSON.stringify(compiledCase(opened((c) => delete c.opening), {}).layout));
+  });
+
+  it('is layout and nothing of the pack: the session runs, logs and replays the same with it or without', () => {
+    const without = loadedCase(compiledCase(opened((c) => delete c.opening), {}));
+    expect(JSON.stringify(compiledCase(opened(), {}).pack)).toBe(JSON.stringify(compiledCase(opened((c) => delete c.opening), {}).pack));
+    const script = () =>
+      learner(
+        at(5, { type: 'perform', what: 'test_step_one' }),
+        at(20, { type: 'ask', what: 'test_list' }),
+        at(205, { type: 'give', item: 'test_pressor', amount: 8, unit: 'mcg' }),
+        at(240, { type: 'call_help' }),
+      )();
+    // Each to the case's own end, so the record holds a whole run.
+    const maxSec = scenario.estimatedMinutes * 60 + 10;
+    const a = runSession({ pack: withOpening.pack, learner: script(), maxSec });
+    const b = runSession({ pack: without.pack, learner: script(), maxSec });
+    expect(b.outcome).toBe('time');
+    expect(JSON.stringify(a.archive)).toBe(JSON.stringify(b.archive));
+    expect(JSON.stringify(a.inputLog)).toBe(JSON.stringify(b.inputLog));
+    // Not a line of it is in the record, the log, or anything the session said back.
+    const said = JSON.stringify([a.archive, a.outs, a.inputLog, a.trace]);
+    for (const line of OPENING) expect(said).not.toContain(line.tell);
+    expect(said).not.toContain('Fixture opening');
+    // A record made by the case without an opening replays against the case with one, byte for byte.
+    const again = replaySession({ pack: withOpening.pack, inputLog: b.inputLog, totalSteps: Math.round(b.archive.snapshot.elapsedSec * 10) });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(b.archive));
+  });
+
+  it('does not compile for a line given to someone who is not in the cast', () => {
+    expect(errors((c) => (c.opening[1].speaker = 'made_up_surgeon'))).toMatch(/opening\.1: "made_up_surgeon" is not one of the case's cast/);
+    expect(errors((c) => delete c.cast)).toMatch(/opening\.1: "made_up_nurse" is not one of the case's cast/);
+    expect(errors(() => undefined)).toBe('');
+  });
+
+  it('holds at most twelve lines, each within the format’s length for written words, and no key the format does not have', () => {
+    expect(OPENING_LIMITS).toEqual({ lines: 12, length: 400 });
+    const line = (i: number) => ({ tell: `Fixture opening line ${i}.` });
+    expect(errors((c) => (c.opening = Array.from({ length: OPENING_LIMITS.lines }, (_, i) => line(i))))).toBe('');
+    expect(errors((c) => (c.opening = Array.from({ length: OPENING_LIMITS.lines + 1 }, (_, i) => line(i))))).toMatch(/^opening: /);
+    expect(errors((c) => (c.opening[0].tell = 'x'.repeat(OPENING_LIMITS.length)))).toBe('');
+    expect(errors((c) => (c.opening[0].tell = 'x'.repeat(OPENING_LIMITS.length + 1)))).toMatch(/opening\.0\.tell/);
+    // The same length the format gives any written words: a finding's answer of that length compiles, one longer does not.
+    expect(broken((c) => (c.findings.test_look.tell = 'x'.repeat(OPENING_LIMITS.length)))).toBe('');
+    expect(broken((c) => (c.findings.test_look.tell = 'x'.repeat(OPENING_LIMITS.length + 1)))).toMatch(/findings\.test_look\.tell/);
+    expect(errors((c) => (c.opening[0].tell = ''))).toMatch(/opening\.0\.tell/);
+    expect(errors((c) => (c.opening[0] = { say: 'Fixture.' }))).toMatch(/opening\.0/);
+    expect(errors((c) => (c.opening[0].when = { calledForHelp: true }))).toMatch(/opening\.0/);
+    expect(errors((c) => (c.opening = 'Fixture opening as one string.'))).toMatch(/^opening: /);
+  });
+
+  it('is shown as it is written: nothing is put into a line', () => {
+    const quoted = loadedCase(compiledCase(opened((c) => (c.opening[0].tell = 'Fixture: {patient.allergies} {notice} {label:surgical-incision}')), {}));
+    expect(learnerView(quoted.pack, quoted.layout).opening![0]).toEqual({ say: 'Fixture: {patient.allergies} {notice} {label:surgical-incision}' });
+  });
+
+  it('is the case’s own: a library item cannot bring one', () => {
+    const c = whole();
+    c.use = ['made-up/opening'];
+    const found = errorsOf(c, { 'made-up/opening': { opening: clone(OPENING) } }).join('\n');
+    expect(found).toMatch(/library "made-up\/opening"/);
+  });
+
+  it('does not load, written by hand into a layout, when a line is given to someone the pack’s cast does not list or it is too long', () => {
+    const raw = clone(compiledCase(opened(), {}));
+    raw.layout.opening[0].speaker = 'made_up_surgeon';
+    const result = loadCase(raw);
+    expect(result.ok ? '' : result.errors.join('\n')).toMatch(/opening line 1 is given to "made_up_surgeon", who is not in the pack's cast/);
+    const long = clone(compiledCase(opened(), {}));
+    long.layout.opening = Array.from({ length: OPENING_LIMITS.lines + 1 }, () => ({ say: 'Fixture.' }));
+    const refused = loadCase(long);
+    expect(refused.ok ? '' : refused.errors.join('\n')).toMatch(/^layout\.opening/);
+  });
+
+  it('arrives at a station no longer and no wider than it was sent: the view’s own schema holds the same limits and drops any other key', () => {
+    const base = learnerView(pack, layout);
+    const parse = (opening: unknown) => learnerViewSchema.safeParse({ ...base, opening });
+    expect(parse(Array.from({ length: OPENING_LIMITS.lines }, () => ({ say: 'Fixture.' }))).success).toBe(true);
+    expect(parse(Array.from({ length: OPENING_LIMITS.lines + 1 }, () => ({ say: 'Fixture.' }))).success).toBe(false);
+    expect(parse([{ say: 'x'.repeat(OPENING_LIMITS.length + 1) }]).success).toBe(false);
+    expect(parse([{ say: '' }]).success).toBe(false);
+    const more = parse([{ say: 'Fixture.', speaker: 'The made-up nurse', when: { fact: 'map', lt: 1 }, note: 'Fixture.', tell: 'Fixture.' }]);
+    expect(more.success && more.data.opening).toStrictEqual([{ say: 'Fixture.', speaker: 'The made-up nurse' }]);
   });
 });

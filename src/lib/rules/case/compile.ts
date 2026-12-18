@@ -476,6 +476,12 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
   });
   const end = file.ends.map((e, i) => ({ outcome: e.outcome, when: condition(`ends.${i}`, e.when) }));
 
+  // ── The opening: lines for learners, laid out and never run ──────────────
+  const opening = (file.opening ?? []).map((entry, i) => {
+    const { tell: say, ...who } = said(`opening.${i}`, entry.tell, entry.speaker);
+    return { say, ...who };
+  });
+
   // ── The tray and the machine ─────────────────────────────────────────────
   for (const [i, group] of file.statements.entries()) {
     for (const topic of group.topics) if (!has(file.topics, topic)) bad(`statements.${i}`, `"${topic}" is not one of the case's topics`);
@@ -518,6 +524,9 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     steps: Object.keys(file.steps),
     findings: Object.keys(file.findings),
     statements: file.statements,
+    // Only when the case has one, so that a case with no opening compiles
+    // to what it did.
+    ...(opening.length > 0 ? { opening } : {}),
   };
   return {
     ok: true,

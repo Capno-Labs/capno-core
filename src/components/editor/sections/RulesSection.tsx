@@ -172,6 +172,13 @@ export function RulesSection({ scenario, update }: { scenario: Scenario; update:
                 )}
                 .
               </p>
+              {stands.view.opening && stands.view.opening.length > 0 && (
+                <p data-testid="rules-opening">
+                  Learners are shown an opening of {count(stands.view.opening.length, 'line')} before the start, on the station
+                  and on the start card of a solo run and of the room screen. It is sent to their screen: write nothing in it
+                  that is for faculty only.
+                </p>
+              )}
               <p>
                 A rule marks {scenario.expectedActions.length - stands.unmarked.length} of this case’s{' '}
                 {count(scenario.expectedActions.length, 'expected action')} and sets off{' '}
