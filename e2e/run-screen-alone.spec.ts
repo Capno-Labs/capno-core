@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, fitsAcross, test } from './fixtures';
+import { expect, fitsAcross, fitsDown, inReach, test, wheelOverTheVitals, zoneBox } from './fixtures';
 
 /**
  * The run screen with no shell around it.
@@ -26,9 +26,16 @@ const BARE = '/drawn-run-screen';
 // the server for it instead, and the server has no such page.
 test.use({ serviceWorkers: 'block' });
 
-/** The screen as `drawRunScreen.ts` draws it. */
-function drawn(file: string): string {
-  execFileSync('npx', ['tsx', join(__dirname, 'drawRunScreen.ts'), file], { cwd: join(__dirname, '..'), stdio: 'pipe' });
+/**
+ * The screen as `drawRunScreen.ts` draws it. With `tall` the monitor
+ * shows the machine readings and the two pieces in the vitals rail are
+ * panels with a height of their own.
+ */
+function drawn(file: string, tall = false): string {
+  execFileSync('npx', ['tsx', join(__dirname, 'drawRunScreen.ts'), file, ...(tall ? ['tall'] : [])], {
+    cwd: join(__dirname, '..'),
+    stdio: 'pipe',
+  });
   return readFileSync(file, 'utf8');
 }
 
@@ -154,6 +161,27 @@ test('with no shell around it, the run screen frames itself and draws each of a 
   await expect(page.locator('[data-run-clock]')).toHaveCount(1);
   await expect(page.locator('[data-monitor]')).toHaveCount(1);
 
+  // In this window they are three zones side by side: the Flow, the
+  // monitor with the dock under it, and the vitals. Both rails are the
+  // height of the grid.
+  const [flow, monitor, dock, vitalsRail] = await Promise.all(
+    (['flow', 'monitor', 'dock', 'vitals'] as const).map((zone) => zoneBox(page, zone)),
+  );
+  expect(flow.left + flow.width, 'the Flow, then the monitor').toBeLessThanOrEqual(monitor.left);
+  expect(monitor.left + monitor.width, 'the monitor, then the vitals').toBeLessThanOrEqual(vitalsRail.left);
+  expect(dock.top, 'the dock under the monitor').toBeGreaterThanOrEqual(monitor.top + monitor.height);
+  expect(dock.left, 'the dock in the monitor’s column').toBe(monitor.left);
+  expect(vitalsRail.height, 'both rails are the height of the grid').toBe(flow.height);
+
+  // One column (a tablet held upright): the monitor, the Flow, the
+  // vitals, the dock, in that order down the page.
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const tops = await Promise.all(
+    (['monitor', 'flow', 'vitals', 'dock'] as const).map(async (zone) => (await zoneBox(page, zone)).top),
+  );
+  expect(tops, 'the monitor, the Flow, the vitals, the dock').toEqual([...tops].sort((a, b) => a - b));
+  expect(new Set(tops).size, 'each under the one before').toBe(4);
+
   // A window without the room: the page scrolls, and the bar stays at the
   // top of the window. Inside the shell it sits under the shell's own bar,
   // whose height the shell says; with no shell that height is none.
@@ -180,4 +208,54 @@ test('the run screen keeps its own frame inside a box of the host’s', async ({
   expect(at.page, 'the page does not scroll').toBeLessThanOrEqual(900);
   expect(await fitsAcross(page)).toBe(true);
   await expect(page.getByRole('main')).toHaveCount(1);
+});
+
+test.describe('in a two-column window that fits', () => {
+  // The wheel is turned for real, and Playwright's WebKit takes no wheel
+  // while it stands in for a tablet: here it is a window of that engine.
+  test.use({ isMobile: false });
+
+  for (const size of [
+    { width: 1366, height: 950 },
+    { width: 1024, height: 900 },
+  ]) {
+    test(`a host’s panels over and under the vitals are reached at ${size.width} by ${size.height}`, async ({ page }, testInfo) => {
+      // The host has a panel in each of its two places in the vitals'
+      // rail, and a monitor with the machine readings on it leaves the
+      // rail less of the column than one panel is tall in a window this
+      // size. The page does not scroll: the monitor and the rail scroll
+      // as one column, and the rail is as tall as what it holds.
+      await showAlone(page, drawn(testInfo.outputPath('run-screen.html'), true));
+      await page.setViewportSize(size);
+      await expect(page.locator('[data-run-screen]')).toBeVisible();
+      expect(await fitsDown(page), 'the page is no taller than the window').toBe(true);
+      expect(await fitsAcross(page)).toBe(true);
+      const flow = await zoneBox(page, 'flow');
+      const dock = await zoneBox(page, 'dock');
+
+      // Each panel is a box of the rail itself, and is the height the host gave it.
+      const over = page.locator('[data-run-zone="vitals"] > [data-place="overVitals"]');
+      const under = page.locator('[data-run-zone="vitals"] > [data-place="underVitals"]');
+      for (const piece of [over, under]) {
+        await expect(piece).toHaveCount(1);
+        expect((await piece.boundingBox())!.height).toBe(192);
+      }
+
+      // A wheel over the rail brings the whole of the first panel into
+      // the window, then the last slider, then the whole of the second
+      // panel, which is the end of the rail. Nothing covers any of them:
+      // the pointer can be put on each.
+      const lastSlider = page.locator('[data-run-zone="vitals"] input[type="range"]').last();
+      for (const piece of [over, lastSlider, under]) {
+        await wheelOverTheVitals(page, () => inReach(piece));
+        await expect.poll(() => inReach(piece), 'the wheel brings it into the window, whole').toBe(true);
+        await piece.hover();
+      }
+
+      // Nothing else moved to show them.
+      expect(await zoneBox(page, 'flow'), 'the Flow has not moved').toEqual(flow);
+      expect(await zoneBox(page, 'dock'), 'the dock has not moved').toEqual(dock);
+      expect(await fitsDown(page), 'the page is still no taller than the window').toBe(true);
+    });
+  }
 });

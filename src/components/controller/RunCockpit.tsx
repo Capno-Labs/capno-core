@@ -97,7 +97,10 @@ const ALONE = 'mx-auto w-full max-w-[1760px] space-y-3 px-4 pb-6 md:px-7 fit:fle
  * When the window has room (the `fit` variants in tailwind.config.ts) the
  * cockpit fills the height it is given and each zone scrolls on its own, so
  * the monitor and the next event stay on screen; otherwise the page scrolls
- * and the command bar sticks.
+ * and the command bar sticks. One layout is different: in the two-column
+ * fit the monitor and the vitals share the left column and scroll together
+ * as one, so there the monitor can be scrolled out of sight (see the grid
+ * below).
  *
  * It does not need the studio's shell. Inside the shell (`framed`) it
  * takes the shell's width and height, and its bar sticks under the shell's
@@ -271,15 +274,31 @@ export function RunCockpit({
           Viewport fit: the grid takes the height left under the command
           bar. At `fit3` row 1 is the monitor's own height and row 2 (the
           dock) takes the rest; the rails span both and scroll. At `fit2`
-          each column is a flex stack (the dock keeps a fixed height there,
-          so the Flow gets the room).
+          the right column is a flex stack (the dock keeps a fixed height
+          there, so the Flow gets the room), and the left column scrolls
+          as one: the monitor, then the vitals, each at its own height.
+          Where both fit the column, nothing scrolls. The right column and
+          the bar do not move, and the page stays fitted.
+
+          Why the left column scrolls as one at `fit2`. If the vitals took
+          what the monitor leaves of the column and scrolled inside that,
+          they would often have a strip or nothing: in the studio a run
+          with a case's rules on (the machine readings on the monitor, the
+          rules' band over the grid) would leave them 47px in a window
+          1366 by 950, and the band under the bar before the start would
+          leave them nothing. The page does not scroll at `fit2`, so they
+          could not be reached at all. What it costs is in a tall window,
+          where the monitor would leave the vitals room: the monitor does
+          not stay put over them there, and goes up out of sight as the
+          column is scrolled.
 
           The grid's own overflow is a safety valve for a monitor taller
           than the window allows (an arterial line, V5, machine readings
           and a twitch monitor each add a row). At `fit3` the grid is a
           size container and the rails are pinned at its visible height
           (100cqh, sticky), so only the centre column moves when that
-          happens — the Flow and the vitals stay put.
+          happens — the Flow and the vitals stay put. At `fit2` the
+          monitor is in the left column, which takes that scroll itself.
 
           The `fit*` variants sort before the screen variants, so a fit
           utility that must override `md:`/`desk:` on the same element is
@@ -293,13 +312,23 @@ export function RunCockpit({
             working order: the monitor, then the rail that runs the case
             (script, events, assessment), then the vitals, then the dock.
             In DOM order the case rail would come after the whole vitals
-            rail, more than two screens down. */}
-        <div className="min-w-0 max-lg:contents lg:space-y-3 desk:space-y-0 desk:contents fit2:flex fit2:min-h-0 fit2:flex-col">
+            rail, more than two screens down.
+
+            At `fit2` it is the box that scrolls, with the monitor and the
+            vitals in it, and it keeps that scroll to itself. A scroll box
+            clips what it holds at its own edge, and the monitor's ring is
+            drawn a pixel outside the monitor, so the column is a pixel
+            wider on each side (a negative margin) and padded back by as
+            much: nothing in it changes size. That keeps the ring on the
+            right, towards the other column. On the left the grid clips
+            the ring at its own edge, as it did before the column was a
+            scroll box. */}
+        <div className="min-w-0 max-lg:contents lg:space-y-3 desk:space-y-0 desk:contents fit2:-mx-px fit2:overflow-y-auto fit2:overscroll-contain fit2:px-px">
           {/* The frame keeps the monitor's natural height (no explicit
               height: the alarm-setup overlay and the monitor's own h-full
               size against it). */}
           <div
-            className="min-w-0 max-lg:order-1 desk:col-start-2 desk:row-start-1 fit2:shrink-0"
+            className="min-w-0 max-lg:order-1 desk:col-start-2 desk:row-start-1"
             data-run-zone="monitor"
           >
             <div className="overflow-hidden rounded-xl ring-1 ring-line">
@@ -323,11 +352,13 @@ export function RunCockpit({
             </div>
           </div>
           {/* Physiology rail: the host's own panel over the vitals when it
-              has one, the vitals, then the host's panel under them. The
-              1px padding keeps the cards' rings from being clipped by the
-              rail's own scroll box. */}
+              has one, the vitals, then the host's panel under them. At
+              `fit3` it is a scroll box of its own and keeps its scroll to
+              itself. At `fit2` it is as tall as what it holds, and the
+              column round it is what scrolls. The 1px padding keeps the
+              cards' rings from being clipped by whichever box that is. */}
           <div
-            className="min-w-0 space-y-3 max-lg:order-3 desk:col-start-3 desk:row-start-1 desk:row-span-2 desk:self-start fit:overflow-y-auto fit:overscroll-contain fit:p-px fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]"
+            className="min-w-0 space-y-3 max-lg:order-3 desk:col-start-3 desk:row-start-1 desk:row-span-2 desk:self-start fit:p-px fit3:sticky fit3:top-0 fit3:h-[100cqh] fit3:overflow-y-auto fit3:overscroll-contain"
             data-tour="vitals"
             data-run-zone="vitals"
           >

@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, fitsDown, inReach, scrollAtRest, scrollBack, test, wheelOverTheVitals, zoneBox } from './fixtures';
 
 /**
- * The faculty run screen's tabs, and what the screen remembers.
+ * The faculty run screen's tabs, what the screen remembers, and how its
+ * vitals are reached in a two-column window that fits.
  *
  * A panel behind a tab is hidden, not taken off the page, so it keeps what
  * it held; and three choices are kept for the next run on the same device
@@ -12,6 +13,8 @@ import { expect, test } from './fixtures';
  * its own, so nothing is remembered from one test to the next.
  */
 const CASE = 'laryngospasm-lma';
+/** The bundled case that comes with rules: with them on, the monitor shows the machine readings too. */
+const CASE_WITH_RULES = 'induction-hypotension';
 const scenario = JSON.parse(readFileSync(join(__dirname, '..', 'src', 'scenarios', `${CASE}.json`), 'utf8')) as {
   id: string;
   summary: string;
@@ -323,4 +326,282 @@ test('the faculty run screen asks to keep the screen awake', async ({ page }) =>
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { wakeAsked: string[] }).wakeAsked))
     .toContain('screen');
+});
+
+/**
+ * A two-column window that fits (1024 to 1439 px wide and 900 px tall or
+ * more: a large tablet). The page does not scroll there, and the left
+ * column scrolls as one: the monitor, then the vitals, each at its own
+ * height (`RunCockpit.tsx`). Whatever of the vitals the monitor leaves no
+ * room for is reached by scrolling that column.
+ */
+test.describe('in a two-column window that fits', () => {
+  // The wheel is turned for real, and Playwright's WebKit takes no wheel
+  // while it stands in for a tablet: here it is a window of that engine.
+  test.use({ isMobile: false });
+
+  const startButton = (page: Page) => page.locator('[data-tour="start"]');
+  const sliders = (page: Page) => page.locator('[data-run-zone="vitals"] input[type="range"]');
+  /** The last control of the vitals: it adds a second ECG lead, and then takes it away. */
+  const lastControl = (page: Page) => page.locator('[data-run-zone="vitals"] button').last();
+
+  /**
+   * Turns the wheel over the vitals until their last control is in reach,
+   * and says what was found on the way: the page never scrolls, and the
+   * Flow and the dock stay where they were.
+   */
+  async function wheelToTheLastControl(page: Page) {
+    expect(await fitsDown(page), 'the page is no taller than the window').toBe(true);
+    const flow = await zoneBox(page, 'flow');
+    const dock = await zoneBox(page, 'dock');
+    const last = lastControl(page);
+    await expect(last).toHaveText('Add V5 lead');
+
+    await wheelOverTheVitals(page, () => inReach(last));
+    await expect.poll(() => inReach(last), 'the wheel brings the last control into the window').toBe(true);
+    expect(await zoneBox(page, 'flow'), 'the Flow has not moved').toEqual(flow);
+    expect(await zoneBox(page, 'dock'), 'the dock has not moved').toEqual(dock);
+    expect(await fitsDown(page), 'the page is still no taller than the window').toBe(true);
+  }
+
+  /** Presses the last control where the wheel left it: it does what it says. A second press puts the monitor back. */
+  async function pressTheLastControl(page: Page) {
+    const last = lastControl(page);
+    expect(await inReach(last)).toBe(true);
+    await last.click();
+    await expect(last).toHaveText('Remove V5 lead');
+    await last.click();
+    await expect(last).toHaveText('Add V5 lead');
+  }
+
+  for (const size of [
+    { width: 1366, height: 950 },
+    { width: 1024, height: 900 },
+  ]) {
+    test(`with a case’s rules on, a wheel over the vitals reaches their last control at ${size.width} by ${size.height}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto(`/faculty/run/${CASE_WITH_RULES}`);
+      await expect(startButton(page)).toBeVisible();
+      await page.locator('[data-rules="automatic"]').click();
+      await expect(page.getByTestId('rules-panel')).toBeVisible();
+
+      // Before the start the band under the bar is open and the rules have
+      // a band of their own: the left column is shorter than the monitor.
+      await wheelToTheLastControl(page);
+      await pressTheLastControl(page);
+
+      // Running, the monitor with the machine readings on it still leaves
+      // the vitals a strip of the column or none.
+      await scrollBack(page);
+      await startButton(page).click();
+      await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+      await expect(
+        page.locator('[data-run-zone="monitor"]').getByRole('button', { name: 'Paw alarm setup' }),
+        'the monitor shows the machine readings',
+      ).toBeVisible();
+      await wheelToTheLastControl(page);
+      // The left column is what scrolled: the monitor went up with the vitals.
+      expect((await zoneBox(page, 'monitor')).top, 'the monitor scrolled with the vitals').toBeLessThan(0);
+      await pressTheLastControl(page);
+    });
+  }
+
+  test('in a tall window the monitor and the vitals scroll as one column too', async ({ page }) => {
+    // The same case run by hand, in a window tall enough for the monitor
+    // to leave the vitals room once the case is running.
+    await page.setViewportSize({ width: 1280, height: 1300 });
+    await page.goto(`/faculty/run/${CASE_WITH_RULES}`);
+    await expect(startButton(page)).toBeVisible();
+    await expect(sliders(page)).toHaveCount(8);
+
+    // Before the start the band under the bar takes that room. The column
+    // scrolls, and the vitals are seen in the whole of it: when the wheel
+    // brings the last slider into the window, the first is still in it.
+    await wheelOverTheVitals(page, () => inReach(sliders(page).last()));
+    await expect.poll(() => inReach(sliders(page).last()), 'the wheel brings the last slider into the window').toBe(true);
+    expect(await inReach(sliders(page).first()), 'with the first slider still in it').toBe(true);
+    await wheelToTheLastControl(page);
+    await pressTheLastControl(page);
+
+    // Running, with nothing scrolled, the monitor is whole and all eight
+    // sliders are in the window under it.
+    await scrollBack(page);
+    await startButton(page).click();
+    await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+    const monitor = page.locator('[data-run-zone="monitor"]');
+    expect(await inReach(monitor), 'the monitor is whole').toBe(true);
+    for (const slider of await sliders(page).all()) {
+      expect(await inReach(slider), 'every slider is in the window').toBe(true);
+    }
+
+    // The rest is reached as in any window of this kind. The column is
+    // what scrolls, so the monitor goes up as the vitals do: it does not
+    // stay put over them.
+    const atRest = await zoneBox(page, 'monitor');
+    await wheelToTheLastControl(page);
+    expect((await zoneBox(page, 'monitor')).top, 'the monitor went up with the vitals').toBeLessThan(atRest.top);
+    await pressTheLastControl(page);
+  });
+
+  test('the vitals have no scroll box of their own at any height: the left column is the one that scrolls', async ({ page }) => {
+    // One layout for every window of this kind, so that nothing a press
+    // adds to the monitor, and no change in the window's height, can
+    // change which box scrolls. Heights from the shortest that fits to a
+    // large tablet held upright.
+    const heights = [900, 950, 1024, 1200, 1366];
+    const boxes = () =>
+      page.locator('[data-run-zone="vitals"]').evaluate((vitals) => {
+        const ofTheVitals = getComputedStyle(vitals);
+        // The column is the box the monitor's zone and the vitals are in.
+        const ofTheColumn = getComputedStyle(vitals.parentElement!);
+        return {
+          vitals: ofTheVitals.overflowY,
+          column: ofTheColumn.overflowY,
+          // A scroll past the column's end stays in the column.
+          pastTheEnd: ofTheColumn.overscrollBehaviorY,
+        };
+      });
+    await page.setViewportSize({ width: 1366, height: heights[0] });
+    await page.goto(`/faculty/run/${CASE}`);
+    await expect(startButton(page)).toBeVisible();
+    for (const running of [false, true]) {
+      if (running) {
+        await startButton(page).click();
+        await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+      }
+      for (const height of heights) {
+        await page.setViewportSize({ width: 1366, height });
+        expect(await boxes(), `at 1366 by ${height}, ${running ? 'running' : 'before the start'}`).toEqual({
+          vitals: 'visible',
+          column: 'auto',
+          pastTheEnd: 'contain',
+        });
+        expect(await fitsDown(page), 'the page is no taller than the window').toBe(true);
+      }
+    }
+
+    // It is this kind of window only. In three zones (1440 px wide or
+    // more) the vitals are a rail beside the monitor: a scroll box of
+    // their own that keeps its scroll to itself, pinned at the top of the
+    // grid.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const rail = await page.locator('[data-run-zone="vitals"]').evaluate((vitals) => {
+      const style = getComputedStyle(vitals);
+      return { scrolls: style.overflowY, pastTheEnd: style.overscrollBehaviorY, position: style.position };
+    });
+    expect(rail, 'in three zones the vitals keep their own scroll').toEqual({
+      scrolls: 'auto',
+      pastTheEnd: 'contain',
+      position: 'sticky',
+    });
+  });
+
+  for (const size of [
+    { width: 1366, height: 1024 },
+    { width: 1280, height: 1300 },
+    { width: 1024, height: 1366 },
+  ]) {
+    test(`a control that adds a row to the monitor moves no further than that row at ${size.width} by ${size.height}`, async ({ page }) => {
+      // A large tablet on its side (1366 by 1024, full screen), a tall
+      // window, and the same tablet held upright. The control is in the
+      // column that scrolls, under the monitor, and the row it adds to the
+      // monitor is over it. The control stays within the height of a row
+      // of where it was pressed: a press never sends it a screen away.
+      await page.setViewportSize(size);
+      await page.goto('/faculty/run/anaphylaxis');
+      await startButton(page).click();
+      await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+      const last = lastControl(page);
+      await expect(last).toHaveText('Add V5 lead');
+      await wheelOverTheVitals(page, () => inReach(last));
+      await expect.poll(() => inReach(last), 'the wheel brings the control into the window').toBe(true);
+
+      const top = async () => (await last.boundingBox())!.y;
+      // The row this control adds, a V5 trace, is under 100px.
+      const ROW = 100;
+      let pressed = await top();
+      await last.click();
+      await expect(last).toHaveText('Remove V5 lead');
+      expect(Math.abs((await top()) - pressed), 'with the row added, the control is where it was, give or take the row').toBeLessThanOrEqual(ROW);
+
+      // And the other way. (The row may have pushed the control under the
+      // foot of the column: the wheel brings it back.)
+      await wheelOverTheVitals(page, () => inReach(last));
+      await expect.poll(() => inReach(last)).toBe(true);
+      pressed = await top();
+      await last.click();
+      await expect(last).toHaveText('Add V5 lead');
+      expect(Math.abs((await top()) - pressed), 'and with the row taken away').toBeLessThanOrEqual(ROW);
+    });
+  }
+
+  test('the tour’s step on the vitals gives the monitor back when it is left', async ({ page }) => {
+    // The tour brings each step's anchor into sight. In this layout the
+    // vitals are brought into sight by scrolling the left column, and no
+    // later step is in that column: the step itself has to put it back.
+    await page.setViewportSize({ width: 1366, height: 950 });
+    await page.goto(`/faculty/run/${CASE}?demo=1`);
+    // This browser has seen the tour (`fixtures.ts`), so it is asked for.
+    // Its button is in the bar while the tour is closed, and the bar is a
+    // row taller for it: the monitor's place is measured both ways.
+    const restart = page.getByRole('button', { name: '↻ Restart tour' });
+    await expect(restart).toBeVisible();
+    const withTheTourClosed = await zoneBox(page, 'monitor');
+    await restart.click();
+    const card = page.getByRole('dialog', { name: /^Demo tour/ });
+    await expect(card).toBeVisible();
+    const toTheStep = async (title: string) => {
+      while (!(await card.getAttribute('aria-label'))!.endsWith(title)) {
+        await card.getByRole('button', { name: 'Next →' }).click();
+      }
+    };
+    // With the tour open, before any step has scrolled anything.
+    const monitor = await zoneBox(page, 'monitor');
+
+    // First through the step in a hurry: on to it from the step before,
+    // and off it again one frame later. That once left the column at the
+    // vitals in WebKit. It comes first because it was seen to do so on a
+    // column that no step had scrolled yet, and not after one had.
+    await toTheStep('Pace the case from the Flow panel');
+    await page.evaluate(async () => {
+      const next = () =>
+        [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label^="Demo tour"] button')].find(
+          (button) => button.textContent === 'Next →',
+        )!;
+      next().click();
+      await new Promise((frame) => requestAnimationFrame(frame));
+      next().click();
+    });
+    await expect(card).toHaveAttribute('aria-label', /Mark learner actions/);
+    // A column that the step went on scrolling after it was left would
+    // only now be on its way. It is given a second to show, and then the
+    // monitor has to be where it was.
+    await page.waitForTimeout(1000);
+    await scrollAtRest(page);
+    expect(await zoneBox(page, 'monitor'), 'a step left as soon as it is reached gives the monitor back').toEqual(monitor);
+
+    // Then at an ordinary pace. Back on the step, the left column has
+    // scrolled: the monitor has gone up, and the vitals are shown from
+    // their top, where the sliders the step is about are. All eight can
+    // be seen and pressed.
+    await card.getByRole('button', { name: '← Back' }).click();
+    await expect(card).toHaveAttribute('aria-label', /Drive the physiology/);
+    await expect.poll(async () => (await zoneBox(page, 'monitor')).top, 'the step scrolls the left column').toBeLessThan(monitor.top - 100);
+    await scrollAtRest(page);
+    await expect(sliders(page)).toHaveCount(8);
+    expect(await inReach(sliders(page).first()), 'the step shows the first slider').toBe(true);
+    expect(await inReach(sliders(page).last()), 'and the last').toBe(true);
+
+    // On to the next step: the monitor is back where it was.
+    await card.getByRole('button', { name: 'Next →' }).click();
+    await expect.poll(() => zoneBox(page, 'monitor'), 'the next step gives the monitor back').toEqual(monitor);
+
+    // Back to the step, and the tour closed from there: the same.
+    await card.getByRole('button', { name: '← Back' }).click();
+    await expect.poll(async () => (await zoneBox(page, 'monitor')).top).toBeLessThan(monitor.top - 100);
+    await card.getByRole('button', { name: 'Skip tour' }).click();
+    await expect(card).toHaveCount(0);
+    await expect.poll(() => zoneBox(page, 'monitor'), 'closing the tour gives the monitor back').toEqual(withTheTourClosed);
+    expect(await fitsDown(page), 'the page is still no taller than the window').toBe(true);
+  });
 });
