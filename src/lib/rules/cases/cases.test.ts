@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { ActionStatus, ArchivedSession, Scenario } from '../../engine';
 import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
-import { BUILT_IN_CASES, caseFor, compileBuiltIn, compileRulesFor, shippedRulesFor } from '../builtin';
+import { BUILT_IN_CASES, BUILT_IN_LIBRARY, caseFor, compileBuiltIn, compileRulesFor, shippedRulesFor } from '../builtin';
+import { compileCase } from '../case';
 import type { LearnerAction } from '../protocol';
 import { lintPack, STEP_SEC, type Pack } from '../session';
 import { at, learner, once, replaySession, runSession, type VirtualLearner } from '../testkit';
@@ -82,6 +84,35 @@ describe('every case the app ships', () => {
     const view = caseFor(bundled(id))!.view;
     expect('opening' in view).toBe(false);
     expect(Object.keys(view).sort()).toEqual(['controls', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+  });
+
+  it.each(Object.keys(BUILT_IN_CASES))('%s ships no shelves: its tray is one list, and a station is sent for it what it always was', (id) => {
+    expect(BUILT_IN_CASES[id]).not.toHaveProperty('shelves');
+    for (const item of Object.values(BUILT_IN_LIBRARY)) expect(item).not.toHaveProperty('shelves');
+    const view = caseFor(bundled(id))!.view;
+    expect('shelves' in view).toBe(false);
+    for (const fluid of view.fluids) expect('strength' in fluid).toBe(false);
+  });
+
+  /**
+   * The bundled case, as bytes. A case that names no shelves has to go on
+   * compiling to exactly what it did, and a station has to be sent for it
+   * exactly what it was. These two figures were taken from the app as it
+   * stood before a case could lay its tray out in shelves: the sha256 of
+   * what the shipped case file compiles to (pack, layout, offer and
+   * notice, as JSON), and of the view a station is sent for it. A change
+   * to the format that moved a byte of either shows here.
+   *
+   * They also move, as they should, when the case file, a library item it
+   * uses or its scenario is changed on purpose. Then look at what changed,
+   * see that it is what was meant, and put the new figures here.
+   */
+  it('induction hypotension compiles to the bytes it did before a case could have shelves, and is sent the same view', () => {
+    const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const compiled = compileCase(BUILT_IN_CASES['induction-hypotension'], hypotension, { library: BUILT_IN_LIBRARY });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    expect(sha256(compiled.case)).toBe('84e4279adea32b3a8294d085ceb327b0389ae2184f311f3676db519ce746646a');
+    expect(sha256(caseFor(hypotension)!.view)).toBe('dc3ffacafe5a735c8a09a68c29efa03d03c11a8aaa1e7d505c4e3779b6debbcb');
   });
 
   it('offers rules for a scenario that has a case, and none for one that has not', () => {
@@ -307,6 +338,43 @@ describe('a scenario that carries its own rules', () => {
     expect(JSON.stringify([a.snapshot, a.score, a.history])).not.toContain('Fixture');
     const refused = compileRulesFor(copy({ ...shippedRules, opening }));
     expect(refused.ok ? '' : refused.errors.join(' ')).toMatch(/opening\.1: "fixture_nurse" is not one of the case's cast/);
+  });
+
+  it('can lay its tray out in shelves in its rules, sent with the view and no part of how it runs', () => {
+    // A FIXTURE: shelves made up for the test over the bundled case's own tray and machine.
+    // Their names say nothing of what is on them, and the bundled case is not shipped this way.
+    const shelves = [
+      { id: 'fixture_one', label: 'Fixture shelf one', items: ['propofol', 'fentanyl', 'rocuronium'] },
+      { id: 'fixture_two', label: 'Fixture shelf two', items: ['phenylephrine', 'crystalloid', 'cuff'], note: 'Made up for the test.' },
+    ];
+    const plain = compileRulesFor(copy(shippedRules));
+    const shelved = compileRulesFor(copy({ ...shippedRules, shelves }));
+    if (!plain.ok || !shelved.ok) throw new Error('the rules do not compile');
+    expect(shelved.view.shelves).toStrictEqual([
+      { label: 'Fixture shelf one', items: ['propofol', 'fentanyl', 'rocuronium'] },
+      { label: 'Fixture shelf two', items: ['phenylephrine', 'crystalloid', 'cuff'] },
+    ]);
+    // Ephedrine is on neither: it is still offered, and a station draws it under its last tab.
+    expect(shelved.view.drugs.map((d) => d.id)).toContain('ephedrine');
+    const { shelves: _shelves, ...rest } = shelved.view;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(plain.view));
+    // The same pack but for the scenario's own copy of its rules, where the shelves are written.
+    const { scenario: shelvedScenario, kind: _kind, ...packRest } = shelved.pack;
+    const { scenario: plainScenario, kind: _plainKind, ...plainRest } = plain.pack;
+    expect(JSON.stringify(packRest)).toBe(JSON.stringify(plainRest));
+    expect(JSON.stringify(packRest)).not.toContain('Fixture');
+    const { rules: shelvedRules, ...shelvedDoc } = shelvedScenario;
+    const { rules: _plainRules, ...plainDoc } = plainScenario;
+    expect(shelvedDoc).toEqual(plainDoc);
+    expect(shelvedRules).toHaveProperty('shelves', shelves);
+    // Run the same way, the two leave the same log, marks, score and history.
+    const worked = (of: Pack) => runSession({ pack: of, learner: learner(...induction(100), at(50, give('crystalloid', 250, 'mL')), at(60, set('cuff', 60)))(), maxSec: 120 });
+    const a = worked(shelved.pack).archive;
+    const b = worked(plain.pack).archive;
+    expect(JSON.stringify([a.snapshot, a.score, a.history])).toBe(JSON.stringify([b.snapshot, b.score, b.history]));
+    expect(JSON.stringify([a.snapshot, a.score, a.history])).not.toContain('Fixture');
+    const refused = compileRulesFor(copy({ ...shippedRules, shelves: [{ id: 'fixture_one', label: 'Fixture shelf one', items: ['no_such_item'] }] }));
+    expect(refused.ok ? '' : refused.errors.join(' ')).toMatch(/shelves\.fixture_one: "no_such_item" is not one of the case's medications or the machine's controls/);
   });
 
   it('runs by its own before the ones the app ships for its id', () => {

@@ -149,7 +149,8 @@ them. There is no code to type and nothing to sign in to.
    opening is under **Opening** on the station.
 2. Watch the monitor and work the case at the station: give drugs and
    fluids from the tray (tap one, draw the amount up on its syringe or
-   tap an amount, give), set the machine's controls (drag a flowmeter's
+   tap an amount, give; if the tray has tabs, each tab is a shelf, and
+   changing tab puts away what you had picked), set the machine's controls (drag a flowmeter's
    float or a dial, tap a mark, or use − and +; a setting counts a second
    after you let go), tap each step when you have done it, look things
    up under **Check**, and use **Call out** to say what you see. A press

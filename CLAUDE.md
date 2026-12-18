@@ -105,17 +105,20 @@ maintainer instead of working around it.
    doubled. A station is joined by a secret in its link, not by the
    four-character code, because what it sends changes the session. To
    draw itself it is sent the patient's name, age and weight, the names,
-   units and ranges of what it offers, and its case's opening for learners
-   (the case file's `opening`: at most twelve lines of at most 400
-   characters, written to be read before the start, each with the name of
-   the cast member who says it when one does, sent with the view exactly
-   as written). It is also sent the session's clock and whether it is
-   running, an acknowledgement of each message it sent, and what the case
-   says back to learners: answers and lines with the speaker's name,
-   prompts, and why a press came to nothing. Nothing else: never the
-   rules, the marks or the vitals, and never the scenario's `scene`, which
-   is faculty's. Adding to the list of learner actions is a maintainer
-   decision, like widening what a display may ask for.
+   units and ranges of what it offers, a bag's strength where the case
+   gives one (at most 32 characters, read on its tile), the shelves its
+   tray is laid out in where the case names any (at most eight, each a
+   name of at most 24 characters and the ids of what is on it), and its
+   case's opening for learners (the case file's `opening`: at most twelve
+   lines of at most 400 characters, written to be read before the start,
+   each with the name of the cast member who says it when one does, sent
+   with the view exactly as written). It is also sent the session's clock
+   and whether it is running, an acknowledgement of each message it sent,
+   and what the case says back to learners: answers and lines with the
+   speaker's name, prompts, and why a press came to nothing. Nothing else:
+   never the rules, the marks or the vitals, and never the scenario's
+   `scene`, which is faculty's. Adding to the list of learner actions is a
+   maintainer decision, like widening what a display may ask for.
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.

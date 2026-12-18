@@ -570,6 +570,66 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
     { "tell": "Example line for someone in the room to say.", "speaker": "nurse" }
   ]
   ```
+- `shelves` lays the learner station's tray out in tabs: a list of
+  shelves, in the order their tabs are shown, each with an `id`, a `label`
+  (the tab's text, up to 24 characters) and its `items`. An item is the id
+  of one of the case's `medications`, or of one of its `machine` controls:
+  a control on a shelf is drawn in that shelf's tab and not with the
+  machine, which is how an infusion (a control, in this format) is put
+  beside the drugs. An item goes on one shelf; an item the case does not
+  have, and an item on two shelves, are errors. A medication on no shelf
+  is drawn under a last tab, **Other**, so a case that gains one shelf
+  still runs. At most eight shelves, with up to 32 items on each. With no
+  `shelves` the tray is one list, as it always was. A shelf says where a
+  thing is drawn and nothing else: no rule reads it, it is not written in
+  the session's log, and a record replays the same with it or without. A
+  learner's screen is sent each shelf's `label` and the ids of its
+  `items`, and neither the shelf's own `id` nor its `note`. Keep the names
+  short: the tabs take a second line when they do not fit on one (on a
+  tablet, about four names of one short word each), and a name of nothing
+  but spaces is refused. The names below are made up to show the shape:
+
+  ```jsonc
+  "shelves": [
+    { "id": "first", "label": "Example shelf", "items": ["phenylephrine", "ephedrine"] },
+    { "id": "second", "label": "Another example", "items": ["crystalloid", "cuff"] }
+  ]
+  ```
+
+  Shelves are a list, where `medications` and `machine` are written by
+  id, because the order of the tabs has to be the order written wherever
+  a scenario is kept. A store may sort the keys of an object, and none
+  reorders a list: a scenario saved to the cloud is kept in a PostgreSQL
+  `jsonb` column, which does not keep the order of an object's keys.
+  Shelves written by id (`"shelves": { "first": { … } }`) are refused.
+
+  A shelf's `id` is the case's own word for it (up to 64 characters). It
+  is what an error about what a shelf holds names it by (an error in how
+  one shelf is written names its place in the list, counted from 0), and
+  it is what lets a case change a shelf it was given. When a case is put together, the shelves of the
+  library items it `use`s come first, in the order used, then the case's
+  own; a shelf whose `id` is already there replaces the earlier one where
+  it stood. So a case can restate a shelf an item brought, with another
+  name or other things on it, and its tab does not move; a shelf with a
+  new `id` goes after the rest. The earlier shelf is replaced whole, its
+  `items` included. Within one list a shelf is written once: two of one
+  `id` in the same file are an error.
+- A medication is drawn up in a `syringe` or hung in a `bag`. Either may
+  leave `presets`, the amounts one tap away, empty: the learner then sets
+  an amount with − and + alone, a `step` at a time. A bag may carry a
+  `strength`: up to 32 characters, sent to a learner's screen as written
+  and shown on its tile where "bag" is
+  otherwise read. Nothing computes from it: what is given from a bag is
+  still a volume, and `fluid` and `total` criteria count it as before. The
+  words below are made up to show the shape, and say nothing clinical:
+
+  ```jsonc
+  "bag": { "presets": [], "step": 10, "strength": "example strength" }
+  ```
+
+  A station page that was already open when the app was updated does not
+  know of shelves and draws the tray as one list. It does not take a bag
+  with no presets at all: reload it.
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Rules** section says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run

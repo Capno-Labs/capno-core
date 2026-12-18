@@ -259,6 +259,18 @@ scrolled back to read is not pulled away when a line arrives: **New line
 below** takes them to it. The station shows no vital signs, marks or
 score: the monitor is the student display's, and the marks are yours.
 
+A case can lay the tray out in **shelves**. The tray then has a row of
+tabs, one for each shelf, and a last tab, **Other**, for anything the
+case put on none. Every tab is on the screen: when the names do not fit
+on one line, the tabs take a second. An infusion a shelf lists is a dial
+in that shelf's tab, beside the drugs, instead of with the machine. A
+long shelf scrolls inside its tab, so the amount and **Give** stay in
+view. Nothing is picked until a learner taps a drug, and changing tab
+puts away what was picked: the drug being dosed is always one they can
+see. The cases that ship with the app have no shelves, and their tray is
+one list as before. For a case of your own the shelves are written in
+the case file (section 9, **Rules**) as `shelves`.
+
 A case can come with an **opening**: a few lines for the learners to read
 before the start (where they are, what they are handed), each under the
 name of whoever says it. While the station waits to start it shows the

@@ -106,6 +106,37 @@ describe('a session saved with its inputs', () => {
     expect(JSON.stringify(saved)).not.toContain('Fixture');
   });
 
+  it('is the same record against the same case with its tray laid out in shelves and a bag redrawn: where a thing is on the tray is no part of how a session runs', () => {
+    // A FIXTURE: the shipped case file with made-up shelves over its own
+    // tray and machine, and its one bag given no amounts and made-up words
+    // for a strength. The case is not shipped this way.
+    const file = JSON.parse(JSON.stringify(BUILT_IN_CASES[scenario.id])) as Record<string, unknown>;
+    const library = JSON.parse(JSON.stringify(BUILT_IN_LIBRARY)) as Record<string, { medications: Record<string, { bag?: unknown }> }>;
+    library['medications/crystalloid'].medications.crystalloid.bag = { presets: [], step: 250, strength: 'fixture strength' };
+    const withShelves = {
+      ...file,
+      shelves: [
+        { id: 'fixture_one', label: 'Fixture shelf one', items: ['propofol', 'fentanyl', 'rocuronium', 'phenylephrine', 'ephedrine'] },
+        { id: 'fixture_two', label: 'Fixture shelf two', items: ['crystalloid', 'volatile'] },
+      ],
+    };
+    const compiled = compileCase(withShelves, scenario, { library });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    const loaded = loadCase(compiled.case);
+    if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+    const view = learnerView(loaded.loaded.pack, loaded.loaded.layout);
+    expect(view.shelves).toHaveLength(2);
+    expect(view.fluids).toEqual([{ id: 'crystalloid', label: "Lactated Ringer's", unit: 'mL', presets: [], step: 250, strength: 'fixture strength' }]);
+    // The pack is the shipped case's pack, byte for byte: nothing of the shelves or the bag is in it.
+    const { kind: _kind, ...packed } = loaded.loaded.pack;
+    const { kind: _shippedKind, ...shippedPack } = shipped.pack;
+    expect(JSON.stringify(packed)).toBe(JSON.stringify(shippedPack));
+    // A record the shipped case left, with a fluid given and a control turned, before the case had shelves.
+    const saved = run();
+    expect(checkReplayOf(saved, loaded.loaded.pack)).toEqual({ state: 'same' });
+    expect(JSON.stringify(saved)).not.toContain('ixture');
+  });
+
   it('says which part has changed since: marks amended at the debrief, or something else', () => {
     const saved = run();
     const amended: ArchivedSession = {
