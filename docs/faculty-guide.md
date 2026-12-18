@@ -166,7 +166,17 @@ ends.
 
 Orientation on the controller. On a laptop or desktop the controller fits the
 window: nothing scrolls off screen, and each of the three zones scrolls on its
-own. (On a short window or a smaller tablet the page scrolls instead.)
+own. (On a short window or a smaller tablet the page scrolls instead.) A large
+tablet, or a window that size, is fitted in two columns: the monitor with the
+vitals under it, and the Flow with the notes and the log under it. There the
+monitor and the vitals scroll together as one column, and the other column
+stays where it is. Scroll that column down for the vitals the monitor leaves
+no room for, and back up for the monitor: the further down the vitals you go,
+the less of the monitor is in view, and at the end of the column it is usually
+out of sight. The column stays where you leave it, so if you scrolled it down
+before pressing Start, scroll it back up to watch the monitor. A number's
+alarm setup (§5) opens over the middle of the monitor: if you select a number
+with only the foot of the monitor in view, scroll up to the setup.
 
 - **Flow panel** (left): the scenario's events in narrative order with their
   linked learner actions, and the first unfired event as the large **Next

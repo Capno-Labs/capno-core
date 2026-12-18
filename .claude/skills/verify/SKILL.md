@@ -73,7 +73,12 @@ The canonical smoke flow:
 8. Layout: at ≥1440×700 (or ≥1024×900) the controller fits the window — the
    page does not scroll (`document.documentElement.scrollHeight <=
    innerHeight`) and the Flow list, the vitals rail and the Notes/Log lists
-   scroll on their own. Smaller windows scroll the page as before. The four
+   scroll on their own. One exception, in the two-column fit (1024 to 1439
+   px wide): the vitals have no scroll box of their own there. Their box is
+   as tall as what it holds, and the box that scrolls is the left column,
+   the parent of the monitor's zone, with the monitor and the vitals in it.
+   Where both fit the column, nothing scrolls. Smaller windows scroll the
+   page as before. The four
    zones are `[data-run-zone="monitor|vitals|flow|dock"]` and the session
    clock is `[data-run-clock]`: use these, not class names, to find or
    measure a zone. The screen itself is `[data-run-screen]`
