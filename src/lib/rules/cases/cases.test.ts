@@ -5,8 +5,8 @@ import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
 import { BUILT_IN_CASES, BUILT_IN_LIBRARY, caseFor, compileBuiltIn, compileRulesFor, shippedRulesFor } from '../builtin';
 import { assembleCase, compileCase } from '../case';
 import type { LearnerAction } from '../protocol';
-import { lintPack, STEP_SEC, type Pack } from '../session';
-import { at, learner, once, replaySession, runSession, type VirtualLearner } from '../testkit';
+import { BrainSession, lintPack, STEP_SEC, type Pack } from '../session';
+import { at, learner, once, replaySession, runSession, TEST_ENDED_AT, type VirtualLearner } from '../testkit';
 
 /**
  * The cases the app ships: each compiles against its bundled scenario,
@@ -285,6 +285,83 @@ describe('induction hypotension, by its rules', () => {
       totalSteps: Math.round(first.archive.snapshot.elapsedSec / STEP_SEC),
     });
     expect(JSON.stringify(again.archive)).toBe(JSON.stringify(first.archive));
+  });
+});
+
+describe('induction hypotension, with a mark taken back', () => {
+  type Move = [atSec: number, who: 'learner' | 'instructor', input: unknown];
+  /** The bundled case with the learners' and the instructor's moves, each at its second. */
+  function steered(moves: Move[], untilSec = 60) {
+    const session = new BrainSession(pack(), { sessionId: 'TEST', mode: 'exam' });
+    session.start();
+    for (let i = 0; i < Math.round(untilSec / STEP_SEC); i++) {
+      for (const [atSec, who, input] of moves) {
+        if (Math.abs(atSec - i * STEP_SEC) > 1e-9) continue;
+        if (who === 'learner') session.post([input]);
+        else session.override([input]);
+      }
+      session.step(STEP_SEC);
+    }
+    const steps = session.stepCount;
+    const inputLog = session.inputs();
+    return { archive: session.end(TEST_ENDED_AT), steps, inputLog };
+  }
+  const preoxygenate = hypotension.expectedActions.find((a) => a.id === 'preoxygenate')!;
+  const marked = (archive: ArchivedSession) =>
+    archive.snapshot.log.filter((l) => l.kind === 'action' && l.label === preoxygenate.label).map((l) => l.detail);
+  const oxygenOn: LearnerAction = { type: 'set', target: 'o2_flow', change: 'on' };
+  const slip = { type: 'mark_action', actionId: 'preoxygenate', status: 'done' };
+  const takenBack = { type: 'clear_mark', actionId: 'preoxygenate' };
+
+  it('preoxygenation marked done by mistake, the induction given, the oxygen turned on only then, the mark cleared: missed', () => {
+    const run = steered([
+      [5, 'instructor', slip],
+      [20, 'learner', give('propofol', 100, 'mg')],
+      [30, 'learner', oxygenOn],
+      [40, 'instructor', takenBack],
+    ]);
+    // The rules reached "missed" at the induction, under the mark, and the clearing brings it.
+    expect(marked(run.archive)).toEqual(['done', 'mark cleared (was done)', 'missed']);
+    expect(mark(run.archive, 'preoxygenate')).toBe('missed');
+
+    // It is what the rules say with no mark at all.
+    const noSlip = steered([
+      [20, 'learner', give('propofol', 100, 'mg')],
+      [30, 'learner', oxygenOn],
+    ]);
+    expect(marked(noSlip.archive)).toEqual(['missed']);
+    expect(run.archive.score).toEqual(noSlip.archive.score);
+
+    const again = replaySession({ pack: pack(), inputLog: run.inputLog, totalSteps: run.steps });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(run.archive));
+  });
+
+  it('the oxygen turned on before the induction, under the same mistaken mark: done when the mark is cleared', () => {
+    const run = steered([
+      [5, 'instructor', slip],
+      [10, 'learner', oxygenOn],
+      [20, 'learner', give('propofol', 100, 'mg')],
+      [40, 'instructor', takenBack],
+    ]);
+    expect(marked(run.archive)).toEqual(['done', 'mark cleared (was done)', 'done']);
+    expect(mark(run.archive, 'preoxygenate')).toBe('done');
+  });
+
+  it('the mark cleared before the induction: the rules carry on, and judge at the induction', () => {
+    const late = steered([
+      [5, 'instructor', slip],
+      [10, 'instructor', takenBack],
+      [20, 'learner', give('propofol', 100, 'mg')],
+      [30, 'learner', oxygenOn],
+    ]);
+    expect(marked(late.archive)).toEqual(['done', 'mark cleared (was done)', 'missed']);
+    const inTime = steered([
+      [5, 'instructor', slip],
+      [10, 'instructor', takenBack],
+      [15, 'learner', oxygenOn],
+      [20, 'learner', give('propofol', 100, 'mg')],
+    ]);
+    expect(marked(inTime.archive)).toEqual(['done', 'mark cleared (was done)', 'done']);
   });
 });
 

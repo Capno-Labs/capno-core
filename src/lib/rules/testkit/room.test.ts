@@ -299,6 +299,257 @@ describe('an instructor’s mark', () => {
   });
 });
 
+describe('an instructor taking a mark back', () => {
+  const vasopressor = { type: 'drug', agent: 'phenylephrine', doseMg: 0.1 };
+  const ACTION = 'administer-vasopressor';
+  const mark = (status: string) => ({ type: 'mark_action', actionId: ACTION, status });
+  const clear = { type: 'clear_mark', actionId: ACTION };
+  const label = expected(ACTION).label;
+  const statuses = (run: ReturnType<typeof play>) => run.marks(ACTION).map((m) => m.type === 'action_marked' && m.status);
+  /** The log's lines about the action, each as the engine wrote it. */
+  const lines = (run: ReturnType<typeof play>) =>
+    run.archive.snapshot.log.filter((l) => l.kind === 'action' && l.label === label).map((l) => l.detail);
+  const reasons = (run: ReturnType<typeof play>) => run.overrideRefused.map((o) => o.type === 'override_refused' && o.reason);
+
+  it('parses as an action of its own; a mark of "pending" still does not, and a learner cannot send it', () => {
+    expect(facultyActionSchema.safeParse(clear).success).toBe(true);
+    expect(facultyActionSchema.safeParse({ type: 'clear_mark' }).success).toBe(false);
+    expect(facultyActionSchema.safeParse({ type: 'clear_mark', actionId: '' }).success).toBe(false);
+    expect(facultyActionSchema.safeParse({ type: 'mark_action', actionId: ACTION, status: 'pending' }).success).toBe(false);
+    expect(learnerActionSchema.safeParse(clear).success).toBe(false);
+    expect(play([[5, 'learner', clear]]).accepted).toEqual([0]);
+  });
+
+  it('the rules’ own mark, cleared, stays cleared: they do not mark the action again, and it ends missed', () => {
+    const run = play([
+      [5, 'learner', vasopressor],
+      [10, 'instructor', clear, 'dr-test'],
+      [15, 'learner', vasopressor],
+    ]);
+    expect(statuses(run)).toEqual(['done', 'pending']);
+    expect(run.status(ACTION)).toBe('missed');
+    // In the log: an instructor did it, then a line of the mark's own kind.
+    expect(lines(run)).toEqual(['done', 'mark cleared (was done)']);
+    const at = run.archive.snapshot.log.findIndex((l) => l.detail === 'mark cleared (was done)');
+    expect(run.archive.snapshot.log[at - 1].label).toBe('Instructor override');
+    expect(run.archive.snapshot.log[at].t).toBe(run.archive.snapshot.log[at - 1].t);
+    expect(run.inputLog[1]).toEqual({ step: 100, override: clear, by: 'dr-test' });
+    // Nothing is taken from the score for it that a missed action does not lose.
+    const never = play([]);
+    expect(run.archive.score).toEqual(never.archive.score);
+  });
+
+  it('the instructor’s own mark, cleared before the learners act, goes back to the rules, which mark it when they do', () => {
+    const run = play([
+      [5, 'instructor', mark('missed')],
+      [8, 'instructor', clear],
+      [12, 'learner', vasopressor],
+    ]);
+    expect(statuses(run)).toEqual(['missed', 'pending', 'done']);
+    expect(run.status(ACTION)).toBe('done');
+    expect(lines(run)).toEqual(['missed', 'mark cleared (was missed)', 'done']);
+  });
+
+  it('the instructor’s own mark, cleared after the learners acted, brings the verdict the rules reached meanwhile, once', () => {
+    const run = play([
+      [5, 'instructor', mark('missed')],
+      [8, 'learner', vasopressor],
+      [12, 'instructor', clear],
+      [20, 'learner', vasopressor],
+    ]);
+    expect(statuses(run)).toEqual(['missed', 'pending', 'done']);
+    expect(run.status(ACTION)).toBe('done');
+    // The clearing first, then the rules' mark, on the same step.
+    expect(lines(run)).toEqual(['missed', 'mark cleared (was missed)', 'done']);
+    const [, cleared, handedOver] = run.marks(ACTION);
+    expect(cleared.type === 'action_marked' && cleared.atSec).toBeCloseTo(12, 6);
+    expect(handedOver.type === 'action_marked' && handedOver.atSec).toBeCloseTo(12, 6);
+    // Judged when the learners acted, not when the mark was cleared.
+    expect(handedOver.type === 'action_marked' && handedOver.countedAtSec).toBeCloseTo(8.1, 6);
+  });
+
+  it('the instructor’s mark over a mark of the rules’, cleared, leaves the action unmarked: the rules had judged it', () => {
+    const run = play([
+      [5, 'learner', vasopressor],
+      [8, 'instructor', mark('incorrect')],
+      [10, 'instructor', clear],
+      [15, 'learner', vasopressor],
+    ]);
+    expect(statuses(run)).toEqual(['done', 'incorrect', 'pending']);
+    expect(run.status(ACTION)).toBe('missed');
+    expect(lines(run)).toEqual(['done', 'incorrect', 'mark cleared (was incorrect)']);
+  });
+
+  it('says whether the rules have judged an action, for a host to tell an instructor what a clearing will do', () => {
+    const session = new BrainSession(pack, { sessionId: 'TEST', mode: 'exam' });
+    const steps = (n: number) => {
+      for (let i = 0; i < n; i++) session.step(STEP_SEC);
+    };
+    session.start();
+    steps(10);
+    expect(session.judged(ACTION)).toBe(false);
+    session.override([mark('missed')]);
+    session.post([vasopressor]);
+    steps(10);
+    // Reached under the instructor's mark, and not handed over.
+    expect(session.judged(ACTION)).toBe(false);
+    session.override([clear]);
+    steps(1);
+    expect(session.judged(ACTION)).toBe(true);
+    expect(session.judged('no-such-action')).toBe(false);
+  });
+
+  it('is refused with nothing written for an action the case does not have, and for one that is not marked', () => {
+    const quiet = play([]);
+    const run = play([
+      [5, 'instructor', { type: 'clear_mark', actionId: 'no-such-action' }],
+      [6, 'instructor', clear],
+    ]);
+    expect(reasons(run)).toEqual(['this case has no expected action "no-such-action"', `"${label}" is not marked`]);
+    expect(run.labels).toEqual(quiet.labels);
+    expect(run.marks(ACTION)).toEqual([]);
+    // Refused, and still in the record: it is refused again when the record is run again.
+    expect(run.inputLog.map((e) => e.step)).toEqual([50, 60]);
+
+    const twice = play([
+      [5, 'instructor', mark('done')],
+      [8, 'instructor', clear],
+      [9, 'instructor', clear],
+    ]);
+    expect(reasons(twice)).toEqual([`"${label}" is not marked`]);
+    expect(lines(twice)).toEqual(['done', 'mark cleared (was done)']);
+  });
+
+  it('is carried out at once while the clock is held, and the clock stays held', () => {
+    const session = new BrainSession(pack, { sessionId: 'TEST', mode: 'exam' });
+    session.start();
+    session.post([vasopressor]);
+    for (let i = 0; i < 50; i++) session.step(STEP_SEC);
+    session.override([{ type: 'pause' }]);
+    session.drain();
+    session.override([clear], 'dr-test');
+    const outs = session.drain();
+    expect(outs).toEqual([
+      expect.objectContaining({ type: 'action_marked', actionId: ACTION, status: 'pending' }),
+      expect.objectContaining({ type: 'snapshot' }),
+    ]);
+    const told = outs[1].type === 'snapshot' ? outs[1].snapshot : undefined;
+    expect(told?.status).toBe('paused');
+    expect(told?.actions.find((a) => a.actionId === ACTION)?.status).toBe('pending');
+    expect(session.inputs().at(-1)).toEqual({ step: 50, override: clear, by: 'dr-test' });
+  });
+
+  it('before the start there is nothing to clear: it is refused, the case is not started, and the record says it was sent then', () => {
+    const session = new BrainSession(pack, { sessionId: 'TEST', mode: 'exam' });
+    session.override([clear]);
+    const outs = session.drain();
+    expect(outs[0]).toMatchObject({ type: 'override_refused', reason: `"${label}" is not marked` });
+    expect(session.snapshot().status).toBe('idle');
+    expect(session.inputs()).toEqual([{ step: 0, override: clear, beforeStart: true }]);
+    expect(session.snapshot().log.map((l) => l.label)).not.toContain('Instructor override');
+  });
+
+  it('is refused once the session has ended', () => {
+    const session = new BrainSession(pack, { sessionId: 'TEST', mode: 'exam' });
+    session.start();
+    session.override([mark('done')]);
+    session.step(STEP_SEC);
+    session.end(TEST_ENDED_AT);
+    session.drain();
+    session.override([clear]);
+    expect(session.drain()).toEqual([expect.objectContaining({ type: 'override_refused', reason: 'the session has ended' })]);
+    expect(session.snapshot().actions.find((a) => a.actionId === ACTION)?.status).toBe('done');
+  });
+
+  it('while the rules only suggest: a verdict reached under the mark is offered once, and marks when it is accepted', () => {
+    const script: Move[] = [
+      [0, 'instructor', { type: 'set_rules', level: 'suggest' }],
+      [5, 'instructor', mark('missed')],
+      [8, 'learner', vasopressor],
+      [12, 'instructor', clear],
+      [20, 'learner', vasopressor],
+    ];
+    const offered = play(script);
+    const suggestions = offered.outs.flatMap((o) => (o.type === 'suggested' ? [o.suggestion] : []));
+    expect(suggestions.map((s) => s.what)).toEqual([{ kind: 'mark', actionId: ACTION, status: 'done', countedAtSec: expect.closeTo(8.1, 6) }]);
+    expect(suggestions[0].atSec).toBeCloseTo(12, 6);
+    expect(statuses(offered)).toEqual(['missed', 'pending']);
+    expect(offered.status(ACTION)).toBe('missed');
+
+    const accepted = play([...script, [25, 'instructor', { type: 'accept_suggestion', id: suggestions[0].id }]]);
+    expect(statuses(accepted)).toEqual(['missed', 'pending', 'done']);
+    expect(accepted.status(ACTION)).toBe('done');
+  });
+
+  it('while the rules only suggest: a suggestion passed over is not offered again when a later mark is cleared', () => {
+    const first = play([
+      [0, 'instructor', { type: 'set_rules', level: 'suggest' }],
+      [5, 'learner', vasopressor],
+    ]);
+    const [suggestion] = first.outs.flatMap((o) => (o.type === 'suggested' ? [o.suggestion] : []));
+    expect(suggestion.what).toMatchObject({ kind: 'mark', actionId: ACTION, status: 'done' });
+    const run = play([
+      [0, 'instructor', { type: 'set_rules', level: 'suggest' }],
+      [5, 'learner', vasopressor],
+      [7, 'instructor', { type: 'dismiss_suggestion', id: suggestion.id }],
+      [9, 'instructor', mark('missed')],
+      [12, 'instructor', clear],
+      [15, 'learner', vasopressor],
+    ]);
+    expect(run.outs.filter((o) => o.type === 'suggested')).toHaveLength(1);
+    expect(statuses(run)).toEqual(['missed', 'pending']);
+    expect(run.status(ACTION)).toBe('missed');
+  });
+
+  it('while the rules are manual, nothing is marked by them before the clearing or after', () => {
+    const run = play([
+      [0, 'instructor', { type: 'set_rules', level: 'manual' }],
+      [5, 'instructor', mark('missed')],
+      [8, 'learner', vasopressor],
+      [12, 'instructor', clear],
+      [20, 'learner', vasopressor],
+    ]);
+    expect(statuses(run)).toEqual(['missed', 'pending']);
+    expect(run.outs.filter((o) => o.type === 'suggested')).toEqual([]);
+    expect(run.status(ACTION)).toBe('missed');
+  });
+
+  it('a session with marks taken back in it is reproduced exactly from its input log', () => {
+    const script: Move[] = [
+      // The rules' mark, cleared while the clock runs.
+      [3, 'learner', { type: 'perform', what: 'preox' }, { via: 'touch', by: 'tablet-1' }],
+      [6, 'instructor', { type: 'clear_mark', actionId: 'preoxygenate' }, 'dr-test'],
+      // The instructor's, cleared while the clock is held: the rules' verdict comes then.
+      [8, 'instructor', mark('incorrect'), 'dr-test'],
+      [10, 'learner', vasopressor, { via: 'touch', by: 'tablet-2' }],
+      [20, 'instructor', { type: 'pause' }, 'dr-test'],
+      [25, 'instructor', clear, 'dr-test'],
+      // Refused: nothing is marked on it; and one the case does not have.
+      [27, 'instructor', { type: 'clear_mark', actionId: 'reassess-response' }],
+      [30, 'instructor', { type: 'resume' }, 'dr-test'],
+      [35, 'instructor', { type: 'clear_mark', actionId: 'no-such-action' }],
+      [40, 'learner', { type: 'perform', what: 'preox' }],
+    ];
+    const run = play(script, 60);
+    expect(run.status('preoxygenate')).toBe('missed');
+    expect(run.status(ACTION)).toBe('done');
+    expect(reasons(run)).toHaveLength(2);
+    expect(run.inputLog.filter((e) => 'override' in e && e.override.type === 'clear_mark')).toHaveLength(4);
+    const again = replaySession({ pack, inputLog: run.inputLog, totalSteps: run.steps });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(run.archive));
+    expect(again.inputLog).toEqual(run.inputLog);
+    const uneven = replaySession({
+      pack,
+      inputLog: run.inputLog,
+      totalSteps: run.steps,
+      hostDt: (call) => (call % 3 === 0 ? STEP_SEC : STEP_SEC / 2),
+    });
+    expect(JSON.stringify(uneven.archive)).toBe(JSON.stringify(run.archive));
+    const valid = validateArchivedSession(JSON.parse(JSON.stringify(run.archive)));
+    expect(valid.ok, valid.ok ? '' : valid.errors.join('; ')).toBe(true);
+  });
+});
+
 describe('holding the clock', () => {
   it('stops the case where it stands and lets it run on from there', () => {
     const run = play(

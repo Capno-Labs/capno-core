@@ -74,7 +74,7 @@ interface Move {
 }
 /** What an instructor does that needs no step to be taken: carried out at
  *  once while the clock is not running. */
-const AT_ONCE = ['command', 'set_rules', 'accept_suggestion', 'dismiss_suggestion'] as const;
+const AT_ONCE = ['command', 'set_rules', 'accept_suggestion', 'dismiss_suggestion', 'clear_mark'] as const;
 type CommandOverride = Extract<FacultyAction, { type: (typeof AT_ONCE)[number] }>;
 const atOnce = (override: QueuedOverride): override is CommandOverride => (AT_ONCE as readonly string[]).includes(override.type);
 
@@ -381,7 +381,8 @@ export class BrainSession {
    * clock never takes, so `pause` and `resume` are carried out here. So is a
    * `command` given while the clock is not running: an instructor sets the
    * monitor up before the start, and changes it while paused, and sees it
-   * happen.
+   * happen. A mark taken back is carried out the same way then; while the
+   * clock runs it waits its turn with the marks.
    */
   override(inputs: readonly unknown[], by?: string): number {
     const origin = sender({ by });
@@ -448,6 +449,16 @@ export class BrainSession {
    */
   openWindows(): OpenWindow[] {
     return this.director.openWindows();
+  }
+
+  /**
+   * Whether the rules have handed over a verdict for an expected action (a
+   * mark, or under `suggest` or `manual` what would have been one). A mark
+   * taken back on such an action leaves it to the instructor for the rest
+   * of the session: the rules do not judge it twice.
+   */
+  judged(actionId: string): boolean {
+    return this.director.judged(actionId);
   }
 
   facts(): Facts {
@@ -630,6 +641,21 @@ export class BrainSession {
           const { what } = this.pending[i]!;
           if (what.kind === 'mark' && what.actionId === expected.id) this.pending.splice(i, 1);
         }
+        return;
+      }
+      case 'clear_mark': {
+        const expected = scenario.expectedActions.find((a) => a.id === override.actionId);
+        if (!expected) return refuse(`this case has no expected action "${override.actionId}"`);
+        const marked = this.engine.snapshot().actions.some((a) => a.actionId === expected.id && a.status !== 'pending');
+        if (!marked) return refuse(`"${expected.label}" is not marked`);
+        byInstructor();
+        this.engine.clearActionMark(expected.id);
+        this.out.push({ type: 'action_marked', actionId: expected.id, status: 'pending', atSec });
+        // Last, so that a verdict the rules hand over now is written after
+        // the line that says the mark was cleared. If the mark was the
+        // rules' own, or they had judged the action before the instructor
+        // marked it, they hand nothing over: it is the instructor's now.
+        this.director.handBack(expected.id);
         return;
       }
       case 'set_rules': {

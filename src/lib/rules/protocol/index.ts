@@ -259,9 +259,9 @@ const onOff = z.boolean();
  *
  * Not here, because each is the host's or the session's own: starting,
  * ending and resetting a session; `pause` and `resume`, firing an event,
- * changing phase and marking an action, which are faculty actions already;
- * and skipping ahead, which would move the engine's clock without the
- * patient and the rules.
+ * changing phase, marking an action and clearing a mark, which are faculty
+ * actions already; and skipping ahead, which would move the engine's clock
+ * without the patient and the rules.
  */
 export const instructorCommandSchema = z.discriminatedUnion('name', [
   // The patient's numbers and what the monitor draws from.
@@ -328,9 +328,9 @@ export type InstructorCommand = z.infer<typeof instructorCommandSchema>;
 /**
  * What an instructor sitting in on a session can do: overrule the rules.
  * Fire one of the scenario's authored events, move the case to a phase, mark
- * an expected action, tell the patient something has happened, or hold the
- * clock. Each is carried out by the brain and kept in the input log, so a
- * session an instructor steered replays exactly.
+ * an expected action or take a mark back, tell the patient something has
+ * happened, or hold the clock. Each is carried out by the brain and kept in
+ * the input log, so a session an instructor steered replays exactly.
  *
  * Not a learner action, and never accepted where one is: the host hands these
  * to the session separately, and it is the host's to know that whoever sent
@@ -354,6 +354,12 @@ export const facultyActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('set_phase'), phaseId: id }),
   /** The instructor's mark stands: the rules do not mark the action again. */
   z.object({ type: z.literal('mark_action'), actionId: id, status: z.enum(MARKS) }),
+  /** Take back the mark on an expected action. If it was the instructor's own,
+   *  the rules carry on with the action: they kept judging while it stood. If it
+   *  was the rules', or the rules had judged the action before the instructor
+   *  marked it, the action is the instructor's from then on. Given while the
+   *  clock is not running, it is carried out at once. */
+  z.object({ type: z.literal('clear_mark'), actionId: id }),
   /**
    * Tell the patient something has happened, by one of the names its kind
    * takes (the same names a rule's `signal` uses): the reaction worsens,
