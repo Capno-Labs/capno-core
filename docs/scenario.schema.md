@@ -523,9 +523,51 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 ```
 
 - `use` names items of the app's library (`src/lib/rules/cases/library.json`):
-  medications with their syringe strengths and sizes, the anesthesia
-  machine, steps, findings, and a whole problem with its criteria. A case
-  can also define any of these itself, in the same shape.
+  medications with their syringe strengths and sizes, infusions, the
+  anesthesia machine, steps, findings, a whole problem with its criteria,
+  and the five shelves of a standard tray (below). A case can also define
+  any of these itself, in the same shape.
+- **The standard tray** is five shelves of library items, the same for
+  any case: `shelves/standard`, `shelves/emergency`, `shelves/other`,
+  `shelves/fluids` and `shelves/pumps`. Each brings its shelf and what is
+  on it, so a case gets the whole tray by using the five, in the order
+  their tabs should stand:
+
+  ```jsonc
+  "use": ["shelves/standard", "shelves/emergency", "shelves/other", "shelves/fluids", "shelves/pumps"]
+  ```
+
+  One shelf can be used without the others, and one drug without its
+  shelf (`medications/naloxone`, `pumps/propofol`). An item of the tray is
+  a name, a strength as supplied, a route, a class and a label colour
+  (and, on seven syringes, a marking). None has a rule or an effect: what
+  a drug does in a case is for that case's rules to say. None the tray
+  added has a dose one tap away either; only phenylephrine, ephedrine and
+  lactated Ringer's, which the tray shares with the bundled induction
+  case, keep the amounts that case offers. What is on each shelf, which
+  class each drug is in, and where each strength, size and range comes
+  from, is in curriculum.md ("Clinical sources for the standard tray").
+  Four things to know when a case's rules name what the tray brings:
+
+  - A rule names a medication or a control by its id in the library item,
+    which is the last part of the item's own id: `naloxone`,
+    `calcium_chloride`, `epinephrine_10` and `epinephrine_100`. An
+    infusion's id ends in `_infusion` (`propofol_infusion`), because a
+    shelf cannot hold an id that is both a medication and a control.
+  - What is counted in millilitres is a fluid to the rules: sodium
+    bicarbonate, dantrolene, the lipid emulsion bag, magnesium sulfate,
+    hydrocortisone, the oxytocin bag and the two bags of fluid. A rule
+    finds one with `fluid` or with `total` and `"unit": "mL"`. `give` and
+    `giveClass` do not match it.
+  - `giveClass` matches every medication of that class the case has. With
+    the Emergency shelf in a case, `"giveClass": "vasopressor"` is met by
+    either epinephrine syringe and by vasopressin as well as by
+    phenylephrine and ephedrine. Name the drug with `give` where only one
+    should count.
+  - A case can restate a shelf the tray brought, by its `id` (`standard`,
+    `emergency`, `other`, `fluids`, `pumps`), to add a medication of its
+    own to it. A medication left on no shelf is drawn under a last tab
+    that is also named Other, so put it on a shelf.
 - `cast` names who else is in the room, each by an id and the name shown
   beside what they say. A line the learners are told can be given to one
   of them with `speaker`: a line the case says when something happens (an
@@ -627,8 +669,25 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   "bag": { "presets": [], "step": 10, "strength": "example strength" }
   ```
 
+  A syringe may carry a `marking`, which says how its label is drawn
+  besides its `color`. There are two: `"stripes"` draws diagonal white
+  stripes across the colour, which is how a drug that reverses or opposes
+  another is told from it at a glance, and `"bar"` draws the drug's name
+  in white on a black bar. Any other word is refused, and a bag takes
+  none. A marking is a drawing and nothing else: it is sent to a learner's
+  screen with the rest of the syringe, no rule reads it, it is not written
+  in the session's log, and a record replays the same with it or without.
+  No words are written on the colour itself, so a name reads the same
+  whatever colour a case picks. The colour below is made up to show the
+  shape:
+
+  ```jsonc
+  "syringe": { "perMl": 1, "presets": [], "step": 1, "color": "#123abc", "marking": "stripes" }
+  ```
+
   A station page that was already open when the app was updated does not
-  know of shelves and draws the tray as one list. It does not take a bag
+  know of shelves and draws the tray as one list. It does not know of a
+  marking either, and draws that label plain. It does not take a bag
   with no presets at all: reload it.
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Rules** section says what does not, as it is

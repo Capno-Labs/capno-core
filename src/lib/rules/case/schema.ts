@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { GIVE_UNITS, ROUTES } from '../protocol';
 import { STATEMENT_KINDS } from './layout';
-import { OPENING_LIMITS, TRAY_LIMITS } from './view';
+import { OPENING_LIMITS, SYRINGE_MARKINGS, TRAY_LIMITS } from './view';
 
 /**
  * A case as data.
@@ -150,6 +150,14 @@ const medicationSchema = z
          *  learner station draws. Left out, the station sizes one itself. */
         sizeMl: z.number().positive().optional(),
         color: colour,
+        /** How the label is drawn besides its colour: diagonal white
+         *  `stripes` across it (a drug that reverses or opposes another,
+         *  told from it at a glance), or the name on a black `bar`. A
+         *  drawing on a learner station and nothing else: no rule reads
+         *  it and it is in no log. Left out, the label is plain. */
+        marking: z
+          .enum(SYRINGE_MARKINGS, `a syringe's marking is one of: ${SYRINGE_MARKINGS.join(', ')}; leave it out for a plain label`)
+          .optional(),
       })
       .strict()
       .optional(),

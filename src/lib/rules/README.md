@@ -105,6 +105,14 @@ few words a station shows on its tile in place of "bag". Neither is read
 by anything but the screen: what is given from a bag is a volume, and
 `fluid` and `total` criteria count it as they did.
 
+A syringe may carry a `marking`, `stripes` or `bar`: how a station draws
+its label besides its colour. It goes into the layout and the view with
+the rest of the syringe and into nothing of the pack, so no rule can read
+it, it is in no log, and a record replays the same with it or without.
+The compiler refuses any other word. A station's own reading of a view is
+more forgiving on purpose (`case/view.ts`): a marking it does not know is
+read as none, so a page older than its host still draws the tray.
+
 `compileCase(file, scenario, options)` turns a case file into a raw pack
 and a layout; `loadCase` parses both and checks the one against the
 other; `learnerView` is what a learner station is sent to draw itself.
@@ -127,7 +135,8 @@ weight, and the case's opening for learners when it has one (each line,
 with the name of whoever says it). Where the case names shelves it also
 holds them: each shelf's name, and the ids of what is on it, which are
 ids the view already has. Where the case gives a bag a strength it holds
-that too, as written. It does not hold the scenario's title,
+that too, as written, and where it gives a syringe a marking, that one
+word. It does not hold the scenario's title,
 which names the problem the learners are there to find, or its `scene`.
 `learnerViewSchema` drops any other key, so a host that parses what it is
 about to send cannot send more.
@@ -201,8 +210,8 @@ about to send cannot send more.
 
 The session hands a host everything, including the marks and a log that
 says what was right. What a learner's device may be sent is the host's to
-filter: names, units and ranges, a bag's strength, the shelves the tray
-is laid out in, and the case's opening for learners,
+filter: names, units and ranges, a bag's strength, a syringe's marking,
+the shelves the tray is laid out in, and the case's opening for learners,
 never the rules, the marks or the vitals (CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`,
 `facts()` and the `suggested` output are for an instructor's screen only.
 

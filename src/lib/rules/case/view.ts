@@ -19,6 +19,24 @@ export const OPENING_LIMITS = { lines: 12, length: 400 } as const;
 export const TRAY_LIMITS = { shelves: 8, label: 24, items: 32, strength: 32 } as const;
 
 /**
+ * The markings a syringe's label can carry besides its colour: diagonal
+ * white `stripes` across the colour, which is how a drug that reverses or
+ * opposes another is told from it at a glance, and a black `bar` behind
+ * the name. A drawing and nothing else: no rule reads a marking and it is
+ * in no log. Held here for the reason the limits above are.
+ */
+export const SYRINGE_MARKINGS = ['stripes', 'bar'] as const;
+export type SyringeMarking = (typeof SYRINGE_MARKINGS)[number];
+
+/**
+ * A marking as a station reads one: one of the two it draws, or none. A
+ * station page may be older than the host that sends it a view, so a
+ * marking it has no drawing for is not a reason to refuse the whole view.
+ * (A case is held to the list when it is compiled: `schema.ts`.)
+ */
+const knownMarking = z.enum(SYRINGE_MARKINGS).optional().catch(undefined);
+
+/**
  * What a learner station is sent so it can draw itself: names, units and
  * ranges, and nothing of the rules, the marks or the vitals. Plain JSON.
  * CLAUDE.md, invariant 3, lists what it holds, and a key added here is
@@ -33,6 +51,12 @@ export const TRAY_LIMITS = { shelves: 8, label: 24, items: 32, strength: 32 } as
  * already holds. It adds nothing to what is offered. A shelf's own id is
  * the case author's word for it, nothing on a station reads it, and it is
  * not sent.
+ *
+ * A drug's `marking` says how its syringe's label is drawn besides its
+ * colour (`SYRINGE_MARKINGS`), for a case that gives it one. It is absent
+ * for a syringe that has none, and a marking this page does not know is
+ * read as none: the label is then drawn plain, and the rest of the view
+ * stands.
  *
  * A key that is not listed here is dropped when a view is parsed, so a
  * host that parses what it is about to send cannot send more than this.
@@ -53,6 +77,8 @@ export const learnerViewSchema = z.object({
       /** How many mL the syringe holds, where the case says. */
       sizeMl: z.number().positive().optional(),
       color: z.string(),
+      /** How the label is drawn besides its colour, where the case says. */
+      marking: knownMarking,
     }),
   ),
   fluids: z.array(

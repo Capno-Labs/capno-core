@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActionStatus, ArchivedSession, Scenario } from '../../engine';
 import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
 import { BUILT_IN_CASES, BUILT_IN_LIBRARY, caseFor, compileBuiltIn, compileRulesFor, shippedRulesFor } from '../builtin';
-import { compileCase } from '../case';
+import { assembleCase, compileCase } from '../case';
 import type { LearnerAction } from '../protocol';
 import { lintPack, STEP_SEC, type Pack } from '../session';
 import { at, learner, once, replaySession, runSession, type VirtualLearner } from '../testkit';
@@ -88,10 +88,16 @@ describe('every case the app ships', () => {
 
   it.each(Object.keys(BUILT_IN_CASES))('%s ships no shelves: its tray is one list, and a station is sent for it what it always was', (id) => {
     expect(BUILT_IN_CASES[id]).not.toHaveProperty('shelves');
-    for (const item of Object.values(BUILT_IN_LIBRARY)) expect(item).not.toHaveProperty('shelves');
+    // The library has shelves to use (the standard tray, `tray.test.ts`): a
+    // shipped case uses none of them, itself or through an item it uses.
+    const assembled = assembleCase(BUILT_IN_CASES[id], BUILT_IN_LIBRARY);
+    if (!assembled.ok) throw new Error(assembled.errors.join('; '));
+    expect(assembled.file.shelves).toEqual([]);
     const view = caseFor(bundled(id))!.view;
     expect('shelves' in view).toBe(false);
     for (const fluid of view.fluids) expect('strength' in fluid).toBe(false);
+    // And no syringe of it carries a marking: each label is its colour, as it was.
+    for (const drug of view.drugs) expect('marking' in drug).toBe(false);
   });
 
   /**

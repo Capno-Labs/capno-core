@@ -1619,3 +1619,148 @@ describe('a bag with no amount one tap away, and a strength to read', () => {
     expect(errors((c) => delete c.medications.test_fluid.bag.step)).toMatch(/medications\.test_fluid\.bag\.step/);
   });
 });
+
+describe('a marking on a syringe’s label', () => {
+  /** A FIXTURE: the made-up pressor's syringe with a marking. Which marking a real drug takes is its library item's to say. */
+  const marked = (marking: unknown = 'stripes') => {
+    const c = whole();
+    c.medications.test_pressor.syringe.marking = marking;
+    return c;
+  };
+  const load = (raw: Loose) => {
+    const result = loadCase(compiledCase(raw, {}));
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  };
+  const plain = learnerView(pack, layout);
+
+  it.each(['stripes', 'bar'] as const)('compiles and loads as %s, with nothing for the lint to say, and is sent with the rest of the syringe', (marking) => {
+    const { pack: markedPack, layout: markedLayout } = load(marked(marking));
+    expect(lintPack(markedPack).problems).toEqual([]);
+    expect(markedLayout.syringes.test_pressor).toStrictEqual({ perMl: 3, presets: [7, 8, 9], step: 1, color: '#123abc', marking });
+    const view = learnerView(markedPack, markedLayout);
+    expect(view.drugs).toStrictEqual([{ id: 'test_pressor', label: 'Test pressor', unit: 'mcg', perMl: 3, presets: [7, 8, 9], step: 1, color: '#123abc', marking }]);
+    // As it arrives: plain JSON its own schema accepts unchanged.
+    expect(learnerViewSchema.parse(JSON.parse(JSON.stringify(view)))).toStrictEqual(view);
+    // And nothing else of the view moves.
+    const { drugs: _drugs, ...rest } = view;
+    const { drugs: _plainDrugs, ...plainRest } = plain;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(plainRest));
+  });
+
+  it('is not there at all for a syringe that has none: the layout and the view are what they were', () => {
+    expect('marking' in layout.syringes.test_pressor).toBe(false);
+    expect(plain.drugs.some((drug) => 'marking' in drug)).toBe(false);
+    // The marked view less its one key is the plain view, byte for byte.
+    const { pack: markedPack, layout: markedLayout } = load(marked());
+    const view = learnerView(markedPack, markedLayout);
+    const without = { ...view, drugs: view.drugs.map(({ marking: _marking, ...drug }) => drug) };
+    expect(JSON.stringify(without)).toBe(JSON.stringify(plain));
+  });
+
+  it('is how a label is drawn and nothing of the pack: the session runs, logs and replays the same with it or without', () => {
+    const withMarking = load(marked('bar'));
+    const without = load(whole());
+    expect(JSON.stringify(compiledCase(marked('bar'), {}).pack)).toBe(JSON.stringify(compiledCase(whole(), {}).pack));
+    const script = () =>
+      learner(at(5, { type: 'perform', what: 'test_step_one' }), at(205, { type: 'give', item: 'test_pressor', amount: 8, unit: 'mcg' }), at(210, { type: 'give', item: 'test_fluid', amount: 22, unit: 'mL' }))();
+    const maxSec = scenario.estimatedMinutes * 60 + 10;
+    const a = runSession({ pack: withMarking.pack, learner: script(), maxSec });
+    const b = runSession({ pack: without.pack, learner: script(), maxSec });
+    expect(b.outcome).toBe('time');
+    expect(b.archive.snapshot.firedEventIds).toContain('phenylephrine-effect');
+    expect(JSON.stringify(a.archive)).toBe(JSON.stringify(b.archive));
+    expect(JSON.stringify(a.outs)).toBe(JSON.stringify(b.outs));
+    // No word of it in the record, the log, or anything the session said back.
+    expect(JSON.stringify([a.archive, a.outs, a.inputLog, a.trace])).not.toMatch(/marking|stripes|"bar"/);
+    // A record the case left before its syringe had a marking replays against the case with one, byte for byte.
+    const again = replaySession({ pack: withMarking.pack, inputLog: b.inputLog, totalSteps: Math.round(b.archive.snapshot.elapsedSec * 10) });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(b.archive));
+  });
+
+  it('is one of the two the format has: any other is refused, in a case and in a library item, and a bag takes none', () => {
+    const refusal = "medications.test_pressor.syringe.marking: a syringe's marking is one of: stripes, bar; leave it out for a plain label";
+    for (const other of ['dots', 'STRIPES', '', 7, true, null, ['stripes']]) expect(errorsOf(marked(other)).join('\n'), JSON.stringify(other)).toBe(refusal);
+    const item = { medications: { test_marked: { label: 'Test marked', class: 'test_class', unit: 'mg', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc', marking: 'dots' } } } };
+    expect(errorsOf({ ...CASE, use: ['made-up/marked'] }, { 'made-up/marked': item }).join('\n')).toMatch(/library "made-up\/marked": medications\.test_marked\.syringe\.marking: a syringe's marking is one of: stripes, bar/);
+    const bagged = whole();
+    bagged.medications.test_fluid.bag.marking = 'stripes';
+    expect(errorsOf(bagged).join('\n')).toMatch(/medications\.test_fluid\.bag: Unrecognized key: "marking"/);
+  });
+
+  it('does not load, written by hand into a layout, with a marking the format does not have', () => {
+    const raw = compiledCase(marked(), {});
+    expect(loadCase(raw).ok).toBe(true);
+    raw.layout.syringes.test_pressor.marking = 'dots';
+    expect(loadCase(raw).ok).toBe(false);
+  });
+
+  /**
+   * The view's schema as a station page had it before a syringe could
+   * carry a marking, copied here whole and not kept up with the one in
+   * `view.ts`. It stands for a station page that was opened before the
+   * app was updated and is still open when a newer controller sends it a
+   * view.
+   */
+  const olderViewSchema = (() => {
+    const id = z.string().min(1).max(64);
+    const named = z.object({ id, label: z.string() });
+    return z.object({
+      patient: z.string(),
+      drugs: z.array(
+        z.object({
+          id,
+          label: z.string(),
+          unit: z.enum(['mcg', 'mg', 'g', 'units']),
+          perMl: z.number().positive(),
+          per: z.enum(['puff']).optional(),
+          presets: z.array(z.number().positive()),
+          step: z.number().positive(),
+          sizeMl: z.number().positive().optional(),
+          color: z.string(),
+        }),
+      ),
+      fluids: z.array(
+        z.object({ id, label: z.string(), unit: z.enum(['mL', 'L']), presets: z.array(z.number().positive()), step: z.number().positive(), strength: z.string().min(1).max(32).optional() }),
+      ),
+      controls: z.array(
+        z.object({ id, label: z.string(), unit: z.string().optional(), min: z.number(), max: z.number(), step: z.number().positive(), initial: z.number().nullable(), dot: z.string().optional() }),
+      ),
+      steps: z.array(named),
+      findings: z.array(named),
+      // The kinds are the protocol's own list, which is the one it was then.
+      statements: z.array(z.object({ kind: z.enum(STATEMENT_KINDS), heading: z.string(), topics: z.array(named).min(1) })),
+      opening: z.array(z.object({ say: z.string().min(1).max(400), speaker: z.string().min(1).max(400).optional() })).max(12).optional(),
+      shelves: z.array(z.object({ label: z.string().min(1).max(24), items: z.array(id).min(1).max(32) })).max(8).optional(),
+    });
+  })();
+
+  it('leaves an older station page its tray: a page that does not know of markings drops them, and draws every syringe as it always did', () => {
+    // The older schema is a fair copy: a view with no marking reads the same through it and through today's.
+    const sentPlain = JSON.parse(JSON.stringify(plain));
+    expect(olderViewSchema.parse(sentPlain)).toStrictEqual(learnerViewSchema.parse(sentPlain));
+    for (const marking of ['stripes', 'bar']) {
+      const { pack: markedPack, layout: markedLayout } = load(marked(marking));
+      const older = olderViewSchema.parse(JSON.parse(JSON.stringify(learnerView(markedPack, markedLayout))));
+      expect(older.drugs.some((drug) => 'marking' in drug)).toBe(false);
+      expect(older).toStrictEqual(olderViewSchema.parse(sentPlain));
+    }
+  });
+
+  it('is read as none by a station that has no drawing for it: a marking a page does not know is not a reason to refuse the view', () => {
+    const sent = JSON.parse(JSON.stringify(plain)) as { drugs: Record<string, unknown>[] };
+    for (const unknown of ['dots', 7, null, { stripes: true }]) {
+      sent.drugs[0].marking = unknown;
+      const read = learnerViewSchema.safeParse(sent);
+      expect(read.success, JSON.stringify(unknown)).toBe(true);
+      // Nothing of it is left to draw or to send on, and the rest of the view stands.
+      expect(read.success && read.data.drugs[0].marking).toBeUndefined();
+      expect(read.success && JSON.stringify(read.data)).toBe(JSON.stringify(plain));
+    }
+    // The two it draws are kept.
+    for (const known of ['stripes', 'bar']) {
+      sent.drugs[0].marking = known;
+      expect(learnerViewSchema.parse(sent).drugs[0].marking).toBe(known);
+    }
+  });
+});

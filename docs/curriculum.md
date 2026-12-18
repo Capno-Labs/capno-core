@@ -593,12 +593,278 @@ Fentanyl and rocuronium are on the tray because the scenario prepares
 them; it has no event for either, so giving one is recorded and changes
 nothing. The amount one press of a stepper changes (half or one
 millilitre of a syringe, half a litre a minute) is the control's, not a
-dose. Syringe label colours are the interface's own.
+dose. A syringe label's colour follows its drug's class in a published
+table, and the colour on the screen is the app's own choice for that
+class: see "Label colours" under the standard tray, below.
 
 A syringe's size is the length of the barrel a learner station draws. It
 is not a dose and it is not a limit: an amount that does not fit is drawn
 in a second barrel. Each size above is a volume the drug is supplied in;
 which of a label's volumes a syringe is drawn as is a choice.
+
+## Clinical sources for the standard tray
+
+The library (`src/lib/rules/cases/library.json`) holds a **standard
+tray**: five shelves of items a case can `use`, the same for any case.
+They are Standard, Emergency, Other, Fluids and Pumps, and
+docs/scenario.schema.md says how a case uses them. An item of the tray is
+a name, a strength as supplied, a route and a label: the label's colour,
+the class that colour stands for, and on seven syringes a marking. It has
+nothing else. None has a rule, an effect or a mark: what a drug does in a
+case, and what counts, is for that case's rules to say. None of the items
+this tray added has a dose one tap away. No bundled scenario has the tray.
+
+The rule for its numbers is the rule for a scenario's rules, read
+narrowly. **A strength, a container's size, a route and an infusion's
+range come only from a US label opened on DailyMed or from a bundled
+scenario's own reviewed text.** A figure got by arithmetic is not shown as
+a strength. An attribute no such source gives is left off, and listed
+below. Every label here was opened in December 2026.
+
+| Item | The number | Where it comes from |
+|---|---|---|
+| Midazolam syringe | 1 mg/mL | Midazolam Injection, USP, Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=1cc9ba6e-fa1b-405e-9de8-720c567b2a73)). How supplied: 2 mg in 2 mL (1 mg/mL) |
+| Midazolam syringe size | 2 mL | A volume the label above supplies it in. How supplied: a 2 mL single-dose prefilled syringe |
+| Lidocaine 2% syringe | 20 mg/mL | Lidocaine Hydrochloride Injection, USP, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ad1ef0a8-88db-4648-c098-d009eaeb4e5b)). How supplied: 2%, 100 mg in 5 mL (20 mg/mL) |
+| Lidocaine 2% syringe size | 5 mL | A volume the label above supplies it in. How supplied: a 5 mL single-dose syringe |
+| Succinylcholine syringe | 20 mg/mL | Succinylcholine Chloride Injection, USP, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=30f58922-3c74-4813-ace0-fcd2024acd09)). Section 3: 200 mg in 10 mL (20 mg/mL). The bundled laryngospasm scenario prepares the same strength |
+| Succinylcholine syringe size | 10 mL | A volume the label above supplies it in. Section 16: a 10 mL single-dose prefilled syringe (a 5 mL one is also listed) |
+| Epinephrine 10 mcg/mL syringe | 10 mcg/mL | The bundled anaphylaxis, bradycardia, bronchospasm and venous air embolism scenarios: "epinephrine 10 mcg/mL and 100 mcg/mL dilutions". A dilution drawn up by hand: no label is cited |
+| Epinephrine 10 mcg/mL syringe size | none | No source says what volume the dilution is drawn up in |
+| Epinephrine 100 mcg/mL syringe | 100 mcg/mL | The bundled anaphylaxis, bradycardia, bronchospasm and venous air embolism scenarios: "epinephrine 10 mcg/mL and 100 mcg/mL dilutions". It is the strength of the 10 mL prefilled syringe, 1 mg in 10 mL, which its label writes as 0.1 mg/mL (Epinephrine Injection USP, 1 mg/10 mL, International Medication Systems, section 3, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f2b5f15b-8541-466a-a27a-ee57bc4aac67)) |
+| Epinephrine 100 mcg/mL syringe size | 10 mL | A volume the label above supplies it in. Section 3: a 10 mL single-dose prefilled syringe |
+| Norepinephrine infusion dial | 0 to 12 mcg/min | LEVOPHED (norepinephrine bitartrate) injection, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=2c7dd2b0-cc10-4db6-bf56-6eb154ebeb10)). Section 2.2: the starting range, 8 to 12 mcg per minute. The label gives no maximum, so the dial stops at the top of the range it does state |
+| Vasopressin syringe | 1 unit/mL | The bundled anaphylaxis scenario: "vasopressin 1 unit/mL". The label has the same strength as its dilution for infusion and as a premixed 50 mL vial (VASOSTRICT, Par, sections 2.1 and 3, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=b1147beb-743e-4c62-8927-91192447f8b8)) |
+| Vasopressin syringe size | none | The scenario does not say what volume the syringe is drawn up in |
+| Atropine syringe | 0.4 mg/mL | The bundled bradycardia and laryngospasm scenarios: "atropine 0.4 mg/mL". The label supplies the same strength (Atropine Sulfate Injection, USP, Hikma, section 3, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=a66eecf9-2d8b-4e2d-8a05-d718dcbc3542)) |
+| Atropine syringe size | none | The scenarios do not say what volume the syringe is drawn up in |
+| Glycopyrrolate syringe | 0.2 mg/mL | Glycopyrrolate Injection, USP, Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=88d3e865-8dca-4c89-b6f7-a34c481f75b9)). How supplied: 0.4 mg in 2 mL (0.2 mg/mL) |
+| Glycopyrrolate syringe size | 2 mL | A volume the label above supplies it in. How supplied: a 2 mL prefilled syringe (a 1 mL one is also listed) |
+| Calcium chloride 10% syringe | 100 mg/mL | 10% Calcium Chloride Injection, USP, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=c4c65e48-85f8-4dcf-6281-06e40959cc79)). Section 3: 10%, 1,000 mg in 10 mL (100 mg/mL) |
+| Calcium chloride 10% syringe size | 10 mL | A volume the label above supplies it in. Section 16: a 10 mL syringe |
+| Sodium bicarbonate 8.4% | 50 mEq/50 mL (1 mEq/mL), counted in mL | Sodium Bicarbonate Injection USP, 8.4%, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8664c7ce-707b-4c6c-9ce4-7160b5f877f8)). Vial label: 8.4%, 50 mEq/50 mL (1 mEq/mL). Counted in millilitres of that solution: the case format has no mEq |
+| Amiodarone syringe | 50 mg/mL | Amiodarone Hydrochloride Injection, USP, Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d8d04647-8e25-4127-8ecf-360ce1991c2f)). Sections 3 and 16: 150 mg in 3 mL (50 mg/mL) |
+| Amiodarone syringe size | 3 mL | A volume the label above supplies it in. Section 16: 3 mL in a single-dose vial (a 9 mL vial is also listed) |
+| Esmolol syringe | 10 mg/mL | BREVIBLOC (esmolol hydrochloride) injection, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=595cc3d5-1306-4828-aefa-5595219ffd62)). Section 3, Table 2: 100 mg in 10 mL (10 mg/mL) |
+| Esmolol syringe size | 10 mL | A volume the label above supplies it in. Section 3, Table 2: a 10 mL vial (a 250 mL bag at the same strength is also listed) |
+| Dantrolene | 20 mg vial + 60 mL sterile water, counted in mL | DANTRIUM Intravenous (dantrolene sodium for injection), Par ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4df35098-8702-46be-ac67-30cfdf1aa570)). How supplied: 20 mg in a vial. Preparation: 60 mL of sterile water for each vial. The bundled malignant hyperthermia scenario says the same. The label prints no strength per millilitre, so none is shown |
+| Lipid emulsion 20% | 500 mL bag, counted in mL | INTRALIPID 20% (lipid injectable emulsion), Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=61e025f1-a38e-4af2-9e18-13ea12977cf5)). Section 3: 20%, 100 g in 500 mL, in a 500 mL container. The bundled local anesthetic toxicity scenario stages the same: "20% lipid emulsion 500 mL bags" |
+| Sugammadex syringe | 100 mg/mL | BRIDION (sugammadex) injection, Merck ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5171d883-fe8f-482c-97ab-40b00975b64a)). Section 3: 200 mg in 2 mL (100 mg/mL) |
+| Sugammadex syringe size | 2 mL | A volume the label above supplies it in. Section 16: a 2 mL single-dose vial (a 5 mL vial is also listed) |
+| Naloxone 0.4 mg/mL syringe | 400 mcg/mL | Naloxone Hydrochloride Injection, USP, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8535cc84-ad4a-4d67-8480-fb5a2e3406f8)). How supplied: 0.4 mg in 1 mL (0.4 mg/mL). The amount is counted in micrograms, so the tile reads the same strength in that unit and the name carries the label's own 0.4 mg/mL |
+| Naloxone 0.4 mg/mL syringe size | 1 mL | A volume the label above supplies it in. How supplied: a 1 mL single-dose vial (a 10 mL vial is also listed) |
+| Insulin with dextrose syringe | 100 units/mL | HUMULIN R (insulin human) injection, Lilly ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=b519bd83-038c-4ec5-a231-a51ec5cc291f)). Section 3: 100 units/mL, the insulin as supplied. One item for the pair the bundled malignant hyperthermia scenario gives together ("regular insulin 10 units with 50 mL of 50% dextrose"), counted in units of insulin |
+| Insulin with dextrose syringe size | none | The label supplies insulin in vials, and no source says what an amount is drawn up in |
+| Insulin with dextrose: the dextrose | 50%, 25 g in 50 mL | Dextrose Injection, USP 50%, section 3 (Hospira, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ed365da-4e62-4329-c1b9-c197ab4fb6e1)). It is in the item's note and not on its tile, which reads one strength |
+| Magnesium sulfate | 2 g/50 mL (40 mg/mL), counted in mL | Magnesium Sulfate in Water for Injection, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=22ca78b4-f5a3-4144-cf89-5f633acf1e6d)). Bag label: 2 g/50 mL (40 mg/mL). The bundled bronchospasm scenario stages a bag |
+| Albuterol inhaler | 90 mcg/puff | VENTOLIN HFA (albuterol sulfate) inhalation aerosol, GlaxoSmithKline ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d92c5d6b-ff10-4087-36a2-1cfc464cb967)). Section 3: each puff delivers 90 mcg of albuterol base (108 mcg of albuterol sulfate). The bundled bronchospasm scenario stages an inhaler |
+| Hydrocortisone | 100 mg in 2 mL when mixed, counted in mL | SOLU-CORTEF (hydrocortisone sodium succinate for injection, USP), Pharmacia & Upjohn ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922)). Description and How supplied: the 100 mg vial holds 100 mg in 2 mL when mixed. The label prints no strength per millilitre, so none is shown |
+| Ketamine syringe | 10 mg/mL | Ketamine Hydrochloride Injection, USP, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=549d6ed3-3c9b-4ea2-8aaf-f61d43e04602)). Section 3: 100 mg in 10 mL (10 mg/mL) |
+| Ketamine syringe size | 10 mL | A volume the label above supplies it in. Section 16: a 10 mL single-dose prefilled syringe |
+| Ipratropium inhaler | 17 mcg/puff | ATROVENT HFA (ipratropium bromide HFA) inhalation aerosol, Boehringer Ingelheim ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=170e98ef-5560-4068-be7d-e649068eb884)). Section 3: each puff delivers 17 mcg of ipratropium bromide. The bundled bronchospasm scenario stages an inhaler |
+| Diphenhydramine syringe | 50 mg/mL | Diphenhydramine Hydrochloride Injection, USP, Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=6d1aa0e2-036d-4382-a458-fc0300dba7cb)). How supplied: 50 mg/mL |
+| Diphenhydramine syringe size | 1 mL | A volume the label above supplies it in. How supplied: a 1 mL prefilled syringe |
+| Tranexamic acid syringe | 100 mg/mL | CYKLOKAPRON (tranexamic acid) injection, Pfizer ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=6e89a7d9-4da4-42aa-b7f8-c602c24eefe5)). Section 3: 1,000 mg in 10 mL (100 mg/mL). The bundled hemorrhage scenario stages the same vial |
+| Tranexamic acid syringe size | 10 mL | A volume the label above supplies it in. Section 16: a 10 mL single-dose vial |
+| Oxytocin infusion | none shown, counted in mL | The bundled hemorrhage scenario stages an "oxytocin infusion" and gives it no strength. Neither label supplies a bag ready mixed. For bleeding after delivery one adds 10 to 40 units to 1,000 mL (Oxytocin Injection, USP, Fresenius Kabi, Dosage and administration, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=c7fd585a-99b7-4309-b003-a6cbef05372c)). The other adds 10 to 40 units to the bottle already running, by how much is left in it, and at most 40 units to 1,000 mL (PITOCIN, Par, Dosage and administration, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=969d5b35-0add-4c23-9605-6a5b6ab65c95)). So no one strength is theirs and the tile reads "bag" |
+| Methylergonovine syringe | 0.2 mg/mL | Methylergonovine Maleate Injection, USP, American Regent ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=a9a3079e-b62b-4858-920e-d8f5cb38481e)). How supplied: 0.2 mg/mL. The bundled hemorrhage scenario stages the same vial |
+| Methylergonovine syringe size | 1 mL | A volume the label above supplies it in. How supplied: a 1 mL single-dose vial |
+| Carboprost syringe | 250 mcg/mL | HEMABATE (carboprost tromethamine) injection, Pharmacia & Upjohn ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=3d282998-ff0c-480a-bd80-155606ef0a65)). How supplied: 250 mcg of carboprost in each mL. The bundled hemorrhage scenario stages the same amount |
+| Carboprost syringe size | 1 mL | A volume the label above supplies it in. How supplied: a 1 mL ampoule |
+| Ondansetron syringe | 2 mg/mL | Ondansetron Injection, USP, Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d89017aa-b8c3-4fd2-8e68-44e2cfd6f290)). Sections 3 and 16: 4 mg in 2 mL (2 mg/mL) |
+| Ondansetron syringe size | 2 mL | A volume the label above supplies it in. Section 3: a 2 mL prefilled syringe |
+| Neostigmine syringe | 1 mg/mL | BLOXIVERZ (neostigmine methylsulfate) injection, Exela ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d2f55643-2b0d-4ef9-a9d8-b7138b314372)). Section 3: 5 mg in 5 mL (1 mg/mL) |
+| Neostigmine syringe size | 5 mL | A volume the label above supplies it in. Section 16: a 5 mL single-dose prefilled syringe (a 10 mL multiple-dose vial at the same strength is also listed) |
+| Flumazenil syringe | 0.1 mg/mL | Flumazenil Injection, USP, Hikma ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=436f5616-9626-4b6a-9deb-2986444179d0)). How supplied: 0.1 mg/mL |
+| Flumazenil syringe size | 10 mL | A volume the label above supplies it in. How supplied: a 10 mL multiple-dose vial (a 5 mL vial is also listed) |
+| Adenosine syringe | 3 mg/mL | Adenosine Injection, USP, Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=6785cf30-360f-409b-a4b2-fc910728f01f)). How supplied: 3 mg in each mL |
+| Adenosine syringe size | 4 mL | A volume the label above supplies it in. How supplied: 12 mg in 4 mL, the larger of the two prefilled syringes (6 mg in 2 mL is also listed) |
+| 0.9% sodium chloride | 1,000 mL bag, counted in mL | Sodium Chloride Injection, USP in VIAFLEX plastic container, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f55bd888-5e01-474d-871b-24654c070178)). How supplied: 0.9%, in containers up to 1,000 mL. The tile reads the size of the bag: the name carries the 0.9% |
+| Epinephrine infusion dial | 0 to 10 mcg/min | The bundled anaphylaxis and bradycardia scenarios: "epinephrine infusion (2-10 mcg/min)". The label doses the infusion by weight, which is another unit (Epinephrine Injection USP, 1 mg/10 mL, International Medication Systems, section 2, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f2b5f15b-8541-466a-a27a-ee57bc4aac67)) |
+| Nitroglycerin infusion dial | 0 to 640 mcg/min | Nitroglycerin Injection, USP, American Regent ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8c52cdf6-87be-4719-b105-f08be096d462)). Dosage and administration, Table 1: the highest rate in its column of doses. The table is a chart of dilutions and flow rates, and the label gives no maximum |
+| Esmolol infusion dial | 0 to 300 mcg/kg/min | BREVIBLOC (esmolol hydrochloride) injection, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=595cc3d5-1306-4828-aefa-5595219ffd62)). Section 2.2: 250 to 300 mcg/kg/min may be needed for hypertension, and more than 300 has not been studied. The bundled myocardial ischemia scenario states the same top: "50-300 mcg/kg/min" |
+| Lipid emulsion infusion dial | 0 to 0.25 mL/kg/min | The bundled local anesthetic toxicity scenario: "0.25 mL/kg/min", the one rate it prints. The label is for nutrition and gives no rate for this use (INTRALIPID 20%, Fresenius Kabi, section 1, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=61e025f1-a38e-4af2-9e18-13ea12977cf5)) |
+| Propofol infusion dial | 0 to 200 mcg/kg/min | DIPRIVAN (propofol) injectable emulsion, Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e3105799-a4b6-f3f4-e6e2-b2b29bbdb538)). Section 2.7: 100 to 200 mcg/kg/min to keep an adult anesthetized. The label states a higher range for children, which the tray does not use: every bundled patient is an adult |
+
+Propofol, fentanyl, rocuronium, phenylephrine, ephedrine and lactated
+Ringer's are on the tray as the bundled case has them, every number
+unchanged: their sources are in the table under "Rules for induction
+hypotension", above. That includes the amounts one tap away on three of
+them (phenylephrine 100 mcg, ephedrine 5 and 10 mg, lactated Ringer's
+250 and 500 mL), which are that scenario's own figures and are offered
+on the tray in any case that uses it.
+
+**Routes.** An item has one route, and the session's log writes it. All
+but four are given into a vein, which is a route each cited label gives
+for its drug. The epinephrine dilution has no label: its route is that of
+the bundled anaphylaxis scenario: "epinephrine 50-100 mcg IV".
+Methylergonovine and carboprost are given into a muscle, a route their
+labels give and the one written in
+the bundled hemorrhage scenario: "methylergonovine 0.2 mg IM", and in
+the same scenario: "carboprost 250 mcg IM".
+Albuterol and ipratropium are inhaled, as their labels have them. A tile
+on a learner station does not show a route.
+
+**What is the tray's own, and not a dose.** The amount one press of a
+stepper changes is a share of the item's own container: one millilitre of
+a syringe, or half, a quarter, a tenth or a twentieth of one where the
+syringe is small or an amount its source states could not otherwise be
+set; one unit of insulin; one puff of an inhaler; one vial, one bag or
+one 50 mL container of what is counted in millilitres; 10 mL of the lipid
+bag; 250 mL of a litre of fluid. A dial's lowest setting is 0, which is
+off, and its step is the dial's own. Each item's note in the library says
+which.
+
+**Where a dial stops.** At the highest infusion rate its label, or a
+bundled scenario's text, itself states for an adult: every bundled
+patient is one, and the propofol label states a higher rate for children
+that the dial does not reach. Where a label states no maximum the dial
+stops at the top of the range the label does state, and the item's note
+says so. Where a dial stops is how far the control turns. It is not a
+recommended dose.
+
+**Label colours.** A syringe's label takes the colour of its drug's class
+in the Association of Anaesthetists' *Syringe labelling in anaesthesia
+and critical care areas: review 2022*
+([PDF](https://anaesthetists.org/Portals/0/PDFs/Guidelines%20PDFs/Syringe%20labelling%202022%20v1.1.pdf?ver=2022-10-26-140938-370)),
+a UK guideline whose table (its pages 3 to 5) sets the classes out under
+their UK names: benzodiazepines orange, induction drugs yellow, muscle
+relaxants warm red, opioids blue, vasopressors violet, anticholinergic
+drugs green, local anaesthetics grey, anti-emetics salmon. A drug that
+reverses or opposes one of those classes (sugammadex, neostigmine,
+naloxone, flumazenil) takes that class's colour with diagonal white
+stripes, and epinephrine and succinylcholine have their names on a black
+bar, as that table draws them. Vasopressin and ondansetron are coloured
+by their class, though the table prints neither as an example. **The
+class is the table's; the colour on the screen is the app's own.** The
+review says the colours of its example labels are not to be used for
+colour matching (page 5), so the nine screen colours are chosen here, to
+be told apart on a light screen and on a dark one, and are not a
+rendering of the review's inks. Everything outside those classes is drawn
+white, esmolol included, because the table names no beta-blocker. White
+for those is this tray's choice and not the review's, whose row for other
+drugs shows no example label. Two details of the
+review's drawings are not drawn: a name it prints in white on its colour
+(midazolam), and the black line it puts under the name of a drug that
+reverses a muscle relaxant. The table itself is not reproduced here, and
+nothing here says a US label follows it: no US colour table was opened.
+A drug's `class` in the library, which is what a rule's `giveClass`
+matches, is the same class in the library's own lower-case words;
+`crystalloid` and the classes of the drugs drawn white are the library's
+own. Each class, with what on the tray has it:
+
+| Class | On the tray | Its label |
+|---|---|---|
+| `benzodiazepine` | Midazolam | orange |
+| `opioid` | Fentanyl | blue |
+| `induction` | Propofol, Ketamine | yellow |
+| `local-anesthetic` | Lidocaine 2% | grey |
+| `relaxant` | Rocuronium, Succinylcholine | warm red; succinylcholine's name is on a black bar |
+| `vasopressor` | Phenylephrine, Ephedrine, Epinephrine 10 mcg/mL, Epinephrine 100 mcg/mL, Vasopressin | violet; each epinephrine syringe's name is on a black bar |
+| `anticholinergic` | Atropine, Glycopyrrolate | green |
+| `calcium` | Calcium chloride 10% | white |
+| `buffer` | Sodium bicarbonate 8.4% | none: it is counted in millilitres and drawn as a bag |
+| `antiarrhythmic` | Amiodarone, Adenosine | white |
+| `beta-blocker` | Esmolol | white |
+| `dantrolene` | Dantrolene | none: it is counted in millilitres and drawn as a bag |
+| `lipid` | Lipid emulsion 20% | none: a bag |
+| `relaxant-reversal` | Sugammadex, Neostigmine | warm red, striped |
+| `opioid-antagonist` | Naloxone 0.4 mg/mL | blue, striped |
+| `insulin` | Insulin with dextrose | white |
+| `magnesium` | Magnesium sulfate | none: a bag |
+| `beta-agonist` | Albuterol inhaler | white |
+| `corticosteroid` | Hydrocortisone | none: it is counted in millilitres and drawn as a bag |
+| `inhaled-anticholinergic` | Ipratropium inhaler | white |
+| `antihistamine` | Diphenhydramine | white |
+| `antifibrinolytic` | Tranexamic acid | white |
+| `oxytocic` | Oxytocin infusion | none: a bag |
+| `ergot-alkaloid` | Methylergonovine | white |
+| `prostaglandin` | Carboprost | white |
+| `antiemetic` | Ondansetron | salmon |
+| `benzodiazepine-antagonist` | Flumazenil | orange, striped |
+| `crystalloid` | Lactated Ringer's, 0.9% sodium chloride | none: a bag |
+
+An infusion is a control and has no class: a rule names it by its id.
+The review is about labels for syringes, and an inhaler is not one: the
+two inhalers are drawn white, and ipratropium's class is its own
+(`inhaled-anticholinergic`), which a rule that looks for an
+`anticholinergic` does not match.
+
+**Left off, and why.**
+
+- **Aspirin and misoprostol** are not on the tray. Both are tablets. In
+  the case format a syringe's tile always reads a strength per millilitre
+  (or per puff) and a bag is counted in mL or L, so a tablet could only
+  be shown as something it is not.
+- **Red cells, plasma and platelets** are not on the tray. Blood is
+  counted in units, a bag is counted in mL or L, and no source gives one
+  volume for a unit.
+- **A strength for the oxytocin bag.** Each label gives a range of units
+  to add and no one strength, and the scenario gives none, so the tile
+  reads "bag". Its stepper moves by 250 mL, a quarter of the 1,000 mL
+  both labels count their units against. With no rate in a label or a
+  scenario, it has no dial either.
+- **A size for four syringes:** epinephrine 10 mcg/mL, vasopressin,
+  atropine, and insulin with dextrose. No source says what volume each is
+  drawn up in, so a learner station draws each twenty steps long, which
+  is a drawing and not a figure about the drug. An inhaler has no size.
+- **The bag or vial behind each infusion.** A control has a name, a unit
+  and a range, and no strength.
+- **A marker colour** on the nitroglycerin, esmolol and lipid dials.
+  Nitroglycerin's class is striped, which a marker cannot be, and the
+  other two have no class colour.
+- **A second route.** An item has one. Many of the labels give another,
+  among them a muscle for succinylcholine, midazolam, ketamine, fentanyl,
+  glycopyrrolate, naloxone, hydrocortisone, diphenhydramine, ondansetron
+  and oxytocin, a vein for methylergonovine, and under the skin for
+  naloxone and insulin. None of those is offered.
+- **A bag size on the lactated Ringer's tile.** That item is the bundled
+  case's and is unchanged, so its tile reads "bag" where the saline's
+  reads "1,000 mL bag".
+- **A dose one tap away,** on every item this tray added.
+
+**Choices, where a source could be read more than one way.**
+
+- The epinephrine 100 mcg/mL and amiodarone syringes are shown as
+  syringes to give from because the bundled scenarios give them so. Their
+  labels say the solution is to be diluted (epinephrine, section 11;
+  amiodarone, the vial's label). Giving vasopressin and insulin as one
+  dose is likewise the scenarios': the vasopressin label doses it as an
+  infusion, and the insulin label gives it into a vein only as one.
+- Naloxone is counted in micrograms, so its tile reads 400 mcg/mL where
+  its label writes 0.4 mg/mL: the same strength in another unit. Its name
+  carries the label's own figure.
+- The norepinephrine dial stops at 12 mcg/min, the top of the label's
+  starting range: a learner cannot set more. The nitroglycerin dial stops
+  at 640 mcg/min, the last row of a chart and not a stated limit. The
+  propofol dial stops at the label's 200 mcg/kg/min for adults and not at
+  the 300 it states for children. The epinephrine dial stops at the
+  scenarios' 10 mcg/min, though the guidelines the anaphylaxis scenario
+  follows go higher (that scenario's sources, above). The lipid dial has
+  one setting, 0.25 mL/kg/min, because the scenario says to double it and
+  prints no doubled figure.
+- Dantrolene, hydrocortisone, magnesium sulfate and sodium bicarbonate
+  are counted in millilitres, one container a step: 60 mL is one 20 mg
+  vial of dantrolene as mixed, 2 mL one 100 mg vial of hydrocortisone,
+  50 mL the 2 g bag of magnesium, and 50 mL is 50 mEq of bicarbonate. The
+  log reads in millilitres. A strength per millilitre for the two powders
+  would be arithmetic their labels do not print.
+- Insulin with dextrose is one item, counted in units of insulin. Its
+  tile reads the insulin's 100 units/mL, which is the vial's strength and
+  not the mixture's.
+- Where a label supplies more than one size at a strength, one is drawn:
+  glycopyrrolate as 2 mL, adenosine as 4 mL, flumazenil as 10 mL,
+  sugammadex as 2 mL, succinylcholine as 10 mL, amiodarone as 3 mL,
+  naloxone as 1 mL, neostigmine as 5 mL, esmolol as 10 mL.
+- Albuterol is counted as the base, 90 mcg a puff, which its label also
+  writes as 108 mcg of albuterol sulfate.
+- Norepinephrine is on the Emergency shelf as an infusion only, so it is
+  a dial there, third, between the epinephrine syringes and vasopressin.
+
+A test (`src/lib/rules/cases/tray.test.ts`) holds what each tile reads,
+each syringe's size, each stepper's step, each dial's range, each item's
+route and each drug's class to figures written in the test, and holds
+this page's two tables and its links to the library.
 
 ## Sources for a learner station's controls
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { labelFill } from '@/lib/station/label';
 import { barrel, evenMarks } from '@/lib/station/scale';
 import { counted, drawn, drawnUp, type Drug } from '@/lib/station/tablet';
 import { useSlide, useWidth, type SlideKey } from './useSlide';
@@ -76,8 +77,13 @@ export function Syringe({
         <i aria-hidden className="absolute -left-2 -right-3.5 top-2.5 block h-[38px] rounded-md bg-surface ring-[1.5px] ring-inset ring-line-2" />
         <i aria-hidden className="absolute -right-[19px] top-[3px] block h-[52px] w-[5px] rounded-sm bg-line-2" />
         <i aria-hidden className="absolute -left-1.5 top-[13px] block h-8 rounded-l bg-brand-strong opacity-25" style={{ width: `calc(${at} + 6px)` }} />
-        {/* The syringe label's colour is the case's data, so it is a style, never a class. */}
-        <i aria-hidden className="absolute -left-1.5 top-[13px] block h-[5px] rounded-tl" style={{ width: `calc(${at} + 6px)`, background: drug.color }} />
+        {/* The syringe label's colour is the case's data, so it is a style, never a class. Striped where the
+            case marks it so, with a hairline under it so that a white label is seen on a light barrel. */}
+        <i
+          aria-hidden
+          className="absolute -left-1.5 top-[13px] block h-[5px] rounded-tl border-b border-line-2"
+          style={{ width: `calc(${at} + 6px)`, background: labelFill(drug) }}
+        />
         {marks.map((mark) => (
           <div key={mark.value} aria-hidden className="absolute top-12 w-0" style={{ left: `${mark.at * 100}%` }}>
             <i className={`absolute block ${mark.major ? '-left-px -top-[15px] h-[15px] w-0.5 bg-ink' : '-top-[9px] left-0 h-[9px] w-px bg-faint'}`} />

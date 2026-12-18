@@ -271,6 +271,27 @@ see. The cases that ship with the app have no shelves, and their tray is
 one list as before. For a case of your own the shelves are written in
 the case file (section 9, **Rules**) as `shelves`.
 
+The library has a **standard tray** a case of your own can use: five
+shelves, **Standard**, **Emergency**, **Other**, **Fluids** and
+**Pumps**, with drugs, bags of fluid and infusions on them. In the
+editor's **Rules**, under **From the library**, put in the five shelves
+in that order ("Standard tray 1 of 5" to "5 of 5"). A syringe's tile
+reads its strength: the one its label supplies it in, or the one a
+bundled scenario draws it up in. A bag's tile reads what its label says
+it holds, or the one word "bag". A shelf too long for the screen scrolls,
+and says "More below" across its foot until its end is in view. A
+syringe's label has the colour of its drug's class; a drug that reverses
+another (naloxone, sugammadex) has a striped label, and epinephrine and
+succinylcholine have their names on a black bar. Only phenylephrine,
+ephedrine and lactated Ringer's have an amount one tap away, the ones the
+bundled induction case offers; every other amount is set with − and +.
+Nothing on the tray does anything to the patient or earns a mark by
+itself: giving a drug is recorded, and what it does in your case is for
+your case's rules or for you. Aspirin, misoprostol and blood are not on
+it yet. Where every strength comes from, and which class each drug is in,
+is in
+[curriculum.md](curriculum.md#clinical-sources-for-the-standard-tray).
+
 A case can come with an **opening**: a few lines for the learners to read
 before the start (where they are, what they are handed), each under the
 name of whoever says it. While the station waits to start it shows the
