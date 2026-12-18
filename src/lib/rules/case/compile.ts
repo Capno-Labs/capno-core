@@ -5,6 +5,7 @@ import type { PatientKind } from '../session';
 import type { RawCase } from './layout';
 import { paced, paceSchema, type Pace } from './pace';
 import { caseFileSchema, libraryItemSchema, LIMITS, type CaseFile, type Criterion, type EventEntry, type LibraryItem } from './schema';
+import { TRAY_LIMITS } from './view';
 
 /**
  * Turn a case file into the pack a session runs and the layout a learner
@@ -94,10 +95,29 @@ const RECORDS = ['medications', 'machine', 'steps', 'findings', 'topics', 'cast'
 const LISTS = ['statements', 'phases', 'events', 'copies', 'ends'] as const;
 
 /**
+ * Shelves laid down, one list after another, into one. A list keeps its
+ * order wherever a case is kept, which a record's keys do not; and a shelf
+ * has an id, so a later shelf of an id already there replaces the earlier
+ * one where it stood, as a later entry of a record does. That is how a
+ * case restates a shelf it was given (its name, or what is on it) without
+ * moving its tab.
+ */
+function laidShelves(lists: readonly CaseFile['shelves'][]): CaseFile['shelves'] {
+  const stands = new Map<string, number>();
+  const out: CaseFile['shelves'] = [];
+  for (const shelf of lists.flat()) {
+    const at = stands.get(shelf.id);
+    if (at === undefined) stands.set(shelf.id, out.push(shelf) - 1);
+    else out[at] = shelf;
+  }
+  return out;
+}
+
+/**
  * A case with everything it uses laid down under it: each library item
  * once, in the order named (an item's own `use` first), then the case's own
  * parts. A later entry of the same name replaces an earlier one where it
- * stood; lists run on.
+ * stood; lists run on. Shelves are a list of named entries and do both.
  */
 function assemble(file: CaseFile, library: Record<string, unknown>, bad: (where: string, what: string) => void): CaseFile {
   const laid: LibraryItem[] = [];
@@ -123,6 +143,7 @@ function assemble(file: CaseFile, library: Record<string, unknown>, bad: (where:
   const out = { ...file, use: [] } as Record<string, unknown>;
   for (const part of RECORDS) out[part] = Object.assign({}, ...laid.map((item) => item[part]), file[part]);
   for (const part of LISTS) out[part] = [...laid.flatMap((item) => item[part] as unknown[]), ...file[part]];
+  out.shelves = laidShelves([...laid.map((item) => item.shelves), file.shelves]);
   return out as CaseFile;
 }
 
@@ -486,6 +507,28 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
   for (const [i, group] of file.statements.entries()) {
     for (const topic of group.topics) if (!has(file.topics, topic)) bad(`statements.${i}`, `"${topic}" is not one of the case's topics`);
   }
+  // A shelf names what the case has, and a thing is on one shelf: a
+  // learner looks for it in one place.
+  const shelved = new Map<string, string>();
+  if (file.shelves.length > TRAY_LIMITS.shelves) bad('shelves', `a tray has at most ${TRAY_LIMITS.shelves} shelves`);
+  for (const shelf of file.shelves) {
+    // Named by its id, the word its author wrote, and not by its place:
+    // in the list as assembled, what the case uses comes first.
+    const shelfId = shelf.id;
+    const where = `shelves.${shelfId}`;
+    for (const item of shelf.items) {
+      const given = has(file.medications, item);
+      const turned = has(file.machine, item);
+      if (!given && !turned) bad(where, `"${item}" is not one of the case's medications or the machine's controls`);
+      if (given && turned) bad(where, `"${item}" is both a medication and a control in this case, so a shelf cannot say which it holds`);
+      const on = shelved.get(item);
+      if (on === shelfId) bad(where, `"${item}" is on this shelf twice`);
+      else if (on !== undefined) bad(where, `"${item}" is already on the shelf "${on}": a thing goes on one shelf`);
+      shelved.set(item, shelfId);
+    }
+  }
+  // The layout's shelves: the list as assembled, without the notes.
+  const shelves = file.shelves.map(({ id, label, items }) => ({ id, label, items }));
   const labelled = (list: Record<string, string>) => Object.fromEntries(Object.entries(list).map(([k, label]) => [k, { label }]));
   const pick = <T, U>(list: Record<string, T>, of: (value: T) => U | undefined) =>
     Object.fromEntries(Object.entries(list).flatMap(([k, v]) => (of(v) === undefined ? [] : [[k, of(v) as U]])));
@@ -527,6 +570,8 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     // Only when the case has one, so that a case with no opening compiles
     // to what it did.
     ...(opening.length > 0 ? { opening } : {}),
+    // And only when the case names shelves: with none, the tray is one list.
+    ...(shelves.length > 0 ? { shelves } : {}),
   };
   return {
     ok: true,

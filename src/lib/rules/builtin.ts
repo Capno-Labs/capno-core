@@ -23,8 +23,9 @@ export const BUILT_IN_CASES: Record<string, unknown> = {
 };
 
 /** A case ready to run: its pack, and what a learner station is sent to
- *  draw itself (names, units and ranges, and the case's opening for
- *  learners when it has one). */
+ *  draw itself (names, units and ranges, a bag's strength and the tray's
+ *  shelves where the case has them, and the case's opening for learners
+ *  when it has one). */
 export interface BuiltInCase {
   pack: Pack;
   view: LearnerView;

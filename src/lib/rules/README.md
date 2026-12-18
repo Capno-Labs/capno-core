@@ -67,6 +67,44 @@ its own rules carries them whole, opening included, in the record's copy
 of the scenario, as it always has.) It is not the scenario's `scene`,
 which is faculty's and is never sent to a learner's screen.
 
+A case file can lay the tray out in `shelves`: a list of
+`{ id, label, items, note? }`, in the order written, each with a short
+`label` and the ids of what is on it. An item is one of the case's
+medications, or one of the machine's controls (an infusion is a control:
+on a shelf its dial is drawn with the drugs, not with the machine). The
+compiler refuses an item the case does not have, and an item on two
+shelves. Like the opening, shelves are layout: they go into the layout
+and into no rule, list or event of the pack, so a session never reads
+them and a record replays the same with them or without. The view sends
+them as a list of `{ label, items }`: a shelf's name and the ids of what
+is on it, and not the shelf's own id, which is the author's word for it
+and which nothing on a station reads. A medication on no shelf is not an
+error: a station draws it under a last tab, "Other"
+(`src/lib/station/tray.ts`), so a saved case that gains one shelf still
+compiles. A case with no shelves compiles to exactly what it did, and
+`cases/cases.test.ts` holds the bundled case to its bytes.
+
+Shelves are a list, and the other things a case names by id are records,
+for one reason: the order of the tabs is what shelves are for, and a
+list is what every store keeps in order. A custom scenario carries its
+case file, and one saved to the cloud is kept in a `jsonb` column
+(`db/schema.sql`); PostgreSQL's `jsonb` does not keep the order of an
+object's keys, so a record of shelves would come back with its tabs in
+another order. A record is refused, in words that say shelves are a
+list. What a record gave is kept by the one rule of assembly that is the
+shelves' own: the shelves of what a case uses come first, in the order
+used, then the case's own, and a shelf whose id is already there
+replaces the earlier one where it stood. A case can so restate a shelf
+it was given, its name or what is on it, without moving its tab. Within
+one file a shelf is written once: two of one id in the same list are
+refused. `case/case.test.ts` holds each of these, the store included.
+
+A bag, like a syringe, may offer no amount one tap away (`presets: []`):
+the stepper is then the only way to one. It may carry a `strength`, a
+few words a station shows on its tile in place of "bag". Neither is read
+by anything but the screen: what is given from a bag is a volume, and
+`fluid` and `total` criteria count it as they did.
+
 `compileCase(file, scenario, options)` turns a case file into a raw pack
 and a layout; `loadCase` parses both and checks the one against the
 other; `learnerView` is what a learner station is sent to draw itself.
@@ -86,7 +124,10 @@ with it. The tests' library and case are made up, and say so.
 
 The view holds names, units and ranges, the patient's name, age and
 weight, and the case's opening for learners when it has one (each line,
-with the name of whoever says it). It does not hold the scenario's title,
+with the name of whoever says it). Where the case names shelves it also
+holds them: each shelf's name, and the ids of what is on it, which are
+ids the view already has. Where the case gives a bag a strength it holds
+that too, as written. It does not hold the scenario's title,
 which names the problem the learners are there to find, or its `scene`.
 `learnerViewSchema` drops any other key, so a host that parses what it is
 about to send cannot send more.
@@ -160,7 +201,8 @@ about to send cannot send more.
 
 The session hands a host everything, including the marks and a log that
 says what was right. What a learner's device may be sent is the host's to
-filter: names, units and ranges, and the case's opening for learners,
+filter: names, units and ranges, a bag's strength, the shelves the tray
+is laid out in, and the case's opening for learners,
 never the rules, the marks or the vitals (CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`,
 `facts()` and the `suggested` output are for an instructor's screen only.
 

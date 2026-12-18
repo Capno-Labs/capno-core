@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatClock } from '@/lib/format';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
-import { isFlowmeter, type Entry } from '@/lib/station/tablet';
+import { isFlowmeter, type Control, type Entry } from '@/lib/station/tablet';
+import { shelvedControls, trayShelves } from '@/lib/station/tray';
 import { Conversation } from './Conversation';
 import { OpeningLines } from './Opening';
 import { SaySheet } from './SaySheet';
@@ -66,6 +67,8 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
   }, [waiting]);
   // A station sits untouched while the team works: keep its screen on.
   useWakeLock(view !== null);
+  // The tray's shelves, for a case that names any; null for a tray that is one list.
+  const shelves = useMemo(() => (view ? trayShelves(view) : null), [view]);
 
   if ((!station || !view) && embedded) {
     return (
@@ -100,9 +103,24 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
             : 'Case ended';
   const undoable = model.undoable;
   const recent = model.entries.slice(-4).reverse();
+  // A control a shelf lists is drawn in that shelf's tab, so the machine leaves it out.
+  const onShelf = shelvedControls(shelves);
+  const machine = view.controls.filter((c) => !onShelf.has(c.id));
   // The gas flows stand together, as the tubes do on a machine; every other control is a dial under them.
-  const flows = view.controls.filter(isFlowmeter);
-  const dials = view.controls.filter((c) => !isFlowmeter(c));
+  const flows = machine.filter(isFlowmeter);
+  const dials = machine.filter((c) => !isFlowmeter(c));
+  const dial = (c: Control) => (
+    <Dial
+      key={c.id}
+      control={c}
+      value={model.value(c)}
+      disabled={!running}
+      onStep={(direction) => model.adjust(c, direction)}
+      onSet={(value, held) => model.setTo(c, value, held)}
+      onHold={() => model.hold(c)}
+      onRelease={() => model.release(c)}
+    />
+  );
   const opening = view.opening ?? [];
 
   const Root = embedded ? 'section' : 'main';
@@ -198,17 +216,24 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
       )}
 
       <div
-        className={`grid flex-1 gap-3 p-3 lg:min-h-0 ${
-          embedded ? 'content-start lg:overflow-y-auto' : 'lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]'
+        // With shelves, a column is as wide as the screen gives it and no
+        // wider: a row of tabs too long for it goes on to a second line. And
+        // the one column a solo run gives the station is what a long shelf
+        // sizes itself by, so its dose panel stays in view (`DrugTray`).
+        className={`grid flex-1 gap-3 p-3 lg:min-h-0 ${shelves ? 'grid-cols-[minmax(0,1fr)] ' : ''}${
+          embedded
+            ? `content-start lg:overflow-y-auto${shelves ? ' lg:[container-type:size]' : ''}`
+            : 'lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]'
         }`}
       >
         {/* In one column the tray comes first: it is what a learner reaches for most. */}
         <section className={embedded ? `${panel} order-2` : panel} aria-label="Machine">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 className="label !mb-0">Machine</h2>
-            {view.controls.length > 0 && <span className="text-xs text-muted">Drag, tap a mark, or use &minus; and +</span>}
+            {machine.length > 0 && <span className="text-xs text-muted">Drag, tap a mark, or use &minus; and +</span>}
           </div>
           {view.controls.length === 0 && <p className="text-sm text-muted">This case has no controls to set.</p>}
+          {view.controls.length > 0 && machine.length === 0 && <p className="text-sm text-muted">This case&rsquo;s controls are on the tray.</p>}
           {flows.length > 0 && (
             <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-line pt-2" role="group" aria-label="Flowmeters">
               {flows.map((c) => (
@@ -225,28 +250,31 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
               ))}
             </div>
           )}
-          {dials.map((c) => (
-            <Dial
-              key={c.id}
-              control={c}
-              value={model.value(c)}
-              disabled={!running}
-              onStep={(direction) => model.adjust(c, direction)}
-              onSet={(value, held) => model.setTo(c, value, held)}
-              onHold={() => model.hold(c)}
-              onRelease={() => model.release(c)}
-            />
-          ))}
+          {dials.map(dial)}
         </section>
 
-        <section className={embedded ? `${panel} order-1` : `${panel} lg:!overflow-hidden`} aria-label="Drugs and fluids">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <h2 className="label !mb-0">Drugs and fluids</h2>
-            <span className="text-xs text-muted">Tap one, set an amount, give</span>
-          </div>
+        {/* On its own page the tray's list scrolls inside the card, and the
+            card itself does not. With shelves the shelf in view does the
+            same, and the card scrolls only when the tabs and the dose panel
+            leave the shelf less than a row. */}
+        <section className={embedded ? `${panel} order-1` : shelves ? panel : `${panel} lg:!overflow-hidden`} aria-label="Drugs and fluids">
+          {/* With shelves, the tray's row of tabs stands where this heading
+              does. The heading is still there for whoever goes through the
+              page by its headings, as the other panels' are. */}
+          {shelves ? (
+            <h2 className="sr-only">Drugs and fluids</h2>
+          ) : (
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <h2 className="label !mb-0">Drugs and fluids</h2>
+              <span className="text-xs text-muted">Tap one, set an amount, give</span>
+            </div>
+          )}
           <DrugTray
             drugs={view.drugs}
             fluids={view.fluids}
+            shelves={shelves}
+            embedded={embedded}
+            dial={dial}
             running={running}
             onGiveDrug={(drug, amount) => model.giveDrug(drug, amount)}
             onGiveFluid={(fluid, amount) => model.giveFluid(fluid, amount)}

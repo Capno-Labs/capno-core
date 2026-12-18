@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { scoreSession, SimulationEngine, type Scenario } from '../../engine';
 import scenarioJson from '../../../scenarios/induction-hypotension.json';
 import { learnerActionSchema } from '../protocol';
@@ -18,6 +19,7 @@ import {
   paced,
   STATEMENT_KINDS,
   tooMuch,
+  TRAY_LIMITS,
   type Pace,
   type RawCase,
 } from './index';
@@ -1193,5 +1195,427 @@ describe('a case’s opening for learners', () => {
     expect(parse([{ say: '' }]).success).toBe(false);
     const more = parse([{ say: 'Fixture.', speaker: 'The made-up nurse', when: { fact: 'map', lt: 1 }, note: 'Fixture.', tell: 'Fixture.' }]);
     expect(more.success && more.data.opening).toStrictEqual([{ say: 'Fixture.', speaker: 'The made-up nurse' }]);
+  });
+});
+
+describe('a tray laid out in shelves', () => {
+  /**
+   * A FIXTURE: shelves made up for the test, over the made-up case's own
+   * made-up tray and machine. Their names say nothing of what is on them.
+   */
+  const SHELVES = [
+    { id: 'fixture_second', label: 'Fixture shelf two', items: ['test_fluid', 'test_dial'], note: 'Made up for the test.' },
+    { id: 'fixture_first', label: 'Fixture shelf one', items: ['test_pressor'] },
+  ];
+  const AS_LAID = [
+    { id: 'fixture_second', label: 'Fixture shelf two', items: ['test_fluid', 'test_dial'] },
+    { id: 'fixture_first', label: 'Fixture shelf one', items: ['test_pressor'] },
+  ];
+  /** Where each made-up shelf stands in the list as written. */
+  const SECOND = 0;
+  const FIRST = 1;
+  /** As a station is sent them: each shelf's name and what is on it, without the shelf's own id. */
+  const AS_SENT = AS_LAID.map(({ label, items }) => ({ label, items }));
+  const shelved = (change: (c: Loose) => void = () => undefined) => {
+    const c = whole();
+    c.shelves = clone(SHELVES);
+    change(c);
+    return c;
+  };
+  const errors = (change: (c: Loose) => void) => errorsOf(shelved(change)).join('\n');
+  const loadedCase = (raw: RawCase) => {
+    const result = loadCase(raw);
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  };
+  const withShelves = loadedCase(compiledCase(shelved(), {}));
+  const view = learnerView(withShelves.pack, withShelves.layout);
+
+  it('is laid out in the order written, a medication or a control on each, and the notes left behind', () => {
+    expect(withShelves.layout.shelves).toStrictEqual(AS_LAID);
+    expect(lintPack(withShelves.pack).problems).toEqual([]);
+  });
+
+  it('is sent to a learner’s screen with the view as a list of names and ids, and nothing else of the view changes', () => {
+    expect(view.shelves).toStrictEqual(AS_SENT);
+    const { shelves: _shelves, ...rest } = view;
+    expect(rest).toEqual(learnerView(pack, layout));
+    // Plain JSON its own schema takes unchanged: what a station parses on arrival.
+    const sent = JSON.stringify(view);
+    expect(learnerViewSchema.parse(JSON.parse(sent))).toStrictEqual(view);
+    // Every id on a shelf is one the view already holds, and a shelf brings no words but its name.
+    const offered = [...view.drugs, ...view.fluids, ...view.controls].map((entry) => entry.id);
+    for (const shelf of view.shelves!) for (const item of shelf.items) expect(offered).toContain(item);
+    expect(sent).not.toContain('"note"');
+    expect(sent).not.toContain('Made up for the test.');
+    // A shelf's own id is the author's word for it. Nothing on a station reads it, and it is not sent.
+    expect(sent).not.toContain('fixture_first');
+    expect(sent).not.toContain('fixture_second');
+  });
+
+  it('is not there at all for a case that names none: the layout and the view are what they were', () => {
+    expect('shelves' in compiledCase().layout).toBe(false);
+    expect('shelves' in layout).toBe(false);
+    expect('shelves' in learnerView(pack, layout)).toBe(false);
+    // Shelves written and left empty are none, byte for byte.
+    const empty = compiledCase(shelved((c) => (c.shelves = [])), {});
+    expect(JSON.stringify(empty)).toBe(JSON.stringify(compiledCase(whole(), {})));
+  });
+
+  it('is layout and nothing of the pack: the session runs, logs and replays the same with it or without', () => {
+    const without = loadedCase(compiledCase(whole(), {}));
+    expect(JSON.stringify(compiledCase(shelved(), {}).pack)).toBe(JSON.stringify(compiledCase(whole(), {}).pack));
+    const script = () =>
+      learner(
+        at(5, { type: 'perform', what: 'test_step_one' }),
+        at(205, { type: 'give', item: 'test_pressor', amount: 8, unit: 'mcg' }),
+        at(210, { type: 'give', item: 'test_fluid', amount: 22, unit: 'mL' }),
+        at(215, { type: 'set', target: 'test_dial', value: 3, change: 'down' }),
+      )();
+    const maxSec = scenario.estimatedMinutes * 60 + 10;
+    const a = runSession({ pack: withShelves.pack, learner: script(), maxSec });
+    const b = runSession({ pack: without.pack, learner: script(), maxSec });
+    expect(b.outcome).toBe('time');
+    expect(JSON.stringify(a.archive)).toBe(JSON.stringify(b.archive));
+    expect(JSON.stringify([a.archive, a.outs, a.inputLog, a.trace])).not.toContain('Fixture shelf');
+    // A record the case left before it had shelves replays against the case with them, byte for byte.
+    const again = replaySession({ pack: withShelves.pack, inputLog: b.inputLog, totalSteps: Math.round(b.archive.snapshot.elapsedSec * 10) });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(b.archive));
+  });
+
+  it('does not compile for an item the case does not have, or one on two shelves, and says so in plain words', () => {
+    expect(errors(() => undefined)).toBe('');
+    expect(errors((c) => c.shelves[FIRST].items.push('no_such_item'))).toBe(
+      'shelves.fixture_first: "no_such_item" is not one of the case\'s medications or the machine\'s controls',
+    );
+    expect(errors((c) => c.shelves[FIRST].items.push('test_fluid'))).toBe(
+      'shelves.fixture_first: "test_fluid" is already on the shelf "fixture_second": a thing goes on one shelf',
+    );
+    expect(errors((c) => c.shelves[FIRST].items.push('test_dial'))).toMatch(/"test_dial" is already on the shelf "fixture_second"/);
+    expect(errors((c) => c.shelves[FIRST].items.push('test_pressor'))).toBe('shelves.fixture_first: "test_pressor" is on this shelf twice');
+    // A step, a finding or a name every object has is not something a shelf holds.
+    expect(errors((c) => (c.shelves[FIRST].items = ['test_step_one']))).toMatch(/"test_step_one" is not one of the case's medications or the machine's controls/);
+    expect(errors((c) => (c.shelves[FIRST].items = ['constructor']))).toMatch(/"constructor" is not one of the case's medications or the machine's controls/);
+    // An id that is both a medication and a control cannot be told apart on a shelf.
+    const both = errors((c) => {
+      c.machine.test_pressor = { label: 'Test dial two', min: 0, max: 9, step: 1, initial: null };
+    });
+    expect(both).toBe('shelves.fixture_first: "test_pressor" is both a medication and a control in this case, so a shelf cannot say which it holds');
+  });
+
+  it('holds an id, a short name, at least one item, and no key the format does not have', () => {
+    expect(TRAY_LIMITS).toEqual({ shelves: 8, label: 24, items: 32, strength: 32 });
+    expect(errors((c) => (c.shelves[FIRST].label = 'x'.repeat(TRAY_LIMITS.label)))).toBe('');
+    // Each is refused in words an author can act on, once, and not in the schema library's own.
+    // What is wrong with one shelf as written is said of its place in the list it is written in.
+    expect(errors((c) => (c.shelves[FIRST].label = 'x'.repeat(TRAY_LIMITS.label + 1)))).toBe("shelves.1.label: a shelf's name is at most 24 characters");
+    expect(errors((c) => (c.shelves[FIRST].label = ''))).toBe('shelves.1.label: a shelf needs a name');
+    // A name of nothing but spaces would be a tab with no name.
+    expect(errors((c) => (c.shelves[FIRST].label = '   '))).toBe('shelves.1.label: a shelf needs a name');
+    expect(errors((c) => (c.shelves[FIRST].items = []))).toBe('shelves.1.items: a shelf holds at least one thing');
+    expect(errors((c) => (c.shelves[FIRST].items = Array.from({ length: TRAY_LIMITS.items + 1 }, () => 'test_pressor')))).toBe(
+      'shelves.1.items: a shelf holds at most 32 things',
+    );
+    expect(errors((c) => (c.shelves[FIRST].colour = '#f00'))).toMatch(/^shelves\.1/);
+    // A shelf that is not written as one, or that leaves its name or its items out, is told so in the same words.
+    expect(errors((c) => (c.shelves = ['test_pressor']))).toBe('shelves.0: a shelf is written with its "id", "label" and "items"');
+    expect(errors((c) => delete c.shelves[FIRST].label)).toBe('shelves.1.label: a shelf needs a name');
+    expect(errors((c) => delete c.shelves[FIRST].items)).toBe('shelves.1.items: a shelf holds at least one thing');
+    // Its id is the word the case knows it by: a shelf has one, of an id's length.
+    expect(errors((c) => delete c.shelves[SECOND].id)).toBe('shelves.0.id: a shelf needs an id');
+    expect(errors((c) => (c.shelves[SECOND].id = ''))).toBe('shelves.0.id: a shelf needs an id');
+    expect(errors((c) => (c.shelves[SECOND].id = 'x'.repeat(64)))).toBe('');
+    expect(errors((c) => (c.shelves[SECOND].id = 'x'.repeat(65)))).toBe("shelves.0.id: a shelf's id is at most 64 characters");
+  });
+
+  it('is written once in a list: two shelves of one id in the same file are refused, in a case and in a library item', () => {
+    const again = { id: 'fixture_second', label: 'Fixture shelf two, again', items: ['test_pressor'] };
+    expect(errors((c) => (c.shelves = [c.shelves[SECOND], again]))).toBe('shelves.1.id: there is already a shelf "fixture_second" in this list: a shelf is written once');
+    const twice = { 'made-up/shelves': { shelves: [SHELVES[FIRST], { ...SHELVES[FIRST], label: 'Fixture shelf one, again' }] } };
+    expect(errorsOf({ ...whole(), use: ['made-up/shelves'] }, twice).join('\n')).toBe(
+      'library "made-up/shelves": shelves.1.id: there is already a shelf "fixture_first" in this list: a shelf is written once',
+    );
+  });
+
+  it('holds at most eight shelves, the library’s and the case’s own counted together', () => {
+    const many = (count: number) => {
+      const c = whole();
+      c.medications = Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`fixture_item_${i}`, { label: `Fixture item ${i}`, class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc' } }]),
+      );
+      // The made-up rules name the made-up tray's own two, which this tray leaves out.
+      Object.assign(c, { named: {}, actions: {}, events: [], phases: [], findings: {} });
+      c.shelves = Array.from({ length: count }, (_, i) => ({ id: `fixture_shelf_${i}`, label: `Fixture shelf ${i}`, items: [`fixture_item_${i}`] }));
+      return c;
+    };
+    expect(errorsOf(many(TRAY_LIMITS.shelves)).join('\n')).toBe('');
+    expect(errorsOf(many(TRAY_LIMITS.shelves + 1)).join('\n')).toBe('shelves: a tray has at most 8 shelves');
+    // Eight of the case's own and a ninth a library item brings, with something of its own on it.
+    const brought = {
+      medications: { fixture_item_more: { label: 'Fixture item more', class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc' } } },
+      shelves: [{ id: 'fixture_shelf_more', label: 'Fixture shelf more', items: ['fixture_item_more'] }],
+    };
+    const nine: Loose = { ...many(TRAY_LIMITS.shelves), use: ['made-up/shelf'] };
+    expect(errorsOf(nine, { 'made-up/shelf': brought }).join('\n')).toBe('shelves: a tray has at most 8 shelves');
+    expect(errorsOf({ ...nine, shelves: nine.shelves.slice(1) }, { 'made-up/shelf': brought }).join('\n')).toBe('');
+    // A shelf the case restates is the one shelf it was: eight, with one of them given again by the case.
+    const restated = { ...brought, shelves: [{ id: 'fixture_shelf_0', label: 'Fixture shelf more', items: ['fixture_item_more'] }] };
+    expect(errorsOf({ ...nine, shelves: [...nine.shelves.slice(1), { id: 'fixture_shelf_0', label: 'Fixture shelf 0', items: ['fixture_item_0', 'fixture_item_more'] }] }, { 'made-up/shelf': restated }).join('\n')).toBe('');
+  });
+
+  it('compiles with a medication on no shelf: the station draws it under a last tab, so a saved case that gains one shelf still runs', () => {
+    const one = compiledCase(shelved((c) => c.shelves.splice(SECOND, 1)), {});
+    expect(one.layout.shelves).toStrictEqual([AS_LAID[FIRST]]);
+    const { pack: p, layout: l } = loadedCase(one);
+    // The view still offers everything: what is on no shelf is in its lists, and on no shelf of the view.
+    const sent = learnerView(p, l);
+    expect(sent.fluids.map((f) => f.id)).toEqual(['test_fluid']);
+    expect(sent.shelves).toStrictEqual([AS_SENT[FIRST]]);
+  });
+
+  it('can be brought by a library item, in the order the item writes them, and checked like the case’s own', () => {
+    const library = { 'made-up/shelves': { shelves: clone(SHELVES) } };
+    const using = { ...whole(), use: ['made-up/shelves'] };
+    expect(compiledCase(using, library).layout.shelves).toStrictEqual(AS_LAID);
+    const broken = { 'made-up/shelves': { shelves: [{ id: 'fixture_first', label: 'Fixture shelf one', items: ['no_such_item'] }] } };
+    expect(errorsOf(using, broken).join('\n')).toMatch(/shelves\.fixture_first: "no_such_item" is not one of the case's medications/);
+  });
+
+  /**
+   * The one thing a record by id gave that a list has to be given: a later
+   * shelf of an id already there takes the earlier one's place. Without
+   * it, a case that changed the name of a shelf it uses, or put one more
+   * thing on it, would move that shelf's tab to the end of the row.
+   */
+  it('assembles what the case uses first, in the order used, then the case’s own: a shelf of an id already there replaces the earlier one where it stood', () => {
+    const laid = (file: Loose, library: Record<string, unknown>) => compiledCase(file, library).layout.shelves;
+    const library = { 'made-up/shelves': { shelves: clone(SHELVES) } };
+    const using = { ...whole(), use: ['made-up/shelves'] };
+    // The case restates the first tab's shelf, its name and what is on it, and the tab does not move.
+    const restated = { id: 'fixture_second', label: 'Fixture shelf two, again', items: ['test_dial', 'test_fluid'] };
+    expect(laid({ ...using, shelves: [restated] }, library)).toStrictEqual([restated, AS_LAID[FIRST]]);
+    // A shelf of the case's own that is new goes after what it was given, in the order written,
+    // and the order the case writes the ones it restates in moves nothing.
+    const added = { id: 'fixture_third', label: 'Fixture shelf three', items: ['test_cuff'] };
+    const later = { id: 'fixture_first', label: 'Fixture shelf one, again', items: ['test_pressor'] };
+    expect(laid({ ...using, shelves: [added, later, restated] }, library)).toStrictEqual([restated, later, added]);
+    // The note goes with the entry it was written on: a restated shelf does not keep the earlier one's.
+    const assembled = assembleCase({ ...using, shelves: [restated] }, library);
+    expect(assembled.ok && assembled.file.shelves).toStrictEqual([restated, SHELVES[FIRST]]);
+    // Two items that bring a shelf of one id: the later one's stands, where the earlier one's stood.
+    const two = {
+      'made-up/shelves': { shelves: clone(SHELVES) },
+      'made-up/more-shelves': { shelves: [added, restated] },
+    };
+    expect(laid({ ...whole(), use: ['made-up/shelves', 'made-up/more-shelves'] }, two)).toStrictEqual([restated, AS_LAID[FIRST], added]);
+    expect(laid({ ...whole(), use: ['made-up/more-shelves', 'made-up/shelves'] }, two)).toStrictEqual([added, AS_LAID[SECOND], AS_LAID[FIRST]]);
+    // What is on a restated shelf is checked as it now stands, against the other shelves as they now stand.
+    const clash = { id: 'fixture_second', label: 'Fixture shelf two', items: ['test_pressor'] };
+    expect(errorsOf({ ...using, shelves: [clash] }, library).join('\n')).toBe('shelves.fixture_first: "test_pressor" is already on the shelf "fixture_second": a thing goes on one shelf');
+  });
+
+  /**
+   * Why shelves are a list. A custom scenario carries its case file in its
+   * `rules`, and a scenario saved to the cloud is kept in a PostgreSQL
+   * `jsonb` column (`db/schema.sql`). `jsonb` "does not preserve the order
+   * of object keys" (the PostgreSQL manual, "JSON Types"): it keeps an
+   * object's keys sorted, the shorter key first and keys of one length by
+   * their bytes. It keeps a list as written. `stored` is that store, as
+   * far as order goes: what a file is when it comes back from it.
+   */
+  const stored = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stored);
+    if (value === null || typeof value !== 'object') return value;
+    const bytes = (key: string) => Buffer.from(key, 'utf8');
+    const keys = Object.keys(value).sort((a, b) => bytes(a).length - bytes(b).length || Buffer.compare(bytes(a), bytes(b)));
+    return Object.fromEntries(keys.map((key) => [key, stored((value as Loose)[key])]));
+  };
+
+  it('comes back from a store that sorts every object’s keys with its shelves in the order written, where a record by id would not', () => {
+    const written = shelved();
+    const back = stored(clone(written)) as Loose;
+    // The store is one that reorders: the file's own keys come back sorted, and so do a shelf's.
+    expect(Object.keys(back)).not.toEqual(Object.keys(written));
+    expect(Object.keys(back.shelves[SECOND])).toEqual(['id', 'note', 'items', 'label']);
+    expect(back).toEqual(written);
+    // And the case compiles to the same shelves in the same order, for the layout and for a station.
+    const before = loadedCase(compiledCase(written, {}));
+    const after = loadedCase(compiledCase(back, {}));
+    expect(before.layout.shelves).toStrictEqual(AS_LAID);
+    expect(after.layout.shelves).toStrictEqual(AS_LAID);
+    expect(JSON.stringify(after.layout.shelves)).toBe(JSON.stringify(before.layout.shelves));
+    expect(JSON.stringify(learnerView(after.pack, after.layout).shelves)).toBe(JSON.stringify(view.shelves));
+
+    // The same shelves written the old way, a record by id. The store hands them back in another
+    // order (the shorter id first), which is the order their tabs would have been drawn in.
+    const record = Object.fromEntries(SHELVES.map(({ id, ...shelf }) => [id, shelf]));
+    expect(Object.keys(record)).toEqual(['fixture_second', 'fixture_first']);
+    expect(Object.keys(stored(record) as Loose)).toEqual(['fixture_first', 'fixture_second']);
+    // So a record is not a way to write shelves: it is refused, as written and as stored, in words that say what they are.
+    const refusal = 'shelves: a tray\'s shelves are a list, in the order their tabs are shown, each with its "id", "label" and "items"';
+    expect(errors((c) => (c.shelves = record))).toBe(refusal);
+    expect(errorsOf(stored(shelved((c) => (c.shelves = record)))).join('\n')).toBe(refusal);
+    expect(errorsOf({ ...whole(), use: ['made-up/shelves'] }, { 'made-up/shelves': { shelves: record } }).join('\n')).toBe(`library "made-up/shelves": ${refusal}`);
+  });
+
+  it('does not load, written by hand into a layout, with a shelf that holds what the layout lacks, a thing twice, or too much', () => {
+    const problems = (edit: (raw: { pack: Loose; layout: Loose }) => void) => {
+      const raw = clone(compiledCase(shelved(), {}));
+      edit(raw);
+      const result = loadCase(raw);
+      return result.ok ? '' : result.errors.join('\n');
+    };
+    expect(problems(() => undefined)).toBe('');
+    expect(problems((raw) => raw.layout.shelves[1].items.push('no_such_item'))).toMatch(/shelf "fixture_first" holds "no_such_item", which is not a syringe, a bag or a control of this case/);
+    expect(problems((raw) => raw.layout.shelves[1].items.push('test_fluid'))).toMatch(/"test_fluid" is on two shelves, "fixture_second" and "fixture_first"/);
+    expect(problems((raw) => raw.layout.shelves[1].items.push('test_pressor'))).toMatch(/shelf "fixture_first" holds "test_pressor" twice/);
+    expect(problems((raw) => raw.layout.shelves.push({ id: 'fixture_first', label: 'Fixture shelf again', items: ['test_cuff'] }))).toMatch(/shelf "fixture_first" is laid out twice/);
+    expect(problems((raw) => (raw.layout.shelves[0].label = 'x'.repeat(TRAY_LIMITS.label + 1)))).toMatch(/^layout\.shelves\.0\.label/);
+    expect(problems((raw) => (raw.layout.shelves[0].label = ' '))).toMatch(/^layout\.shelves\.0\.label/);
+    expect(problems((raw) => (raw.layout.shelves[0].note = 'Fixture.'))).toMatch(/^layout\.shelves\.0/);
+    const nine = Array.from({ length: TRAY_LIMITS.shelves + 1 }, (_, i) => ({ id: `fixture_${i}`, label: 'Fixture', items: ['test_pressor'] }));
+    expect(problems((raw) => (raw.layout.shelves = nine))).toMatch(/^layout\.shelves/);
+  });
+
+  it('is sent with what the view offers of it, and not sent empty', () => {
+    const fewer = learnerView({ ...withShelves.pack, formulary: {} }, withShelves.layout);
+    expect(fewer.shelves).toStrictEqual([{ label: 'Fixture shelf two', items: ['test_dial'] }]);
+    expect('shelves' in learnerView({ ...withShelves.pack, formulary: {}, controls: {} }, withShelves.layout)).toBe(false);
+  });
+
+  it('arrives at a station no longer and no wider than it was sent: the view’s own schema holds the same limits and drops any other key', () => {
+    const base = learnerView(pack, layout);
+    const parse = (shelves: unknown) => learnerViewSchema.safeParse({ ...base, shelves });
+    const shelf = (i: number) => ({ label: `Fixture ${i}`, items: ['test_pressor'] });
+    expect(parse(Array.from({ length: TRAY_LIMITS.shelves }, (_, i) => shelf(i))).success).toBe(true);
+    expect(parse(Array.from({ length: TRAY_LIMITS.shelves + 1 }, (_, i) => shelf(i))).success).toBe(false);
+    expect(parse([{ ...shelf(0), label: 'x'.repeat(TRAY_LIMITS.label + 1) }]).success).toBe(false);
+    expect(parse([{ ...shelf(0), items: [] }]).success).toBe(false);
+    // A shelf's own id is one of the keys dropped: a host that parses what it is about to send cannot send it.
+    const more = parse([{ ...shelf(0), id: 'fixture_id', note: 'Fixture.', when: { fact: 'map', lt: 1 }, marks: ['verify-iv'] }]);
+    expect(more.success && more.data.shelves).toStrictEqual([shelf(0)]);
+  });
+
+  /**
+   * The view's schema as a station page had it before a case could have
+   * shelves, copied here whole and not kept up with the one in `view.ts`.
+   * It stands for a station page that was opened before the app was
+   * updated and is still open when a newer controller sends it a view.
+   */
+  const olderViewSchema = (() => {
+    const id = z.string().min(1).max(64);
+    const named = z.object({ id, label: z.string() });
+    return z.object({
+      patient: z.string(),
+      drugs: z.array(
+        z.object({
+          id,
+          label: z.string(),
+          unit: z.enum(['mcg', 'mg', 'g', 'units']),
+          perMl: z.number().positive(),
+          per: z.enum(['puff']).optional(),
+          presets: z.array(z.number().positive()),
+          step: z.number().positive(),
+          sizeMl: z.number().positive().optional(),
+          color: z.string(),
+        }),
+      ),
+      fluids: z.array(z.object({ id, label: z.string(), unit: z.enum(['mL', 'L']), presets: z.array(z.number().positive()).min(1), step: z.number().positive() })),
+      controls: z.array(
+        z.object({ id, label: z.string(), unit: z.string().optional(), min: z.number(), max: z.number(), step: z.number().positive(), initial: z.number().nullable(), dot: z.string().optional() }),
+      ),
+      steps: z.array(named),
+      findings: z.array(named),
+      // The kinds are the protocol's own list, which is the one it was then.
+      statements: z.array(z.object({ kind: z.enum(STATEMENT_KINDS), heading: z.string(), topics: z.array(named).min(1) })),
+      opening: z.array(z.object({ say: z.string().min(1).max(400), speaker: z.string().min(1).max(400).optional() })).max(12).optional(),
+    });
+  })();
+
+  it('leaves an older station page its flat tray: a page that does not know of shelves drops them, and reads the rest as it always did', () => {
+    // The older schema is a fair copy: a view with no shelves reads the same through it and through today's.
+    const plain = JSON.parse(JSON.stringify(learnerView(pack, layout)));
+    expect(olderViewSchema.parse(plain)).toStrictEqual(learnerViewSchema.parse(plain));
+    // Sent a view with shelves, the older page has every drug, fluid and control, a control a shelf lists included, and no shelves.
+    const older = olderViewSchema.parse(JSON.parse(JSON.stringify(view)));
+    expect('shelves' in older).toBe(false);
+    expect(older).toStrictEqual(olderViewSchema.parse(plain));
+    expect(older.controls.map((c) => c.id)).toEqual(['test_dial', 'test_cuff']);
+  });
+
+  it('an older station page does not take a bag with no amount one tap away: it refuses that view whole, and that is the one thing here an older page cannot read', () => {
+    const c = shelved();
+    c.medications.test_fluid.bag = { presets: [], step: 11, strength: 'fixture strength' };
+    const bare = loadedCase(compiledCase(c, {}));
+    const sent = JSON.parse(JSON.stringify(learnerView(bare.pack, bare.layout)));
+    expect(learnerViewSchema.safeParse(sent).success).toBe(true);
+    expect(olderViewSchema.safeParse(sent).success).toBe(false);
+    // With one amount offered it reads again, the strength dropped and "bag" read in its place.
+    sent.fluids[0].presets = [11];
+    const older = olderViewSchema.parse(sent);
+    expect(older.fluids).toStrictEqual([{ id: 'test_fluid', label: 'Test fluid', unit: 'mL', presets: [11], step: 11 }]);
+  });
+});
+
+describe('a bag with no amount one tap away, and a strength to read', () => {
+  /** A FIXTURE: the made-up fluid's bag with no amounts offered and made-up words for its strength. */
+  const BAG = { presets: [], step: 11, strength: 'fixture strength' };
+  const bagged = (change: (c: Loose) => void = () => undefined) => {
+    const c = whole();
+    c.medications.test_fluid.bag = clone(BAG);
+    change(c);
+    return c;
+  };
+  const errors = (change: (c: Loose) => void) => errorsOf(bagged(change)).join('\n');
+  const loadedBag = (() => {
+    const result = loadCase(compiledCase(bagged(), {}));
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  })();
+
+  it('compiles and loads, with nothing for the lint to say, and is sent with its strength and no amounts', () => {
+    expect(loadedBag.layout.bags).toStrictEqual({ test_fluid: BAG });
+    expect(lintPack(loadedBag.pack).problems).toEqual([]);
+    const view = learnerView(loadedBag.pack, loadedBag.layout);
+    expect(view.fluids).toStrictEqual([{ id: 'test_fluid', label: 'Test fluid', unit: 'mL', presets: [], step: 11, strength: 'fixture strength' }]);
+    expect(learnerViewSchema.parse(JSON.parse(JSON.stringify(view)))).toStrictEqual(view);
+    // A bag that says no strength is sent none, as before.
+    expect('strength' in learnerView(pack, layout).fluids[0]).toBe(false);
+  });
+
+  it('is the same pack: the amounts offered and the strength are how a bag is drawn, and nothing of the rules', () => {
+    expect(JSON.stringify(compiledCase(bagged(), {}).pack)).toBe(JSON.stringify(compiledCase(whole(), {}).pack));
+  });
+
+  it('is still a volume to the rules: a bolus of a size and a total in mL count as they did', () => {
+    const falls = event('post-induction-hypotension').autoAtSec!;
+    const run = runSession({
+      pack: loadedBag.pack,
+      // What the stepper gives: one step, then two.
+      learner: learner(at(falls + 10, { type: 'give', item: 'test_fluid', amount: 11, unit: 'mL' }), at(falls + 20, { type: 'give', item: 'test_fluid', amount: 33, unit: 'mL' }))(),
+      maxSec: falls + 60,
+    });
+    expect(run.outs.filter((o) => o.type === 'refused')).toEqual([]);
+    expect(run.archive.snapshot.actions.find((a) => a.actionId === 'give-fluid-bolus')?.status).toBe('done');
+    expect(run.archive.snapshot.firedEventIds).toContain('fluid-bolus-effect');
+    const labels = run.archive.snapshot.log.map((l) => l.label);
+    expect(labels).toContain('Test fluid 11 mL');
+    // Over the made-up total of 33 mL once the second is in.
+    expect(labels).toContain('Test note: over the made-up volume.');
+  });
+
+  it('holds a few words for a strength, on a bag only', () => {
+    expect(errors((c) => (c.medications.test_fluid.bag.strength = 'x'.repeat(TRAY_LIMITS.strength)))).toBe('');
+    expect(errors((c) => (c.medications.test_fluid.bag.strength = 'x'.repeat(TRAY_LIMITS.strength + 1)))).toBe(
+      "medications.test_fluid.bag.strength: a bag's strength is at most 32 characters",
+    );
+    // No words, or only spaces, would be a tile that reads blank where it read "bag".
+    for (const blank of ['', '  ']) {
+      expect(errors((c) => (c.medications.test_fluid.bag.strength = blank))).toBe('medications.test_fluid.bag.strength: a strength needs some words: write them, or leave it out');
+    }
+    expect(errors((c) => (c.medications.test_pressor.syringe.strength = 'fixture strength'))).toMatch(/medications\.test_pressor\.syringe/);
+    // Still at most four amounts, and still a step.
+    expect(errors((c) => (c.medications.test_fluid.bag.presets = [1, 2, 3, 4, 5]))).toMatch(/medications\.test_fluid\.bag\.presets/);
+    expect(errors((c) => delete c.medications.test_fluid.bag.step)).toMatch(/medications\.test_fluid\.bag\.step/);
   });
 });

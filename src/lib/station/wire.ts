@@ -73,7 +73,8 @@ export const SESSION_STATES = ['waiting', 'running', 'paused', 'ended'] as const
 export type SessionState = (typeof SESSION_STATES)[number];
 
 export const hostMessageSchema = z.discriminatedUnion('t', [
-  /** How to draw the station: names, units and ranges, and the case's
+  /** How to draw the station: names, units and ranges, a bag's strength
+   *  and the tray's shelves where the case has them, and the case's
    *  opening for learners when it has one. */
   z.object({ t: z.literal('view'), view: learnerViewSchema }).strict(),
   /** The session clock and whether it is running. */

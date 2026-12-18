@@ -40,6 +40,45 @@ const opened = (() => {
 // src/lib/scenarios/customStore.ts.
 const SAVED = JSON.stringify([{ id: opened.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: opened }] }]);
 
+/**
+ * A FIXTURE for the tray's shelves: no bundled case has any, so this too
+ * is a copy of the bundled scenario under another name, carrying the rules
+ * the app ships for it with made-up shelves over its tray, a few made-up
+ * bags and two made-up dials. The made-up things are not medications,
+ * their words say nothing clinical, and none of it is something to teach
+ * from. The shelves' names are as long as a name may be, so the tabs take
+ * two lines in a narrow column; the second shelf is long, with a dial
+ * between its tiles, so it scrolls inside its tab. Two of the bundled
+ * tray's own are left on no shelf, for the last tab.
+ */
+const FIXTURE_BAGS = ['two', 'three', 'four', 'five', 'six'];
+const shelved = {
+  ...opened,
+  id: 'fixture-shelves',
+  title: 'Fixture: a tray laid out in shelves',
+  rules: {
+    ...Object.fromEntries(Object.entries(opened.rules).filter(([key]) => !['cast', 'opening'].includes(key))),
+    medications: {
+      fixture_bag: { label: 'Fixture bag', class: 'fixture', unit: 'mL', bag: { presets: [], step: 10, strength: 'fixture strength' } },
+      ...Object.fromEntries(FIXTURE_BAGS.map((n) => [`fixture_bag_${n}`, { label: `Fixture bag ${n}`, class: 'fixture', unit: 'mL', bag: { presets: [], step: 10 } }])),
+    },
+    machine: {
+      fixture_dial: { label: 'Fixture dial', unit: 'ticks', min: 0, max: 9, step: 1, initial: null },
+      fixture_dial_two: { label: 'Fixture dial two', unit: 'ticks', min: 0, max: 9, step: 1, initial: null },
+    },
+    // A list, in the order of the tabs.
+    shelves: [
+      { id: 'fixture_one', label: 'Fixture shelf number one', items: ['propofol', 'fentanyl', 'rocuronium'] },
+      {
+        id: 'fixture_two',
+        label: 'Fixture shelf number two',
+        items: ['phenylephrine', 'fixture_bag', 'fixture_dial', 'fixture_bag_two', 'fixture_bag_three', 'fixture_dial_two', 'fixture_bag_four', 'fixture_bag_five', 'fixture_bag_six'],
+      },
+    ],
+  },
+};
+const SAVED_SHELVED = JSON.stringify([{ id: shelved.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: shelved }] }]);
+
 test('a solo run: start, give a drug, reload, end', async ({ page }) => {
   await page.goto(`/solo/${CASE}`);
   await expect(page.getByTestId('solo-patient')).toContainText(scenario.patient.name);
@@ -56,6 +95,12 @@ test('a solo run: start, give a drug, reload, end', async ({ page }) => {
   // A learner's screen never names the case.
   await expect(page.getByText(scenario.title)).toHaveCount(0);
   expect(await fitsAcross(page), 'nothing wider than the window').toBe(true);
+
+  // The bundled case has no shelves: its tray is one list under its
+  // heading, with no tabs, and its first item picked, as it always was.
+  await expect(station.getByRole('heading', { name: 'Drugs and fluids' })).toBeVisible();
+  await expect(station.getByRole('tablist')).toHaveCount(0);
+  await expect(station.locator('[data-item]').first()).toHaveAttribute('aria-pressed', 'true');
 
   // Draw a dose up and give it: it is on the record at the foot.
   await station.locator('[data-item="propofol"]').click();
@@ -230,6 +275,191 @@ test('a case with an opening: learners read it before the start, and open it aga
   await expect(page.getByTestId('opening-sheet')).toHaveCount(0);
   await expect(page.getByText(opened.title)).toHaveCount(0);
   expect(await fitsAcross(page), 'nothing wider than the window').toBe(true);
+
+  await page.getByRole('button', { name: '■ End' }).click();
+  await page.getByRole('button', { name: 'Confirm: end the case' }).click();
+  await expect(page.getByTestId('solo-ended')).toBeVisible();
+});
+
+test('a tray laid out in shelves: a learner changes shelf, gives from the second, and the pick is put away with its shelf', async ({ context, page }) => {
+  await context.addInitScript((saved) => {
+    // A new window is a blank page first, and a blank page has no storage.
+    try {
+      localStorage.setItem('capno:custom-scenarios:v1', saved);
+    } catch {
+      return;
+    }
+  }, SAVED_SHELVED);
+
+  await page.goto(`/solo/${shelved.id}`);
+  await page.getByTestId('solo-start').click();
+  await expect(page.getByTestId('solo-running')).toBeVisible();
+  const station = page.getByTestId('station');
+  await expect(station.getByTestId('station-status')).toHaveText('Running');
+
+  // A row of tabs stands where the tray's heading was: one for each shelf,
+  // in the case's order, and a last one for what the case put on none. The
+  // heading is still there to be found by, and is drawn nowhere.
+  const row = station.getByRole('tablist', { name: 'Shelves of the tray' });
+  const tabs = row.getByRole('tab');
+  await expect(tabs).toHaveText(['Fixture shelf number one', 'Fixture shelf number two', 'Other']);
+  await expect(station.getByRole('heading', { name: 'Drugs and fluids' })).toHaveCount(1);
+  await expect(station.getByText('Tap one, set an amount, give')).toHaveCount(0);
+  const [first, second, other] = [tabs.nth(0), tabs.nth(1), tabs.nth(2)];
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  // Every tab is on the screen, whole, a finger's worth tall: a row too
+  // long for its column goes on to a second line, and is never cut or
+  // scrolled, so no shelf is out of sight. Nothing is wider than the window.
+  const tabsShown = () =>
+    row.evaluate((strip) => {
+      const box = strip.getBoundingClientRect();
+      const each = [...strip.querySelectorAll('[role="tab"]')].map((tab) => tab.getBoundingClientRect());
+      return {
+        whole: each.every((tab) => tab.left >= box.left - 1 && tab.right <= box.right + 1 && tab.top >= box.top - 1 && tab.bottom <= box.bottom + 1),
+        tall: each.every((tab) => tab.height >= 44),
+        scrolls: strip.scrollWidth > strip.clientWidth + 1 || strip.scrollHeight > strip.clientHeight + 1,
+        lines: new Set(each.map((tab) => Math.round(tab.top))).size,
+      };
+    });
+  expect(await tabsShown()).toMatchObject({ whole: true, tall: true, scrolls: false });
+  expect(await fitsAcross(page), 'nothing wider than the window').toBe(true);
+
+  // Nothing is picked until a tile is tapped.
+  const shown = station.locator('[role="tabpanel"]:not([hidden])');
+  const picked = station.locator('[data-item][aria-pressed="true"]');
+  const dose = station.getByTestId('dose');
+  await expect(shown.locator('[data-item]')).toHaveText([/Propofol/, /Fentanyl/, /Rocuronium/]);
+  await expect(picked).toHaveCount(0);
+  await expect(dose).toContainText('Tap a drug or a fluid');
+  await expect(station.getByTestId('give')).toHaveCount(0);
+
+  // Pick on the first shelf and set an amount; then change shelf. The pick
+  // is put away: nothing sits in the dose panel with its tile out of sight.
+  await shown.locator('[data-item="propofol"]').click();
+  await station.getByRole('button', { name: 'Raise dose' }).click();
+  await expect(picked).toHaveCount(1);
+  await expect(dose).toContainText('Propofol');
+  await expect(station.getByTestId('amount')).not.toHaveText('--');
+  await second.click();
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await expect(picked).toHaveCount(0);
+  await expect(dose).not.toContainText('Propofol');
+  await expect(station.getByTestId('give')).toHaveCount(0);
+  // The shelf left behind is still on the page, and not in view.
+  await expect(station.locator('[data-item="propofol"]')).toBeHidden();
+  // And it is put away for good: back on its shelf nothing is picked, and
+  // no drug stands ready to give that nobody has tapped.
+  await first.click();
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await expect(shown.locator('[data-item="propofol"]')).toBeVisible();
+  await expect(picked).toHaveCount(0);
+  await expect(station.getByTestId('give')).toHaveCount(0);
+  await second.click();
+  await expect(shown.locator('[data-item]')).toHaveText([/Phenylephrine/, /Fixture bag/, /Fixture bag two/, /Fixture bag three/, /Fixture bag four/, /Fixture bag five/, /Fixture bag six/]);
+
+  // A control the shelf lists is drawn in its tab, and not with the machine.
+  await expect(shown.locator('[data-control="fixture_dial"]')).toBeVisible();
+  await expect(shown.locator('[data-control]')).toHaveCount(2);
+  const machine = station.getByRole('region', { name: 'Machine' });
+  await expect(machine.locator('[data-control^="fixture_dial"]')).toHaveCount(0);
+  await expect(machine.locator('[data-control="volatile"]')).toBeVisible();
+  // This shelf is longer than its tab and scrolls inside it. A dial is
+  // taller than a tile, and each thing on the shelf still ends before the
+  // next begins: nothing is drawn over anything else.
+  const apart = () =>
+    shown.evaluate((shelf) => {
+      const boxes = [...shelf.querySelectorAll('[data-item], [data-control]')].map((thing) => thing.getBoundingClientRect());
+      const clear = (a: DOMRect, b: DOMRect) => a.right <= b.left + 1 || b.right <= a.left + 1 || a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+      return { scrolls: shelf.scrollHeight > shelf.clientHeight + 1, apart: boxes.every((a, i) => boxes.slice(i + 1).every((b) => clear(a, b))) };
+    });
+  expect(await apart()).toEqual({ scrolls: true, apart: true });
+
+  // A tablet on its side, 1024 by 768: the station's column is at its
+  // narrowest and shortest, and these names take two lines of it. A drug
+  // picked from far down the long shelf still has its tile in view on the
+  // shelf, and the whole dose panel, Give included, is on the screen: the
+  // shelf gives way to it, by as much as the tabs stand tall.
+  const usual = page.viewportSize()!;
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect.poll(async () => (await tabsShown()).lines).toBe(2);
+  expect(await tabsShown()).toMatchObject({ whole: true, tall: true, scrolls: false });
+  // Whether a thing is in sight, all of it: inside the window, and inside
+  // everything around it that clips or scrolls.
+  const inSight = (selector: string) =>
+    station.evaluate((root, find) => {
+      const thing = root.querySelector(find)!;
+      const box = thing.getBoundingClientRect();
+      let top = Math.max(box.top, 0);
+      let bottom = Math.min(box.bottom, window.innerHeight);
+      for (let around = thing.parentElement; around; around = around.parentElement) {
+        if (getComputedStyle(around).overflowY === 'visible') continue;
+        const edge = around.getBoundingClientRect();
+        top = Math.max(top, edge.top);
+        bottom = Math.min(bottom, edge.bottom);
+      }
+      return bottom - top >= box.height - 1;
+    }, selector);
+  // The last bag on the shelf, and the drug whose dose panel is the tallest.
+  for (const item of ['fixture_bag_six', 'phenylephrine']) {
+    await shown.locator(`[data-item="${item}"]`).click();
+    await expect(picked).toHaveAttribute('data-item', item);
+    await expect.poll(() => inSight('[data-item][aria-pressed="true"]'), `${item}: its tile is in view on the shelf`).toBe(true);
+    await expect.poll(() => inSight('[data-testid="give"]'), `${item}: Give is on the screen`).toBe(true);
+    expect(await apart()).toEqual({ scrolls: true, apart: true });
+  }
+  await page.setViewportSize(usual);
+
+  // Give a drug from the second shelf: it is on the record at the foot.
+  await shown.locator('[data-item="phenylephrine"]').click();
+  await station.getByRole('button', { name: 'Raise dose' }).click();
+  // With the dose panel open the shelf has less room, and still nothing overlaps.
+  expect(await apart()).toEqual({ scrolls: true, apart: true });
+  await station.getByTestId('give').click();
+  await expect(station.locator('[data-entry]').first()).toContainText(/phenylephrine/i);
+
+  // A bag with a strength reads it where "bag" was, and one with no amount
+  // one tap away is given by the stepper alone.
+  const bag = shown.locator('[data-item="fixture_bag"]');
+  await expect(bag).toContainText('fixture strength');
+  await bag.click();
+  await expect(dose.locator('[data-preset]')).toHaveCount(0);
+  await expect(station.getByTestId('amount')).toHaveText('--');
+  await expect(station.getByTestId('give')).toBeDisabled();
+  await station.getByRole('button', { name: 'Raise dose' }).click();
+  await expect(station.getByTestId('amount')).toHaveText('10 mL');
+  await station.getByTestId('give').click();
+  await expect(station.locator('[data-entry]').first()).toContainText('Fixture bag 10 mL');
+
+  // From the keyboard the row is one stop, and the arrows move along it
+  // and choose as they go. Going on to the last tab puts the bag away too.
+  await second.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(other).toBeFocused();
+  await expect(other).toHaveAttribute('aria-selected', 'true');
+  await expect(picked).toHaveCount(0);
+  // What the case put on no shelf is here, a bag reading "bag" as before.
+  await expect(shown.locator('[data-item]')).toHaveText([/Ephedrine/, /Lactated Ringer's\s*bag/]);
+
+  // Back on the first shelf, the pick that was put away has not come back.
+  await page.keyboard.press('Home');
+  await expect(first).toHaveAttribute('aria-selected', 'true');
+  await expect(picked).toHaveCount(0);
+  await expect(dose).toContainText('Tap a drug or a fluid');
+
+  await expect(page.getByText(shelved.title)).toHaveCount(0);
+  expect(await fitsAcross(page), 'nothing wider than the window').toBe(true);
+
+  // On a screen too narrow for two of these tabs side by side, the row
+  // still shows every one, on lines of its own, and the page stays as wide
+  // as the window.
+  await page.setViewportSize({ width: 320, height: 720 });
+  await expect.poll(async () => (await tabsShown()).lines).toBeGreaterThan(1);
+  expect(await tabsShown()).toMatchObject({ whole: true, tall: true, scrolls: false });
+  expect(await fitsAcross(page), 'nothing wider than the narrow window').toBe(true);
+  await first.focus();
+  await page.keyboard.press('End');
+  await expect(other).toHaveAttribute('aria-selected', 'true');
+  await expect(other).toBeFocused();
 
   await page.getByRole('button', { name: '■ End' }).click();
   await page.getByRole('button', { name: 'Confirm: end the case' }).click();

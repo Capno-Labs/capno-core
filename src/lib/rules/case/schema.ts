@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { GIVE_UNITS, ROUTES } from '../protocol';
 import { STATEMENT_KINDS } from './layout';
-import { OPENING_LIMITS } from './view';
+import { OPENING_LIMITS, TRAY_LIMITS } from './view';
 
 /**
  * A case as data.
@@ -33,6 +33,9 @@ const words = z.string().min(1).max(400);
 /** A colour as a learner station draws it: a hex colour and nothing else,
  *  so a case cannot put anything but a colour in a style. */
 const colour = z.string().regex(/^#[0-9a-fA-F]{3,8}$/);
+/** Words a learner has to be able to read: not nothing, and not only
+ *  spaces, which would be a tab with no name or a tile that reads blank. */
+const SOMETHING = /\S/;
 
 /**
  * How large a case may be. A case is written by people and read by a
@@ -151,7 +154,21 @@ const medicationSchema = z
       .strict()
       .optional(),
     bag: z
-      .object({ presets: z.array(z.number().positive()).min(1).max(4), step: z.number().positive() })
+      .object({
+        /** The volumes one tap away. None, when no source gives a fixed
+         *  volume: the stepper is then the only way, as for a syringe. */
+        presets: z.array(z.number().positive()).max(4),
+        step: z.number().positive(),
+        /** How strong what is in the bag is, as its label reads: a few
+         *  words a learner station shows on the tile in place of "bag".
+         *  Nothing computes from it: amounts are still volumes, and
+         *  `fluid` and `total` criteria count them as before. */
+        strength: z
+          .string()
+          .max(TRAY_LIMITS.strength, `a bag's strength is at most ${TRAY_LIMITS.strength} characters`)
+          .regex(SOMETHING, 'a strength needs some words: write them, or leave it out')
+          .optional(),
+      })
       .strict()
       .optional(),
     /** What a host's own kind of patient knows it by, for a patient that
@@ -180,6 +197,61 @@ const controlSchema = z
     note,
   })
   .strict();
+
+/**
+ * One shelf of the tray: a short name, which is its tab on a learner
+ * station, and what is on it. An item is the id of one of the case's
+ * medications, or of one of the machine's controls: a control on a shelf
+ * is drawn in that shelf's tab and not with the machine, which is how an
+ * infusion (a control, in this format) is put with the drugs. An item goes
+ * on one shelf. Where a thing is on the tray is all a shelf says: it is
+ * no rule, and nothing of how a session runs.
+ *
+ * Its `id` is the word the case knows it by: what a message about what it
+ * holds names, and what lets a case restate a shelf a library item
+ * brought. It is never shown and never sent to a learner's screen.
+ */
+const A_SHELF_IS = 'a shelf is written with its "id", "label" and "items"';
+const shelfSchema = z
+  .object(
+    {
+      id: z.string('a shelf needs an id').min(1, 'a shelf needs an id').max(64, "a shelf's id is at most 64 characters"),
+      label: z
+        .string('a shelf needs a name')
+        .max(TRAY_LIMITS.label, `a shelf's name is at most ${TRAY_LIMITS.label} characters`)
+        .regex(SOMETHING, 'a shelf needs a name'),
+      items: z
+        .array(id, 'a shelf holds at least one thing')
+        .min(1, 'a shelf holds at least one thing')
+        .max(TRAY_LIMITS.items, `a shelf holds at most ${TRAY_LIMITS.items} things`),
+      note,
+    },
+    A_SHELF_IS,
+  )
+  .strict();
+
+/**
+ * The tray's shelves: a list, in the order their tabs are shown.
+ *
+ * A list, and not a record by id, because the order is what shelves are
+ * for and a list is what every store keeps in order. A case is kept as
+ * JSON in more places than a file: a scenario saved to the cloud is in a
+ * `jsonb` column (`db/schema.sql`), and PostgreSQL's `jsonb` does not
+ * keep the order of an object's keys (it puts the shorter key first,
+ * then sorts by bytes). A record would come back with its tabs in
+ * another order. A list comes back as written.
+ *
+ * A shelf is written once in a list: two of one id in the same file are
+ * refused, so that a slip does not quietly lose a shelf.
+ */
+const SHELVES_ARE_A_LIST = 'a tray\'s shelves are a list, in the order their tabs are shown, each with its "id", "label" and "items"';
+const shelvesSchema = z.array(shelfSchema, SHELVES_ARE_A_LIST).superRefine((shelves, ctx) => {
+  const written = new Set<string>();
+  for (const [i, shelf] of shelves.entries()) {
+    if (written.has(shelf.id)) ctx.addIssue({ code: 'custom', path: [i, 'id'], message: `there is already a shelf "${shelf.id}" in this list: a shelf is written once` });
+    written.add(shelf.id);
+  }
+});
 
 /**
  * A finding a learner can ask for, and what they are told. `{patient.x}`
@@ -361,6 +433,12 @@ const parts = {
   medications: z.record(id, medicationSchema).default({}),
   /** The machine's controls, in the order shown. */
   machine: z.record(id, controlSchema).default({}),
+  /** The tray's shelves, a list in the order their tabs are shown. With
+   *  none the tray is one list, as it always was; with some, a medication
+   *  on no shelf is drawn under a last tab, "Other". What a file uses
+   *  lays its shelves down first; a shelf of the file's own with the id
+   *  of one already there stands where that one stood. */
+  shelves: shelvesSchema.default([]),
   /** The steps a learner reports with one press, in the order shown. */
   steps: z.record(id, words).default({}),
   /** What a learner can ask for, in the order shown. */

@@ -11,12 +11,28 @@ const id = z.string().min(1).max(64);
 export const OPENING_LIMITS = { lines: 12, length: 400 } as const;
 
 /**
+ * How far a tray goes: so many shelves, each with a name short enough to
+ * be a tab on a narrow screen and so many things on it, and a bag's
+ * strength short enough to be read on its tile. Held here for the reason
+ * the opening's limits are.
+ */
+export const TRAY_LIMITS = { shelves: 8, label: 24, items: 32, strength: 32 } as const;
+
+/**
  * What a learner station is sent so it can draw itself: names, units and
  * ranges, and nothing of the rules, the marks or the vitals. Plain JSON.
+ * CLAUDE.md, invariant 3, lists what it holds, and a key added here is
+ * added there.
  *
  * One thing in it is written to be read and not pressed: the case's
- * `opening`, the few lines learners are told before the start (CLAUDE.md,
- * invariant 3). It is absent for a case that has none.
+ * `opening`, the few lines learners are told before the start. It is
+ * absent for a case that has none.
+ *
+ * `shelves` says how the tray is laid out, for a case that names any: each
+ * shelf's name and the ids of what is on it, which are ids this view
+ * already holds. It adds nothing to what is offered. A shelf's own id is
+ * the case author's word for it, nothing on a station reads it, and it is
+ * not sent.
  *
  * A key that is not listed here is dropped when a view is parsed, so a
  * host that parses what it is about to send cannot send more than this.
@@ -44,8 +60,13 @@ export const learnerViewSchema = z.object({
       id,
       label: z.string(),
       unit: z.enum(['mL', 'L']),
-      presets: z.array(z.number().positive()).min(1),
+      /** The amounts one tap away. None, where the case offers none: the
+       *  stepper is then the only way, as for a syringe. */
+      presets: z.array(z.number().positive()),
       step: z.number().positive(),
+      /** How strong what is in the bag is, as its label reads, where the
+       *  case says. Read on the tile in place of "bag". */
+      strength: z.string().min(1).max(TRAY_LIMITS.strength).optional(),
     }),
   ),
   controls: z.array(
@@ -79,6 +100,18 @@ export const learnerViewSchema = z.object({
   opening: z
     .array(z.object({ say: z.string().min(1).max(OPENING_LIMITS.length), speaker: z.string().min(1).max(OPENING_LIMITS.length).optional() }))
     .max(OPENING_LIMITS.lines)
+    .optional(),
+  /**
+   * The tray's shelves, in the order their tabs are shown: each one's name
+   * and what is on it, by id. An id is one of this view's drugs or fluids,
+   * or one of its controls (an infusion is a control: a shelf that lists
+   * one has its dial). Names and an arrangement, and nothing else: not the
+   * shelf's own id, and not its note. Absent for a case that names no
+   * shelves: the tray is then one list, as it always was.
+   */
+  shelves: z
+    .array(z.object({ label: z.string().min(1).max(TRAY_LIMITS.label), items: z.array(id).min(1).max(TRAY_LIMITS.items) }))
+    .max(TRAY_LIMITS.shelves)
     .optional(),
 });
 export type LearnerView = z.infer<typeof learnerViewSchema>;

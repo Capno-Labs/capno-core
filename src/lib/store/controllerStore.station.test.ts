@@ -332,3 +332,66 @@ describe('a case that carries an opening for learners', () => {
     expect('opening' in of('view')[0].view).toBe(false);
   });
 });
+
+describe('a case whose tray is laid out in shelves', () => {
+  /**
+   * A FIXTURE: a copy of the bundled scenario with the rules the app ships
+   * for it and made-up shelves over its own tray and machine. The shelves'
+   * names say nothing of what is on them.
+   */
+  const SHELVES = [
+    { id: 'fixture_one', label: 'Fixture shelf one', items: ['propofol', 'fentanyl', 'rocuronium'] },
+    { id: 'fixture_two', label: 'Fixture shelf two', items: ['phenylephrine', 'ephedrine', 'crystalloid', 'cuff'] },
+  ];
+  const shelved: Scenario = {
+    ...scenario,
+    id: 'fixture-shelves',
+    rules: {
+      ...shippedRulesFor(scenario.id)!,
+      shelves: SHELVES.map((shelf) => ({ ...shelf, note: 'Made up for the test.' })),
+    },
+  };
+  const own = caseFor(shelved)!;
+  const openOwn = () => store().loadScenario(shelved, undefined, { ...own, level: 'automatic' });
+
+  it('sends the shelves to a station with the view, as names and ids, and the rest of the view is what it was', () => {
+    openOwn();
+    line.sent.length = 0;
+    fromStation({ t: 'hello', device: 'station-a' });
+    expect(sent().map((m) => m.t)).toEqual(['view', 'tick']);
+    const { shelves, ...rest } = of('view')[0].view;
+    expect(shelves).toStrictEqual(SHELVES.map(({ label, items }) => ({ label, items })));
+    expect(rest).toEqual(learnerViewSchema.parse(shipped.view));
+    expect(hostMessageSchema.safeParse(of('view')[0]).success).toBe(true);
+    // A shelf's own id and its note are the author's, and no message to a station holds either.
+    for (const authors of ['fixture_one', 'fixture_two', 'Made up for the test.']) expect(JSON.stringify(sent()), authors).not.toContain(authors);
+  });
+
+  it('takes what is given from a shelf as it takes anything given: a shelf is where a thing is drawn, and the action names the thing', () => {
+    openOwn();
+    fromStation({ t: 'hello', device: 'station-a' });
+    store().start();
+    pass(2);
+    fromStation(input(1, { type: 'give', item: 'phenylephrine', amount: 100, unit: 'mcg', route: 'iv' }, { type: 'set', target: 'cuff', value: 60 }));
+    pass(3);
+    const log = store().engine!.getFullLog().map((l) => l.label);
+    expect(log.some((label) => /Phenylephrine 100 mcg/.test(label))).toBe(true);
+    expect(log.some((label) => /NIBP interval set to 60/.test(label))).toBe(true);
+    store().endAndArchive();
+    // The shelves go to a station's view and nowhere else: not to a display, not into the log or the snapshot.
+    expect(display.sent.length).toBeGreaterThan(0);
+    for (const shelf of ['Fixture shelf', 'fixture_one', 'fixture_two']) {
+      expect(JSON.stringify(display.sent), shelf).not.toContain(shelf);
+      expect(JSON.stringify(sent().filter((m) => m.t !== 'view')), shelf).not.toContain(shelf);
+      expect(JSON.stringify(store().engine!.getFullLog()), shelf).not.toContain(shelf);
+      expect(JSON.stringify(store().snapshot), shelf).not.toContain(shelf);
+    }
+  });
+
+  it('leaves a case with none exactly as it was: the bundled case’s view has no shelves', () => {
+    open();
+    line.sent.length = 0;
+    fromStation({ t: 'hello', device: 'station-a' });
+    expect('shelves' in of('view')[0].view).toBe(false);
+  });
+});

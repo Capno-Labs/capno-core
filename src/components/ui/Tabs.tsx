@@ -31,7 +31,7 @@ import { tabForKey, tabStop } from './tabKeys';
  */
 
 /** How a row of tabs is drawn. */
-export type TabsLook = 'pills' | 'underline';
+export type TabsLook = 'pills' | 'underline' | 'touch';
 
 export interface TabItem<T extends string = string> {
   id: T;
@@ -53,6 +53,19 @@ const LOOKS: Record<TabsLook, { list: string; tab: string; on: string; off: stri
     tab: 'border-b-2 pb-0.5 text-sm font-bold uppercase tracking-wider transition-colors duration-150',
     on: 'border-brand text-ink',
     off: 'border-transparent text-faint hover:text-ink-2',
+  },
+  // Pills for a finger: 44 px tall, each as wide as its words, and wider
+  // where the row has room to share out. A row with too little room is the
+  // row's own to lay out (the learner station's tray lets it wrap onto a
+  // second line, so no tab is out of sight). A pill is never wider than
+  // its row: a name too long for a narrow screen is cut short with an
+  // ellipsis. The focus ring is drawn inside the pill, where nothing
+  // beside it can cover it.
+  touch: {
+    list: 'gap-1.5',
+    tab: 'min-h-11 max-w-full shrink-0 grow truncate rounded-ctl px-2.5 text-sm font-semibold transition duration-150 ease-brand focus-visible:-outline-offset-2',
+    on: 'bg-brand text-on-brand',
+    off: 'bg-panel-2 text-ink ring-1 ring-inset ring-line hover:bg-panel-3',
   },
 };
 
