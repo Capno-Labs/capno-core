@@ -7,12 +7,13 @@ import { PatientDetails } from '@/components/controller/PatientCard';
 import { ResultsList } from '@/components/controller/ResultsPanel';
 import {
   dockAtStart,
+  dockTabToKeep,
   loadRunLayout,
   saveRunLayout,
   type DockSide,
   type DockTab,
 } from '@/components/controller/runLayout';
-import { TabList, TabPanel, tabPanelId, type TabItem } from '@/components/ui/Tabs';
+import { releaseHiddenFocus, TabList, TabPanel, tabPanelId, type TabItem } from '@/components/ui/Tabs';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 const SIDE_TABS: readonly TabItem<DockSide>[] = [
@@ -35,10 +36,11 @@ const SIDE_PANEL = 'flex min-h-0 flex-1 flex-col';
  * The patient opens first (the pre-brief toggle asks faculty to read it) and
  * the dock turns to the notes and log when the session first runs — or to
  * the tab the instructor chose during an earlier run, which is remembered
- * on this device (`runLayout.ts`).
+ * on this device (`runLayout.ts`; the Patient tab is never the one kept).
  *
  * Every pane stays mounted behind its tab: a note half written and a
- * result half typed are still there on the way back.
+ * result half typed are still there on the way back. A pane that is hidden
+ * gives up the focus.
  */
 export function RunDock() {
   const { engine, snapshot } = useControllerStore();
@@ -47,6 +49,7 @@ export function RunDock() {
   const [showNotes, setShowNotes] = useState(false);
   const [side, setSide] = useState<DockSide>('patient');
   const turned = useRef(false);
+  const dock = useRef<HTMLDivElement | null>(null);
   const running = snapshot?.status === 'running';
 
   useEffect(() => {
@@ -58,13 +61,22 @@ export function RunDock() {
     }
   }, [running]);
 
+  // Below `desk` Notes and the side card take turns, hidden by width and
+  // tab together and not by a `TabPanel`: the focus is taken back here from
+  // whichever of them has just gone. (Where both are shown, nothing has.)
+  useEffect(() => {
+    releaseHiddenFocus(dock.current);
+  }, [showNotes]);
+
   if (!engine || !snapshot) return null;
 
-  // A tab chosen once the case has run is the instructor's working choice,
-  // and the next run turns to it. Before the start the dock is for reading
-  // the patient, and what is opened then is not remembered.
+  // A tab chosen once the case has started is the instructor's working
+  // choice, and the next run turns to it. Before the start the dock is for
+  // reading the patient, and what is opened then is not remembered; the
+  // Patient tab never is (`dockTabToKeep`).
   const remember = (tab: DockTab) => {
-    if (turned.current) saveRunLayout({ dockTab: tab });
+    const keep = dockTabToKeep(tab, snapshot.status);
+    if (keep !== null) saveRunLayout({ dockTab: keep });
   };
   const pick = (tab: DockTab) => {
     if (tab === 'notes') {
@@ -81,7 +93,7 @@ export function RunDock() {
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 fit:h-full fit:min-h-0">
+    <div ref={dock} className="flex min-w-0 flex-col gap-2 fit:h-full fit:min-h-0">
       {/* One-at-a-time tabs for the layouts where the panes don't sit side
           by side. Only one of the two rows of tabs is ever displayed; both
           name the same panes. */}

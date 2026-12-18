@@ -96,8 +96,10 @@ export function securityHeaders({ env = {}, dev = false } = {}) {
     { key: 'X-Frame-Options', value: 'DENY' },
     // Another site learns which site a link came from, never which page.
     { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-    // Nothing here uses these. Fullscreen and the screen wake lock (student
-    // display, debrief walkthrough) are left at their defaults.
+    // Nothing here uses these. Fullscreen (student display, debrief
+    // walkthrough) and the screen wake lock (every screen a session runs
+    // on: the controller, the displays, the station) are left at their
+    // defaults.
     {
       key: 'Permissions-Policy',
       value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()',

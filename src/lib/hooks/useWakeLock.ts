@@ -12,9 +12,11 @@ interface WakeLockLike {
 }
 
 /**
- * Keep the screen awake while `active` (student monitor on a projector/iPad).
+ * Keep the screen awake while `active`. Every screen a session runs on uses
+ * it: the student monitor on a projector or iPad, the faculty controller,
+ * the learner station, the room screen and a solo run.
  * Silently a no-op where the Wake Lock API is unavailable (insecure context,
- * older browsers) — the display simply keeps its normal sleep behavior.
+ * older browsers) — the device simply keeps its normal sleep behavior.
  * Re-acquires on visibilitychange because the lock auto-releases when the
  * tab is hidden.
  */

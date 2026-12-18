@@ -76,7 +76,8 @@ The canonical smoke flow:
    scroll on their own. Smaller windows scroll the page as before. The four
    zones are `[data-run-zone="monitor|vitals|flow|dock"]` and the session
    clock is `[data-run-clock]`: use these, not class names, to find or
-   measure a zone.
+   measure a zone. A monitor's root is `[data-monitor]`; the run page holds
+   exactly one.
 9. Tabs: the dock's are `getByRole('tab', { name: 'Log' | 'Results' |
    'Patient' })`, with `Notes` as a fourth below 1440 px wide. On a case
    with a script or a rating scale the left rail has `Script`, `All events`
@@ -86,13 +87,21 @@ The canonical smoke flow:
    page**: `[data-tab-panel="<id>"]` is `hidden` while another tab is
    chosen, and keeps its state. So a selector can match a card in a hidden
    panel: choose the tab first, or scope to the visible panel.
-   `[data-tour="flow"]` is only ever on the rail's visible panel.
+   `[data-tour="flow"]` is only ever on the rail's visible panel. Two
+   things about the dock: Notes is not a `data-tab-panel` (below 1440 px it
+   is hidden by its tab, at 1440 px and wider it is always shown), and the
+   dock has two rows of tabs, one per width, so
+   `[data-tab="log|results|patient"]` there is on the page twice. Find a
+   dock tab by role (which leaves out the hidden row) or add `:visible`.
 10. Remembered between runs (`capno:run-layout:v1` in localStorage,
    `src/components/controller/runLayout.ts`): the ramp; `Critical only` as
-   last set during a run; the dock tab last chosen during a run. A new
-   browser context starts from the defaults (3 s, Critical only on at the
-   first start, notes and log at the first start). Clear that key, or use
-   a new context, when a check depends on the defaults.
+   last set with its own button once the case has started; the dock tab
+   (Notes, Log or Results, never Patient) last chosen once the case has
+   started. Nothing pressed while the session is idle is stored: not before
+   the first Start, and not between Reset and the next. A new browser
+   context starts from the defaults (3 s, Critical only on at the first
+   start, notes and log at the first start). Clear that key, or use a new
+   context, when a check depends on the defaults.
 
 ## Run-sheet import flow
 

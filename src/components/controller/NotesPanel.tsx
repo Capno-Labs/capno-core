@@ -22,7 +22,9 @@ export function NotesPanel({ className = 'flex', id }: { className?: string; id?
   };
 
   return (
-    <section id={id} className={`card min-w-0 flex-col gap-2 fit:min-h-0 ${className}`}>
+    // Named for a screen reader: below `desk` the heading is not shown, and
+    // the dock's Notes tab points here as the pane it shows.
+    <section id={id} aria-label="Faculty notes" className={`card min-w-0 flex-col gap-2 fit:min-h-0 ${className}`}>
       {/* Below `desk` the dock's tab already says "Notes". */}
       <h2 className="hidden text-sm font-bold uppercase tracking-wider text-muted desk:block">
         Faculty notes

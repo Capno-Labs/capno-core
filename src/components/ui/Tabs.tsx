@@ -126,6 +126,21 @@ export function TabList<T extends string>({
   );
 }
 
+/**
+ * Takes the focus back from whatever in `within` holds it and is no longer
+ * shown. Not every browser does this by itself (an iPad's leaves the focus
+ * where it was when a tab is tapped), and a field that still has the focus,
+ * unseen, would go on taking the keys typed and the page's shortcuts with
+ * them. `TabPanel` calls it when it is hidden; a screen that hides a pane
+ * by some other means calls it too.
+ */
+export function releaseHiddenFocus(within: HTMLElement | null): void {
+  const focused = document.activeElement;
+  if (!(focused instanceof HTMLElement) || !within?.contains(focused)) return;
+  // Nothing under `display: none` has a box.
+  if (focused.getClientRects().length === 0) focused.blur();
+}
+
 /** What a panel can know of itself. */
 export interface TabPanelState {
   /** False while another tab is chosen and this panel is hidden. */
@@ -173,14 +188,9 @@ export function TabPanel({
   const state = useMemo(() => ({ active, show }), [active, show]);
   const panel = useRef<HTMLDivElement | null>(null);
 
-  // Focus does not stay behind in a panel that has just been hidden. Not
-  // every browser takes it back by itself, and a field that still has the
-  // focus, unseen, would go on taking the keys typed (and the page's
-  // shortcuts with them).
+  // Focus does not stay behind in a panel that has just been hidden.
   useEffect(() => {
-    if (active) return;
-    const focused = document.activeElement;
-    if (focused instanceof HTMLElement && panel.current?.contains(focused)) focused.blur();
+    if (!active) releaseHiddenFocus(panel.current);
   }, [active]);
 
   return (

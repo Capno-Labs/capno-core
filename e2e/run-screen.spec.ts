@@ -48,6 +48,22 @@ test('the dock keeps a draft behind its tab, and its tabs take the arrow keys', 
   await page.goto('/faculty/run/quick-start');
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
 
+  // The fixed markers: each zone and the clock are on the page once, and
+  // so is the monitor (a second one would be a second heartbeat clock).
+  for (const zone of ['monitor', 'vitals', 'flow', 'dock']) {
+    await expect(page.locator(`[data-run-zone="${zone}"]`)).toHaveCount(1);
+    await expect(page.locator(`[data-run-zone="${zone}"]`)).toBeVisible();
+  }
+  await expect(page.locator('[data-run-clock]')).toHaveCount(1);
+  await expect(page.locator('[data-run-clock]')).toHaveText('0:00');
+  await expect(page.locator('[data-monitor]')).toHaveCount(1);
+  await expect(page.locator('[data-run-zone="monitor"] [data-monitor]')).toBeVisible();
+  // The dock has two rows of tabs over the same panes, one per width, and
+  // only one is shown: a tab is found by its role, which leaves out the
+  // hidden row, or by its marker among the tabs that can be seen.
+  await expect(page.locator('[data-run-zone="dock"] [data-tab="log"]')).toHaveCount(2);
+  await expect(page.locator('[data-run-zone="dock"] [data-tab="log"]:visible')).toHaveCount(1);
+
   // The patient opens first. A result is half typed on the Results tab.
   await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
   await tab(page, 'Results').click();
@@ -85,6 +101,8 @@ test('the left rail keeps what a hidden tab held, and / brings the event list ba
   // A case with a script opens on it. The tour's anchor is on the one panel
   // that is on screen, though all of them are on the page.
   await expect(tab(page, 'Script')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-run-zone="flow"] [data-tab="script"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-run-zone="flow"] [data-tab]')).toHaveCount(2);
   await expect(page.locator('[data-tour="flow"]')).toHaveCount(1);
   await expect(page.locator('[data-tour="flow"]')).toBeVisible();
   await expect(page.locator('[data-tab-panel="events"]')).toBeHidden();
@@ -176,6 +194,7 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
   const critical = page.getByRole('button', { name: 'Critical only' });
   const showAll = page.getByRole('button', { name: 'Show all', exact: true });
+  const showThem = page.getByRole('button', { name: /non-critical actions? hidden/ });
 
   // A browser that has stored nothing opens as the screen always has.
   await expect(page.getByRole('radio', { name: '3 s' })).toHaveAttribute('aria-checked', 'true');
@@ -197,11 +216,32 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   await expect(critical).toHaveAttribute('aria-pressed', 'true');
   await expect(tab(page, 'Results')).toHaveAttribute('aria-selected', 'false');
 
-  // Chosen during the run, both are the instructor's and are kept.
+  // Two things done during a run that are looks, not choices: the link
+  // under the list that shows the hidden actions, and the Patient tab.
+  await showThem.click();
+  await expect(critical).toHaveAttribute('aria-pressed', 'false');
+  await tab(page, 'Patient').click();
+  await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null });
+
+  // Set with its own button, and a working tab chosen: both are the
+  // instructor's and are kept.
+  await critical.click();
   await critical.click();
   await tab(page, 'Results').click();
   expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results' });
 
+  // After Reset the case has not started again: what is pressed is not kept.
+  await page.getByRole('button', { name: '↺ Reset' }).click();
+  await page.getByRole('button', { name: 'Confirm reset' }).click();
+  await expect(page.locator('[data-run-clock]')).toHaveText('0:00');
+  await expect(page.locator('[data-tour="start"]')).toHaveText(/Start/);
+  await critical.click();
+  await expect(critical).toHaveAttribute('aria-pressed', 'true');
+  await tab(page, 'Log').click();
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results' });
+
+  await page.locator('[data-tour="start"]').click();
   await page.getByRole('button', { name: '■ End session' }).click();
   await page.getByRole('button', { name: 'Confirm end → debrief' }).click();
   await expect(page).toHaveURL(/\/debrief\/[^/]+$/);
@@ -222,6 +262,45 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   await expect(tab(page, 'Results')).toHaveAttribute('aria-selected', 'true');
   await expect(showAll).toHaveAttribute('aria-pressed', 'false');
   await expect(critical).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('below the wide layout, a dock pane that is hidden gives up the focus', async ({ page }) => {
+  // Narrower than the layout that shows the notes beside the log: the dock
+  // shows one pane at a time, and Notes is a tab like the other three.
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.goto('/faculty/run/quick-start');
+  await expect(page.locator('[data-tour="start"]')).toBeVisible();
+
+  await tab(page, 'Notes').click();
+  const note = page.getByLabel('New note');
+  await note.fill('A draft');
+  await expect(note).toBeFocused();
+
+  // A tap on a tab does not move the focus in every browser (an iPad's
+  // leaves it in the field), so the tab is chosen here without a pointer.
+  await tab(page, 'Log').dispatchEvent('click');
+  await expect(tab(page, 'Log')).toHaveAttribute('aria-selected', 'true');
+  await expect(note).toBeHidden();
+  await expect(note).not.toBeFocused();
+
+  // With the focus given up the shortcuts work: Space starts the case. At
+  // the start the dock turns to the notes, and the draft is still there.
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+  await expect(note).toBeVisible();
+  await expect(note).toHaveValue('A draft');
+
+  // The same the other way: a result half typed, then the Notes tab.
+  await tab(page, 'Results').click();
+  await page.getByRole('button', { name: 'Type a result…' }).click();
+  const result = page.getByLabel('Result name');
+  await result.fill('Half typed');
+  await expect(result).toBeFocused();
+  await tab(page, 'Notes').dispatchEvent('click');
+  await expect(result).toBeHidden();
+  await expect(result).not.toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeHidden();
 });
 
 test('the faculty run screen asks to keep the screen awake', async ({ page }) => {

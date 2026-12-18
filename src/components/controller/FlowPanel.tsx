@@ -8,7 +8,7 @@ import {
   STATUS_TEXT,
 } from '@/components/controller/ActionMarkRow';
 import { AddEventForm } from '@/components/controller/AddEventForm';
-import { criticalOnlyAtStart, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
+import { criticalOnlyAtStart, keepsChoices, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
@@ -80,9 +80,9 @@ function Chevron({ open }: { open: boolean }) {
  * opens once the case has reached its phase. "Critical only" trims actions
  * (never events) to critical ones with larger, labelled tap targets; it arms
  * itself once when the scenario first starts running, unless the instructor
- * switched it off during an earlier run (that choice is remembered on this
- * device, see runLayout.ts). "+ Add event" improvises a session-only event
- * (see AddEventForm).
+ * switched it off with its button during an earlier run (that choice is
+ * remembered on this device, see runLayout.ts). "+ Add event" improvises a
+ * session-only event (see AddEventForm).
  *
  * In the viewport-fit cockpit the header and legend stay put and the list
  * between them scrolls; otherwise the panel is as tall as its content.
@@ -132,12 +132,14 @@ export function FlowPanel() {
     }
   }, [running]);
 
-  // "Critical only" as the instructor sets it. Once the case has run it is
-  // their working choice and the next run starts with it; before the start
-  // the Flow is for reading the case through, and that is not remembered.
+  // "Critical only" as the instructor sets it with its own button. Once the
+  // case has started it is their working choice and the next run starts
+  // with it. Before the start, and between Reset and the next start, the
+  // Flow is for reading the case through, and that is not remembered.
+  const sessionStatus = snapshot?.status;
   const chooseCriticalOnly = (on: boolean) => {
     setCriticalOnly(on);
-    if (autoArmed.current) saveRunLayout({ criticalOnly: on });
+    if (sessionStatus !== undefined && keepsChoices(sessionStatus)) saveRunLayout({ criticalOnly: on });
   };
 
   // "/" jumps to the flow filter from anywhere on the run screen, with the
@@ -850,9 +852,11 @@ export function FlowPanel() {
         )}
 
         {hiddenCount > 0 && (
+          // A look at what is hidden, for the run in hand: not a choice to
+          // remember. Only the button in the header is.
           <button
             className="px-1 text-xs text-brand-strong hover:underline"
-            onClick={() => chooseCriticalOnly(false)}
+            onClick={() => setCriticalOnly(false)}
           >
             {hiddenCount} non-critical action{hiddenCount === 1 ? '' : 's'} hidden — show{' '}
             {hiddenCount === 1 ? 'it' : 'them'}

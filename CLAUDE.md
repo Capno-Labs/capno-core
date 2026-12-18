@@ -212,10 +212,13 @@ instead of guessing in either direction.
   (`src/components/ui/Tabs.tsx`): a hidden panel keeps its state, has no
   size and takes no focus. A panel that measures the page, moves focus or
   carries a `data-tour` anchor asks `useTabPanel()` first (`FlowPanel` does
-  all three). `src/lib/runScreenGuard.test.ts` fails when an action of the
-  controller store is left with no control on the screen, or when the
-  monitor is drawn twice (a second `MonitorDisplay` is a second heartbeat
-  clock). What the screen remembers between runs is one key,
+  all three). `src/lib/runScreenGuard.test.ts` follows the run page down
+  through what it really draws, and fails when an action of the controller
+  store is left with no control on the screen (a panel the page no longer
+  draws and a handler no button calls do not count), when a component in
+  `src/components/controller/` is no longer drawn, or when the monitor is
+  drawn twice (a second `MonitorDisplay` is a second heartbeat clock).
+  What the screen remembers between runs is one key,
   `capno:run-layout:v1` (`src/components/controller/runLayout.ts`): how the
   instructor likes the screen, never anything about a case.
 - Displays are sent a `DisplaySnapshot`, not the `SimSnapshot`: only the

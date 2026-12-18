@@ -4,6 +4,8 @@ import {
   criticalOnlyAtStart,
   DEFAULT_RUN_LAYOUT,
   dockAtStart,
+  dockTabToKeep,
+  keepsChoices,
   loadRunLayout,
   MAX_RAMP_SEC,
   parseRunLayout,
@@ -63,10 +65,10 @@ describe('the run screen layout that is remembered', () => {
     });
 
     it('falls back one field at a time, keeping the fields that fit', () => {
-      expect(readRunLayout(stored({ rampSec: 'fast', criticalOnly: false, dockTab: 'patient' }))).toEqual({
+      expect(readRunLayout(stored({ rampSec: 'fast', criticalOnly: false, dockTab: 'results' }))).toEqual({
         rampSec: 3,
         criticalOnly: false,
-        dockTab: 'patient',
+        dockTab: 'results',
       });
       expect(readRunLayout(stored({ rampSec: 60, criticalOnly: 'yes', dockTab: 'vitals' }))).toEqual({
         rampSec: 60,
@@ -100,6 +102,19 @@ describe('the run screen layout that is remembered', () => {
       writeRunLayout({ rampSec: 99_999, dockTab: 'vitals' as never }, s);
       expect(readRunLayout(s)).toEqual(DEFAULT_RUN_LAYOUT);
     });
+
+    it('never has the Patient tab as the one remembered', () => {
+      // Read back, it would stop the dock turning to the notes and the log.
+      expect(readRunLayout(stored({ rampSec: 10, dockTab: 'patient' }))).toEqual({
+        rampSec: 10,
+        criticalOnly: null,
+        dockTab: null,
+      });
+      const s = storage();
+      writeRunLayout({ dockTab: 'log' }, s);
+      writeRunLayout({ dockTab: 'patient' as never }, s);
+      expect(readRunLayout(s).dockTab).toBeNull();
+    });
   });
 
   it('gives the defaults where there is no storage to read', () => {
@@ -123,6 +138,33 @@ describe('the ramp as it is kept', () => {
   });
 });
 
+describe('which choices are kept', () => {
+  it('keeps what is chosen once the case has started', () => {
+    expect(keepsChoices('running')).toBe(true);
+    expect(keepsChoices('paused')).toBe(true);
+    expect(keepsChoices('ended')).toBe(true);
+  });
+
+  it('keeps nothing chosen before the start, or between Reset and the next start', () => {
+    // Reset puts the session back to idle: the same answer covers both.
+    expect(keepsChoices('idle')).toBe(false);
+  });
+
+  it('keeps a dock tab chosen once the case has started, except Patient', () => {
+    expect(dockTabToKeep('notes', 'running')).toBe('notes');
+    expect(dockTabToKeep('log', 'paused')).toBe('log');
+    expect(dockTabToKeep('results', 'running')).toBe('results');
+    expect(dockTabToKeep('patient', 'running')).toBeNull();
+    expect(dockTabToKeep('patient', 'paused')).toBeNull();
+  });
+
+  it('keeps no dock tab chosen while the session is idle', () => {
+    for (const tab of ['notes', 'log', 'results', 'patient'] as const) {
+      expect(dockTabToKeep(tab, 'idle')).toBeNull();
+    }
+  });
+});
+
 describe('when a case first runs', () => {
   it('trims the Flow to the critical actions unless the instructor has said otherwise', () => {
     expect(criticalOnlyAtStart(DEFAULT_RUN_LAYOUT)).toBe(true);
@@ -138,6 +180,5 @@ describe('when a case first runs', () => {
   it('turns the dock to the tab chosen during an earlier run', () => {
     expect(dockAtStart({ ...DEFAULT_RUN_LAYOUT, dockTab: 'log' })).toEqual({ showNotes: false, side: 'log' });
     expect(dockAtStart({ ...DEFAULT_RUN_LAYOUT, dockTab: 'results' })).toEqual({ showNotes: false, side: 'results' });
-    expect(dockAtStart({ ...DEFAULT_RUN_LAYOUT, dockTab: 'patient' })).toEqual({ showNotes: false, side: 'patient' });
   });
 });

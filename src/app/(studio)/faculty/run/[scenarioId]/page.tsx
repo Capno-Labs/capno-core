@@ -105,8 +105,10 @@ export default function FacultyRunPage() {
 
   useBeforeUnload(snapshot?.status === 'running' || snapshot?.status === 'paused');
   // The controller is often a tablet on a stand: its screen stays awake
-  // while a session is loaded, as the student display's does.
-  useWakeLock(Boolean(snapshot));
+  // while a session is loaded, as the student display's does. Once the
+  // session has ended there is nothing left to watch, and the device may
+  // sleep as it usually would.
+  useWakeLock(snapshot !== null && snapshot.status !== 'ended');
 
   // Space = start/pause; N = fire the next event in narrative order (or the
   // instructor's pinned "make next" override, when one is set). N is
