@@ -48,6 +48,25 @@ of the scenario's expected actions, and what sets off each of its events.
 There is no code in one, and every object is strict, so a misspelt
 criterion is an error and not a rule that never fires.
 
+A case can name who else is in the room (`cast`) and give them lines. A
+line the case says when something happens (`tell` on an event) and a
+finding's answer (`tell`, and each answer it gives `instead`) can each
+name a `speaker` from the cast. The session then logs it and sends it as
+that person's line ("<name>: <line>"); with nobody named it is logged as
+"Told: <line>", as it always was. The compiler refuses a speaker who is
+not in the cast. A pack or a case written without speakers compiles,
+loads and replays as before: the field is optional everywhere.
+
+A case file can also carry an `opening`: up to twelve lines the learners
+are told before the start, each with a `speaker` from the cast when
+someone says it. It is not a rule and nothing runs it. The compiler
+checks its speakers and puts it in the layout; no rule, list or event of
+the pack is made from it, so the session never reads it or logs it, and
+a record replays the same with it or without. (A scenario that carries
+its own rules carries them whole, opening included, in the record's copy
+of the scenario, as it always has.) It is not the scenario's `scene`,
+which is faculty's and is never sent to a learner's screen.
+
 `compileCase(file, scenario, options)` turns a case file into a raw pack
 and a layout; `loadCase` parses both and checks the one against the
 other; `learnerView` is what a learner station is sent to draw itself.
@@ -65,10 +84,12 @@ in through `options`. The format has no defaults for a strength, an
 amount, a range or a criterion: each is the case's own and is reviewed
 with it. The tests' library and case are made up, and say so.
 
-The view holds names, units and ranges, and the patient's name, age and
-weight. It does not hold the scenario's title, which names the problem
-the learners are there to find. `learnerViewSchema` drops any other key,
-so a host that parses what it is about to send cannot send more.
+The view holds names, units and ranges, the patient's name, age and
+weight, and the case's opening for learners when it has one (each line,
+with the name of whoever says it). It does not hold the scenario's title,
+which names the problem the learners are there to find, or its `scene`.
+`learnerViewSchema` drops any other key, so a host that parses what it is
+about to send cannot send more.
 
 ## What it holds to
 
@@ -139,8 +160,8 @@ so a host that parses what it is about to send cannot send more.
 
 The session hands a host everything, including the marks and a log that
 says what was right. What a learner's device may be sent is the host's to
-filter: names, units and ranges, never the rules, the marks or the vitals
-(CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`,
+filter: names, units and ranges, and the case's opening for learners,
+never the rules, the marks or the vitals (CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`,
 `facts()` and the `suggested` output are for an instructor's screen only.
 
 ## Running the tests

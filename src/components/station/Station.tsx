@@ -3,8 +3,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatClock } from '@/lib/format';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
-import { isFlowmeter, shownNotices, type Entry } from '@/lib/station/tablet';
+import { isFlowmeter, type Entry } from '@/lib/station/tablet';
+import { Conversation } from './Conversation';
+import { OpeningLines } from './Opening';
 import { SaySheet } from './SaySheet';
+import { Sheet } from './Sheet';
 import { Dial } from './Dial';
 import { DrugTray } from './DrugTray';
 import { Flowmeter } from './Flowmeter';
@@ -13,7 +16,6 @@ import { useStation } from './useStation';
 
 const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', sent: '', refused: 'not done' };
 const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft' };
-const NOTICE_LOOK = { told: 'bg-panel ring-line-2', refused: 'bg-red-soft ring-red', cue: 'bg-warn-soft ring-warn' } as const;
 
 const PANEL = 'card flex flex-col gap-2 !p-3';
 /** On its own page each panel scrolls by itself, side by side with the others. */
@@ -25,11 +27,18 @@ const ACT_BUTTON =
  * The learner station: a touch screen the learners work the case on. Laid
  * out where things sit around a workstation: the machine on the left, the
  * drug tray in the middle, the steps and what can be checked on the right,
- * the record along the bottom.
+ * the conversation and the record along the bottom.
  *
  * It draws what the controller sends it (names, units and ranges) and
  * sends what the learner did. It has no vital sign, mark or score to show:
  * the monitor is the student display's.
+ *
+ * A case can come with an opening: a few lines for the learners to read
+ * before the start. While the station waits to start it draws them in a
+ * card above the panels, where there is nothing else to do yet; once the
+ * case is running the card makes way for the work, and an Opening button
+ * beside the clock opens the same lines again. A case with no opening has
+ * neither.
  *
  * `embedded`: it is drawn inside the page that hosts its run (a solo run),
  * beside that page's monitor. It then fills the space it is given instead
@@ -47,6 +56,14 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
   useEffect(() => {
     if (!running) setCalling(false);
   }, [running]);
+  // The opening is on the screen while the station waits to start, and one
+  // tap away after that: held or ended, it can still be read.
+  const waiting = station?.state === 'waiting';
+  const [reading, setReading] = useState(false);
+  const closeOpening = useCallback(() => setReading(false), []);
+  useEffect(() => {
+    if (waiting) setReading(false);
+  }, [waiting]);
   // A station sits untouched while the team works: keep its screen on.
   useWakeLock(view !== null);
 
@@ -82,12 +99,11 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
             ? 'Paused'
             : 'Case ended';
   const undoable = model.undoable;
-  // What it was told, newest first: the newest in full, the ones before it under it.
-  const [notice, ...earlier] = shownNotices(model.notices);
   const recent = model.entries.slice(-4).reverse();
   // The gas flows stand together, as the tubes do on a machine; every other control is a dial under them.
   const flows = view.controls.filter(isFlowmeter);
   const dials = view.controls.filter((c) => !isFlowmeter(c));
+  const opening = view.opening ?? [];
 
   const Root = embedded ? 'section' : 'main';
   const panel = embedded ? PANEL : `${PANEL} ${PANEL_OWN_SCROLL}`;
@@ -112,6 +128,18 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
         <p className="font-mono text-2xl font-bold tabular-nums text-ink" data-testid="station-clock">
           {formatClock(elapsedSec)}
         </p>
+        {opening.length > 0 && !waiting && (
+          <button
+            type="button"
+            className="btn-secondary min-h-11 px-4"
+            aria-haspopup="dialog"
+            aria-expanded={reading}
+            data-testid="opening-open"
+            onClick={() => setReading(true)}
+          >
+            Opening
+          </button>
+        )}
         {view.statements.length > 0 && (
           <button
             type="button"
@@ -145,6 +173,28 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
             setCalling(false);
           }}
         />
+      )}
+
+      {reading && !waiting && opening.length > 0 && (
+        <Sheet title="Opening" testId="opening-sheet" onClose={closeOpening}>
+          <OpeningLines lines={opening} />
+        </Sheet>
+      )}
+
+      {opening.length > 0 && waiting && (
+        <section
+          className="card mx-3 mt-3 flex shrink-0 flex-col gap-2 !p-4 lg:max-h-[45%] lg:overflow-y-auto"
+          aria-label="Opening"
+          // On a wide screen a long opening scrolls inside this card, and a keyboard scrolls only what it can focus.
+          tabIndex={0}
+          data-testid="station-opening"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 className="label !mb-0">Opening</h2>
+            <span className="text-xs text-muted">Read this while you wait. Once the case starts it is under Opening, by the clock.</span>
+          </div>
+          <OpeningLines lines={opening} />
+        </section>
       )}
 
       <div
@@ -249,27 +299,7 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
         </section>
       </div>
 
-      {notice && (
-        <div
-          className={`mx-3 mb-2 flex shrink-0 items-baseline gap-3 rounded-ctl px-3 py-2 text-base font-medium text-ink ring-1 ${NOTICE_LOOK[notice.kind]}`}
-          role="status"
-          data-testid="station-said"
-          data-kind={notice.kind}
-        >
-          <span className="font-mono text-xs text-muted">{formatClock(notice.atSec)}</span>
-          <span className="select-text">{notice.text}</span>
-        </div>
-      )}
-      {earlier.length > 0 && (
-        <ul className="mx-3 mb-2 max-h-24 shrink-0 space-y-0.5 overflow-y-auto rounded-ctl bg-panel px-3 py-1.5 ring-1 ring-line" aria-label="Told before" data-testid="station-said-before">
-          {earlier.map((one, i) => (
-            <li key={`${one.atSec}-${i}`} className="flex items-baseline gap-3 text-sm text-ink-2" data-kind={one.kind}>
-              <span className="font-mono text-xs text-muted">{formatClock(one.atSec)}</span>
-              <span className="select-text">{one.text}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <Conversation notices={model.notices} />
 
       <footer className="card mx-3 mb-3 flex shrink-0 flex-wrap items-center gap-2 !p-2" aria-label="Recorded">
         <div className="w-24 shrink-0 pl-1">

@@ -102,10 +102,19 @@ maintainer instead of working around it.
    sender's sequence number, and the controller acknowledges and
    de-duplicates by it: that is what keeps a press from being lost or
    doubled. A station is joined by a secret in its link, not by the
-   four-character code, because what it sends changes the session. It is
-   sent names, units and ranges only: never the rules, the marks or the
-   vitals. Adding to the list of learner actions is a maintainer decision,
-   like widening what a display may ask for.
+   four-character code, because what it sends changes the session. To
+   draw itself it is sent the patient's name, age and weight, the names,
+   units and ranges of what it offers, and its case's opening for learners
+   (the case file's `opening`: at most twelve lines of at most 400
+   characters, written to be read before the start, each with the name of
+   the cast member who says it when one does, sent with the view exactly
+   as written). It is also sent the session's clock and whether it is
+   running, an acknowledgement of each message it sent, and what the case
+   says back to learners: answers and lines with the speaker's name,
+   prompts, and why a press came to nothing. Nothing else: never the
+   rules, the marks or the vitals, and never the scenario's `scene`, which
+   is faculty's. Adding to the list of learner actions is a maintainer
+   decision, like widening what a display may ask for.
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.

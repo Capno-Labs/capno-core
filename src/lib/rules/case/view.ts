@@ -3,8 +3,20 @@ import { z } from 'zod';
 const id = z.string().min(1).max(64);
 
 /**
+ * How long a case's opening may be: so many lines, each no longer than
+ * the case format lets any written words be. Held here, where a station
+ * parses what it is sent, and used by the case format and the layout, so
+ * that what compiles is what arrives.
+ */
+export const OPENING_LIMITS = { lines: 12, length: 400 } as const;
+
+/**
  * What a learner station is sent so it can draw itself: names, units and
  * ranges, and nothing of the rules, the marks or the vitals. Plain JSON.
+ *
+ * One thing in it is written to be read and not pressed: the case's
+ * `opening`, the few lines learners are told before the start (CLAUDE.md,
+ * invariant 3). It is absent for a case that has none.
  *
  * A key that is not listed here is dropped when a view is parsed, so a
  * host that parses what it is about to send cannot send more than this.
@@ -59,5 +71,16 @@ export const learnerViewSchema = z.object({
       topics: z.array(z.object({ id, label: z.string() })).min(1),
     }),
   ),
+  /**
+   * The case's opening for learners, in the order it is read: each line,
+   * and the name of whoever says it when the case gives it to one of its
+   * cast. Written words and nothing else: no rule, no criterion, no time.
+   */
+  opening: z
+    .array(z.object({ say: z.string().min(1).max(OPENING_LIMITS.length), speaker: z.string().min(1).max(OPENING_LIMITS.length).optional() }))
+    .max(OPENING_LIMITS.lines)
+    .optional(),
 });
 export type LearnerView = z.infer<typeof learnerViewSchema>;
+/** One line of a case's opening, as a learner's screen is sent it. */
+export type OpeningLine = NonNullable<LearnerView['opening']>[number];

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { LearnerAction } from '../protocol';
 import { listed, measures, type Pack } from '../session';
-import type { LearnerView } from './view';
+import { OPENING_LIMITS, type LearnerView } from './view';
 
 /**
  * How a case is laid out on a learner station. A pack says what a learner
@@ -96,6 +96,17 @@ export const caseLayoutSchema = z
     /** What can be said that the case looks for. A topic may be offered
      *  under more than one kind (as the problem, and as a cause considered). */
     statements: z.array(statementsSchema).default([]),
+    /**
+     * The case's opening for learners: the lines they are told before the
+     * start, in order, each with the member of the pack's cast who says it
+     * when one does. It is layout, like a label: a learner's screen draws
+     * it, and the session never reads it, logs it or replays it. Left out
+     * by a case that has none.
+     */
+    opening: z
+      .array(z.object({ say: z.string().min(1).max(OPENING_LIMITS.length), speaker: id.optional() }).strict())
+      .max(OPENING_LIMITS.lines)
+      .optional(),
   })
   .strict();
 export type CaseLayout = z.infer<typeof caseLayoutSchema>;
@@ -187,15 +198,32 @@ export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
   for (const topic of Object.keys(topics)) {
     if (!offered.has(topic)) problems.push(`"${topic}" is in the pack's topics and nowhere on the learner's screen`);
   }
+  for (const [i, line] of (layout.opening ?? []).entries()) {
+    if (line.speaker === undefined) continue;
+    const who = listed(pack.cast ?? {}, line.speaker);
+    if (!who) {
+      problems.push(`opening line ${i + 1} is given to "${line.speaker}", who is not in the pack's cast`);
+      continue;
+    }
+    // The name is sent with the line, and a station takes a name no longer
+    // than a line. The case format holds a cast's names to that; a pack
+    // written by hand does not, and its station would refuse the whole view.
+    if (who.label.length > OPENING_LIMITS.length) {
+      problems.push(`opening line ${i + 1} is given to "${line.speaker}", whose name is longer than ${OPENING_LIMITS.length} characters`);
+    }
+  }
   return problems;
 }
 
 /**
  * What a learner station is sent for a case: the names, units and ranges
- * of what the layout offers, in the layout's order. Built from the lists a
- * learner's actions name things from and from nothing else of the pack: no
- * rule, no criterion, no expected action, no event, and not the scenario's
- * title, which names the problem the learners are there to find.
+ * of what the layout offers, in the layout's order, and the case's opening
+ * for learners when it has one. Built from the lists a learner's actions
+ * name things from and from nothing else of the pack: no rule, no
+ * criterion, no expected action, no event, and not the scenario's title,
+ * which names the problem the learners are there to find. Of the scenario
+ * it takes the patient's name, age and weight and nothing more: not its
+ * `scene`, which is what faculty read aloud and is never sent.
  */
 export function learnerView(pack: Pack, layout: CaseLayout): LearnerView {
   const { patient } = pack.scenario;
@@ -203,6 +231,11 @@ export function learnerView(pack: Pack, layout: CaseLayout): LearnerView {
   const label = (list: Record<string, { label: string }> | undefined, entry: string) => ({
     id: entry,
     label: listed(list ?? {}, entry)?.label ?? entry,
+  });
+  // Each line with the name the cast gives its speaker, as a told line is sent.
+  const opening = (layout.opening ?? []).map((line) => {
+    const speaker = line.speaker === undefined ? undefined : listed(pack.cast ?? {}, line.speaker)?.label;
+    return { say: line.say, ...(speaker ? { speaker } : {}) };
   });
   return {
     patient: `${patient.name}, ${patient.age} y, ${patient.weightKg} kg`,
@@ -228,5 +261,8 @@ export function learnerView(pack: Pack, layout: CaseLayout): LearnerView {
       heading: group.heading,
       topics: group.topics.map((topic) => label(pack.topics, topic)),
     })),
+    // Only when the case has one, so that a case with no opening is sent
+    // what it always was.
+    ...(opening.length > 0 ? { opening } : {}),
   };
 }

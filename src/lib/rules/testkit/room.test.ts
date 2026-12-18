@@ -195,6 +195,17 @@ describe('a line the director gives to one of the cast', () => {
     expect(run.labels).toContain('Told: TEST ANSWER');
   });
 
+  it('names who gave an answer the same way, when the pack gives the answer to one of the cast', () => {
+    const raw = room();
+    raw.director.reactions[2].do = [{ tell: 'TEST ANSWER', speaker: 'surgeon' }];
+    const run = play([[5, 'learner', { type: 'ask', what: 'test_question' }]], 60, load(raw));
+    expect(run.told).toEqual([expect.objectContaining({ say: 'TEST ANSWER', speaker: 'surgeon' })]);
+    expect(run.labels).toContain('Surgeon: TEST ANSWER');
+    expect(run.labels).not.toContain('Told: TEST ANSWER');
+    // The question is logged as it always was; only whose answer it is has changed.
+    expect(run.labels[run.labels.indexOf('Surgeon: TEST ANSWER') - 1]).toBe('Asked: test question');
+  });
+
   it('may not go to someone the pack’s cast does not list', () => {
     const raw = room();
     raw.director.reactions[1].do = [{ tell: 'TEST LINE', speaker: 'anesthetist' }];

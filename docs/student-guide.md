@@ -144,14 +144,19 @@ side on a wide screen, the station beneath the monitor on a narrow one.
 A laptop or a tablet keeps both in view; on a phone you scroll between
 them. There is no code to type and nothing to sign in to.
 
-1. Read the patient's line and press **Start the case**.
+1. Read the patient's line, and the **Opening** under it if the case has
+   one, and press **Start the case**. Once the case is running, the
+   opening is under **Opening** on the station.
 2. Watch the monitor and work the case at the station: give drugs and
    fluids from the tray (tap one, draw the amount up on its syringe or
    tap an amount, give), set the machine's controls (drag a flowmeter's
    float or a dial, tap a mark, or use − and +; a setting counts a second
    after you let go), tap each step when you have done it, look things
    up under **Check**, and use **Call out** to say what you see. A press
-   is held for two seconds with **Undo** before it counts.
+   is held for two seconds with **Undo** before it counts. What you are
+   told stays on the station in the order it was said, each line with its
+   time, so you can read back an earlier answer. If a line arrives while
+   you are reading back, **New line below** takes you to it.
 3. The case answers by its rules and ends at its own end. **Pause** holds
    the clock; **End** stops the case; afterwards you can run it again.
 

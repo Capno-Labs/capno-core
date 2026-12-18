@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Scenario } from '../engine/types';
-import { caseFor } from '../rules/builtin';
+import { caseFor, shippedRulesFor } from '../rules/builtin';
 import { learnerViewSchema } from '../rules/case/view';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import { hostMessageSchema, STATION_OUT_TYPES, type HostMessage, type StationMessage } from '../station/wire';
@@ -270,5 +270,65 @@ describe('a run that takes learner stations', () => {
     pass(0.5);
     expect(of('ack').at(-1)).toEqual({ t: 'ack', device: 'station-a', seq: MAX_STATION_MESSAGES + 1 });
     expect(store().engine!.getFullLog().some((l) => /IV patency/.test(l.label))).toBe(false);
+  });
+});
+
+describe('a case that carries an opening for learners', () => {
+  /**
+   * A FIXTURE: a copy of the bundled scenario with the rules the app ships
+   * for it, a made-up cast member and a made-up opening. The lines say
+   * nothing about a patient and are not something to teach from.
+   */
+  const LINES = ['Fixture opening line one: made up for the test.', 'Fixture opening line two: someone in the room says it.'];
+  const opened: Scenario = {
+    ...scenario,
+    id: 'fixture-opening',
+    rules: {
+      ...shippedRulesFor(scenario.id)!,
+      cast: { fixture_nurse: 'The fixture nurse' },
+      opening: [{ tell: LINES[0] }, { tell: LINES[1], speaker: 'fixture_nurse' }],
+    },
+  };
+  const own = caseFor(opened)!;
+  const openOwn = () => store().loadScenario(opened, undefined, { ...own, level: 'automatic' });
+
+  it('sends it to a station with the view, before the start, under the names the cast gives', () => {
+    openOwn();
+    line.sent.length = 0;
+    fromStation({ t: 'hello', device: 'station-a' });
+    expect(sent().map((m) => m.t)).toEqual(['view', 'tick']);
+    expect(of('tick')[0]).toMatchObject({ state: 'waiting' });
+    const { opening, ...rest } = of('view')[0].view;
+    expect(opening).toEqual([{ say: LINES[0] }, { say: LINES[1], speaker: 'The fixture nurse' }]);
+    // The rest of the view is what the bundled case is sent with no opening.
+    expect(rest).toEqual(learnerViewSchema.parse(shipped.view));
+    expect(hostMessageSchema.safeParse(of('view')[0]).success).toBe(true);
+  });
+
+  it('sends it nowhere else and writes it nowhere: not to a display, not in what the session says back, not in the log', () => {
+    openOwn();
+    fromStation({ t: 'hello', device: 'station-a' });
+    store().start();
+    pass(2);
+    fromStation(input(1, { type: 'ask', what: 'allergies' }, { type: 'perform', what: 'verify_iv' }));
+    pass(3);
+    store().endAndArchive();
+    // A student display is sent the monitor's fields, as ever.
+    expect(display.sent.length).toBeGreaterThan(0);
+    for (const fixture of ['Fixture', 'fixture_nurse', 'The fixture nurse']) expect(JSON.stringify(display.sent), fixture).not.toContain(fixture);
+    // A station has it in its view and in nothing else it is sent.
+    const others = sent().filter((m) => m.t !== 'view');
+    expect(others.some((m) => m.t === 'out')).toBe(true);
+    expect(JSON.stringify(others)).not.toContain('Fixture');
+    // And the session's own log and snapshot never held it.
+    expect(JSON.stringify(store().engine!.getFullLog())).not.toContain('Fixture');
+    expect(JSON.stringify(store().snapshot)).not.toContain('Fixture');
+  });
+
+  it('leaves a case with none exactly as it was: the bundled case’s view has no opening', () => {
+    open();
+    line.sent.length = 0;
+    fromStation({ t: 'hello', device: 'station-a' });
+    expect('opening' in of('view')[0].view).toBe(false);
   });
 });

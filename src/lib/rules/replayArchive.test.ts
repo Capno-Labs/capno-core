@@ -3,9 +3,10 @@ import type { ArchivedSession, Scenario } from '../engine';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import { validateArchivedSession } from '../store/sessionExport';
 import { RulesRun } from '../store/rulesRun';
-import { caseFor } from './builtin';
+import { BUILT_IN_CASES, BUILT_IN_LIBRARY, caseFor } from './builtin';
+import { compileCase, learnerView, loadCase } from './case';
 import { PROTOCOL_VERSION } from './protocol';
-import { checkReplay } from './replayArchive';
+import { checkReplay, checkReplayOf } from './replayArchive';
 
 /**
  * A session run by a case's rules, saved with its inputs, and run again
@@ -82,6 +83,27 @@ describe('a session saved with its inputs', () => {
     const back = validateArchivedSession(file);
     expect(back.ok).toBe(true);
     if (back.ok) expect(checkReplay(back.session, scenario)).toEqual({ state: 'same' });
+  });
+
+  it('is the same record against the same case given an opening for learners: an opening is no part of how a session runs', () => {
+    // A FIXTURE: the shipped case file with a made-up cast member and a
+    // made-up opening. The words say nothing about a patient. The case is
+    // not shipped this way.
+    const file = JSON.parse(JSON.stringify(BUILT_IN_CASES[scenario.id])) as Record<string, unknown>;
+    const withOpening = {
+      ...file,
+      cast: { fixture_nurse: 'The fixture nurse' },
+      opening: [{ tell: 'Fixture opening line: made up for the test.' }, { tell: 'Fixture line for someone to say.', speaker: 'fixture_nurse' }],
+    };
+    const compiled = compileCase(withOpening, scenario, { library: BUILT_IN_LIBRARY });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    const loaded = loadCase(compiled.case);
+    if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+    expect(learnerView(loaded.loaded.pack, loaded.loaded.layout).opening).toHaveLength(2);
+    // A record the shipped case left, before the case had an opening.
+    const saved = run();
+    expect(checkReplayOf(saved, loaded.loaded.pack)).toEqual({ state: 'same' });
+    expect(JSON.stringify(saved)).not.toContain('Fixture');
   });
 
   it('says which part has changed since: marks amended at the debrief, or something else', () => {

@@ -526,6 +526,50 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   medications with their syringe strengths and sizes, the anesthesia
   machine, steps, findings, and a whole problem with its criteria. A case
   can also define any of these itself, in the same shape.
+- `cast` names who else is in the room, each by an id and the name shown
+  beside what they say. A line the learners are told can be given to one
+  of them with `speaker`: a line the case says when something happens (an
+  event's `tell`), and a finding's answer (its `tell`, and each answer it
+  gives `instead`). The line is then written in the log and shown on the
+  learner station as that person's ("The circulating nurse: …"). With no
+  speaker an answer is logged as "Told: …" and shown as the line alone,
+  as before. Each answer names its own speaker: an `instead` does not take
+  the finding's. A speaker who is not in the cast is an error. The words
+  below are made up to show the shape, and say nothing clinical:
+
+  ```jsonc
+  "cast": { "nurse": "The circulating nurse" },
+  "findings": {
+    "ask_nurse": {
+      "label": "Ask the nurse",
+      "tell": "Example answer, made up for this page.",
+      "speaker": "nurse",
+      "instead": [{ "when": "low", "tell": "Another example answer.", "speaker": "nurse" }]
+    }
+  }
+  ```
+- `opening` is what the learners are told before the case starts: up to
+  twelve lines (each up to 400 characters, like any written words in a
+  case file), read in order, each with a `speaker` from the `cast` when
+  someone says it. A learner station draws it while it waits to start and
+  keeps it under **Opening** during the run; the start card of a solo run
+  and of the room screen draw it too. It is the one part of the rules that
+  is sent to a learner's screen as it is written, so write nothing in it
+  that is for faculty only. It is not the scenario's `scene` (top of this
+  page), which is what faculty read aloud and is shown on the faculty run
+  screen only. It is shown as written (`{patient.…}` is not read in it),
+  it is not written in the session's log, and a record replays the same
+  with it or without: a line that belongs in the log is an event's
+  `tell`. The words below are made up to show the shape, and say nothing
+  clinical:
+
+  ```jsonc
+  "cast": { "nurse": "The circulating nurse" },
+  "opening": [
+    { "tell": "Example opening line, made up for this page." },
+    { "tell": "Example line for someone in the room to say.", "speaker": "nurse" }
+  ]
+  ```
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Rules** section says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run
