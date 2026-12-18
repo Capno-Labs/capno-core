@@ -27,7 +27,8 @@ npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `br
 
 Never commit with failing checks. The browser tests (`e2e/`) run the
 flows a lab depends on: a display following the controller, the run
-screen's tabs and what it remembers, a solo run,
+screen's tabs and what it remembers, the run screen with no shell
+around it, a solo run,
 a learner station beside the room screen. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill
@@ -217,6 +218,15 @@ instead of guessing in either direction.
   not touch DOM: what needs a page is a browser test in `e2e/`
   (`*.spec.ts`, Playwright), which is the only thing that directory
   holds.
+- The faculty run screen is one part, `RunCockpit`
+  (`src/components/controller/RunCockpit.tsx`): the top bar, the zones,
+  their breakpoints and the fit to the window are laid out there and
+  nowhere else. A host loads a run into the controller store, draws the
+  part, and hands it its own pieces as plain nodes in named places; the
+  open app's host is the run page (`/faculty/run/[scenarioId]`), inside
+  the shell. The part does not need the shell: with none it frames
+  itself (`e2e/run-screen-alone.spec.ts`). A new piece of a host's goes
+  in a place, or in a new place; a host writes no layout of its own.
 - The faculty run screen's panels stay mounted behind their tabs
   (`src/components/ui/Tabs.tsx`): a hidden panel keeps its state, has no
   size and takes no focus. A panel that measures the page, moves focus or

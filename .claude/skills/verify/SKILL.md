@@ -76,7 +76,8 @@ The canonical smoke flow:
    scroll on their own. Smaller windows scroll the page as before. The four
    zones are `[data-run-zone="monitor|vitals|flow|dock"]` and the session
    clock is `[data-run-clock]`: use these, not class names, to find or
-   measure a zone. A monitor's root is `[data-monitor]`; the run page holds
+   measure a zone. The screen itself is `[data-run-screen]`
+   (`RunCockpit`). A monitor's root is `[data-monitor]`; the run page holds
    exactly one.
 9. Tabs: the dock's are `getByRole('tab', { name: 'Log' | 'Results' |
    'Patient' })`, with `Notes` as a fourth below 1440 px wide. On a case
