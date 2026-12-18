@@ -22,10 +22,14 @@ npm test            # vitest: engine, scoring, schema + every scenario file
 npm run lint        # CI runs it too
 npm run typecheck   # tsc --noEmit
 npm run build       # production build must pass
+npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` job)
 ```
 
-Never commit with failing checks. For anything touching sync, the monitor,
-or the controller, also verify at runtime — the `verify` skill
+Never commit with failing checks. The browser tests (`e2e/`) run the
+flows a lab depends on: a display following the controller, a solo run,
+a learner station beside the room screen. A change to one of those
+screens adds to them or changes them in the same pull request. For
+anything they do not reach, also verify at runtime — the `verify` skill
 (`.claude/skills/verify/SKILL.md`) has the canonical browser smoke flow
 and Playwright selectors.
 
@@ -199,8 +203,10 @@ instead of guessing in either direction.
 - Housekeeping: caching changes require bumping `VERSION` in
   `public/sw.js`; the logo, app icons and share card are exports of the
   brand asset pack (`docs/brand.md`) — replace them from the pack, never
-  redraw or hand-edit them; vitest runs in Node, so tests must not touch
-  DOM.
+  redraw or hand-edit them; vitest runs in Node, so a `*.test.ts` must
+  not touch DOM: what needs a page is a browser test in `e2e/`
+  (`*.spec.ts`, Playwright), which is the only thing that directory
+  holds.
 - Displays are sent a `DisplaySnapshot`, not the `SimSnapshot`: only the
   fields in `DISPLAY_FIELDS` (`src/lib/sync/displaySnapshot.ts`), which are
   what the monitor draws from. Notes, the log, rubric marks, fired events

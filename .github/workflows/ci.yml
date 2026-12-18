@@ -24,3 +24,26 @@ jobs:
       # No Supabase env vars on purpose: CI proves the offline-first
       # path builds and runs clean with zero configuration.
       - run: npm run build
+
+  # The app in a real browser, in two engines: Chromium for the faculty
+  # controller's desktop and WebKit for the learners' tablets. Its own job
+  # so a browser download never slows the checks above.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run build
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results
+          path: test-results/
+          retention-days: 7

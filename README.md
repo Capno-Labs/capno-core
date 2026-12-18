@@ -163,6 +163,7 @@ See `docs/scenario.schema.md` for the full field reference, or export any built-
 ```bash
 npm run dev        # dev server
 npm test           # vitest unit tests (engine, scoring, schema + scenario validation)
+npm run test:e2e   # Playwright browser tests: builds the app, runs it in Chromium and WebKit
 npm run typecheck  # tsc --noEmit
 npm run lint       # next lint (ESLint)
 npm run build      # production build
