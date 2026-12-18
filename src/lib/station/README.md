@@ -18,7 +18,7 @@ or the vitals.
 | `wire.ts` | The messages both ways, as zod schemas, and the one place that sorts what a session says back into what a station is sent and what stays on the controller. |
 | `line.ts` | The line itself and the join secret. A BroadcastChannel always (one machine, no network), and Supabase Realtime broadcast when it is configured (any device), on a channel named from a hash of the secret. The controller numbers what it sends, so a station takes each message once over two transports. |
 | `outbox.ts` | The station's queue: a message is kept and sent again until the controller acknowledges it by its number. What is waiting is kept in the tab, so a reloaded station sends it again. |
-| `tablet.ts` | The station's model: a press is held with Undo before it is sent, a control settles before it is sent (and is not sent at all while a finger is dragging it), and what the controller said back is kept for the record. |
+| `tablet.ts` | The station's model: a press is held with Undo before it is sent, a control settles before it is sent (and is not sent at all while a finger is dragging it), and what the controller said back is kept whole, in the order it was said: the conversation the screen shows (`Conversation`), oldest first, under a cap no case comes near (`NOTICES_KEPT`). |
 | `scale.ts` | How the graded controls are drawn: where a value sits along a flowmeter tube, a dial or a syringe's barrel, the value a touch means, and where the marks go. Every number on a scale is the case's own; a flowmeter's marks are the monitor's (`src/lib/flowScale.ts`). |
 | `solo.ts` | The link of a solo run (`/solo/<case id>`): the case and, for a case that coaches, how much. No key rides in it. |
 | `device.ts` | What a station keeps in the tab: its key, its own name, and the number of its next message, so a reload does not start the count again. |
@@ -51,5 +51,6 @@ and brings it back after a reload by replaying its inputs
 code and station key, and the count of what each station has sent.
 
 What is not here yet: a run surviving its tab being closed, and a
-station's on-screen record of what it sent surviving its reload (the
-session has it; the station's list starts again).
+station's on-screen lists of what it sent and of what it was told
+surviving its reload (the session's log has what was done and what the
+case said; the station's lists start again).

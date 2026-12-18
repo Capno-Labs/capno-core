@@ -48,6 +48,15 @@ of the scenario's expected actions, and what sets off each of its events.
 There is no code in one, and every object is strict, so a misspelt
 criterion is an error and not a rule that never fires.
 
+A case can name who else is in the room (`cast`) and give them lines. A
+line the case says when something happens (`tell` on an event) and a
+finding's answer (`tell`, and each answer it gives `instead`) can each
+name a `speaker` from the cast. The session then logs it and sends it as
+that person's line ("<name>: <line>"); with nobody named it is logged as
+"Told: <line>", as it always was. The compiler refuses a speaker who is
+not in the cast. A pack or a case written without speakers compiles,
+loads and replays as before: the field is optional everywhere.
+
 `compileCase(file, scenario, options)` turns a case file into a raw pack
 and a layout; `loadCase` parses both and checks the one against the
 other; `learnerView` is what a learner station is sent to draw itself.

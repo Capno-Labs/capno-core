@@ -280,6 +280,13 @@ describe('a made-up case', () => {
     // A finding with nothing else to say is asked and answered with no condition.
     expect(pack.director.reactions.find((r) => r.id === 'finding-test_list')!.when).toBeUndefined();
   });
+
+  it('compiles an answer nobody is named for to the line and nothing else, as it did before an answer could name anyone', () => {
+    const answers = compiledCase().pack.director.reactions.filter((r: Loose) => r.on.action === 'ask');
+    expect(answers).toHaveLength(3);
+    for (const answer of answers) expect(answer.do.map((effect: Loose) => Object.keys(effect))).toEqual([['tell']]);
+    expect(JSON.stringify(compiledCase())).not.toContain('speaker');
+  });
 });
 
 describe('what a case uses of the library', () => {
@@ -421,6 +428,17 @@ describe('a case file with a problem', () => {
     expect(broken((c) => (c.events[0] = { id: 'silent', log: 'A line', speaker: 'made_up_surgeon', when: 'the fall has come' }))).toMatch(/names a speaker and no line/);
     // A line with nothing else has nothing to be named after, like a log line.
     expect(broken((c) => (c.events[0] = { tell: 'Made-up line.', when: 'the fall has come' }))).toMatch(/events\.0: needs an id/);
+  });
+
+  it('does not compile for an answer given to someone who is not in the cast, the finding’s own or one it gives instead', () => {
+    expect(broken((c) => (c.findings.test_look.speaker = 'made_up_surgeon'))).toMatch(/findings\.test_look: "made_up_surgeon" is not one of the case's cast/);
+    expect(broken((c) => (c.findings.test_look.instead[0].speaker = 'made_up_nurse'))).toMatch(/findings\.test_look\.instead\.0: "made_up_nurse" is not one of the case's cast/);
+    // Each is looked up for itself: one in the cast does not let another in.
+    const one = broken((c) => ((c.cast = { made_up_surgeon: 'The made-up surgeon' }), (c.findings.test_look.speaker = 'made_up_surgeon'), (c.findings.test_look.instead[0].speaker = 'made_up_nurse')));
+    expect(one).toMatch(/findings\.test_look\.instead\.0: "made_up_nurse" is not one of the case's cast/);
+    expect(one).not.toMatch(/made_up_surgeon/);
+    // A key that is not the format's is an error, on an answer as anywhere.
+    expect(broken((c) => (c.findings.test_look.instead[0].speeker = 'made_up_nurse'))).toMatch(/findings\.test_look\.instead\.0/);
   });
 
   it('does not compile for a response that cannot be scaled', () => {
@@ -711,6 +729,49 @@ describe('a compiled case run by the rules runtime', () => {
     ]);
     // In the log under the speaker's name, as a finding's answer is.
     expect(labels(r)).toEqual(expect.arrayContaining(['The made-up surgeon: Made-up line: starting now.', 'Told: Made-up line: nobody in particular.']));
+  });
+
+  it('gives a finding’s answer to whoever it names, each answer its own, and leaves an answer nobody is named for as it was', () => {
+    const asked = whole();
+    asked.cast = { made_up_surgeon: 'The made-up surgeon', made_up_nurse: 'The made-up nurse' };
+    asked.findings.test_look.speaker = 'made_up_surgeon';
+    asked.findings.test_look.instead[0].speaker = 'made_up_nurse';
+    const spoken = compiledCase(asked, {});
+    const answer = (id: string) => spoken.pack.director.reactions.find((r: Loose) => r.id === id).do;
+    expect(answer('looked')).toStrictEqual([{ tell: 'Nothing new to see.', speaker: 'made_up_surgeon' }]);
+    expect(answer('looked-instead-1')).toStrictEqual([{ tell: 'Something new to see.', speaker: 'made_up_nurse' }]);
+    expect(answer('finding-test_list')).toStrictEqual([{ tell: `On the list: ${scenario.patient.allergies.join('; ')}` }]);
+
+    const result = loadCase(spoken);
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    expect(lintPack(result.loaded.pack).problems).toEqual([]);
+    // The same learner as above: the list at 20 s, the look at 30 s and again at 235 s, once the fall has come.
+    const r = runSession({ pack: result.loaded.pack, learner: thorough(), maxSec: RUN_SEC + 10 });
+    expect(r.outs.flatMap((o) => (o.type === 'told' ? [{ say: o.say, speaker: o.speaker }] : []))).toEqual([
+      { say: `On the list: ${scenario.patient.allergies.join('; ')}`, speaker: undefined },
+      { say: 'Nothing new to see.', speaker: 'made_up_surgeon' },
+      { say: 'Something new to see.', speaker: 'made_up_nurse' },
+    ]);
+    // In the log as that person's line, the way a told line with a speaker is; with nobody named, as before.
+    const said = labels(r).filter((label) => /new to see|On the list/.test(label));
+    expect(said).toEqual([
+      `Told: On the list: ${scenario.patient.allergies.join('; ')}`,
+      'The made-up surgeon: Nothing new to see.',
+      'The made-up nurse: Something new to see.',
+    ]);
+    expect(labels(run).filter((label) => /new to see|On the list/.test(label))).toEqual([
+      `Told: On the list: ${scenario.patient.allergies.join('; ')}`,
+      'Told: Nothing new to see.',
+      'Told: Something new to see.',
+    ]);
+    // Who answers changes the words in the log and nothing else of the record.
+    const { log: _spokenLog, ...restSpoken } = r.archive.snapshot;
+    const { log: _plainLog, ...restPlain } = run.archive.snapshot;
+    expect(JSON.stringify(restSpoken)).toBe(JSON.stringify(restPlain));
+    expect(JSON.stringify(r.archive.score)).toBe(JSON.stringify(run.archive.score));
+    // And it replays from its inputs byte for byte, like any other.
+    const again = replaySession({ pack: result.loaded.pack, inputLog: r.inputLog, totalSteps: Math.round(r.archive.snapshot.elapsedSec * 10) });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(r.archive));
   });
 
   it('answers an amount by the band its total falls in', () => {

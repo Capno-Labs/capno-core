@@ -151,7 +151,9 @@ them. There is no code to type and nothing to sign in to.
    float or a dial, tap a mark, or use − and +; a setting counts a second
    after you let go), tap each step when you have done it, look things
    up under **Check**, and use **Call out** to say what you see. A press
-   is held for two seconds with **Undo** before it counts.
+   is held for two seconds with **Undo** before it counts. What you are
+   told stays on the station in the order it was said, each line with its
+   time, so you can read back an earlier answer.
 3. The case answers by its rules and ends at its own end. **Pause** holds
    the clock; **End** stops the case; afterwards you can run it again.
 

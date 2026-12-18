@@ -10,7 +10,7 @@ import { expect, fitsAcross, test } from './fixtures';
 const CASE = 'induction-hypotension';
 const scenario = JSON.parse(readFileSync(join(__dirname, '..', 'src', 'scenarios', `${CASE}.json`), 'utf8')) as {
   title: string;
-  patient: { name: string };
+  patient: { name: string; allergies: string[]; pmh: string[] };
 };
 
 test('a solo run: start, give a drug, reload, end', async ({ page }) => {
@@ -67,6 +67,28 @@ test('a learner station works a case run from the room screen', async ({ context
   await expect(step).toBeEnabled();
   await step.click();
   await expect(step).toContainText('Recorded at');
+
+  // What the station is told stays, in the order it was said: a second
+  // answer comes under the first and does not replace it. The answers are
+  // the case's own, in the scenario's own words.
+  const said = station.getByTestId('station-said');
+  await station.locator('[data-finding="allergies"]').click();
+  await station.locator('[data-finding="history"]').click();
+  await expect(said.locator('li')).toHaveCount(2);
+  await expect(said.locator('li')).toContainText([
+    `Allergies: ${scenario.patient.allergies.join('; ')}.`,
+    `History: ${scenario.patient.pmh.join('; ')}.`,
+  ]);
+  // Asked again and again, the list grows longer than its window, keeps
+  // every line, and stands at its end, where the newest line is.
+  const findings = station.locator('[data-finding]');
+  const each = await findings.count();
+  for (let round = 0; round < 2; round++) for (let i = 0; i < each; i++) await findings.nth(i).click();
+  await expect(said.locator('li')).toHaveCount(2 + 2 * each);
+  await expect(said.locator('li').first()).toContainText('Allergies:');
+  await expect
+    .poll(() => said.evaluate((list) => list.scrollHeight > list.clientHeight && list.scrollTop + list.clientHeight >= list.scrollHeight - 1))
+    .toBe(true);
   expect(await fitsAcross(station), 'nothing wider than the window').toBe(true);
 
   // Ended on the room screen, the run is kept for the instructor's debrief.

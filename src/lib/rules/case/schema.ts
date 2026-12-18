@@ -180,17 +180,30 @@ const controlSchema = z
   })
   .strict();
 
-/** A finding a learner can ask for, and what they are told. `{patient.x}`
- *  in `tell` is that list of the scenario's patient, joined with "; ". A
- *  finding that changes with the patient says what is told `instead`. */
+/**
+ * A finding a learner can ask for, and what they are told. `{patient.x}`
+ * in `tell` is that list of the scenario's patient, joined with "; ". A
+ * finding that changes with the patient says what is told `instead`.
+ *
+ * `speaker` says who gives an answer: one of the case's `cast` (the
+ * surgeon answers what the surgeon is asked). It is then logged and shown
+ * as that person's line, as a told line with a speaker is. Each answer
+ * says its own: an `instead` does not take the finding's, so one finding
+ * can be answered by different people as the case changes, or by nobody.
+ */
 const findingSchema = z
   .object({
     id: id.optional(),
     label: words,
     tell: words,
+    speaker: id.optional(),
     /** What they are told instead while something is so: the first of
      *  these whose `when` holds, and `tell` when none does. */
-    instead: z.array(z.object({ when: criterionSchema, tell: words, note }).strict()).min(1).max(8).optional(),
+    instead: z
+      .array(z.object({ when: criterionSchema, tell: words, speaker: id.optional(), note }).strict())
+      .min(1)
+      .max(8)
+      .optional(),
     note,
   })
   .strict();

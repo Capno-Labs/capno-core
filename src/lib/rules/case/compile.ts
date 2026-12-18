@@ -369,14 +369,21 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
         if (!event) bad(where, `the scenario has no event "${eventId}"`);
         return event?.label ?? '';
       });
+  /** A line the learners are told, given to one of the cast when it names
+   *  one. With nobody named it is the line and nothing else, as it has
+   *  always compiled. */
+  const said = (where: string, tell: string, speaker: string | undefined) => {
+    if (speaker !== undefined && !has(file.cast, speaker)) bad(where, `"${speaker}" is not one of the case's cast`);
+    return { tell, ...(speaker === undefined ? {} : { speaker }) };
+  };
   const happens = (where: string, e: { fire?: string; signal?: string; log?: string; tell?: string; speaker?: string; then?: { phase: string } }) => {
     if (e.then && !scenario.phases.some((p) => p.id === e.then?.phase)) bad(where, `the scenario has no phase "${e.then.phase}"`);
-    if (e.speaker !== undefined && !has(file.cast, e.speaker)) bad(where, `"${e.speaker}" is not one of the case's cast`);
     return [
       ...(e.fire === undefined ? [] : [fires(where, e.fire)]),
       ...(e.signal === undefined ? [] : [{ signal: e.signal }]),
       ...(e.log === undefined ? [] : [{ log: line(where, e.log) }]),
-      ...(e.tell === undefined ? [] : [{ tell: e.tell, ...(e.speaker === undefined ? {} : { speaker: e.speaker }) }]),
+      // The format refuses a speaker with no line, so one is only ever met here with its line.
+      ...(e.tell === undefined ? [] : [said(where, e.tell, e.speaker)]),
       ...(e.then ? [{ setPhase: e.then.phase }] : []),
     ];
   };
@@ -416,7 +423,7 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
   file.events.forEach((e, i) => entry(i, e));
 
   // What a learner is told when they ask, in the scenario's own words where
-  // the finding quotes its patient.
+  // the finding quotes its patient, and from whoever the answer names.
   const patient = scenario.patient as unknown as Record<string, unknown>;
   for (const [what, finding] of Object.entries(file.findings)) {
     const where = `findings.${what}`;
@@ -435,11 +442,17 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     // does, and the finding's own `tell` when none of them does.
     const earlier: Condition[] = [];
     for (const [i, other] of (finding.instead ?? []).entries()) {
-      const when = condition(`${where}.instead.${i}`, other.when);
-      reactions.push({ id: named(where, `${id}-instead-${i + 1}`), on, when: earlier.length === 0 ? when : { all: [when, { not: { any: [...earlier] } }] }, do: [{ tell: told(other.tell) }] });
+      const at = `${where}.instead.${i}`;
+      const when = condition(at, other.when);
+      reactions.push({
+        id: named(where, `${id}-instead-${i + 1}`),
+        on,
+        when: earlier.length === 0 ? when : { all: [when, { not: { any: [...earlier] } }] },
+        do: [said(at, told(other.tell), other.speaker)],
+      });
       earlier.push(when);
     }
-    reactions.push({ id: named(where, id), on, ...(earlier.length === 0 ? {} : { when: { not: { any: earlier } } }), do: [{ tell: told(finding.tell) }] });
+    reactions.push({ id: named(where, id), on, ...(earlier.length === 0 ? {} : { when: { not: { any: earlier } } }), do: [said(where, told(finding.tell), finding.speaker)] });
   }
 
   // ── What counts as each expected action, and when the phases turn ────────

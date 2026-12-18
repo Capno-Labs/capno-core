@@ -56,25 +56,25 @@ export interface Entry {
   reason?: string;
 }
 
-/** A finding, a line from the case, or a prompt, newest last. */
+/**
+ * One line of the conversation: a finding or a line from the case, a press
+ * that came to nothing, or a prompt. Each keeps its time, so a line that
+ * is no longer true is seen to be old.
+ */
 export interface Notice {
   atSec: number;
   kind: 'told' | 'refused' | 'cue';
   text: string;
 }
 
-/** How many of the lines a station was told it keeps on the screen. */
-export const NOTICES_SHOWN = 6;
-
 /**
- * The lines a station shows of what it was told: the newest first, and no
- * more than fit. A second answer does not replace the first, so a learner
- * who asks for three things in a row can still read all three, and each
- * keeps its time, so a line that is no longer true is seen to be old.
+ * The most lines of the conversation a station keeps. A station keeps
+ * everything it was told, in the order it was said, for a learner to read
+ * back: a case says a few dozen lines. This is far above that, and is
+ * there so that a station left open on a case that says a line every few
+ * seconds does not grow without end. Past it the oldest lines are let go.
  */
-export function shownNotices(notices: readonly Notice[], most = NOTICES_SHOWN): Notice[] {
-  return notices.slice(-most).reverse();
-}
+export const NOTICES_KEPT = 500;
 
 /** What a held press becomes. */
 type PressAction = Extract<LearnerAction, { type: 'give' | 'perform' | 'ask' | 'state' | 'call_help' }>;
@@ -193,6 +193,7 @@ interface Dial {
 
 export class StationTablet {
   readonly entries: Entry[] = [];
+  /** The conversation: what the station was told, oldest first. */
   readonly notices: Notice[] = [];
   private readonly held = new Map<string, Held>();
   private readonly dials = new Map<string, Dial>();
@@ -412,6 +413,7 @@ export class StationTablet {
         this.notices.push({ atSec: out.atSec, kind: 'refused', text: `Not done: ${out.reason}` });
       }
     }
+    if (this.notices.length > NOTICES_KEPT) this.notices.splice(0, this.notices.length - NOTICES_KEPT);
     this.deps.changed();
   }
 

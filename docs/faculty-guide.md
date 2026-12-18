@@ -228,8 +228,12 @@ rest dials; a setting counts once it has been still for a second), report
 each step, look things up in the chart, and say what they see ("The problem
 is", "It could be", "Reassessed"). The case marks and answers from that,
 by its rules. A press is held for two seconds with **Undo** before it
-counts. The station shows no vital signs, marks or score: the monitor is
-the student display's, and the marks are yours.
+counts. What the case says back (the answer to something looked up, a
+line from someone in the room, a press that came to nothing, a hint)
+stays on the station in the order it was said, each line with its time:
+the list scrolls, and the newest line is at its end. The station shows
+no vital signs, marks or score: the monitor is the student display's,
+and the marks are yours.
 
 With the cloud realtime backend configured (the same condition as a
 student display on another device, section 3), the station can be on any

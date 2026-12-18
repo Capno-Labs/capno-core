@@ -11,17 +11,16 @@ import {
   isFlowmeter,
   MAX_AMOUNT,
   reading,
-  NOTICES_SHOWN,
+  NOTICES_KEPT,
   SETTLE_MS,
   setting,
-  shownNotices,
   startingAmount,
   StationTablet,
   stepAmount,
   strength,
   tidy,
 } from './tablet';
-import { MAX_ACTIONS_PER_MESSAGE, stationMessageSchema } from './wire';
+import { forStation, MAX_ACTIONS_PER_MESSAGE, stationMessageSchema } from './wire';
 
 /** A view as a controller sends one: made up for these tests, and parsed
  *  the way a station parses what arrives. */
@@ -551,30 +550,67 @@ describe('what comes back to a station', () => {
     ]);
   });
 
-  it('keeps what it was told on the screen: a second answer does not replace the first, the newest is first, and only so many fit', () => {
+  it('an answer one of the cast gives, under that person’s name as the case writes it, the way a line they say is', () => {
     const { model } = station();
-    expect(shownNotices(model.notices)).toEqual([]);
+    // What a session says back, as the controller sorts it for a station:
+    // the session names a speaker by the case's id, the station is sent the name.
+    const names: Record<string, string> = { made_up_nurse: 'The made-up nurse' };
+    const outs = forStation(
+      [
+        { type: 'told', atSec: 30, say: 'Made-up answer.', speaker: 'made_up_nurse' },
+        { type: 'told', atSec: 31, say: 'Made-up answer from nobody.' },
+        { type: 'told', atSec: 32, say: 'Made-up answer.', speaker: 'not_in_the_cast' },
+      ],
+      (speaker) => names[speaker],
+    );
+    expect(outs).toEqual([
+      { type: 'told', atSec: 30, say: 'Made-up answer.', speaker: 'The made-up nurse' },
+      { type: 'told', atSec: 31, say: 'Made-up answer from nobody.' },
+      { type: 'told', atSec: 32, say: 'Made-up answer.' },
+    ]);
+    model.receive(outs);
+    expect(model.notices.map((n) => n.text)).toEqual(['The made-up nurse: Made-up answer.', 'Made-up answer from nobody.', 'Made-up answer.']);
+  });
+
+  it('keeps the whole conversation in the order it was said: a second answer does not replace the first, and nothing leaves it', () => {
+    const { model } = station();
+    expect(model.notices).toEqual([]);
     // Three findings asked for in a row, as a learner in a hurry does.
     model.receive([
       { type: 'told', atSec: 396, say: 'Made-up finding one.' },
       { type: 'told', atSec: 398, say: 'Made-up finding two.' },
       { type: 'told', atSec: 400, say: 'Made-up finding three.' },
     ]);
-    expect(shownNotices(model.notices).map((n) => n.text)).toEqual(['Made-up finding three.', 'Made-up finding two.', 'Made-up finding one.']);
+    expect(model.notices.map((n) => n.text)).toEqual(['Made-up finding one.', 'Made-up finding two.', 'Made-up finding three.']);
     // Each keeps its time, so a line that is no longer true is seen to be old.
-    expect(shownNotices(model.notices).map((n) => n.atSec)).toEqual([400, 398, 396]);
-    // A prompt and a refusal are lines like any other, of their own kind.
+    expect(model.notices.map((n) => n.atSec)).toEqual([396, 398, 400]);
+    // A prompt and a refusal are lines like any other, of their own kind, where they came.
     model.receive([
       { type: 'cue', atSec: 410, tier: 2, say: 'Made-up prompt.' },
       { type: 'refused', atSec: 412, reason: 'not now' },
     ]);
-    expect(shownNotices(model.notices).map((n) => n.kind)).toEqual(['refused', 'cue', 'told', 'told', 'told']);
-    // Only so many are shown; the model still has them all.
-    model.receive(Array.from({ length: NOTICES_SHOWN }, (_, i) => ({ type: 'told' as const, atSec: 420 + i, say: `Made-up line ${i}.` })));
-    expect(shownNotices(model.notices)).toHaveLength(NOTICES_SHOWN);
-    expect(shownNotices(model.notices)[0]!.text).toBe(`Made-up line ${NOTICES_SHOWN - 1}.`);
-    expect(model.notices).toHaveLength(5 + NOTICES_SHOWN);
-    expect(shownNotices(model.notices, 2).map((n) => n.atSec)).toEqual([420 + NOTICES_SHOWN - 1, 420 + NOTICES_SHOWN - 2]);
+    expect(model.notices.map((n) => n.kind)).toEqual(['told', 'told', 'told', 'cue', 'refused']);
+    // Many more than the six a station once showed: all of them, oldest first.
+    model.receive(Array.from({ length: 40 }, (_, i) => ({ type: 'told' as const, atSec: 420 + i, say: `Made-up line ${i}.`, speaker: 'Made-up speaker' })));
+    expect(model.notices).toHaveLength(45);
+    expect(model.notices[0]!.text).toBe('Made-up finding one.');
+    expect(model.notices.at(-1)).toEqual({ atSec: 459, kind: 'told', text: 'Made-up speaker: Made-up line 39.' });
+    expect(model.notices.map((n) => n.atSec)).toEqual([...model.notices.map((n) => n.atSec)].sort((a, b) => a - b));
+  });
+
+  it('lets the oldest lines go only past a count no case comes near', () => {
+    const { model } = station();
+    expect(NOTICES_KEPT).toBeGreaterThanOrEqual(200);
+    model.receive(Array.from({ length: NOTICES_KEPT }, (_, i) => ({ type: 'told' as const, atSec: i, say: `Made-up line ${i}.` })));
+    expect(model.notices).toHaveLength(NOTICES_KEPT);
+    expect(model.notices[0]!.text).toBe('Made-up line 0.');
+    model.receive([
+      { type: 'told', atSec: NOTICES_KEPT, say: 'Made-up line: one more.' },
+      { type: 'refused', atSec: NOTICES_KEPT + 1, reason: 'made up, and another' },
+    ]);
+    expect(model.notices).toHaveLength(NOTICES_KEPT);
+    expect(model.notices[0]!.text).toBe('Made-up line 2.');
+    expect(model.notices.at(-1)!.text).toBe('Not done: made up, and another');
   });
 
   it('a prompt, when it has words', () => {
