@@ -101,6 +101,7 @@ export function PreStartPanel() {
             <span
               className="font-mono text-3xl font-bold tracking-[0.3em] text-ink"
               title="Session code"
+              data-session-code
             >
               {sessionCode}
             </span>

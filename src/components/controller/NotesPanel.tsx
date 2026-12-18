@@ -7,9 +7,10 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 /**
  * Timestamped faculty notes captured during the scenario for the debrief.
  * `className` sets the card's display (the run dock hides it behind a tab on
- * narrower layouts without unmounting it — the draft text lives here).
+ * narrower layouts without unmounting it — the draft text lives here), and
+ * `id` lets that tab name the card as the pane it shows.
  */
-export function NotesPanel({ className = 'flex' }: { className?: string }) {
+export function NotesPanel({ className = 'flex', id }: { className?: string; id?: string }) {
   const { snapshot, addNote } = useControllerStore();
   const [text, setText] = useState('');
   if (!snapshot) return null;
@@ -21,7 +22,9 @@ export function NotesPanel({ className = 'flex' }: { className?: string }) {
   };
 
   return (
-    <section className={`card min-w-0 flex-col gap-2 fit:min-h-0 ${className}`}>
+    // Named for a screen reader: below `desk` the heading is not shown, and
+    // the dock's Notes tab points here as the pane it shows.
+    <section id={id} aria-label="Faculty notes" className={`card min-w-0 flex-col gap-2 fit:min-h-0 ${className}`}>
       {/* Below `desk` the dock's tab already says "Notes". */}
       <h2 className="hidden text-sm font-bold uppercase tracking-wider text-muted desk:block">
         Faculty notes

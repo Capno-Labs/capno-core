@@ -22,6 +22,7 @@ import { nextUnfiredEvent, sessionPace } from '@/lib/engine/flow';
 import { formatClock } from '@/lib/format';
 import { useBeforeUnload } from '@/lib/hooks/useBeforeUnload';
 import { useKeyboardShortcuts } from '@/lib/hooks/useKeyboardShortcuts';
+import { useWakeLock } from '@/lib/hooks/useWakeLock';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { resumable } from '@/lib/store/resumeRun';
@@ -39,6 +40,10 @@ import { resumable } from '@/lib/store/resumeRun';
  * cockpit fills the viewport (the shell's top bar steps aside) and each
  * zone scrolls on its own, so the monitor and the next event stay on screen;
  * otherwise the page scrolls and the command bar sticks.
+ *
+ * The four zones carry `data-run-zone` (monitor, vitals, flow, dock) and the
+ * clock `data-run-clock`: fixed markers for the browser tests, which a zone
+ * keeps wherever it is moved to. The tour's `data-tour` anchors are separate.
  */
 export default function FacultyRunPage() {
   const params = useParams<{ scenarioId: string }>();
@@ -99,6 +104,11 @@ export default function FacultyRunPage() {
   }, [params.scenarioId, loadScenario, teardown]);
 
   useBeforeUnload(snapshot?.status === 'running' || snapshot?.status === 'paused');
+  // The controller is often a tablet on a stand: its screen stays awake
+  // while a session is loaded, as the student display's does. Once the
+  // session has ended there is nothing left to watch, and the device may
+  // sleep as it usually would.
+  useWakeLock(snapshot !== null && snapshot.status !== 'ended');
 
   // Space = start/pause; N = fire the next event in narrative order (or the
   // instructor's pinned "make next" override, when one is set). N is
@@ -178,7 +188,7 @@ export default function FacultyRunPage() {
                   {engine.scenario.title}
                 </h1>
               </div>
-              <span className="shrink-0 font-mono text-3xl font-bold tabular-nums text-ink">
+              <span className="shrink-0 font-mono text-3xl font-bold tabular-nums text-ink" data-run-clock>
                 {formatClock(snapshot.elapsedSec)}
               </span>
               {paceLive && (
@@ -279,7 +289,10 @@ export default function FacultyRunPage() {
             {/* The frame keeps the monitor's natural height (no explicit
                 height: the alarm-setup overlay and the monitor's own h-full
                 size against it). */}
-            <div className="min-w-0 max-lg:order-1 desk:col-start-2 desk:row-start-1 fit2:shrink-0">
+            <div
+              className="min-w-0 max-lg:order-1 desk:col-start-2 desk:row-start-1 fit2:shrink-0"
+              data-run-zone="monitor"
+            >
               <div className="overflow-hidden rounded-xl ring-1 ring-line">
                 <div className="flex items-center justify-between bg-panel px-3 py-1.5">
                   <span className="text-xs font-semibold uppercase tracking-wider text-faint">
@@ -305,6 +318,7 @@ export default function FacultyRunPage() {
             <div
               className="min-w-0 space-y-3 max-lg:order-3 desk:col-start-3 desk:row-start-1 desk:row-span-2 desk:self-start fit:overflow-y-auto fit:overscroll-contain fit:p-px fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]"
               data-tour="vitals"
+              data-run-zone="vitals"
             >
               <VitalControls />
               <CopilotPanel />
@@ -314,10 +328,16 @@ export default function FacultyRunPage() {
           {/* lg right column: case flow (events + linked actions), then the
               notes/log/patient dock (which sits under the monitor at desk). */}
           <div className="min-w-0 max-lg:contents lg:space-y-3 desk:space-y-0 desk:contents fit2:flex fit2:min-h-0 fit2:flex-col">
-            <div className="min-w-0 max-lg:order-2 desk:col-start-1 desk:row-start-1 desk:row-span-2 desk:self-start fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]">
+            <div
+              className="min-w-0 max-lg:order-2 desk:col-start-1 desk:row-start-1 desk:row-span-2 desk:self-start fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]"
+              data-run-zone="flow"
+            >
               <FlowRail />
             </div>
-            <div className="min-w-0 max-lg:order-4 desk:col-start-2 desk:row-start-2 desk:self-start fit2:h-56 fit2:shrink-0 fit3:min-h-0 desk:fit3:self-stretch">
+            <div
+              className="min-w-0 max-lg:order-4 desk:col-start-2 desk:row-start-2 desk:self-start fit2:h-56 fit2:shrink-0 fit3:min-h-0 desk:fit3:self-stretch"
+              data-run-zone="dock"
+            >
               <RunDock />
             </div>
           </div>

@@ -51,7 +51,9 @@ palette-quantized downstream — not this skill's job, and no ffmpeg here
 - The end-session ConfirmButton auto-cancels after 6 s; end the session
   in-app (End → Confirm) so the armed `beforeunload` never trips.
 - The Flow panel auto-arms its "Critical only" filter at session start —
-  disarm it before marking the full action list. It also renders action rows
+  disarm it before marking the full action list. (A browser remembers that
+  choice for its next run; the script's contexts are new each time, so it
+  always starts armed. `capture.mjs` checks before it clicks.) It also renders action rows
   only for open cards (the next event, and fired events still waiting for
   marks): press "Show all" first so every row is on the page, and press it
   again afterwards so the stills show the folded rail.

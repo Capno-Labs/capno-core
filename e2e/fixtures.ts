@@ -51,8 +51,8 @@ export async function fitsAcross(page: Page): Promise<boolean> {
 /** The number a monitor tile shows, by the vital's label (`HR`, `SpO₂`). */
 export async function tileNumber(page: Page, label: string): Promise<number> {
   // The tile's label line holds its alarm limits; the reading is the one
-  // large figure (src/components/monitor/VitalTile.tsx).
+  // large figure, marked `data-tile-value` (src/components/monitor/VitalTile.tsx).
   const tile = page.getByRole('button', { name: `${label} alarm setup` }).first();
-  const text = await tile.locator('span.font-bold.leading-none').first().innerText();
+  const text = await tile.locator('[data-tile-value]').first().innerText();
   return /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
 }
