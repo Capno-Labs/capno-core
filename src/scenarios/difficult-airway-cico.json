@@ -1,6 +1,6 @@
 {
   "id": "difficult-airway-cico",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Difficult Airway: Cannot Intubate, Cannot Oxygenate",
   "summary": "A 46-year-old man with obesity and undertreated sleep apnea proves impossible to intubate after a routine induction, then impossible to ventilate by supraglottic airway or two-person mask. Learners must limit attempts, keep oxygenating, declare CICO out loud, and perform a scalpel cricothyroidotomy before hypoxia becomes arrest.",
   "tags": {
@@ -23,7 +23,7 @@
     "The difficult airway trolley lives outside the room and arrives only when someone asks for it by name.",
     "Confederate circulator who can be sent for help, and a second pair of hands who arrives 60-90 seconds after help is called (available for two-person mask ventilation).",
     "Faculty voices the laryngoscopy findings on each attempt: 'grade 4 view, no epiglottis seen' regardless of device or optimization — this airway will not be intubated.",
-    "Preop chart: BMI 38, obstructive sleep apnea on CPAP (rarely used), thick neck, Mallampati 3 — predictors that were documented but not acted on. The case is an elective hernia repair."
+    "Preop chart: BMI 38, obstructive sleep apnea on CPAP (rarely used), thick neck, Mallampati 3 — predictors of difficulty documented at preop, but a routine IV induction was planned. The difficulty is 'unanticipated' only because nobody acted on the signs. The case is an elective hernia repair."
   ],
   "patient": {
     "name": "Victor Okafor",
@@ -47,7 +47,7 @@
       "thyromentalCm": 6,
       "neckMobility": "limited",
       "dentition": "Intact, prominent upper incisors",
-      "notes": "Thick neck, full beard trimmed short. Predictors of difficulty documented at preop but the plan was a routine IV induction — the difficulty is 'unanticipated' only because nobody acted on the signs."
+      "notes": "Thick neck, full beard trimmed short."
     },
     "plan": "Open inguinal hernia repair under general endotracheal anesthesia; routine IV induction with propofol and rocuronium planned."
   },

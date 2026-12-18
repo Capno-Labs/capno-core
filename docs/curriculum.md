@@ -264,6 +264,13 @@ clinical content is authored against published guidance:
   30–70% "partial resolution" band Schröder et al., *J Am Coll Cardiol*
   1994;24:384–91, defined for ST elevation after thrombolysis) and 1 mm
   after nitroglycerin (London's threshold: improved, not resolved).
+  *1.0.4:* the scenario's sentences now agree with the monitor. Four event
+  descriptions, one line of the expected progression and one common error
+  still had faculty reporting the ST change, from before the monitor drew
+  it. The monitor draws and prints it and has no ST alarm, so nobody
+  announces it. The one thing faculty still say is that the PVCs are
+  multiform, because the monitor draws them all alike. No ST level and no
+  effect changed.
 - **hypoxemia** — Stanford *Emergency Manual* (Hypoxemia event: 100% O2 at
   10–15 L/min, hand-ventilate, exclude gas analyzer/circuit/probe,
   auscultate and suction the ETT, differential of mainstem intubation /
@@ -498,6 +505,19 @@ by saying what was corrected and what remains the scenario's own choice.
   often when unstable). The fall to 72/40 three minutes after induction — a
   drop of about half in mean pressure, larger than the cohorts' averages —
   is the scenario's own.
+
+**Wording only, December 2026.** Eight scenarios went up one patch version
+for changes to their text alone: anaphylaxis 1.0.2, bradycardia and asystole
+1.0.1, the difficult airway 1.0.1, bronchospasm 1.0.2, laryngospasm 1.0.1,
+myocardial ischemia 1.0.4, postpartum hemorrhage 1.0.2 and venous air
+embolism 1.0.1. Learners can read a patient block (the pre-brief prints
+it), so it now says only what a chart would. A remark written for faculty
+moved, in its own words, to the setup notes or to the event it belongs to;
+"at scenario start" came out where the setup notes already said it. In the
+venous air embolism scenario a quoted excuse had the wrong pronoun. No
+dose, figure, sequence or effect changed, so no source is added. A test
+(`src/lib/engine/schema.test.ts`) refuses a built-in patient block that
+names the scenario, the learners or the faculty.
 
 ## Clinical sources for a scenario's rules
 
