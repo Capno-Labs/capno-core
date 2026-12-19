@@ -35,7 +35,17 @@ export default defineConfig({
   },
   projects: [
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'tablet-webkit', use: { ...devices['iPad (gen 7) landscape'] } },
+    {
+      name: 'tablet-webkit',
+      // On the CI runner WebKit draws the monitor several times slower
+      // than a laptop does: a run-screen test that takes 5 s in Chromium
+      // there takes 40 to 60 s in WebKit, and a longer flow runs out of
+      // the 60 s every test has. So on CI this project has three times
+      // the time. A local run keeps 60 s, where a test that slow is a
+      // fault worth seeing.
+      ...(process.env.CI ? { timeout: 180_000 } : {}),
+      use: { ...devices['iPad (gen 7) landscape'] },
+    },
   ],
   webServer: {
     // CI builds in its own step before this runs; a local run builds first
