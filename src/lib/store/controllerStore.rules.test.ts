@@ -338,7 +338,7 @@ describe('a run with rules: a mark taken back', () => {
   };
   const labelOf = (id: string) => scenario().expectedActions.find((a) => a.id === id)!.label;
   const status = (id: string) => store().snapshot?.actions.find((a) => a.actionId === id)?.status;
-  const said = (id: string) => `The rules will not mark “${labelOf(id)}” again in this run. Mark it yourself, here or at the debrief.`;
+  const said = (id: string) => `The rules leave “${labelOf(id)}” to you for the rest of this run. Mark it yourself, here or at the debrief.`;
   /** The log's lines about an action, each as the engine wrote it. */
   const lines = (id: string) =>
     store()
@@ -393,6 +393,61 @@ describe('a run with rules: a mark taken back', () => {
     expect(toasts()).toEqual([]);
     pass(SECOND_AT);
     expect(status(SECOND)).toBe('done');
+  });
+
+  it('a second tap before the session has carried a clearing out is the same tap: one clearing, and nothing more is said', () => {
+    const rules = load();
+    store().start();
+    pass(1);
+    // The instructor's own mark, the rules' verdict reached under it, and
+    // a double click on the mark inside one step of the session.
+    store().markAction(FIRST, 'missed');
+    pass(FIRST_AT + 1);
+    store().markAction(FIRST, 'pending');
+    store().markAction(FIRST, 'pending');
+    pass(0.2);
+    // The rules' verdict stands: the second tap did not clear it.
+    expect(status(FIRST)).toBe('done');
+    expect(toasts()).toEqual([]);
+    expect(lines(FIRST)).toEqual(['missed', 'mark cleared (was missed)', 'done']);
+    // A double click on the rules' own mark: the line once, and no refusal.
+    pass(SECOND_AT);
+    expect(status(SECOND)).toBe('done');
+    store().markAction(SECOND, 'pending');
+    store().markAction(SECOND, 'pending');
+    pass(0.2);
+    expect(status(SECOND)).toBe('pending');
+    expect(toasts()).toEqual([said(SECOND)]);
+    store().endAndArchive();
+    const archive = JSON.parse(JSON.stringify(kept.archives[0])) as ArchivedSession;
+    expect(archive.snapshot.actions.find((a) => a.actionId === FIRST)?.status).toBe('done');
+    expect(archive.replay?.inputLog.filter((e) => (e.override as { type: string }).type === 'clear_mark')).toHaveLength(2);
+    expect(checkReplayOf(archive, rules)).toEqual({ state: 'same' });
+  });
+
+  it('a clearing tapped, the clock held, and tapped again while held: one clearing, carried out when the clock runs again', () => {
+    load();
+    store().start();
+    pass(1);
+    store().markAction(FIRST, 'missed');
+    pass(FIRST_AT + 1);
+    store().markAction(FIRST, 'pending');
+    store().pause();
+    store().markAction(FIRST, 'pending');
+    pass(1);
+    // It waits for a step, and a held clock takes none.
+    expect(store().snapshot?.status).toBe('paused');
+    expect(status(FIRST)).toBe('missed');
+    store().start();
+    pass(0.2);
+    expect(status(FIRST)).toBe('done');
+    expect(toasts()).toEqual([]);
+    expect(lines(FIRST)).toEqual(['missed', 'mark cleared (was missed)', 'done']);
+    // Carried out, the next tap is a tap of its own: the rules' mark is cleared.
+    store().markAction(FIRST, 'pending');
+    pass(0.2);
+    expect(status(FIRST)).toBe('pending');
+    expect(toasts()).toEqual([said(FIRST)]);
   });
 
   it('says so too when the instructor’s mark stood on an action the rules had already judged', () => {

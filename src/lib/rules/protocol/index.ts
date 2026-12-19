@@ -431,10 +431,15 @@ export interface Cue {
 export type BrainOut =
   | { type: 'snapshot'; snapshot: SimSnapshot }
   | ({ type: 'cue'; atSec: number } & Cue)
-  /** `atSec` is when the brain marked it. `countedAtSec` is the moment it was
-   *  judged from, which is earlier when the action was spoken: the start of
-   *  the utterance. Absent when the mark was not for something the learner
-   *  did (a window that closed). */
+  /** `atSec` is when the brain marked it; a `status` of `pending` is a mark
+   *  taken back. `countedAtSec` is the moment it was judged from, given
+   *  where that can be earlier: the start of the utterance when the action
+   *  was spoken, or, for a mark given later than the rules reached it (a
+   *  suggestion accepted, a verdict kept under an instructor's mark and
+   *  handed over as the mark is taken back), the moment they reached it.
+   *  Absent for an instructor's own mark or its taking back, and for a
+   *  verdict the rules give as they reach it that was not for something
+   *  said. */
   | { type: 'action_marked'; actionId: string; status: ActionStatus; atSec: number; countedAtSec?: number }
   /** Something the learner is told in answer to what they did or asked: a
    *  finding, a result. Part of the case, unlike a cue, and in the session log.

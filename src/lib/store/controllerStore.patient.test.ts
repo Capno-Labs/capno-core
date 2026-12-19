@@ -195,7 +195,7 @@ describe('what the patient of a run with rules reports, on the controller', () =
     pass(1);
     store().pause();
     store().returnToStart();
-    const refusal = 'Not done: the poked patient runs its own numbers: it has no start values to go back to.';
+    const refusal = 'Not done: the poked patient runs its own numbers, so it has no start values to go back to.';
     expect(toasts()).toEqual([refusal, refusal, refusal]);
     const labels = store().engine!.getFullLog().map((l) => l.label);
     expect(labels).not.toContain('Returned to start values');

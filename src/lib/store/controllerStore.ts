@@ -103,9 +103,10 @@ const WITH_RULES = {
 };
 
 /** Said when a mark is cleared on an action the rules have judged: they do
- *  not judge it twice, so from here on it is the instructor's to mark. */
+ *  not judge it twice, so from here on it is the instructor's to mark.
+ *  True at every level, including while the rules only suggest. */
 const leftToInstructor = (label: string) =>
-  `The rules will not mark “${label}” again in this run. Mark it yourself, here or at the debrief.`;
+  `The rules leave “${label}” to you for the rest of this run. Mark it yourself, here or at the debrief.`;
 
 interface ControllerState {
   engine: SimulationEngine | null;
@@ -233,7 +234,9 @@ interface ControllerState {
    * rules had judged the action before the instructor marked it, the
    * action is left unmarked for the rest of the run, and the instructor is
    * told so. A mark starts a waiting case and lets a held clock run;
-   * taking one back on a run with rules does neither.
+   * taking one back on a run with rules does neither. Taken back while the
+   * clock runs, the mark goes at the session's next step, and a second tap
+   * before then (a double click) is not sent again.
    */
   markAction: (actionId: string, status: ActionStatus) => void;
   addNote: (text: string) => void;
@@ -285,6 +288,13 @@ let run: RulesRun | null = null;
 let stationLine: LineEnd<HostMessage, StationMessage> | null = null;
 /** The last message taken from each station, by its own count. */
 const stationSeen = new Map<string, number>();
+/**
+ * Marks taken back while the clock runs and not carried out yet, by
+ * action: the session time each was sent at. Such a clearing waits for
+ * the session's next step (and, if the clock is held first, for the step
+ * after it runs again); until then the row still shows the mark.
+ */
+const clearing = new Map<string, number>();
 /** What stations were last told of the clock: the second, and the state. */
 let lastStationTick = '';
 /** What of the run was last kept for a reload: how many inputs, and when. */
@@ -731,11 +741,19 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           // does not start a waiting case or let a held clock run.
           if (status !== 'pending') return live({ type: 'mark_action', actionId, status });
           if (!run || run.state === 'ended') return;
+          // A clearing sent while the clock ran and not carried out yet: the
+          // row still shows the mark, so a second tap (a double click) is
+          // the same tap again. Sent too, it would clear whatever the first
+          // brings back, with nothing said.
+          if (clearing.get(actionId) === run.elapsedSec) return;
           const marked = run.snapshot().actions.some((a) => a.actionId === actionId && a.status !== 'pending');
           if (marked && run.judged(actionId)) {
             const label = run.pack.scenario.expectedActions.find((a) => a.id === actionId)?.label ?? actionId;
             toast(leftToInstructor(label));
           }
+          // While the clock is not running it is carried out at once, and
+          // the screen shows it before the next tap.
+          if (run.state === 'running') clearing.set(actionId, run.elapsedSec);
           sendRun({ type: 'clear_mark', actionId });
         },
       ),
@@ -790,6 +808,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         stationLine = null;
       }
       stationSeen.clear();
+      clearing.clear();
       lastStationTick = '';
       keptInputs = -1;
       if (typeof window !== 'undefined') window.removeEventListener('pagehide', keepRunForReload);

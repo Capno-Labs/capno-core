@@ -173,8 +173,10 @@ about to send cannot send more.
    counted when they do it, and a verdict is kept when one is reached.
    A mark is taken back with `clear_mark`. If it was the instructor's own
    and the rules had not handed over a verdict for the action, the rules
-   carry on: a verdict reached under the mark is handed over then, once,
-   and hints that fell due under it are not said late. If it was the
+   carry on. If the window opened under the mark, the event it opens with
+   is fired then, even when the learners have already done the action;
+   after it, a verdict reached under the mark is handed over, once. Hints
+   that fell due under the mark are not said late. If it was the
    rules' own mark, or the rules had judged the action before the
    instructor marked it, the action stays unmarked and is the
    instructor's for the rest of the session (`judged` says which it will
@@ -188,8 +190,13 @@ about to send cannot send more.
    until it has a command or a stated reason not to. `return_to_start`
    is one of them: the engine's own return to the scenario's baseline,
    which leaves the clock, the phase, the marks and what has fired, and
-   drops a change still on its way from an event that has fired. The
-   rules go on reading the numbers after it.
+   drops a change still on its way from an event fired by hand or by the
+   rules. Changes on the scenario's own timeline stay, the later changes
+   of a timed event that has already fired included. The rules go on
+   reading the numbers after it and answering what the learners do; a
+   rule that fires once does not fire again. The capnogram's shape goes
+   back to the start's with the rest, the one the session draws for a
+   tube in the esophagus included, while the tube stays where it is.
 5. **How much the rules decide is an input** (`set_rules`): automatic,
    suggest (each decision waits to be accepted or passed over) or manual.
 6. **The patient is a plug-in.** The session knows it only through

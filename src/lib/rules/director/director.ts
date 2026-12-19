@@ -45,8 +45,10 @@ interface Seen {
 export interface DirectorHost {
   phaseId(): string;
   setPhase(phaseId: string): void;
-  /** `countedAtSec`: the moment the mark was judged from, when that was a
-   *  spoken action's start and not the present. */
+  /** `countedAtSec`: the moment the mark was judged from, when that was not
+   *  the present: a spoken action's start, or, for a verdict kept under an
+   *  instructor's mark and handed over as the mark is taken back, the
+   *  moment it was reached. */
   markAction(actionId: string, status: Exclude<ActionStatus, 'pending'>, countedAtSec?: number): void;
   fireEvent(eventId: string): void;
   log(label: string): void;

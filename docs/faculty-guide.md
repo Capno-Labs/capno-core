@@ -262,12 +262,14 @@ clock run.
 **Return to start values** (the Vitals panel) takes the numbers, the
 rhythm and the machine readings back to where the case started, over the
 ramp you have chosen. The clock, the phase, the marks and what the
-learners have given stay. Changes still on their way from an event that
-has fired are dropped; with **Auto events** on, the scenario's timed
-events still come at their times. The rules go on reading the numbers and
-may move the case on; they do not fire again what they have fired, so to
-bring a problem back, fire its event yourself. It is not offered for a
-patient that computes its own numbers.
+learners have given and set stay. Changes still on their way from an
+event that you or the rules fired are dropped; with **Auto events** on,
+the scenario's timed events still come at their times, and so do the
+later changes of one that has already fired. The rules go on reading the
+numbers, may move the case on, and still answer what the learners do; an
+event they fire only once does not come again by itself, so to bring a
+problem back, fire its event yourself. It is not offered for a patient
+that computes its own numbers.
 
 **Coaching.** When a case's rules carry hints for learners, the panel
 also has **Coaching**: **Guided** (a learner station shows every hint as

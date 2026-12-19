@@ -389,9 +389,11 @@ export function VitalControls() {
                   {rampWords(overSec)}?
                   {rulesOn && (
                     <span className="mt-1 block text-muted">
-                      Changes still on their way from an event that has fired are dropped; with Auto events on, timed
-                      events still come. The clock, the marks and what the learners have given stay. The rules go on
-                      reading the numbers, and do not fire again what they have fired.
+                      Changes still on their way from an event that you or the rules fired are dropped; with Auto
+                      events on, timed events still come, and so do the later changes of one that has fired. The
+                      clock, the marks and what the learners have given and set stay. The rules go on reading the
+                      numbers and answering what the learners do; an event they fire only once does not come again
+                      by itself.
                     </span>
                   )}
                 </span>

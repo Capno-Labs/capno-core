@@ -12,6 +12,8 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
   const cues: Cue[] = [];
   const logs: string[] = [];
   const events: string[] = [];
+  /** The events fired and the marks given, in the order the session was asked for them. */
+  const calls: string[] = [];
   let phase = 'a';
   let ended: string | null = null;
   const host: DirectorHost = {
@@ -20,9 +22,13 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
     markAction: (id, status, countedAtSec) => {
       marks.push([id, status]);
       counted.push([id, status, countedAtSec]);
+      calls.push(`mark:${id}:${status}`);
     },
     tell: (say) => void told.push(say),
-    fireEvent: (id) => void events.push(id),
+    fireEvent: (id) => {
+      events.push(id);
+      calls.push(`event:${id}`);
+    },
     log: (label) => void logs.push(label),
     cue: (cue) => void cues.push(cue),
     signal: () => undefined,
@@ -33,7 +39,7 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
   const run = (from: number, to: number, facts: Facts = {}, pendingSinceSec?: number) => {
     for (let t = from; t <= to; t++) director.evaluate(facts, t, pendingSinceSec);
   };
-  return { director, run, marks, counted, told, cues, logs, events, phase: () => phase, ended: () => ended };
+  return { director, run, marks, counted, told, cues, logs, events, calls, phase: () => phase, ended: () => ended };
 }
 
 describe('Director detectors', () => {
@@ -983,6 +989,9 @@ describe('Director under an instructor’s mark', () => {
     both.director.handBack('x');
     expect(both.events).toEqual(['ev']);
     expect(both.counted).toEqual([['x', 'done', 4]]);
+    // In that order: what a record replays to holds the event's line
+    // before the mark's, and under Suggest the two offers in that order.
+    expect(both.calls).toEqual(['event:ev', 'mark:x:done']);
   });
 
   it('marked again after being taken back, it is silent again', () => {

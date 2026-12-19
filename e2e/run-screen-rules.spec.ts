@@ -21,7 +21,7 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: t
 const marked = (page: Page, label: string) => page.getByRole('button', { name: `Change mark — ${label}` });
 /** One of the four marks on an action's open row. */
 const markButton = (page: Page, label: string, word: 'Observed' | 'Missed') => page.getByRole('button', { name: `${label}: ${word}` });
-const overruled = (label: string) => `The rules will not mark “${label}” again in this run. Mark it yourself, here or at the debrief.`;
+const overruled = (label: string) => `The rules leave “${label}” to you for the rest of this run. Mark it yourself, here or at the debrief.`;
 
 test('on a run with rules, a mark is cleared, the patient goes back to its start values, and what is off is not offered', async ({ context, page }) => {
   await page.goto(`/faculty/run/${CASE}`);
@@ -122,8 +122,12 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
   await expect(typed).toHaveValue(String(scenario.baselineVitals.hr + 40));
   const back = page.locator('[data-return-to-start]');
   await back.getByRole('button', { name: 'Return to start values' }).click();
-  await expect(back).toContainText('Changes still on their way from an event that has fired are dropped');
-  await expect(back).toContainText('The rules go on reading the numbers, and do not fire again what they have fired.');
+  await expect(back).toContainText('Changes still on their way from an event that you or the rules fired are dropped');
+  await expect(back).toContainText('and so do the later changes of one that has fired.');
+  await expect(back).toContainText('what the learners have given and set stay.');
+  await expect(back).toContainText(
+    'The rules go on reading the numbers and answering what the learners do; an event they fire only once does not come again by itself.',
+  );
   await back.getByRole('button', { name: 'Return', exact: true }).click();
   await expect(log.getByText('Returned to start values')).toBeVisible();
   await expect(typed).toHaveValue(String(scenario.baselineVitals.hr));

@@ -453,7 +453,7 @@ describe('taking the patient back to its start values', () => {
     expect(run.inputLog.at(-1)).toEqual({ step: 100, override: back(5), by: 'dr-test' });
   });
 
-  it('drops a change still on its way from an event that has fired', () => {
+  it('drops a change still on its way from an event fired by hand', () => {
     const fired: Move[] = [
       [5, 'instructor', command({ name: 'add_event', event: STAGED })],
       [6, 'instructor', { type: 'fire_event', eventId: 'adhoc-1' }],
@@ -480,6 +480,20 @@ describe('taking the patient back to its start values', () => {
     expect(run.labels.indexOf(timed.label)).toBeGreaterThan(run.labels.indexOf(RETURNED));
   });
 
+  it('leaves the later change of a timed event the timeline has already fired, when Auto events are on', () => {
+    // The staged event above, on the scenario's own timeline.
+    const TIMED = { ...STAGED, id: 'test-timed', label: 'Test timed event', autoAtSec: 5 };
+    const timeline = load({ ...RAW, scenario: { ...RAW.scenario, events: [...RAW.scenario.events, TIMED] } });
+    const auto: Move = [-1, 'instructor', command({ name: 'set_auto_events', on: true })];
+    const left = play([auto], 40, timeline);
+    expect(left.archive.snapshot.vitals.spo2).toBe(88);
+    const returned = play([auto, [10, 'instructor', back()]], 40, timeline);
+    expect(returned.refused).toEqual([]);
+    expect(returned.labels.indexOf(RETURNED)).toBeGreaterThan(returned.labels.indexOf(TIMED.label));
+    // Fired by the timeline, its change still on its way is not dropped.
+    expect(returned.archive.snapshot.vitals.spo2).toBe(88);
+  });
+
   it('is carried out at once before the start and while the clock is held, like any control', () => {
     const before = play([[-1, 'instructor', back()]]);
     expect(before.labels.indexOf(RETURNED)).toBeLessThan(before.labels.indexOf('Scenario started'));
@@ -491,9 +505,20 @@ describe('taking the patient back to its start values', () => {
     for (let i = 0; i < 50; i++) session.step(STEP_SEC);
     session.override([{ type: 'pause' }]);
     session.drain();
-    session.override([back()]);
+    session.override([back(10)]);
     expect(session.drain()).toEqual([expect.objectContaining({ type: 'snapshot' })]);
     expect(session.snapshot().status).toBe('paused');
+    expect(session.snapshot().log.filter((l) => l.label === RETURNED).map((l) => l.detail)).toEqual(['over 10s']);
+    // Over the time asked, from when the clock runs again: held, the
+    // numbers wait where they were.
+    for (let i = 0; i < 20; i++) session.step(STEP_SEC);
+    expect(session.snapshot().vitals.spo2).toBe(80);
+    session.override([{ type: 'resume' }]);
+    for (let i = 0; i < 50; i++) session.step(STEP_SEC);
+    const partWay = session.snapshot().vitals.spo2;
+    expect(partWay).toBeGreaterThan(80);
+    expect(partWay).toBeLessThan(start.spo2);
+    for (let i = 0; i < 60; i++) session.step(STEP_SEC);
     expect(session.snapshot().vitals.spo2).toBe(start.spo2);
   });
 
@@ -531,8 +556,8 @@ describe('taking the patient back to its start values', () => {
     expect(new BrainSession(model, { sessionId: 'TEST', mode: 'exam' }).returnsToStart).toBe(false);
     const run = play([[-1, 'instructor', back()], [5, 'instructor', back(3)]], 20, model);
     expect(run.refused.map((o) => o.type === 'override_refused' && o.reason)).toEqual([
-      'the owning patient runs its own numbers: it has no start values to go back to',
-      'the owning patient runs its own numbers: it has no start values to go back to',
+      'the owning patient runs its own numbers, so it has no start values to go back to',
+      'the owning patient runs its own numbers, so it has no start values to go back to',
     ]);
     expect(run.labels).not.toContain(MARK);
     expect(run.labels).not.toContain(RETURNED);
@@ -579,7 +604,7 @@ describe('taking the patient back to its start values', () => {
     expect(session.returnsToStart).toBe(false);
     session.override([back()]);
     until(31);
-    expect(refused).toEqual(Array(2).fill('the once patient runs its own numbers: it has no start values to go back to'));
+    expect(refused).toEqual(Array(2).fill('the once patient runs its own numbers, so it has no start values to go back to'));
     expect(session.snapshot().log.filter((l) => l.label === RETURNED)).toHaveLength(1);
   });
 

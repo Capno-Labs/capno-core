@@ -776,7 +776,7 @@ export class BrainSession {
         // Refused before anything is written. What the engine puts back is
         // the scenario's baseline, and a patient that writes to the monitor
         // would write over it on its next step.
-        if (!this.returnsToStart) return refuse(`the ${kind.id} patient runs its own numbers: it has no start values to go back to`);
+        if (!this.returnsToStart) return refuse(`the ${kind.id} patient runs its own numbers, so it has no start values to go back to`);
         byInstructor();
         return engine.returnToStart(command.overSec ?? 0);
       case 'set_rhythm':
