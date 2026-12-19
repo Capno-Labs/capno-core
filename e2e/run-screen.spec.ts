@@ -169,8 +169,17 @@ test('the event list keeps its place behind a tab, and catches up with what fire
   // Six events fired from the keyboard while the list is hidden. From where
   // the list was left the last of them would be out of sight; on the way
   // back the list has moved to it, as it does when it is on screen.
+  //
+  // A fired event is held open for two seconds; then one with nothing to
+  // mark is put away on the Done line, and the list gets shorter. The way
+  // back is taken once the fifth event, the last of the six with nothing to
+  // mark, has been put away, so the list catches up to a list that has
+  // stopped changing. Going back sooner asks something else of the list as
+  // well (to stay on a card while others are put away above it), and this
+  // test would then meet that or miss it by the speed of the machine.
   await tab(page, 'Script').click();
   for (let fired = 0; fired < 6; fired++) await page.keyboard.press('n');
+  await expect(list.locator(`[data-flow-card="${scenario.events[4].id}"]`)).toHaveCount(0);
   await tab(page, 'All events').click();
   const place = () =>
     list.evaluate((el, id) => {
