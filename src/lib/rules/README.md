@@ -167,10 +167,36 @@ about to send cannot send more.
    log as the instructor's, and is kept in the input log, so a session an
    instructor steered still replays. `post` never accepts one; a host
    checks that the sender may overrule before it calls `override`.
+   An instructor's mark stands (`mark_action`): while it does, the rules
+   neither mark that action nor hint at it, nor fire the event its window
+   opens with. They do keep judging it, quietly: what the learners do is
+   counted when they do it, and a verdict is kept when one is reached.
+   A mark is taken back with `clear_mark`. If it was the instructor's own
+   and the rules had not handed over a verdict for the action, the rules
+   carry on. If the window opened under the mark, the event it opens with
+   is fired then, even when the learners have already done the action;
+   after it, a verdict reached under the mark is handed over, once. Hints
+   that fell due under the mark are not said late. If it was the
+   rules' own mark, or the rules had judged the action before the
+   instructor marked it, the action stays unmarked and is the
+   instructor's for the rest of the session (`judged` says which it will
+   be). The rules never judge an action afresh from the moment a mark is
+   cleared: that would count a step done after its deadline. A clearing
+   is refused for an action that is not marked, and while the clock is
+   not running it is carried out at once.
 4. **The faculty controller's controls are a closed list** (`command`),
    one for each write method of `src/lib/store/controllerStore.ts`. A test
    holds the two together: a control the store gains fails the type check
-   until it has a command or a stated reason not to.
+   until it has a command or a stated reason not to. `return_to_start`
+   is one of them: the engine's own return to the scenario's baseline,
+   which leaves the clock, the phase, the marks and what has fired, and
+   drops a change still on its way from an event fired by hand or by the
+   rules. Changes on the scenario's own timeline stay, the later changes
+   of a timed event that has already fired included. The rules go on
+   reading the numbers after it and answering what the learners do; a
+   rule that fires once does not fire again. The capnogram's shape goes
+   back to the start's with the rest, the one the session draws for a
+   tube in the esophagus included, while the tube stays where it is.
 5. **How much the rules decide is an input** (`set_rules`): automatic,
    suggest (each decision waits to be accepted or passed over) or manual.
 6. **The patient is a plug-in.** The session knows it only through
@@ -179,7 +205,12 @@ about to send cannot send more.
    ramp them to. A host may offer other kinds to `parsePack`. A kind
    declares the vitals it computes; a command that would write one is
    refused, and an instructor who wants that number elsewhere holds it
-   (`hold_vital`) until it is released. The faculty controller's store
+   (`hold_vital`) until it is released. `return_to_start` is refused for
+   a kind that declares any number, and for any patient from the first
+   step on which it writes anything to the monitor (a number, a machine
+   reading, a rhythm, a shape): the baseline would be written over on the
+   next step. `returnsToStart` says which, on the session and on the
+   store, and the controller offers the control by it. The faculty controller's store
    gives a host what that patient reports of itself and the numbers being
    held (`patient`), takes something to tell it (`signalPatient`, the
    `signal` action), and lets a held number go (`releaseVital`). No
@@ -191,8 +222,10 @@ about to send cannot send more.
    with both, a run sends nothing over the network, which is how a solo
    run (`src/app/solo`) is hosted.
 7. **Scoring and the record are the engine's.** Marks go through
-   `engine.markAction`; the archive is an `ArchivedSession` scored by
-   `scoreSession`. Coaching cues never enter the snapshot.
+   `engine.markAction`, and a mark taken back through
+   `engine.clearActionMark`, which writes the log line for it; the
+   archive is an `ArchivedSession` scored by `scoreSession`. Coaching
+   cues never enter the snapshot.
 8. **No clinical numbers here.** A scripted pack's clinical content is its
    scenario's own reviewed events and text. Timing windows and coaching
    text are teaching decisions that belong to whoever reviews a pack.

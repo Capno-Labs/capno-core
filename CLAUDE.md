@@ -29,7 +29,8 @@ Never commit with failing checks. The browser tests (`e2e/`) run the
 flows a lab depends on: a display following the controller, the run
 screen's tabs, what it remembers and how its vitals are reached in a
 two-column window, the run screen with no shell
-around it, a solo run,
+around it, the run screen with a case's rules on (a mark cleared, the
+patient returned to its start values), a solo run,
 a learner station beside the room screen. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill

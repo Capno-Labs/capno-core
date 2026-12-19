@@ -51,7 +51,112 @@ function run(resumeAt?: number): ArchivedSession {
   return live.end(ENDED);
 }
 
+/**
+ * The same case with marks taken back and the patient returned to its start
+ * values: the rules' own mark cleared while the clock runs, the instructor's
+ * own cleared after the learners did the thing (the rules' verdict comes),
+ * one cleared while the clock is held, one refused, and the return while a
+ * response is still on its way.
+ */
+function steered(resumeAt?: number): ArchivedSession {
+  let live = new RulesRun(shipped.pack, 'RU2E', 'automatic', 'faculty', shipped.view);
+  let done = 0;
+  const until = (sec: number) => {
+    for (; done < sec; done++) {
+      live.advance(1);
+      if (resumeAt !== undefined && done + 1 === resumeAt) {
+        live = new RulesRun(shipped.pack, 'RU2E', 'automatic', 'faculty', shipped.view, live.place()!);
+      }
+    }
+  };
+  const clear = (actionId: string) => live.send([{ type: 'clear_mark', actionId }]);
+  live.send([{ type: 'start' }]);
+  until(5);
+  live.post([{ type: 'perform', what: 'verify_iv' }], 'station-a');
+  until(8);
+  // The rules marked it; cleared, it is the instructor's for the rest of the run.
+  clear('verify-iv');
+  // The instructor's own mark, with the thing done under it.
+  live.send([{ type: 'mark_action', actionId: 'preoxygenate', status: 'missed' }]);
+  until(12);
+  live.post([{ type: 'perform', what: 'preox' }], 'station-a');
+  until(16);
+  // Cleared: the rules hand over what they reached while it stood.
+  clear('preoxygenate');
+  until(20);
+  live.post([give('propofol', 100, 'mg')], 'station-a');
+  until(40);
+  live.post([{ type: 'set', target: 'volatile', value: 2, change: 'on' }], 'station-a');
+  live.send([{ type: 'mark_action', actionId: 'recheck-bp-cycle', status: 'done' }]);
+  until(50);
+  live.send([{ type: 'pause' }]);
+  // While the clock is held: one cleared at once, and one refused (it is not marked).
+  clear('recheck-bp-cycle');
+  clear('consider-causes');
+  live.send([{ type: 'resume' }]);
+  until(280);
+  // The pressure has fallen; the response to this is still on its way at the return.
+  live.post([give('phenylephrine', 100, 'mcg')], 'station-b');
+  until(290);
+  live.send([{ type: 'command', command: { name: 'return_to_start', overSec: 10 } }]);
+  until(305);
+  // The rules go on reading the numbers: the pressure is back, so this now counts.
+  live.post([{ type: 'state', kind: 'reassess', topic: 'pressure_response' }], 'station-b');
+  until(320);
+  return live.end(ENDED);
+}
+
 describe('a session saved with its inputs', () => {
+  it('runs again to the same record when marks were cleared in it and the patient was returned to its start values', () => {
+    const saved = steered();
+    expect(checkReplay(saved, scenario)).toEqual({ state: 'same' });
+
+    // What the record holds of the two acts: each as an input, at its step.
+    const overrides = saved.replay!.inputLog.flatMap((e) => ('override' in e ? [e.override as { type: string; actionId?: string; command?: { name: string } }] : []));
+    expect(overrides.filter((o) => o.type === 'clear_mark').map((o) => o.actionId)).toEqual(['verify-iv', 'preoxygenate', 'recheck-bp-cycle', 'consider-causes']);
+    expect(overrides.filter((o) => o.type === 'command').map((o) => o.command)).toEqual([{ name: 'return_to_start', overSec: 10 }]);
+
+    // And what came of them.
+    const mark = (id: string) => saved.snapshot.actions.find((a) => a.actionId === id)?.status;
+    const lines = (id: string) => {
+      const { label } = scenario.expectedActions.find((a) => a.id === id)!;
+      return saved.snapshot.log.filter((l) => l.kind === 'action' && l.label === label).map((l) => l.detail);
+    };
+    // The rules' mark, cleared: not marked again, missed at the end.
+    expect(lines('verify-iv')).toEqual(['done', 'mark cleared (was done)']);
+    expect(mark('verify-iv')).toBe('missed');
+    // The instructor's, cleared: the verdict the rules reached under it.
+    expect(lines('preoxygenate')).toEqual(['missed', 'mark cleared (was missed)', 'done']);
+    expect(mark('preoxygenate')).toBe('done');
+    // Cleared while held, with nothing reached: unmarked, missed at the end.
+    expect(lines('recheck-bp-cycle')).toEqual(['done', 'mark cleared (was done)']);
+    expect(mark('recheck-bp-cycle')).toBe('missed');
+    // Refused: no line.
+    expect(lines('consider-causes')).toEqual([]);
+    expect(saved.snapshot.log.filter((l) => l.label === 'Returned to start values')).toEqual([
+      expect.objectContaining({ kind: 'vital_change', detail: 'over 10s' }),
+    ]);
+    expect(saved.snapshot.vitals.sbp).toBe(scenario.baselineVitals.sbp);
+    expect(mark('reassess-response')).toBe('done');
+  });
+
+  it('runs again to the same record when the page was reloaded while a mark stood, and while the patient was on its way back', () => {
+    const whole = JSON.stringify(steered());
+    // At 14 s the instructor's mark stands and the rules have reached their
+    // own verdict under it: the reload has to bring that back from the inputs.
+    for (const reloadedAt of [14, 60, 295]) {
+      const interrupted = steered(reloadedAt);
+      expect(checkReplay(interrupted, scenario), `reloaded at ${reloadedAt} s`).toEqual({ state: 'same' });
+      expect(JSON.stringify(interrupted), `reloaded at ${reloadedAt} s`).toBe(whole);
+    }
+  });
+
+  it('is still the same record, with those inputs in it, after going out to a file and back', () => {
+    const back = validateArchivedSession(JSON.parse(JSON.stringify(steered())));
+    expect(back.ok).toBe(true);
+    if (back.ok) expect(checkReplay(back.session, scenario)).toEqual({ state: 'same' });
+  });
+
   it('carries the case it ran, the protocol, and every input with its step', () => {
     const { replay } = run();
     expect(replay).toMatchObject({

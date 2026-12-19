@@ -93,14 +93,20 @@ const KEEP_EVERY_MS = 2000;
 /** Written in the record when a run is brought back after a reload. */
 const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
 
-/** What is not there yet while the rules are on, as the controller says it. */
+/** What is not there while the rules are on, as the controller says it.
+ *  The run screen does not draw the last two on such a run; they are said
+ *  to whatever calls the store all the same. */
 const WITH_RULES = {
   reset: 'Reset is not available while the rules are on. End this session and start a new one.',
   skip: 'Skipping ahead is not available while the rules are on: the rules run on the clock.',
   learnerAlarms: 'Letting learners operate the alarm setup from a display is not available while the rules are on.',
-  unmark: 'A mark cannot be cleared while the rules are on. Give the action another mark instead.',
-  toStart: 'Returning to the start values is not available while the rules are on: the patient answers to what the learners do.',
 };
+
+/** Said when a mark is cleared on an action the rules have judged: they do
+ *  not judge it twice, so from here on it is the instructor's to mark.
+ *  True at every level, including while the rules only suggest. */
+const leftToInstructor = (label: string) =>
+  `The rules leave “${label}” to you for the rest of this run. Mark it yourself, here or at the debrief.`;
 
 interface ControllerState {
   engine: SimulationEngine | null;
@@ -139,6 +145,13 @@ interface ControllerState {
   displaysHere: boolean;
   /** This run was brought back after the page that hosted it was reloaded. */
   resumed: boolean;
+  /**
+   * Whether "Return to start values" can be offered. True on a case run
+   * by hand. On a run with rules it is the session's answer: true for a
+   * patient that writes nothing to the monitor itself, false for one that
+   * computes its own numbers, which has no start values to go back to.
+   */
+  returnsToStart: boolean;
 
   /** `rules` turns a case's rules on for the run: its pack, how much the
    *  rules do by themselves to begin with, what a learner station is sent
@@ -193,8 +206,10 @@ interface ControllerState {
   setEcg: (patch: EcgMorphology, overSec?: number) => void;
   /**
    * Take the patient back to the scenario's starting state, the numbers
-   * ramping over `overSec` (the engine's `returnToStart`). Not on a run
-   * with rules.
+   * ramping over `overSec` (the engine's `returnToStart`). On a run with
+   * rules it is sent to the session as a control like any other, and the
+   * session refuses it for a patient that writes to the monitor itself:
+   * see `returnsToStart`.
    */
   returnToStart: (overSec?: number) => void;
   triggerEvent: (eventId: string) => void;
@@ -208,6 +223,21 @@ interface ControllerState {
   /** Pin which event "next up" and the N hotkey point at (null clears). */
   pinNextEvent: (eventId: string | null) => void;
   setPhase: (phaseId: string) => void;
+  /**
+   * Mark an expected action, or with `pending` take its mark back.
+   *
+   * On a run with rules a mark stands: the rules do not mark the action
+   * again while it does. Taking a mark back there hands the action back to
+   * the rules when the mark was the instructor's own and the rules had not
+   * judged the action: they kept judging while it stood, so a verdict they
+   * reached meanwhile is applied now. When the mark was the rules', or the
+   * rules had judged the action before the instructor marked it, the
+   * action is left unmarked for the rest of the run, and the instructor is
+   * told so. A mark starts a waiting case and lets a held clock run;
+   * taking one back on a run with rules does neither. Taken back while the
+   * clock runs, the mark goes at the session's next step, and a second tap
+   * before then (a double click) is not sent again.
+   */
   markAction: (actionId: string, status: ActionStatus) => void;
   addNote: (text: string) => void;
   /** Send a prepared result (scenario `results`) to the displays' Extras screen. */
@@ -258,6 +288,13 @@ let run: RulesRun | null = null;
 let stationLine: LineEnd<HostMessage, StationMessage> | null = null;
 /** The last message taken from each station, by its own count. */
 const stationSeen = new Map<string, number>();
+/**
+ * Marks taken back while the clock runs and not carried out yet, by
+ * action: the session time each was sent at. Such a clearing waits for
+ * the session's next step (and, if the clock is held first, for the step
+ * after it runs again); until then the row still shows the mark.
+ */
+const clearing = new Map<string, number>();
 /** What stations were last told of the clock: the second, and the state. */
 let lastStationTick = '';
 /** What of the run was last kept for a reload: how many inputs, and when. */
@@ -293,6 +330,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         snapshot,
         rules: { level: run.level, suggestions: run.suggestions(), endedBy: run.endedBy },
         patient: { facts: run.facts(), held: run.heldVitals() },
+        returnsToStart: run.returnsToStart,
       });
       // A display is not offered the alarm setup on a run with rules: what
       // it asked for would have to be recorded as the learner's.
@@ -455,6 +493,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     stationsHere: false,
     displaysHere: false,
     resumed: false,
+    returnsToStart: true,
 
     loadScenario: (scenario, code, rules) => {
       get().teardown();
@@ -697,9 +736,25 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           e.markAction(actionId, status);
         },
         () => {
-          // An instructor's mark is one of the four; "pending" is not a mark.
-          if (status === 'pending') return toast(WITH_RULES.unmark, 'error');
-          live({ type: 'mark_action', actionId, status });
+          // An instructor's mark is one of the four. "pending" takes a mark
+          // back, and is not live-session work: it is sent as it is, so it
+          // does not start a waiting case or let a held clock run.
+          if (status !== 'pending') return live({ type: 'mark_action', actionId, status });
+          if (!run || run.state === 'ended') return;
+          // A clearing sent while the clock ran and not carried out yet: the
+          // row still shows the mark, so a second tap (a double click) is
+          // the same tap again. Sent too, it would clear whatever the first
+          // brings back, with nothing said.
+          if (clearing.get(actionId) === run.elapsedSec) return;
+          const marked = run.snapshot().actions.some((a) => a.actionId === actionId && a.status !== 'pending');
+          if (marked && run.judged(actionId)) {
+            const label = run.pack.scenario.expectedActions.find((a) => a.id === actionId)?.label ?? actionId;
+            toast(leftToInstructor(label));
+          }
+          // While the clock is not running it is carried out at once, and
+          // the screen shows it before the next tap.
+          if (run.state === 'running') clearing.set(actionId, run.elapsedSec);
+          sendRun({ type: 'clear_mark', actionId });
         },
       ),
     addNote: (text) =>
@@ -722,7 +777,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     setPreBrief: (on) => control((e) => e.setPreBrief(on), () => command({ name: 'set_pre_brief', on })),
     skipAhead: (sec) => control((e) => e.skipAhead(sec), () => toast(WITH_RULES.skip, 'error')),
     returnToStart: (overSec = 0) =>
-      control((e) => e.returnToStart(overSec), () => toast(WITH_RULES.toStart, 'error')),
+      control((e) => e.returnToStart(overSec), () => command({ name: 'return_to_start', overSec })),
     cycleNibp: () => control((e) => e.cycleNibp(), () => command({ name: 'cycle_nibp' })),
     setArtLine: (on) => control((e) => e.setArtLine(on), () => command({ name: 'set_art_line', on })),
     setV5Lead: (on) => control((e) => e.setV5Lead(on), () => command({ name: 'set_v5_lead', on })),
@@ -753,6 +808,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         stationLine = null;
       }
       stationSeen.clear();
+      clearing.clear();
       lastStationTick = '';
       keptInputs = -1;
       if (typeof window !== 'undefined') window.removeEventListener('pagehide', keepRunForReload);
@@ -766,6 +822,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         stationsHere: false,
         displaysHere: false,
         resumed: false,
+        returnsToStart: true,
         engine: null,
         snapshot: null,
         sessionId: '',

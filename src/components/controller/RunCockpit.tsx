@@ -81,8 +81,9 @@ const ALONE = 'mx-auto w-full max-w-[1760px] space-y-3 px-4 pb-6 md:px-7 fit:fle
  * to `/debrief/<session id>`, so the host has a page there, or draws
  * something else once the session has ended. A student display at
  * `/student`, where the join link in the bar points. A mounted `Toaster`
- * (the app's root layout has one): what was copied, and what a run with
- * its rules on would not do, are said in toasts. And a stylesheet built
+ * (the app's root layout has one): what was copied, what a run with its
+ * rules on would not do, and that a cleared mark has left an action to the
+ * instructor, are said in toasts. And a stylesheet built
  * over this folder with the `desk` breakpoint and the `fit` variants of
  * tailwind.config.ts.
  *

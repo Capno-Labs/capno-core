@@ -21,6 +21,7 @@ export function SessionControls() {
     sessionId,
     sessionCode,
     syncHealth,
+    rules,
     start,
     pause,
     reset,
@@ -96,7 +97,9 @@ export function SessionControls() {
         </button>
       )}
 
-      {snapshot.autoEventsEnabled && (status === 'running' || status === 'paused') && (
+      {/* Not on a run with a case's rules on: skipping would move the clock
+          without the patient and the rules, so it is not offered there. */}
+      {rules === null && snapshot.autoEventsEnabled && (status === 'running' || status === 'paused') && (
         <span className="flex items-center gap-1" title="Skip uneventful scenario time">
           <button className="btn-ghost" onClick={() => skipAhead(60)}>
             +1 min

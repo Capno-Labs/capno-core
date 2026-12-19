@@ -159,7 +159,7 @@ export function PreStartPanel() {
               <span className="mt-1 block text-xs text-faint">
                 {chosen === 'off'
                   ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station: turn them on to open one.'
-                  : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset, skipping ahead and learners’ alarm setup are not available with rules on.`}
+                  : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset is not available with rules on. Skipping ahead and learners’ alarm setup are not offered.`}
               </span>
               {offersCoaching && (
                 <div className="mt-2 border-t border-line pt-2" data-testid="coaching-choice">
@@ -236,7 +236,9 @@ export function PreStartPanel() {
                 ? ` ${ALARM_PROFILE_LABELS[snapshot.alarmProfile]} alarm limits.`
                 : ''}
               {scenario.monitoring?.alarmLimits ? ' This case sets some limits of its own.' : ''}
-              {snapshot.learnerAlarmSetup
+              {/* On a run with rules a display is never offered the alarm
+                  setup, whatever the session's own flag reads. */}
+              {snapshot.learnerAlarmSetup && rules === null
                 ? ' Learners can silence alarms, set limits and switch alarms off on their display.'
                 : ' Only you can change alarm limits.'}
               {snapshot.alarmsOff && snapshot.alarmsOff.length > 0

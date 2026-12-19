@@ -241,9 +241,35 @@ on this device, travels in the session's JSON export, and goes to the
 institution archive where its database has the column for it (migration
 `0006`, see [DEPLOYMENT.md](DEPLOYMENT.md)). From it the session can be run
 again exactly. When this device's storage fills, the inputs of older
-sessions are let go along with their vitals history; the debriefs stay. Reset, skipping ahead, clearing a mark and letting learners set
-the alarms from their display are not available with rules on; the
-controller says so if you press one.
+sessions are let go along with their vitals history; the debriefs stay. Reset is not
+available with rules on; the controller says so if you press it. Skipping
+ahead and letting learners set the alarms from their display are not
+offered.
+
+Tap the status a row already has to clear it. If the mark was yours, the
+rules carry on with that action: they went on judging while your mark
+stood, and a verdict they reached meanwhile is applied now. If the mark
+was the rules', or the rules had judged the action before you marked it,
+the action is left unmarked and is yours for the rest of the run: mark it
+yourself, here or at the debrief. The controller says so in a line when
+you clear such a mark, and the log keeps the clearing ("mark cleared",
+with the mark it had). An action still unmarked at the end counts as
+missed. Missed and incorrect both earn nothing, so clearing an
+"incorrect" and leaving the action unmarked changes the word in the
+debrief and not the score. Clearing does not start the case or let a held
+clock run.
+
+**Return to start values** (the Vitals panel) takes the numbers, the
+rhythm and the machine readings back to where the case started, over the
+ramp you have chosen. The clock, the phase, the marks and what the
+learners have given and set stay. Changes still on their way from an
+event that you or the rules fired are dropped; with **Auto events** on,
+the scenario's timed events still come at their times, and so do the
+later changes of one that has already fired. The rules go on reading the
+numbers, may move the case on, and still answer what the learners do; an
+event they fire only once does not come again by itself, so to bring a
+problem back, fire its event yourself. It is not offered for a patient
+that computes its own numbers.
 
 **Coaching.** When a case's rules carry hints for learners, the panel
 also has **Coaching**: **Guided** (a learner station shows every hint as
@@ -661,7 +687,9 @@ As the team works, tap a status on each action:
 - **— missed**
 
 A marked action folds to one line showing its status and time; tap the line
-to bring the buttons back, and tap the active status again to clear it. Marks
+to bring the buttons back, and tap the active status again to clear it (with
+a case's rules on, *Running a case by its rules* says what clearing does
+there). Marks
 are timestamped into the timeline. **Don't stress about perfect live marking** — every status can be
 amended on the session record afterwards, before you start the debrief.
 
