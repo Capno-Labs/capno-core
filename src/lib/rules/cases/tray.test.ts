@@ -181,14 +181,16 @@ const GIVEN: Record<string, readonly [route: string, drugClass: string, press: s
   sodium_bicarbonate: ['iv', 'buffer', '50 mL'],
   amiodarone: ['iv', 'antiarrhythmic', '50 mg'],
   esmolol: ['iv', 'beta-blocker', '10 mg'],
-  dantrolene: ['iv', 'dantrolene', '60 mL'],
+  // One vial of the powder, by what the vial holds.
+  dantrolene: ['iv', 'dantrolene', '20 mg'],
   lipid_emulsion: ['iv', 'lipid', '10 mL'],
   sugammadex: ['iv', 'relaxant-reversal', '10 mg'],
   naloxone: ['iv', 'opioid-antagonist', '20 mcg'],
   insulin_dextrose: ['iv', 'insulin', '1 units'],
-  magnesium_sulfate: ['iv', 'magnesium', '50 mL'],
+  // The premixed bag, given whole, by what it holds.
+  magnesium_sulfate: ['iv', 'magnesium', '2 g'],
   albuterol: ['inhaled', 'beta-agonist', '90 mcg'],
-  hydrocortisone: ['iv', 'corticosteroid', '2 mL'],
+  hydrocortisone: ['iv', 'corticosteroid', '100 mg'],
   ketamine: ['iv', 'induction', '10 mg'],
   ipratropium: ['inhaled', 'inhaled-anticholinergic', '17 mcg'],
   diphenhydramine: ['iv', 'antihistamine', '5 mg'],
@@ -212,7 +214,16 @@ const GIVEN: Record<string, readonly [route: string, drugClass: string, press: s
 };
 
 /** What is counted one container at a time, and never drawn up or hung: its id and what one container holds. */
-const COUNTED: Record<string, string> = { aspirin: '325 mg', misoprostol: '200 mcg', red_cells: '1 unit', plasma: '1 unit', platelets: '1 unit' };
+const COUNTED: Record<string, string> = {
+  dantrolene: '20 mg',
+  magnesium_sulfate: '2 g',
+  hydrocortisone: '100 mg',
+  aspirin: '325 mg',
+  misoprostol: '200 mcg',
+  red_cells: '1 unit',
+  plasma: '1 unit',
+  platelets: '1 unit',
+};
 
 /** The marker colour of each dial that has one: its drug's class colour. A dial that is not here has none. */
 const MARKERS: Record<string, string> = { norepinephrine_infusion: '#cfa9ea', epinephrine_infusion: '#cfa9ea', propofol_infusion: '#ffe24a' };
@@ -479,7 +490,7 @@ describe('a case that uses the whole tray', () => {
   it.each(BUILT_IN_SCENARIOS.map((s) => s.id))('compiles and loads on %s, with nothing for the lint to say', (scenarioId) => {
     const { pack, view } = trayOn(scenarioId);
     expect(lintPack(pack).problems).toEqual([]);
-    expect([view.drugs.length, view.fluids.length, view.controls.length, view.counted!.length]).toEqual([30, 8, 6, 5]);
+    expect([view.drugs.length, view.fluids.length, view.controls.length, view.counted!.length]).toEqual([30, 5, 6, 8]);
   });
 
   it('is sent to a learner station as five shelves, each with its tab’s name and its things in order, and neither a shelf’s id nor any note', () => {
@@ -554,22 +565,84 @@ describe('what a case can say of the tray', () => {
   });
 
   it('finds what is counted in millilitres as a fluid, not as a drug given: a rule names it with `fluid` or `total`', () => {
-    const counted = [...whole.view.fluids.map((fluid) => fluid.id)].sort();
-    expect(counted).toEqual(['crystalloid', 'dantrolene', 'hydrocortisone', 'lipid_emulsion', 'magnesium_sulfate', 'oxytocin', 'saline', 'sodium_bicarbonate']);
+    const inMl = [...whole.view.fluids.map((fluid) => fluid.id)].sort();
+    expect(inMl).toEqual(['crystalloid', 'lipid_emulsion', 'oxytocin', 'saline', 'sodium_bicarbonate']);
+    const { pack } = withTray({
+      events: [
+        { id: 'fixture-as-drug', log: 'Fixture: seen as a drug.', on: { give: 'sodium_bicarbonate' } },
+        { id: 'fixture-as-class', log: 'Fixture: seen as its class.', on: { giveClass: 'buffer' } },
+        { id: 'fixture-as-fluid', log: 'Fixture: seen as a fluid.', on: { fluid: 'sodium_bicarbonate', atLeastMl: 50 } },
+        { id: 'fixture-in-all', log: 'Fixture: seen in all.', when: { total: 'sodium_bicarbonate', unit: 'mL', gte: 100 } },
+      ],
+    });
+    // Two presses of the stepper: one container, then another.
+    const run = runSession({ pack, learner: learner(at(5, { type: 'give', item: 'sodium_bicarbonate', amount: 50, unit: 'mL' }), at(10, { type: 'give', item: 'sodium_bicarbonate', amount: 50, unit: 'mL' }))(), maxSec: 30 });
+    const lines = run.archive.snapshot.log.map((line) => line.label);
+    expect(run.outs.filter((out) => out.type === 'refused')).toEqual([]);
+    expect(lines.filter((line) => line === 'Sodium bicarbonate 8.4% 50 mL IV')).toHaveLength(2);
+    expect(lines.filter((line) => line.startsWith('Fixture:')).sort()).toEqual(['Fixture: seen as a fluid.', 'Fixture: seen as a fluid.', 'Fixture: seen in all.']);
+  });
+
+  it('finds dantrolene, hydrocortisone and magnesium sulfate as drugs given, counted by mass: a rule that named one in millilitres no longer compiles', () => {
     const { pack } = withTray({
       events: [
         { id: 'fixture-as-drug', log: 'Fixture: seen as a drug.', on: { give: 'dantrolene' } },
         { id: 'fixture-as-class', log: 'Fixture: seen as its class.', on: { giveClass: 'dantrolene' } },
-        { id: 'fixture-as-fluid', log: 'Fixture: seen as a fluid.', on: { fluid: 'dantrolene', atLeastMl: 60 } },
-        { id: 'fixture-in-all', log: 'Fixture: seen in all.', when: { total: 'dantrolene', unit: 'mL', gte: 120 } },
+        { id: 'fixture-steroid', log: 'Fixture: a corticosteroid.', on: { giveClass: 'corticosteroid' } },
+        { id: 'fixture-in-all', log: 'Fixture: two vials in all.', when: { total: 'dantrolene', unit: 'mg', gte: 40 } },
+        { id: 'fixture-grams', log: 'Fixture: four grams in all.', when: { total: 'magnesium_sulfate', unit: 'g', gte: 4 } },
+        // In another unit of its measure: 4 g is 4,000 mg.
+        { id: 'fixture-grams-as-mg', log: 'Fixture: four thousand milligrams in all.', when: { total: 'magnesium_sulfate', unit: 'mg', gte: 4000 } },
       ],
     });
-    // Two presses of the stepper: one vial as mixed, then another.
-    const run = runSession({ pack, learner: learner(at(5, { type: 'give', item: 'dantrolene', amount: 60, unit: 'mL' }), at(10, { type: 'give', item: 'dantrolene', amount: 60, unit: 'mL' }))(), maxSec: 30 });
+    const give = (sec: number, drug: string, amount: number, unit: 'mg' | 'g' | 'mL') => at(sec, { type: 'give', item: drug, amount, unit });
+    // Two presses of each stepper: one vial or bag, then another. Amounts the tray can set, and nothing anyone should give.
+    const run = runSession({
+      pack,
+      learner: learner(
+        give(5, 'dantrolene', 20, 'mg'),
+        give(10, 'dantrolene', 20, 'mg'),
+        give(15, 'hydrocortisone', 100, 'mg'),
+        give(20, 'magnesium_sulfate', 2, 'g'),
+        give(25, 'magnesium_sulfate', 2, 'g'),
+        // What a station page with an older view of the tray would send: the mixed solution, in millilitres.
+        give(30, 'dantrolene', 60, 'mL'),
+        give(35, 'hydrocortisone', 2, 'mL'),
+        give(40, 'magnesium_sulfate', 50, 'mL'),
+      )(),
+      maxSec: 60,
+    });
     const lines = run.archive.snapshot.log.map((line) => line.label);
-    expect(run.outs.filter((out) => out.type === 'refused')).toEqual([]);
-    expect(lines.filter((line) => line === 'Dantrolene 60 mL IV')).toHaveLength(2);
-    expect(lines.filter((line) => line.startsWith('Fixture:')).sort()).toEqual(['Fixture: seen as a fluid.', 'Fixture: seen as a fluid.', 'Fixture: seen in all.']);
+    // The log reads in milligrams and grams, with the route.
+    expect(lines.filter((line) => /^(Dantrolene|Hydrocortisone|Magnesium sulfate) /.test(line))).toEqual([
+      'Dantrolene 20 mg IV',
+      'Dantrolene 20 mg IV',
+      'Hydrocortisone 100 mg IV',
+      'Magnesium sulfate 2 g IV',
+      'Magnesium sulfate 2 g IV',
+    ]);
+    const times = (line: string) => lines.filter((l) => l === line).length;
+    expect(times('Fixture: seen as a drug.')).toBe(2);
+    expect(times('Fixture: seen as its class.')).toBe(2);
+    expect(times('Fixture: a corticosteroid.')).toBe(1);
+    for (const once of ['Fixture: two vials in all.', 'Fixture: four grams in all.', 'Fixture: four thousand milligrams in all.']) expect(times(once), once).toBe(1);
+    // A volume of one is refused in words, and nothing is written or counted for it.
+    expect(run.outs.flatMap((out) => (out.type === 'refused' ? [out.reason] : []))).toEqual([
+      'Dantrolene is given in mg, not mL',
+      'Hydrocortisone is given in mg, not mL',
+      'Magnesium sulfate is given in g, not mL',
+    ]);
+    // What a case wrote for them while they were counted in millilitres is refused where it is written, in plain words.
+    const errors = (own: Record<string, unknown>) => {
+      const compiled = compileCase({ id: 'tray-fixture', version: '0.0.1', scenario: scenario.id, patient: 'scripted', use: WHOLE_TRAY, ...own }, scenario, { library: BUILT_IN_LIBRARY });
+      return compiled.ok ? [] : compiled.errors;
+    };
+    expect(errors({ events: [{ id: 'fixture-old-fluid', log: 'Fixture.', on: { fluid: 'dantrolene', atLeastMl: 60 } }] })).toEqual([
+      'events.0: "dantrolene" is counted in mg, not given by volume: name it with "give", "giveClass" or "total"',
+    ]);
+    expect(errors({ events: [{ id: 'fixture-old-total', log: 'Fixture.', when: { total: 'dantrolene', unit: 'mL', gte: 120 } }] })).toEqual(['events.0: "dantrolene" is written in mg, which mL does not measure']);
+    expect(errors({ events: [{ id: 'fixture-old-total', log: 'Fixture.', when: { total: 'magnesium_sulfate', unit: 'mL', gte: 50 } }] })).toEqual(['events.0: "magnesium_sulfate" is written in g, which mL does not measure']);
+    expect(errors({ events: [{ limit: 'hydrocortisone', unit: 'mL', total: 4, overNote: 'Fixture.' }] })).toEqual(['events.0: "hydrocortisone" is written in mg, which mL does not measure']);
   });
 
   it('counts every drug of a class the tray brings for `giveClass`, and one drug for `give`', () => {

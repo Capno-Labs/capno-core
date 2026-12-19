@@ -302,7 +302,7 @@ test('the standard tray: five tabs, each with its items, a long shelf that says 
   await expect(page.getByTestId('room-ended')).toBeVisible();
 });
 
-test('the standard tray, counted one at a time: a tablet and a unit of blood have a tile with no syringe, are given by the count, and are recorded in their own unit', async ({ context, page }) => {
+test('the standard tray, counted one at a time: a tablet, a vial and a unit of blood have a tile with no syringe, are given by the count, and are recorded in their own unit', async ({ context, page }) => {
   await context.addInitScript((saved) => {
     // A new window is a blank page first, and a blank page has no storage.
     try {
@@ -334,7 +334,16 @@ test('the standard tray, counted one at a time: a tablet and a unit of blood hav
   const counted = Object.fromEntries(
     Object.values(library as Record<string, { medications?: Record<string, Counted> }>).flatMap((item) => Object.entries(item.medications ?? {}).filter(([, m]) => m.counted !== undefined)),
   );
-  expect(Object.keys(counted), 'the tray counts the two tablets and the three blood products').toEqual(expect.arrayContaining(['aspirin', 'misoprostol', 'red_cells', 'plasma', 'platelets']));
+  expect(Object.keys(counted), 'the tray counts two powders, a premixed bag, two tablets and three blood products').toEqual([
+    'dantrolene',
+    'magnesium_sulfate',
+    'hydrocortisone',
+    'aspirin',
+    'misoprostol',
+    'red_cells',
+    'plasma',
+    'platelets',
+  ]);
   /** A counted tile: outlined, no colour band, and under its name what one of it is. */
   const tile = async (tab: number, id: string, reads: string) => {
     await tabs.nth(tab).click();
@@ -397,8 +406,27 @@ test('the standard tray, counted one at a time: a tablet and a unit of blood hav
   await give.click();
   await expect(newest).toHaveText('Platelets 1 unit');
 
-  // The session took each: three lines sent, and none came back refused.
-  await expect(station.locator('[data-entry="sent"]')).toHaveCount(3);
+  // A powder, on the Emergency shelf: counted by the vial, in the
+  // milligrams a vial holds, with nothing to draw the mixed solution up in.
+  const dantrolene = await tile(1, 'dantrolene', '20 mg vial + 60 mL sterile water');
+  await dantrolene.click();
+  await expect(dose.getByTestId('syringe')).toHaveCount(0);
+  await expect(amount).toHaveText('--');
+  await more.click();
+  await expect(amount).toHaveText('20 mg');
+  await more.click();
+  await expect(amount).toHaveText('40 mg');
+  await expect(dose.getByTestId('drawn')).toHaveCount(0);
+  await give.click();
+  await expect(newest).toHaveText('Dantrolene 40 mg');
+  // The premixed bag is counted whole, in grams.
+  const magnesium = await tile(1, 'magnesium_sulfate', '2 g/50 mL (40 mg/mL)');
+  await magnesium.click();
+  await more.click();
+  await expect(give).toHaveText('Give 2 g');
+
+  // The session took each: four lines sent, and none came back refused.
+  await expect(station.locator('[data-entry="sent"]')).toHaveCount(4);
   await expect(station.locator('[data-entry="refused"]')).toHaveCount(0);
   await expect(station.getByText(/Not done/)).toHaveCount(0);
 
@@ -410,10 +438,10 @@ test('the standard tray, counted one at a time: a tablet and a unit of blood hav
     }
   }
 
-  // Nothing wider than the window on the two shelves that gained tiles, on a tablet and on a phone.
+  // Nothing wider than the window on the three shelves with counted tiles, on a tablet and on a phone.
   for (const size of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
     await station.setViewportSize(size);
-    for (const tab of [2, 3]) {
+    for (const tab of [1, 2, 3]) {
       await tabs.nth(tab).click();
       await expect(tabs.nth(tab)).toHaveAttribute('aria-selected', 'true');
       expect(await fitsAcross(station), `${TABS[tab]} at ${size.width}: nothing wider than the window`).toBe(true);

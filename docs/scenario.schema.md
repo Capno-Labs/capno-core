@@ -555,17 +555,23 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
     infusion's id ends in `_infusion` (`propofol_infusion`), because a
     shelf cannot hold an id that is both a medication and a control.
   - What is counted in millilitres is a fluid to the rules: sodium
-    bicarbonate, dantrolene, the lipid emulsion bag, magnesium sulfate,
-    hydrocortisone, the oxytocin bag and the two bags of fluid. A rule
-    finds one with `fluid` or with `total` and `"unit": "mL"`. `give` and
-    `giveClass` do not match it.
-  - What is counted one at a time is a drug given to the rules: aspirin
-    and misoprostol (by the tablet, in mg and in mcg), and red cells,
-    plasma and platelets (in units; their ids are `red_cells`, `plasma`
-    and `platelets`). A rule finds one with `give`, `giveClass`, or
-    `total` in a unit of its measure; `fluid` is refused for it. A total
-    is of one medication: a case that has the same drug twice, as a
-    syringe of its own and as something the tray counts, has two totals.
+    bicarbonate, the lipid emulsion bag, the oxytocin bag and the two
+    bags of fluid. A rule finds one with `fluid` or with `total` and
+    `"unit": "mL"`. `give` and `giveClass` do not match it.
+  - What is counted one at a time is a drug given to the rules:
+    dantrolene and hydrocortisone (by the vial, in mg), magnesium sulfate
+    (by the bag, in g), aspirin and misoprostol (by the tablet, in mg and
+    in mcg), and red cells, plasma and platelets (in units; their ids are
+    `red_cells`, `plasma` and `platelets`). A rule finds one with `give`,
+    `giveClass`, or `total` in a unit of its measure; `fluid` is refused
+    for it. A total is of one medication: a case that has the same drug
+    twice, as a syringe of its own and as the tray's vial, has two
+    totals. Dantrolene, hydrocortisone and magnesium sulfate were counted
+    in millilitres of the mixed solution when the tray was first
+    published. A rule written then that names one of them with `fluid`,
+    or with a `total`, `limit` or `respond` in mL, no longer compiles,
+    and the editor's **Rules** section says which: write the amount in
+    mg or g.
   - `giveClass` matches every medication of that class the case has. With
     the Emergency shelf in a case, `"giveClass": "vasopressor"` is met by
     either epinephrine syringe and by vasopressin as well as by

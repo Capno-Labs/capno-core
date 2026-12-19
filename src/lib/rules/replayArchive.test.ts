@@ -284,6 +284,58 @@ describe('a session saved with its inputs', () => {
     expect(JSON.stringify(run())).not.toMatch(/"counted"|ixture/);
   });
 
+  it('says a record that gave dantrolene, hydrocortisone or magnesium sulfate in millilitres differs now that the tray counts them by mass, and leaves any other record the same', () => {
+    // The three as the library first had them, for one day: counted in
+    // millilitres of the mixed solution, each in a bag. Kept here, frozen,
+    // to stand for a record made then.
+    const AS_FIRST_PUBLISHED = {
+      'medications/dantrolene': { dantrolene: { label: 'Dantrolene', class: 'dantrolene', unit: 'mL', route: 'iv', bag: { presets: [], step: 60, strength: '20 mg vial + 60 mL sterile water' } } },
+      'medications/magnesium_sulfate': { magnesium_sulfate: { label: 'Magnesium sulfate', class: 'magnesium', unit: 'mL', route: 'iv', bag: { presets: [], step: 50, strength: '2 g/50 mL (40 mg/mL)' } } },
+      'medications/hydrocortisone': { hydrocortisone: { label: 'Hydrocortisone', class: 'corticosteroid', unit: 'mL', route: 'iv', bag: { presets: [], step: 2, strength: '100 mg in 2 mL when mixed' } } },
+    };
+    const then = { ...BUILT_IN_LIBRARY, ...Object.fromEntries(Object.entries(AS_FIRST_PUBLISHED).map(([id, medications]) => [id, { medications }])) };
+    // A FIXTURE: a case that is the Emergency shelf and nothing else. It has no rule: nothing in it marks or moves anything.
+    const trayOnly = (library: Record<string, unknown>) => {
+      const compiled = compileCase({ id: 'tray-fixture', version: '0.0.1', scenario: scenario.id, patient: 'scripted', use: ['shelves/emergency'] }, scenario, { library });
+      if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+      const loaded = loadCase(compiled.case);
+      if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+      return { pack: loaded.loaded.pack, view: learnerView(loaded.loaded.pack, loaded.loaded.layout) };
+    };
+    const before = trayOnly(then);
+    const now = trayOnly(BUILT_IN_LIBRARY);
+    expect(before.view.fluids.map((fluid) => fluid.id)).toEqual(['sodium_bicarbonate', 'dantrolene', 'lipid_emulsion', 'magnesium_sulfate', 'hydrocortisone']);
+    expect(now.view.fluids.map((fluid) => fluid.id)).toEqual(['sodium_bicarbonate', 'lipid_emulsion']);
+    expect(now.view.counted!.map((one) => one.id)).toEqual(['dantrolene', 'magnesium_sulfate', 'hydrocortisone']);
+    /** A run of the case as it was then, giving these, one press of each stepper as it then stood. */
+    const made = (...gives: { type: string; item: string; amount: number; unit: string }[]) => {
+      const live = new RulesRun(before.pack, 'RU1E', 'automatic', 'faculty', before.view);
+      live.send([{ type: 'start' }]);
+      for (let sec = 0; sec < 10; sec++) live.advance(1);
+      live.post(gives, 'station-a');
+      for (let sec = 10; sec < 30; sec++) live.advance(1);
+      return live.end(ENDED);
+    };
+    const atropine = { type: 'give', item: 'atropine', amount: 0.1, unit: 'mg' };
+    const bicarbonate = { type: 'give', item: 'sodium_bicarbonate', amount: 50, unit: 'mL' };
+    // A record that gave none of the three replays the same against the tray as it is now.
+    const untouched = made(atropine, bicarbonate);
+    expect(checkReplayOf(untouched, before.pack)).toEqual({ state: 'same' });
+    expect(checkReplayOf(untouched, now.pack)).toEqual({ state: 'same' });
+    // One that gave any of them in millilitres does not: the give is now refused, so its line is not in the log.
+    for (const [item, amount, line] of [
+      ['dantrolene', 60, 'Dantrolene 60 mL IV'],
+      ['magnesium_sulfate', 50, 'Magnesium sulfate 50 mL IV'],
+      ['hydrocortisone', 2, 'Hydrocortisone 2 mL IV'],
+    ] as const) {
+      const saved = made(atropine, { type: 'give', item, amount, unit: 'mL' });
+      expect(saved.snapshot.log.map((entry) => entry.label), item).toContain(line);
+      expect(checkReplayOf(saved, before.pack), item).toEqual({ state: 'same' });
+      // The case has no rule, so no mark and no score moves: the snapshot, which holds the log, is all that differs.
+      expect(checkReplayOf(saved, now.pack), item).toEqual({ state: 'differs', parts: ['snapshot'] });
+    }
+  });
+
   it('says which part has changed since: marks amended at the debrief, or something else', () => {
     const saved = run();
     const amended: ArchivedSession = {

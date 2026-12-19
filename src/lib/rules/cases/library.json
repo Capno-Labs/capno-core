@@ -235,14 +235,14 @@
   },
   "medications/dantrolene": {
     "label": "Dantrolene",
-    "note": "A powder: each vial holds 20 mg and is mixed with 60 mL of sterile water (DANTRIUM Intravenous, Par, How supplied, and its directions for preparing a vial; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4df35098-8702-46be-ac67-30cfdf1aa570), as the bundled malignant hyperthermia scenario also says (\"each 20 mg vial mixed with 60 mL sterile water\"). The label prints no strength per millilitre, so none is shown: the tile reads what a vial is, and the amount is counted in millilitres of the mixed solution. No amount is offered one tap away. The stepper moves by 60 mL, one vial as mixed: the tray's own step, not a dose. Being counted in millilitres, it is a fluid to a case's rules.",
+    "note": "A powder: each vial holds 20 mg and is mixed with 60 mL of sterile water (DANTRIUM Intravenous, Par, How supplied, and its directions for preparing a vial; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4df35098-8702-46be-ac67-30cfdf1aa570), as the bundled malignant hyperthermia scenario also says (\"each 20 mg vial mixed with 60 mL sterile water\"). The label prints no strength per millilitre, so none is shown: the tile reads what a vial is, and the amount is counted in milligrams, by the vial. No amount is offered one tap away. The stepper moves by 20 mg, one vial: the tray's own step, not a dose. Counted in milligrams, it is a drug given to a case's rules.",
     "medications": {
       "dantrolene": {
         "label": "Dantrolene",
         "class": "dantrolene",
-        "unit": "mL",
+        "unit": "mg",
         "route": "iv",
-        "bag": { "presets": [], "step": 60, "strength": "20 mg vial + 60 mL sterile water" }
+        "counted": { "presets": [], "step": 20, "strength": "20 mg vial + 60 mL sterile water" }
       }
     }
   },
@@ -300,14 +300,14 @@
   },
   "medications/magnesium_sulfate": {
     "label": "Magnesium sulfate",
-    "note": "The premixed bag the bundled bronchospasm scenario stages (\"magnesium sulfate bag\"): 2 g in 50 mL, which its label also writes as 40 mg/mL (Magnesium Sulfate in Water for Injection, Hospira, bag label and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=22ca78b4-f5a3-4144-cf89-5f633acf1e6d). The tile reads the label's own words, and the amount is counted in millilitres. No amount is offered one tap away. The stepper moves by 50 mL, one bag: the tray's own step, not a dose. Being counted in millilitres, it is a fluid to a case's rules.",
+    "note": "The premixed bag the bundled bronchospasm scenario stages (\"magnesium sulfate bag\"): 2 g in 50 mL, which its label also writes as 40 mg/mL (Magnesium Sulfate in Water for Injection, Hospira, bag label and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=22ca78b4-f5a3-4144-cf89-5f633acf1e6d). The tile reads the label's own words, and the amount is counted in grams, by the bag. No amount is offered one tap away. The stepper moves by 2 g, one bag: the tray's own step, not a dose. Counted in grams, it is a drug given to a case's rules.",
     "medications": {
       "magnesium_sulfate": {
         "label": "Magnesium sulfate",
         "class": "magnesium",
-        "unit": "mL",
+        "unit": "g",
         "route": "iv",
-        "bag": { "presets": [], "step": 50, "strength": "2 g/50 mL (40 mg/mL)" }
+        "counted": { "presets": [], "step": 2, "strength": "2 g/50 mL (40 mg/mL)" }
       }
     }
   },
@@ -326,14 +326,14 @@
   },
   "medications/hydrocortisone": {
     "label": "Hydrocortisone",
-    "note": "A powder vial, shown as mixed: the 100 mg vial holds 100 mg in 2 mL when mixed (SOLU-CORTEF, Pharmacia & Upjohn, Description and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922). The bundled bronchospasm scenario stages a vial (\"hydrocortisone vial\"). The label prints no strength per millilitre, so none is shown: the tile reads what the label says a vial holds, and the amount is counted in millilitres of the mixed vial. No amount is offered one tap away. The stepper moves by 2 mL, one vial as mixed: the tray's own step, not a dose. Being counted in millilitres, it is a fluid to a case's rules.",
+    "note": "A powder vial: the 100 mg vial holds 100 mg in 2 mL when mixed (SOLU-CORTEF, Pharmacia & Upjohn, Description and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922). The bundled bronchospasm scenario stages a vial (\"hydrocortisone vial\"). The label prints no strength per millilitre, so none is shown: the tile reads what the label says a vial holds, and the amount is counted in milligrams, by the vial. No amount is offered one tap away. The stepper moves by 100 mg, one vial: the tray's own step, not a dose. Counted in milligrams, it is a drug given to a case's rules.",
     "medications": {
       "hydrocortisone": {
         "label": "Hydrocortisone",
         "class": "corticosteroid",
-        "unit": "mL",
+        "unit": "mg",
         "route": "iv",
-        "bag": { "presets": [], "step": 2, "strength": "100 mg in 2 mL when mixed" }
+        "counted": { "presets": [], "step": 100, "strength": "100 mg in 2 mL when mixed" }
       }
     }
   },

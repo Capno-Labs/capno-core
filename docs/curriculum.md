@@ -648,7 +648,7 @@ below. Every label here was opened in December 2026.
 | Amiodarone syringe size | 3 mL | A volume the label above supplies it in. Section 16: 3 mL in a single-dose vial (a 9 mL vial is also listed) |
 | Esmolol syringe | 10 mg/mL | BREVIBLOC (esmolol hydrochloride) injection, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=595cc3d5-1306-4828-aefa-5595219ffd62)). Section 3, Table 2: 100 mg in 10 mL (10 mg/mL) |
 | Esmolol syringe size | 10 mL | A volume the label above supplies it in. Section 3, Table 2: a 10 mL vial (a 250 mL bag at the same strength is also listed) |
-| Dantrolene | 20 mg vial + 60 mL sterile water, counted in mL | DANTRIUM Intravenous (dantrolene sodium for injection), Par ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4df35098-8702-46be-ac67-30cfdf1aa570)). How supplied: 20 mg in a vial. Preparation: 60 mL of sterile water for each vial. The bundled malignant hyperthermia scenario says the same. The label prints no strength per millilitre, so none is shown |
+| Dantrolene | 20 mg vial + 60 mL sterile water, 20 mg a press | DANTRIUM Intravenous (dantrolene sodium for injection), Par ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4df35098-8702-46be-ac67-30cfdf1aa570)). How supplied: 20 mg in a vial. Preparation: 60 mL of sterile water for each vial. The bundled malignant hyperthermia scenario says the same. The label prints no strength per millilitre, so none is shown. Counted by the vial, in the milligrams a vial holds |
 | Lipid emulsion 20% | 500 mL bag, counted in mL | INTRALIPID 20% (lipid injectable emulsion), Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=61e025f1-a38e-4af2-9e18-13ea12977cf5)). Section 3: 20%, 100 g in 500 mL, in a 500 mL container. The bundled local anesthetic toxicity scenario stages the same: "20% lipid emulsion 500 mL bags" |
 | Sugammadex syringe | 100 mg/mL | BRIDION (sugammadex) injection, Merck ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5171d883-fe8f-482c-97ab-40b00975b64a)). Section 3: 200 mg in 2 mL (100 mg/mL) |
 | Sugammadex syringe size | 2 mL | A volume the label above supplies it in. Section 16: a 2 mL single-dose vial (a 5 mL vial is also listed) |
@@ -657,9 +657,9 @@ below. Every label here was opened in December 2026.
 | Insulin with dextrose syringe | 100 units/mL | HUMULIN R (insulin human) injection, Lilly ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=b519bd83-038c-4ec5-a231-a51ec5cc291f)). Section 3: 100 units/mL, the insulin as supplied. One item for the pair the bundled malignant hyperthermia scenario gives together ("regular insulin 10 units with 50 mL of 50% dextrose"), counted in units of insulin |
 | Insulin with dextrose syringe size | none | The label supplies insulin in vials, and no source says what an amount is drawn up in |
 | Insulin with dextrose: the dextrose | 50%, 25 g in 50 mL | Dextrose Injection, USP 50%, section 3 (Hospira, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ed365da-4e62-4329-c1b9-c197ab4fb6e1)). It is in the item's note and not on its tile, which reads one strength |
-| Magnesium sulfate | 2 g/50 mL (40 mg/mL), counted in mL | Magnesium Sulfate in Water for Injection, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=22ca78b4-f5a3-4144-cf89-5f633acf1e6d)). Bag label: 2 g/50 mL (40 mg/mL). The bundled bronchospasm scenario stages a bag |
+| Magnesium sulfate | 2 g/50 mL (40 mg/mL), 2 g a press | Magnesium Sulfate in Water for Injection, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=22ca78b4-f5a3-4144-cf89-5f633acf1e6d)). Bag label: 2 g/50 mL (40 mg/mL). The bundled bronchospasm scenario stages a bag. Counted by the bag, in the grams a bag holds |
 | Albuterol inhaler | 90 mcg/puff | VENTOLIN HFA (albuterol sulfate) inhalation aerosol, GlaxoSmithKline ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d92c5d6b-ff10-4087-36a2-1cfc464cb967)). Section 3: each puff delivers 90 mcg of albuterol base (108 mcg of albuterol sulfate). The bundled bronchospasm scenario stages an inhaler |
-| Hydrocortisone | 100 mg in 2 mL when mixed, counted in mL | SOLU-CORTEF (hydrocortisone sodium succinate for injection, USP), Pharmacia & Upjohn ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922)). Description and How supplied: the 100 mg vial holds 100 mg in 2 mL when mixed. The label prints no strength per millilitre, so none is shown |
+| Hydrocortisone | 100 mg in 2 mL when mixed, 100 mg a press | SOLU-CORTEF (hydrocortisone sodium succinate for injection, USP), Pharmacia & Upjohn ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922)). Description and How supplied: the 100 mg vial holds 100 mg in 2 mL when mixed. The label prints no strength per millilitre, so none is shown. Counted by the vial, in the milligrams a vial holds |
 | Ketamine syringe | 10 mg/mL | Ketamine Hydrochloride Injection, USP, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=549d6ed3-3c9b-4ea2-8aaf-f61d43e04602)). Section 3: 100 mg in 10 mL (10 mg/mL) |
 | Ketamine syringe size | 10 mL | A volume the label above supplies it in. Section 16: a 10 mL single-dose prefilled syringe |
 | Ipratropium inhaler | 17 mcg/puff | ATROVENT HFA (ipratropium bromide HFA) inhalation aerosol, Boehringer Ingelheim ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=170e98ef-5560-4068-be7d-e649068eb884)). Section 3: each puff delivers 17 mcg of ipratropium bromide. The bundled bronchospasm scenario stages an inhaler |
@@ -724,10 +724,9 @@ not show a route.
 stepper changes is a share of the item's own container: one millilitre of
 a syringe, or half, a quarter, a tenth or a twentieth of one where the
 syringe is small or an amount its source states could not otherwise be
-set; one unit of insulin; one puff of an inhaler; one tablet or one unit
-of blood, which are counted one at a time; one vial, one bag or one 50 mL
-container of what is counted in millilitres; 10 mL of the lipid bag;
-250 mL of a litre of fluid. A dial's lowest setting is 0, which is
+set; one unit of insulin; one puff of an inhaler; one tablet, one vial,
+one bag or one unit of what is counted one at a time; one 50 mL container
+of the bicarbonate; 10 mL of the lipid bag; 250 mL of a litre of fluid. A dial's lowest setting is 0, which is
 off, and its step is the dial's own. Each item's note in the library says
 which.
 
@@ -783,14 +782,14 @@ the tray has it:
 | `buffer` | Sodium bicarbonate 8.4% | none: it is counted in millilitres and drawn as a bag |
 | `antiarrhythmic` | Amiodarone, Adenosine | white |
 | `beta-blocker` | Esmolol | white |
-| `dantrolene` | Dantrolene | none: it is counted in millilitres and drawn as a bag |
+| `dantrolene` | Dantrolene | none: counted by the vial |
 | `lipid` | Lipid emulsion 20% | none: a bag |
 | `relaxant-reversal` | Sugammadex, Neostigmine | warm red, striped |
 | `opioid-antagonist` | Naloxone 0.4 mg/mL | blue, striped |
 | `insulin` | Insulin with dextrose | white |
-| `magnesium` | Magnesium sulfate | none: a bag |
+| `magnesium` | Magnesium sulfate | none: counted by the bag |
 | `beta-agonist` | Albuterol inhaler | white |
-| `corticosteroid` | Hydrocortisone | none: it is counted in millilitres and drawn as a bag |
+| `corticosteroid` | Hydrocortisone | none: counted by the vial |
 | `inhaled-anticholinergic` | Ipratropium inhaler | white |
 | `antihistamine` | Diphenhydramine | white |
 | `antifibrinolytic` | Tranexamic acid | white |
@@ -868,15 +867,16 @@ no label to colour: each is an outlined tile with no colour band.
   follows go higher (that scenario's sources, above). The lipid dial has
   one setting, 0.25 mL/kg/min, because the scenario says to double it and
   prints no doubled figure.
-- Dantrolene, hydrocortisone, magnesium sulfate and sodium bicarbonate
-  are counted in millilitres, one container a step: 60 mL is one 20 mg
-  vial of dantrolene as mixed, 2 mL one 100 mg vial of hydrocortisone,
-  50 mL the 2 g bag of magnesium, and 50 mL is 50 mEq of bicarbonate. The
-  log reads in millilitres. A strength per millilitre for the two powders
-  would be arithmetic their labels do not print.
+- Dantrolene, hydrocortisone and magnesium sulfate are counted one at a
+  time, in the unit their labels count them in: one press is one 20 mg
+  vial, one 100 mg vial or the 2 g bag, and the log reads in milligrams
+  or grams. No strength per millilitre is shown for the two powders:
+  their labels print none. Sodium bicarbonate is still counted in
+  millilitres, 50 mL a press, which its label writes as 50 mEq: the
+  format has no mEq.
 - Aspirin, misoprostol, red blood cells, plasma and platelets are
-  counted one at a time: one press of the stepper is one tablet or one
-  unit. A tablet's amount is shown and logged as a mass (325 mg, then
+  counted one at a time too: one press of the stepper is one tablet or
+  one unit. A tablet's amount is shown and logged as a mass (325 mg, then
   650 mg), not as a number of tablets, and a rule totals it in the same
   unit. Aspirin is the 325 mg tablet because that is the strength the
   scenario stages. One unit of blood is logged as "1 unit".
