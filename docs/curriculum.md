@@ -659,7 +659,7 @@ below. Every label here was opened in December 2026.
 | Insulin with dextrose: the dextrose | 50%, 25 g in 50 mL | Dextrose Injection, USP 50%, section 3 (Hospira, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ed365da-4e62-4329-c1b9-c197ab4fb6e1)). It is in the item's note and not on its tile, which reads one strength |
 | Magnesium sulfate | 2 g/50 mL (40 mg/mL), 2 g a press | Magnesium Sulfate in Water for Injection, Hospira ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=22ca78b4-f5a3-4144-cf89-5f633acf1e6d)). Bag label: 2 g/50 mL (40 mg/mL). The bundled bronchospasm scenario stages a bag. Counted by the bag, in the grams a bag holds |
 | Albuterol inhaler | 90 mcg/puff | VENTOLIN HFA (albuterol sulfate) inhalation aerosol, GlaxoSmithKline ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d92c5d6b-ff10-4087-36a2-1cfc464cb967)). Section 3: each puff delivers 90 mcg of albuterol base (108 mcg of albuterol sulfate). The bundled bronchospasm scenario stages an inhaler |
-| Hydrocortisone | 100 mg in 2 mL when mixed, 100 mg a press | SOLU-CORTEF (hydrocortisone sodium succinate for injection, USP), Pharmacia & Upjohn ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922)). Description and How supplied: the 100 mg vial holds 100 mg in 2 mL when mixed. The label prints no strength per millilitre, so none is shown. Counted by the vial, in the milligrams a vial holds |
+| Hydrocortisone | 100 mg in 2 mL when mixed, 100 mg a press | SOLU-CORTEF (hydrocortisone sodium succinate for injection, USP), Pharmacia & Upjohn ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922)). Description and How supplied: the 100 mg ACT-O-VIAL holds 100 mg in each 2 mL when mixed. The label prints no strength per millilitre, so none is shown. Counted by the vial, in the milligrams a vial holds |
 | Ketamine syringe | 10 mg/mL | Ketamine Hydrochloride Injection, USP, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=549d6ed3-3c9b-4ea2-8aaf-f61d43e04602)). Section 3: 100 mg in 10 mL (10 mg/mL) |
 | Ketamine syringe size | 10 mL | A volume the label above supplies it in. Section 16: a 10 mL single-dose prefilled syringe |
 | Ipratropium inhaler | 17 mcg/puff | ATROVENT HFA (ipratropium bromide HFA) inhalation aerosol, Boehringer Ingelheim ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=170e98ef-5560-4068-be7d-e649068eb884)). Section 3: each puff delivers 17 mcg of ipratropium bromide. The bundled bronchospasm scenario stages an inhaler |
@@ -837,7 +837,7 @@ no label to colour: each is an outlined tile with no colour band.
 - **A marker colour** on the nitroglycerin, esmolol and lipid dials.
   Nitroglycerin's class is striped, which a marker cannot be, and the
   other two have no class colour.
-- **A second route.** An item has one. Many of the labels give another,
+- **A second route.** An item has at most one. Many of the labels give another,
   among them a muscle for succinylcholine, midazolam, ketamine, fentanyl,
   glycopyrrolate, naloxone, hydrocortisone, diphenhydramine, ondansetron
   and oxytocin, a vein for methylergonovine, and under the skin for
@@ -874,6 +874,11 @@ no label to colour: each is an outlined tile with no colour band.
   their labels print none. Sodium bicarbonate is still counted in
   millilitres, 50 mL a press, which its label writes as 50 mEq: the
   format has no mEq.
+- Where a label lists more than one vial or bag, the tray counts one.
+  Hydrocortisone is the 100 mg ACT-O-VIAL: its label also lists
+  ACT-O-VIALs of 250 mg, 500 mg and 1,000 mg, and a plain 100 mg vial
+  with no diluent. Magnesium sulfate is the 2 g bag: its label also
+  lists bags of 4 g/100 mL, 20 g/500 mL and 40 g/1000 mL.
 - Aspirin, misoprostol, red blood cells, plasma and platelets are
   counted one at a time too: one press of the stepper is one tablet or
   one unit. A tablet's amount is shown and logged as a mass (325 mg, then

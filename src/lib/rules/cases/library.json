@@ -326,7 +326,7 @@
   },
   "medications/hydrocortisone": {
     "label": "Hydrocortisone",
-    "note": "A powder vial: the 100 mg vial holds 100 mg in 2 mL when mixed (SOLU-CORTEF, Pharmacia & Upjohn, Description and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922). The bundled bronchospasm scenario stages a vial (\"hydrocortisone vial\"). The label prints no strength per millilitre, so none is shown: the tile reads what the label says a vial holds, and the amount is counted in milligrams, by the vial. No amount is offered one tap away. The stepper moves by 100 mg, one vial: the tray's own step, not a dose. Counted in milligrams, it is a drug given to a case's rules.",
+    "note": "A powder vial: the 100 mg ACT-O-VIAL holds 100 mg in each 2 mL when mixed (SOLU-CORTEF, Pharmacia & Upjohn, Description and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922). The bundled bronchospasm scenario stages a vial (\"hydrocortisone vial\"). The label prints no strength per millilitre, so none is shown: the tile reads what the label says a vial holds, and the amount is counted in milligrams, by the vial. No amount is offered one tap away. The stepper moves by 100 mg, one vial: the tray's own step, not a dose. Counted in milligrams, it is a drug given to a case's rules.",
     "medications": {
       "hydrocortisone": {
         "label": "Hydrocortisone",

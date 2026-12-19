@@ -361,6 +361,8 @@ test('the standard tray, counted one at a time: a tablet, a vial and a unit of b
   await aspirin.click();
   await expect(aspirin).toHaveAttribute('aria-pressed', 'true');
   await expect(dose.locator('strong')).toHaveText('Aspirin');
+  // Beside the name, the case's words for what one is.
+  await expect(dose).toContainText('325 mg tablet');
   // Nothing to draw it up in, no volume, and no amount one tap away.
   await expect(dose.getByTestId('syringe')).toHaveCount(0);
   await expect(dose.locator('[data-preset]')).toHaveCount(0);
@@ -392,6 +394,9 @@ test('the standard tray, counted one at a time: a tablet, a vial and a unit of b
   await tile(3, 'platelets', '1 unit');
   await redCells.click();
   await expect(dose.locator('strong')).toHaveText('Red blood cells');
+  // With no such words the panel has the name alone: the tile's "1 unit"
+  // beside an amount of two or three would be read as the amount.
+  await expect(dose).not.toContainText('1 unit');
   await expect(dose.getByTestId('syringe')).toHaveCount(0);
   await more.click();
   await expect(amount).toHaveText('1 unit');

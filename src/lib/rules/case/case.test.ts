@@ -2027,13 +2027,16 @@ describe('a medication counted one container at a time', () => {
         give(220, 'test_drawn_unit', 1, 'units'),
         // In another unit of its measure it is still written in its own.
         give(225, 'test_gram', 500, 'mg'),
+        // One of something counted in grams or in milligrams is one gram or one milligram: "unit" is for units alone.
+        give(227, 'test_gram', 1, 'g'),
+        give(228, 'test_counted', 1, 'mg'),
         // In a unit that does not measure it, it is refused in words and nothing is written.
         give(230, 'test_counted', 60, 'mL'),
       )(),
       maxSec: STOPPED_AT_SEC,
     });
     const given = labelsOf(run).filter((line) => line.startsWith('Fixture'));
-    expect(given).toEqual(['Fixture 14 mg', 'Fixture gram 2 g IV', 'Fixture unit 1 unit', 'Fixture unit 2 units', 'Fixture drawn unit 1 units', 'Fixture gram 0.5 g IV']);
+    expect(given).toEqual(['Fixture 14 mg', 'Fixture gram 2 g IV', 'Fixture unit 1 unit', 'Fixture unit 2 units', 'Fixture drawn unit 1 units', 'Fixture gram 0.5 g IV', 'Fixture gram 1 g IV', 'Fixture 1 mg']);
     expect(run.outs.filter((o) => o.type === 'refused').map((o) => (o.type === 'refused' ? o.reason : ''))).toEqual(['Fixture is given in mg, not mL']);
     // It replays from its inputs byte for byte, like any other: ten steps to the second, to where the run was stopped.
     const again = replaySession({ pack: load(c).pack, inputLog: run.inputLog, totalSteps: STOPPED_AT_SEC * 10 });

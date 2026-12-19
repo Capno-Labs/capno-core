@@ -539,8 +539,9 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 
   One shelf can be used without the others, and one drug without its
   shelf (`medications/naloxone`, `pumps/propofol`). An item of the tray is
-  a name, a strength as supplied, a route, a class and, for a syringe, a
-  label colour (and, on seven syringes, a marking). None has a rule or an effect: what
+  a name, a strength as supplied where a source gives one, a route where
+  one is written, a class and, for a syringe, a label colour (and, on
+  seven syringes, a marking). None has a rule or an effect: what
   a drug does in a case is for that case's rules to say. None the tray
   added has a dose one tap away either; only phenylephrine, ephedrine and
   lactated Ringer's, which the tray shares with the bundled induction

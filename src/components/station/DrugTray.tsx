@@ -69,6 +69,12 @@ const TILE_LOOK: Record<Givable['kind'], string> = {
   counted: 'border border-line-2 bg-panel pl-3',
 };
 
+/** What the dose panel reads beside the name: what the tile reads, and
+ *  for what is counted one at a time only the case's own words. With
+ *  none, the tile's "1 unit" is what one press gives, and beside an
+ *  amount of three it would be read as the amount. */
+const beside = (item: Givable): string | undefined => (item.kind === 'counted' ? item.strength : reads(item));
+
 /** A tray with nothing counted one at a time: one list, the same each time it is drawn. */
 const NOTHING_COUNTED: readonly Counted[] = [];
 
@@ -168,9 +174,6 @@ export function DrugTray({
 }: {
   drugs: readonly Drug[];
   fluids: readonly Fluid[];
-  /** What is counted one container at a time, after the drugs and the
-   *  fluids. (Named so as not to hide `counted`, which writes an amount.) */
-  countedItems?: readonly Counted[];
   /** The tray's shelves (`trayShelves`), or null for a tray that is one list. */
   shelves?: readonly TrayShelf[] | null;
   /** The station is drawn inside another page, as one column. */
@@ -179,10 +182,21 @@ export function DrugTray({
   running: boolean;
   onGiveDrug: (drug: Drug, amount: number) => void;
   onGiveFluid: (fluid: Fluid, amount: number) => void;
-  onGiveCounted?: (item: Counted, amount: number) => void;
   /** How a control on a shelf is drawn: the station's own dial. */
   dial?: (control: Control) => ReactNode;
-}) {
+} & (
+  | {
+      /** What is counted one container at a time, after the drugs and the
+       *  fluids. (Named so as not to hide `counted`, which writes an amount.) */
+      countedItems?: readonly Counted[];
+      /** How one of them is given. A host that hands the tray anything
+       *  counted hands it this too, or the type check fails: a tile with
+       *  no way to give it would be a Give button that does nothing. */
+      onGiveCounted: (item: Counted, amount: number) => void;
+    }
+  // A host with nothing counted passes neither, as before there was any.
+  | { countedItems?: undefined; onGiveCounted?: undefined }
+)) {
   const items = useMemo<Givable[]>(
     () => [
       ...drugs.map((d) => ({ kind: 'drug' as const, ...d })),
@@ -405,7 +419,7 @@ function Dose({
         >
           {item.label}
         </strong>
-        <span className="text-xs text-muted">{reads(item)}</span>
+        {beside(item) !== undefined && <span className="text-xs text-muted">{beside(item)}</span>}
         <span className="flex-1" />
         {item.kind === 'drug' && ready && (
           <span className="text-xs text-muted">

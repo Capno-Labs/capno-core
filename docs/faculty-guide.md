@@ -320,7 +320,7 @@ with − and +: a vial of dantrolene or of hydrocortisone, the bag of
 magnesium sulfate, a tablet of aspirin or of misoprostol, a unit of red
 blood cells, plasma or platelets. Each tile reads what one of them is
 ("20 mg vial + 60 mL sterile water", "325 mg tablet", "1 unit"), and
-the amount is read and logged in milligrams, grams or units. A shelf too long for the screen scrolls,
+the amount is read and logged in micrograms, milligrams, grams or units. A shelf too long for the screen scrolls,
 and says "More below" across its foot until its end is in view. A
 syringe's label has the colour of its drug's class; a drug that reverses
 another (naloxone, sugammadex) has a striped label, and epinephrine and

@@ -552,6 +552,10 @@ test('something counted one at a time: a tile in the tray’s one list, no syrin
   const unit = station.locator('[data-item="fixture_unit"]');
   await unit.click();
   await expect(amount).toHaveText('--');
+  // It has no words for what one is, so the panel has its name alone:
+  // the tile's "1 unit" beside an amount would be read as the amount.
+  await expect(dose.locator('strong')).toHaveText('Fixture unit');
+  await expect(dose).not.toContainText('1 unit');
   await more.click();
   await expect(amount).toHaveText('1 unit');
   await more.click();
