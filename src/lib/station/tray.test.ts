@@ -150,3 +150,57 @@ describe('a bag with no amount one tap away', () => {
     expect(tablet.giveFluid(bag, startingAmount(bag.presets))).toBeNull();
   });
 });
+
+describe('what is counted one at a time, on the tray', () => {
+  /** A FIXTURE: the made-up view with two made-up things that are counted, one of them on a shelf. */
+  const counting = learnerViewSchema.parse({
+    ...view,
+    counted: [
+      { id: 'counted_a', label: 'Counted A', unit: 'mg', presets: [], step: 7, strength: 'fixture words' },
+      { id: 'counted_u', label: 'Counted U', unit: 'units', presets: [], step: 1 },
+    ],
+    shelves: [
+      { label: 'Fixture shelf one', items: ['drug_b', 'counted_u', 'drug_a'] },
+      { label: 'Fixture shelf two', items: ['fluid_b', 'pump'] },
+    ],
+  });
+
+  it('is on its shelf in the order sent, or on none and under the last tab after the drugs and the fluids', () => {
+    expect(laid(counting)).toEqual([
+      ['shelf-1', 'Fixture shelf one', ['drug:drug_b', 'counted:counted_u', 'drug:drug_a']],
+      ['shelf-2', 'Fixture shelf two', ['fluid:fluid_b', 'control:pump']],
+      ['other', 'Other', ['drug:drug_c', 'fluid:fluid_a', 'counted:counted_a']],
+    ]);
+    // Everything the view offers to give has exactly one tile.
+    const tiles = trayShelves(counting)!.flatMap((shelf) => givables(shelf).map((item) => item.id));
+    expect([...tiles].sort()).toEqual([...counting.drugs, ...counting.fluids, ...counting.counted!].map((entry) => entry.id).sort());
+  });
+
+  it('is something a learner picks and gives, on the shelf that holds it and on no other', () => {
+    const [first, second] = trayShelves(counting)!;
+    expect(pickedOn(first, 'counted_u')).toMatchObject({ kind: 'counted', label: 'Counted U', unit: 'units', step: 1 });
+    expect(pickedOn(second, 'counted_u')).toBeNull();
+    expect(givables(first).map((item) => item.id)).toEqual(['drug_b', 'counted_u', 'drug_a']);
+  });
+
+  it('is a tray by itself: a view with nothing else to give has its shelf, and its last tab', () => {
+    const only = { drugs: [], fluids: [], controls: [], counted: counting.counted, shelves: [{ label: 'Fixture A', items: ['counted_a'] }] };
+    expect(laid(only)).toEqual([
+      ['shelf-1', 'Fixture A', ['counted:counted_a']],
+      ['other', 'Other', ['counted:counted_u']],
+    ]);
+  });
+
+  it('leaves a drug or a fluid what it is: an id the view also counts has one tile, the drug’s or the fluid’s', () => {
+    const twice = { ...counting, counted: [...counting.counted!, { ...counting.counted![0], id: 'drug_a' }, { ...counting.counted![0], id: 'fluid_a' }] };
+    const tiles = (trayShelves(twice) ?? []).flatMap((shelf) => shelf.items.map((item) => `${item.kind}:${item.id}`));
+    expect(tiles.filter((tile) => tile.endsWith(':drug_a'))).toEqual(['drug:drug_a']);
+    expect(tiles.filter((tile) => tile.endsWith(':fluid_a'))).toEqual(['fluid:fluid_a']);
+  });
+
+  it('is not there for a view that counts nothing: a page sent no such list lays its tray out as it always did', () => {
+    expect('counted' in view).toBe(false);
+    expect(laid({ ...view, counted: [] })).toEqual(laid(view));
+    expect(laid({ ...view, counted: undefined })).toEqual(laid(view));
+  });
+});

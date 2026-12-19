@@ -326,7 +326,10 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
       return { fact: totalFact(where, total, unit), ...bounded(b, UNIT[unit].toBase) };
     }
     if ('fluid' in c) {
-      medication(where, c.fluid);
+      const listed = medication(where, c.fluid);
+      // What is counted one at a time is never a volume, so a bolus of it
+      // would be a criterion that compiles and is never true.
+      if (listed?.counted) bad(where, `"${c.fluid}" is counted in ${listed.unit}, not given by volume: name it with "give", "giveClass" or "total"`);
       return { action: 'fluid', where: { item: c.fluid, volumeMl: { gte: c.atLeastMl } } };
     }
     if ('turn' in c) {
@@ -546,7 +549,9 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     },
     patient: file.patient,
     formulary: Object.fromEntries(
-      Object.entries(file.medications).map(([k, m]) => [k, only({ label: m.label, class: m.class, unit: m.unit, route: m.route })]),
+      // `counted` only on what is counted one at a time, so that every
+      // other medication's entry is what it was.
+      Object.entries(file.medications).map(([k, m]) => [k, only({ label: m.label, class: m.class, unit: m.unit, route: m.route, counted: m.counted ? true : undefined })]),
     ),
     physiology,
     controls: Object.fromEntries(Object.entries(file.machine).map(([k, c]) => [k, only({ label: c.label, unit: c.unit, effect: c.effect })])),
@@ -558,9 +563,13 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     questions: Object.fromEntries(Object.entries(file.findings).map(([k, f]) => [k, { label: f.label }])),
     director: { transitions, detectors, rules, reactions, end },
   });
+  const counted = pick(file.medications, (m) => m.counted);
   const layout = {
     syringes: pick(file.medications, (m) => m.syringe),
     bags: pick(file.medications, (m) => m.bag),
+    // Only when the case counts something, so that a case with nothing
+    // counted compiles to what it did.
+    ...(Object.keys(counted).length > 0 ? { counted } : {}),
     controls: Object.fromEntries(
       Object.entries(file.machine).map(([k, c]) => [k, only({ min: c.min, max: c.max, step: c.step, initial: c.initial, dot: c.dot })]),
     ),

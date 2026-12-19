@@ -107,9 +107,10 @@ maintainer instead of working around it.
    doubled. A station is joined by a secret in its link, not by the
    four-character code, because what it sends changes the session. To
    draw itself it is sent the patient's name, age and weight, the names,
-   units and ranges of what it offers, a bag's strength where the case
-   gives one (at most 32 characters, read on its tile), a syringe's
-   marking where the case gives one (one of two words, `stripes` or
+   units and ranges of what it offers, the strength of a bag or of
+   something counted one at a time (a tablet, a vial, a unit of blood)
+   where the case gives one (at most 32 characters, read on its tile), a
+   syringe's marking where the case gives one (one of two words, `stripes` or
    `bar`: how its label is drawn besides its colour, read by no rule and
    written in no log), the shelves its
    tray is laid out in where the case names any (at most eight, each a

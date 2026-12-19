@@ -314,7 +314,9 @@ editor's **Rules**, under **From the library**, put in the five shelves
 in that order ("Standard tray 1 of 5" to "5 of 5"). A syringe's tile
 reads its strength: the one its label supplies it in, or the one a
 bundled scenario draws it up in. A bag's tile reads what its label says
-it holds, or the one word "bag". A shelf too long for the screen scrolls,
+it holds, or the one word "bag". A tablet, a vial or a unit of blood is
+counted one at a time with − and +, and its tile reads what one of them
+is. A shelf too long for the screen scrolls,
 and says "More below" across its foot until its end is in view. A
 syringe's label has the colour of its drug's class; a drug that reverses
 another (naloxone, sugammadex) has a striped label, and epinephrine and

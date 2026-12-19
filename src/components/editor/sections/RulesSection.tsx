@@ -163,6 +163,8 @@ export function RulesSection({ scenario, update }: { scenario: Scenario; update:
               <p className="font-semibold text-ink">These rules run.</p>
               <p>
                 On the learner station: {count(stands.view.drugs.length, 'drug')}, {count(stands.view.fluids.length, 'fluid')},{' '}
+                {/* Only where the case counts something one at a time: a tablet, a vial, a unit of blood. */}
+                {stands.view.counted && stands.view.counted.length > 0 && <>{count(stands.view.counted.length, 'thing counted out', 'things counted out')}, </>}
                 {count(stands.view.controls.length, 'machine control')}, {count(stands.view.steps.length, 'step')},{' '}
                 {count(stands.view.findings.length, 'thing to look up', 'things to look up')},{' '}
                 {count(

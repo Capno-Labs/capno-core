@@ -129,7 +129,8 @@ export const criterionSchema: z.ZodType<Criterion> = z.lazy(() =>
 
 /** A medication or fluid on the tray: how the log names it, the class a
  *  criterion can match on, the unit its amounts are written in, and how it
- *  is drawn up (a syringe) or hung (a bag). */
+ *  is drawn up (a syringe), hung (a bag) or counted one container at a
+ *  time (`counted`). It is in one of the three. */
 const medicationSchema = z
   .object({
     label: words,
@@ -174,6 +175,30 @@ const medicationSchema = z
         strength: z
           .string()
           .max(TRAY_LIMITS.strength, `a bag's strength is at most ${TRAY_LIMITS.strength} characters`)
+          .regex(SOMETHING, 'a strength needs some words: write them, or leave it out')
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    /** Counted one container at a time: a tablet, a vial as it comes, a
+     *  unit of blood, a premixed bag given whole. Its amounts are in the
+     *  medication's own unit, which is a mass (mcg, mg, g) or units and
+     *  never a volume. To a case's rules it is a drug given: `give`,
+     *  `giveClass` and `total` find it, and `fluid` does not. */
+    counted: z
+      .object({
+        /** The amounts one tap away. None, when no source gives a fixed
+         *  amount: the stepper is then the only way, as for a syringe. */
+        presets: z.array(z.number().positive()).max(4),
+        /** What one container holds, in the medication's unit: one press
+         *  of + or − is one of them. */
+        step: z.number().positive(),
+        /** What one container is, as its label reads: a few words a
+         *  learner station shows on the tile. Nothing computes from it.
+         *  Left out, the tile reads what one press gives. */
+        strength: z
+          .string()
+          .max(TRAY_LIMITS.strength, `a counted medication's strength is at most ${TRAY_LIMITS.strength} characters`)
           .regex(SOMETHING, 'a strength needs some words: write them, or leave it out')
           .optional(),
       })

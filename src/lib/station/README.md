@@ -10,9 +10,10 @@ The rules for what a station is and may do are CLAUDE.md, invariant 3. In
 short: the faculty controller hosts the session and is the one authority; a
 station sends learner actions from the rules runtime's closed list and
 nothing else; it is joined by a secret in its link, not by the session
-code; and it is sent names, units and ranges, a bag's strength, a
-syringe's marking and the shelves its tray is laid out in where the case
-has them, and its case's opening for learners when the case has one,
+code; and it is sent names, units and ranges, the strength of a bag or
+of something counted one at a time (a tablet, a vial, a unit of blood),
+a syringe's marking and the shelves its tray is laid out in where the
+case has them, and its case's opening for learners when the case has one,
 never the rules, the marks or the vitals.
 
 | File | What it is |
@@ -21,7 +22,7 @@ never the rules, the marks or the vitals.
 | `line.ts` | The line itself and the join secret. A BroadcastChannel always (one machine, no network), and Supabase Realtime broadcast when it is configured (any device), on a channel named from a hash of the secret. The controller numbers what it sends, so a station takes each message once over two transports. |
 | `outbox.ts` | The station's queue: a message is kept and sent again until the controller acknowledges it by its number. What is waiting is kept in the tab, so a reloaded station sends it again. |
 | `tablet.ts` | The station's model: a press is held with Undo before it is sent, a control settles before it is sent (and is not sent at all while a finger is dragging it), and what the controller said back is kept whole, in the order it was said: the conversation the screen shows (`Conversation`), oldest first, under a cap no case comes near (`NOTICES_KEPT`). |
-| `tray.ts` | How the tray is laid out when the case names shelves: a tab for each, in the case's order, a control a shelf lists drawn in its tab, and a last tab, "Other", for a drug or fluid on none. A view is something that arrived, so whatever it says every drug and fluid ends up with exactly one tile. |
+| `tray.ts` | How the tray is laid out when the case names shelves: a tab for each, in the case's order, a control a shelf lists drawn in its tab, and a last tab, "Other", for a drug, a fluid or something counted on none. A view is something that arrived, so whatever it says every drug, every fluid and everything counted ends up with exactly one tile. |
 | `scale.ts` | How the graded controls are drawn: where a value sits along a flowmeter tube, a dial or a syringe's barrel, the value a touch means, and where the marks go. Every number on a scale is the case's own; a flowmeter's marks are the monitor's (`src/lib/flowScale.ts`). |
 | `solo.ts` | The link of a solo run (`/solo/<case id>`): the case and, for a case that coaches, how much. No key rides in it. |
 | `device.ts` | What a station keeps in the tab: its key, its own name, and the number of its next message, so a reload does not start the count again. |
@@ -77,6 +78,18 @@ column. A bag reads its strength on its tile where the case gives it one,
 and "bag" where not. With no shelves the tray is one list under its
 heading with its first item picked, as it was before a case could have
 them.
+
+What is counted one container at a time (a tablet, a vial, a unit of
+blood) has a tile of its own kind: outlined, with no colour band, reading
+what one of them is in the case's words, or what one press gives where
+the case has none ("1 unit"). Picked, it has the stepper and Give and no
+syringe: one press of + is one of them, the amount reads in its own unit
+(a mass or units), and the record at the foot writes it so ("2 units",
+and one as "1 unit"). It is sent as a `give` like any other, with no
+route. A view lists what is counted apart from the drugs and the fluids,
+and on a tray with no shelves it comes after them. A station page opened
+before the app knew of it shows none of it until it is reloaded, and
+draws the rest of the tray as before.
 
 A syringe's tile carries its label (`label.ts`): a band of the colour the
 case gives it down the tile's left edge, with a hairline along it so that

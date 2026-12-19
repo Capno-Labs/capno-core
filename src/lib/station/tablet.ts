@@ -8,7 +8,8 @@ import type { StationOut } from './wire';
  * What a learner station does with a press, apart from drawing it. No
  * React and no browser API in here: the clock and the timers are handed in.
  *
- * A drug, a fluid, a step, something called out or a call for help is held
+ * A drug, a fluid, something counted one at a time (a tablet, a vial, a
+ * unit of blood), a step, something called out or a call for help is held
  * for a moment before it is sent, with an Undo. The session is told at once
  * that something is coming (the protocol's `utterance`, open), so when the
  * action follows it counts from the press and no window closes on the
@@ -33,6 +34,8 @@ export const MAX_AMOUNT = 100000;
 
 export type Drug = LearnerView['drugs'][number];
 export type Fluid = LearnerView['fluids'][number];
+/** Something counted one container at a time: a tablet, a vial, a unit of blood. */
+export type Counted = NonNullable<LearnerView['counted']>[number];
 export type Control = LearnerView['controls'][number];
 export type StatementGroup = LearnerView['statements'][number];
 /** A step, a finding or a topic: an id from the case's lists and its name. */
@@ -130,7 +133,7 @@ export function setting(control: Pick<Control, 'unit'>, value: number): string {
 export const isFlowmeter = (control: Pick<Control, 'unit'>): boolean => control.unit === 'L/min';
 
 /**
- * The amount a syringe or a bag opens on: nothing. The learner chooses the
+ * The amount a syringe, a bag or something counted opens on: nothing. The learner chooses the
  * amount, from the ones the case offers one tap away or on the stepper. An
  * amount already chosen for them would be a dose suggested in an exercise
  * that marks the dose.
@@ -248,6 +251,18 @@ export class StationTablet {
     if (!givable(amount)) return null;
     const text = `${fluid.label} ${counted(amount, fluid.unit)}`;
     return this.press('fluid', fluid.id, text, { type: 'give', item: fluid.id, amount: tidy(amount), unit: fluid.unit });
+  }
+
+  /**
+   * Give an amount of something counted one container at a time. It is a
+   * `give` like any other, in the item's own unit and with no route: the
+   * session writes the route the case gives it, where it gives one. To
+   * the record strip it is a drug given.
+   */
+  giveCounted(item: Counted, amount: number | null): string | null {
+    if (!givable(amount)) return null;
+    const text = `${item.label} ${counted(amount, item.unit)}`;
+    return this.press('drug', item.id, text, { type: 'give', item: item.id, amount: tidy(amount), unit: item.unit });
   }
 
   /** Report one step of the case as done. */

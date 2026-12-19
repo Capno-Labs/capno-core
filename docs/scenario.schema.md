@@ -656,7 +656,8 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   new `id` goes after the rest. The earlier shelf is replaced whole, its
   `items` included. Within one list a shelf is written once: two of one
   `id` in the same file are an error.
-- A medication is drawn up in a `syringe` or hung in a `bag`. Either may
+- A medication is drawn up in a `syringe`, hung in a `bag`, or `counted`
+  one container at a time, and is in only one of the three. Each may
   leave `presets`, the amounts one tap away, empty: the learner then sets
   an amount with − and + alone, a `step` at a time. A bag may carry a
   `strength`: up to 32 characters, sent to a learner's screen as written
@@ -667,6 +668,29 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 
   ```jsonc
   "bag": { "presets": [], "step": 10, "strength": "example strength" }
+  ```
+
+  What is given one container at a time is `counted`: a tablet, a vial as
+  it comes, a unit of blood, a premixed bag given whole. Its `unit` is a
+  mass (`mcg`, `mg`, `g`) or `units`, never a volume, and its `step` is
+  what one container holds in that unit, so one press of + is one of
+  them. An amount in `presets` is a whole number of steps. It may carry a
+  `strength`, as a bag may: up to 32 characters for what one container
+  is, sent to a learner's screen as written and shown on its tile.
+  Nothing computes from it. With none, the tile reads what one press
+  gives ("1 unit"). The tile has no colour band and the dose panel no
+  syringe, because there is no strength per millilitre to draw. To a
+  case's rules it is a drug given: `give`, `giveClass` and `total` (in
+  any unit of its measure) find it, and so do `limit` and `respond`.
+  `fluid` is refused for it, since a bolus of it cannot happen. A total
+  is of one medication: a case that has the same drug twice, under two
+  ids, has two totals. The session's log writes the amount in the
+  medication's unit, and one of something counted in `units` as
+  "1 unit". The words below are made up to show the shape, and say
+  nothing clinical:
+
+  ```jsonc
+  "counted": { "presets": [], "step": 5, "strength": "example words" }
   ```
 
   A syringe may carry a `marking`, which says how its label is drawn
@@ -687,8 +711,9 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 
   A station page that was already open when the app was updated does not
   know of shelves and draws the tray as one list. It does not know of a
-  marking either, and draws that label plain. It does not take a bag
-  with no presets at all: reload it.
+  marking either, and draws that label plain. It does not know of what
+  is counted one at a time, and shows none of it until it is reloaded. It
+  does not take a bag with no presets at all: reload it.
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Rules** section says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run

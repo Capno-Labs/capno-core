@@ -2,6 +2,7 @@ import { describe as group, expect, it } from 'vitest';
 import type { Scenario } from '../../engine';
 import scenarioJson from '../../../scenarios/induction-hypotension.json';
 import type { LearnerAction } from '../protocol';
+import { BUILT_IN_LIBRARY } from '../builtin';
 import { SCRIPTED_PATIENT, type PatientKind } from '../session';
 import { at, learner, runSession } from '../testkit';
 import { authoredRule, blankCase, catalog, choices, describe, standing, triggers, withAction, withItem, withoutItem, withShelved, withTrigger, type Draft } from './author';
@@ -394,6 +395,36 @@ group('what an author can pick from', () => {
     expect(stands.view!.fluids).toEqual([{ id: 'test_fluid', label: 'Test fluid', unit: 'mL', presets: [], step: 11, strength: 'fixture strength' }]);
   });
 
+  it('something counted one at a time is offered as given, and that choice is one the case accepts', () => {
+    // A FIXTURE: a made-up medication that is counted, with made-up words for what one of it is.
+    const library = {
+      ...LIBRARY,
+      'medications/test-counted': {
+        label: 'Fixture',
+        note: MADE_UP,
+        medications: { test_counted: { label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: { presets: [], step: 7, strength: 'fixture words' } } },
+      },
+    };
+    // The catalogue lists it like any medication, and it fits.
+    const row = catalog(library, scenario).find((i) => i.id === 'medications/test-counted')!;
+    expect(row).toEqual({ id: 'medications/test-counted', kind: 'medications', kindLabel: 'Medications and fluids', label: 'Fixture', note: MADE_UP, brings: [{ part: 'Medications', what: ['Fixture'] }], uses: [] });
+    const stands = standing(using('medications/test-counted'), scenario, library);
+    expect(stands.errors).toEqual([]);
+    expect(stands.view!.counted).toEqual([{ id: 'test_counted', label: 'Fixture', unit: 'mg', presets: [], step: 7, strength: 'fixture words' }]);
+    expect([stands.view!.drugs, stands.view!.fluids]).toEqual([[], []]);
+    const offered = choices(stands.file!, scenario);
+    expect(offered.map((c) => c.label)).toEqual(['Fixture is given', 'help is called']);
+    for (const choice of offered) {
+      expect(standing(withAction(using('medications/test-counted'), 'verify-iv', choice.criterion), scenario, library).errors, choice.label).toEqual([]);
+    }
+    // An amount of it is said in its own unit.
+    expect(describe({ total: 'test_counted', unit: 'mg', gte: 7, lte: 14 }, stands.file!, scenario)).toBe('Fixture: between 7 and 14 mg in all');
+    // A bolus of it is refused where it is written, in words an author can act on.
+    expect(standing(withAction(using('medications/test-counted'), 'verify-iv', { fluid: 'test_counted', atLeastMl: 1 }), scenario, library).errors).toEqual([
+      'actions.verify-iv: "test_counted" is counted in mg, not given by volume: name it with "give", "giveClass" or "total"',
+    ]);
+  });
+
   it('none for what the case lacks', () => {
     expect(choices(whole(blank), scenario).map((c) => c.label)).toEqual(['help is called']);
     const steps = choices(whole(using('steps/test-steps')), scenario);
@@ -757,5 +788,33 @@ group('a case written on the page', () => {
     expect(log.find((l) => l.label === event.label)?.t).toBe(40);
     // The scenario's own timed event still comes at its time.
     expect(log.find((l) => l.label === timed[0].label)?.t).toBe(timed[0].autoAtSec);
+  });
+
+  it('marks an action when something counted one at a time is given: the choice the page offers for it is live in a run', () => {
+    // A FIXTURE: a made-up medication that is counted. Its figures are arbitrary.
+    const library = { ...LIBRARY, 'medications/test-counted': { medications: { test_counted: { label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: { presets: [], step: 7 } } } } };
+    const action = scenario.expectedActions.find((a) => a.id === 'verify-iv')!;
+    const base = withItem(blank, 'medications/test-counted');
+    const offered = choices(standing(base, scenario, library).file!, scenario).find((c) => c.label === 'Fixture is given')!;
+    const draft = withAction(base, action.id, offered.criterion);
+    const compiled = compileCase(draft, scenario, { library });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    const loaded = loadCase(JSON.parse(JSON.stringify(compiled.case)));
+    if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+    const status = (learnerActs: ReturnType<ReturnType<typeof learner>>) =>
+      runSession({ pack: loaded.loaded.pack, learner: learnerActs, maxSec: 120 }).archive.snapshot.actions.find((a) => a.actionId === action.id)?.status;
+    // One of it, as its stepper sets: an amount of the fixture's, and nothing anyone should give.
+    expect(status(learner(at(20, { type: 'give', item: 'test_counted', amount: 7, unit: 'mg' }))())).toBe('done');
+    expect(status(learner()())).not.toBe('done');
+  });
+});
+
+group('the app’s own library, as an author browses it', () => {
+  const rows = catalog(BUILT_IN_LIBRARY, scenario);
+
+  it('has a row for every item, and none that does not fit the scenario it is bundled with', () => {
+    expect(rows.map((row) => row.id).sort()).toEqual(Object.keys(BUILT_IN_LIBRARY).sort());
+    expect(rows).toHaveLength(54);
+    expect(rows.filter((row) => row.unfit !== undefined).map((row) => [row.id, row.unfit])).toEqual([]);
   });
 });

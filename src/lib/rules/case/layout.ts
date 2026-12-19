@@ -56,12 +56,29 @@ const bagSchema = z
   })
   .strict();
 
+/** Something counted one container at a time (a tablet, a vial, a unit of
+ *  blood): amounts in the unit the formulary writes it in, which is a
+ *  mass or units and never a volume. */
+const countedSchema = z
+  .object({
+    /** The amounts one tap away, smallest first, each a whole number of
+     *  what one container holds. None, where the case offers none. */
+    presets: z.array(z.number().positive()).max(4),
+    /** What one container holds: one press of + or − is one of them. */
+    step: z.number().positive(),
+    /** What one container is, as its label reads: a few words the tile
+     *  shows. Nothing reads it but the screen. */
+    strength: z.string().max(TRAY_LIMITS.strength).regex(SOMETHING).optional(),
+  })
+  .strict();
+
 /** One shelf of the tray: its name, and what is on it, by id. */
 const shelfSchema = z
   .object({
     id,
     label: z.string().max(TRAY_LIMITS.label).regex(SOMETHING),
-    /** Syringes, bags and controls of this layout, in the order shown. */
+    /** Syringes, bags, what is counted and controls of this layout, in
+     *  the order shown. */
     items: z.array(id).min(1).max(TRAY_LIMITS.items),
   })
   .strict();
@@ -108,6 +125,12 @@ export const caseLayoutSchema = z
   .object({
     syringes: z.record(id, syringeSchema),
     bags: z.record(id, bagSchema).default({}),
+    /**
+     * What is counted one container at a time. Left out by a case that
+     * has none, and never filled in: a layout with nothing counted is the
+     * layout it was before a case could count anything.
+     */
+    counted: z.record(id, countedSchema).optional(),
     controls: z.record(id, controlSchema),
     /** The pack's procedures, in the order their buttons are shown. */
     steps: z.array(id),
@@ -129,11 +152,12 @@ export const caseLayoutSchema = z
       .optional(),
     /**
      * The tray's shelves, in the order their tabs are shown. What a shelf
-     * holds is a syringe or a bag, or a control: a control on a shelf is
-     * drawn in that shelf's tab and not with the machine (an infusion is
-     * a control). A syringe or a bag on no shelf is drawn under a last
-     * tab, "Other". It is layout: the session never reads it. Left out by
-     * a case that names no shelves, whose tray is one list.
+     * holds is a syringe, a bag or something counted, or a control: a
+     * control on a shelf is drawn in that shelf's tab and not with the
+     * machine (an infusion is a control). What is given and is on no
+     * shelf is drawn under a last tab, "Other". It is layout: the session
+     * never reads it. Left out by a case that names no shelves, whose
+     * tray is one list.
      */
     shelves: z.array(shelfSchema).max(TRAY_LIMITS.shelves).optional(),
   })
@@ -161,18 +185,39 @@ export interface RawCase {
 export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
   const problems: string[] = [];
   const formulary = pack.formulary ?? {};
-  for (const [item, kind] of [
+  const counted = layout.counted ?? {};
+  const vessels = [
     ...Object.keys(layout.syringes).map((k) => [k, 'syringe'] as const),
     ...Object.keys(layout.bags).map((k) => [k, 'bag'] as const),
-  ]) {
+    ...Object.keys(counted).map((k) => [k, 'counted'] as const),
+  ];
+  for (const [item, kind] of vessels) {
     const entry = listed(formulary, item);
     if (!entry) {
       problems.push(`${kind} "${item}" is not in the pack's formulary`);
       continue;
     }
     const measured = measures(entry.unit);
-    if (kind === 'bag' && measured !== 'volume') problems.push(`bag "${item}" holds something given in ${entry.unit}`);
+    if (kind === 'bag' && measured !== 'volume') {
+      problems.push(`bag "${item}" holds something given in ${entry.unit}: a bag holds a volume, and what is given one at a time is "counted"`);
+    }
     if (kind === 'syringe' && measured === 'volume') problems.push(`syringe "${item}" holds something given by volume`);
+    if (kind === 'counted' && measured === 'volume') problems.push(`counted "${item}" holds something given by volume`);
+  }
+  // A medication is in one container: a learner finds it in one place,
+  // and its amounts are set one way.
+  const held = new Set<string>();
+  const twice = new Set<string>();
+  for (const [item] of vessels) (held.has(item) ? twice : held).add(item);
+  for (const item of twice) {
+    problems.push(`"${item}" is in more than one container: a medication is drawn up in a syringe, hung in a bag or counted, and only one of these`);
+  }
+  // An amount one tap away is some whole number of containers: half a
+  // tablet is not something the stepper could have set.
+  for (const [item, one] of Object.entries(counted)) {
+    if (one.presets.some((amount) => Math.abs(amount / one.step - Math.round(amount / one.step)) > 1e-9)) {
+      problems.push(`counted "${item}" offers an amount that is not a whole number of what one holds`);
+    }
   }
   for (const [item, syringe] of Object.entries(layout.syringes)) {
     if (syringe.sizeMl === undefined) continue;
@@ -182,7 +227,7 @@ export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
     }
   }
   for (const item of Object.keys(formulary)) {
-    if (!listed(layout.syringes, item) && !listed(layout.bags, item)) {
+    if (!listed(layout.syringes, item) && !listed(layout.bags, item) && !listed(counted, item)) {
       problems.push(`"${item}" is in the formulary and nowhere on the learner's screen`);
     }
   }
@@ -233,9 +278,11 @@ export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
     if (shelves.has(shelf.id)) problems.push(`shelf "${shelf.id}" is laid out twice`);
     shelves.add(shelf.id);
     for (const item of shelf.items) {
-      const given = listed(layout.syringes, item) !== undefined || listed(layout.bags, item) !== undefined;
+      const given = listed(layout.syringes, item) !== undefined || listed(layout.bags, item) !== undefined || listed(counted, item) !== undefined;
       const turned = listed(layout.controls, item) !== undefined;
-      if (!given && !turned) problems.push(`shelf "${shelf.id}" holds "${item}", which is not a syringe, a bag or a control of this case`);
+      if (!given && !turned) {
+        problems.push(`shelf "${shelf.id}" holds "${item}", which is not a syringe, a bag, something counted or a control of this case`);
+      }
       if (given && turned) problems.push(`shelf "${shelf.id}" holds "${item}", which is both something given and a control`);
       const on = shelved.get(item);
       if (on !== undefined) problems.push(on === shelf.id ? `shelf "${shelf.id}" holds "${item}" twice` : `"${item}" is on two shelves, "${on}" and "${shelf.id}"`);
@@ -262,8 +309,9 @@ export function lintLayout(pack: Pack, layout: CaseLayout): string[] {
 /**
  * What a learner station is sent for a case: the names, units and ranges
  * of what the layout offers, in the layout's order, a syringe's label
- * (its colour, and its marking where the case gives one), the shelves they
- * are laid out on when the case names any, and the case's opening for
+ * (its colour, and its marking where the case gives one), what is counted
+ * one container at a time when the case has any, the shelves they are
+ * laid out on when the case names any, and the case's opening for
  * learners when it has one. Built from the lists a learner's actions
  * name things from and from nothing else of the pack: no rule, no
  * criterion, no expected action, no event, and not the scenario's title,
@@ -293,6 +341,14 @@ export function learnerView(pack: Pack, layout: CaseLayout): LearnerView {
     if (!entry || (entry.unit !== 'mL' && entry.unit !== 'L')) return [];
     return [{ id: item, label: entry.label, unit: entry.unit, ...bag }];
   });
+  // What is counted goes in a list of its own and never among the drugs or
+  // the fluids: a station page draws a drug with a strength per mL and
+  // refuses a fluid in a unit that is not a volume (`view.ts`).
+  const counted: NonNullable<LearnerView['counted']> = Object.entries(layout.counted ?? {}).flatMap(([item, one]) => {
+    const entry = listed(formulary, item);
+    if (!entry || entry.unit === 'mL' || entry.unit === 'L') return [];
+    return [{ id: item, label: entry.label, unit: entry.unit, ...one }];
+  });
   const controls: LearnerView['controls'] = Object.entries(layout.controls).flatMap(([control, range]) => {
     const entry = listed(pack.controls ?? {}, control);
     if (!entry) return [];
@@ -301,7 +357,7 @@ export function learnerView(pack: Pack, layout: CaseLayout): LearnerView {
   // A shelf is sent with what the view offers of it, and not sent empty.
   // Its name and what is on it, and not its own id: that is the author's
   // word for the shelf, and nothing on a station reads it.
-  const offered = new Set([...drugs, ...fluids, ...controls].map((entry) => entry.id));
+  const offered = new Set([...drugs, ...fluids, ...counted, ...controls].map((entry) => entry.id));
   const shelves = (layout.shelves ?? []).flatMap((shelf) => {
     const items = shelf.items.filter((item) => offered.has(item));
     return items.length > 0 ? [{ label: shelf.label, items }] : [];
@@ -310,6 +366,9 @@ export function learnerView(pack: Pack, layout: CaseLayout): LearnerView {
     patient: `${patient.name}, ${patient.age} y, ${patient.weightKg} kg`,
     drugs,
     fluids,
+    // Only when the case counts something, so that a case with nothing
+    // counted is sent the keys it always was.
+    ...(counted.length > 0 ? { counted } : {}),
     controls,
     steps: layout.steps.map((step) => label(pack.procedures, step)),
     findings: layout.findings.map((q) => label(pack.questions, q)),

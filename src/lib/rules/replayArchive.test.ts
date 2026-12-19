@@ -242,6 +242,48 @@ describe('a session saved with its inputs', () => {
     expect(JSON.stringify(saved)).not.toContain('ixture');
   });
 
+  it('runs again to the same record when something counted one at a time was given, in the same protocol as before anything could be', () => {
+    // A FIXTURE: the shipped case file with two made-up medications that
+    // are counted and not drawn up or hung. Their figures are arbitrary.
+    // The case is not shipped this way.
+    const file = JSON.parse(JSON.stringify(BUILT_IN_CASES[scenario.id])) as Record<string, unknown>;
+    const counting = {
+      ...file,
+      medications: {
+        fixture_counted: { label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', route: 'iv', counted: { presets: [], step: 7, strength: 'fixture words' } },
+        fixture_unit: { label: 'Fixture unit', class: 'fixture_unit_class', unit: 'units', counted: { presets: [], step: 1 } },
+      },
+    };
+    const compiled = compileCase(counting, scenario, { library: BUILT_IN_LIBRARY });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    const loaded = loadCase(compiled.case);
+    if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+    const { pack, layout } = loaded.loaded;
+    const view = learnerView(pack, layout);
+    expect(view.counted).toHaveLength(2);
+    const live = new RulesRun(pack, 'RU1E', 'automatic', 'faculty', view);
+    live.send([{ type: 'start' }]);
+    for (let sec = 0; sec < 10; sec++) live.advance(1);
+    // What a station sends for each: the item, an amount and its unit, and no route.
+    live.post([{ type: 'give', item: 'fixture_counted', amount: 14, unit: 'mg' }, { type: 'give', item: 'fixture_unit', amount: 1, unit: 'units' }], 'station-a');
+    for (let sec = 10; sec < 20; sec++) live.advance(1);
+    live.post([{ type: 'give', item: 'fixture_unit', amount: 2, unit: 'units' }], 'station-b');
+    for (let sec = 20; sec < 40; sec++) live.advance(1);
+    const saved = live.end(ENDED);
+    const lines = saved.snapshot.log.map((line) => line.label);
+    expect(lines).toEqual(expect.arrayContaining(['Fixture 14 mg IV', 'Fixture unit 1 unit', 'Fixture unit 2 units']));
+    expect(checkReplayOf(saved, pack)).toEqual({ state: 'same' });
+    // Out to a file and back, it is still the same.
+    const back = validateArchivedSession(JSON.parse(JSON.stringify(saved)));
+    expect(back.ok).toBe(true);
+    if (back.ok) expect(checkReplayOf(back.session, pack)).toEqual({ state: 'same' });
+    // A give of something counted is a give: no new action, unit or route, and the protocol's number is what it was.
+    expect(saved.replay!.protocol).toBe(8);
+    expect(PROTOCOL_VERSION).toBe(8);
+    // And a record the shipped case left replays against the shipped case as it did: nothing counted is in it.
+    expect(JSON.stringify(run())).not.toMatch(/"counted"|ixture/);
+  });
+
   it('says which part has changed since: marks amended at the debrief, or something else', () => {
     const saved = run();
     const amended: ArchivedSession = {
