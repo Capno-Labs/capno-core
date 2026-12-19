@@ -79,6 +79,29 @@ const shelved = {
 };
 const SAVED_SHELVED = JSON.stringify([{ id: shelved.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: shelved }] }]);
 
+/**
+ * A FIXTURE for what is counted one container at a time: no bundled case
+ * has any, so this is the same copy of the bundled scenario with two
+ * made-up things that are neither drawn up in a syringe nor hung in a bag.
+ * One is counted in milligrams and has made-up words for what one of it
+ * is; the other is counted in units and has none. Their figures are
+ * arbitrary: they are not medications, and none of it is something to
+ * teach from. The tray has no shelves, so it is one list.
+ */
+const counting = {
+  ...opened,
+  id: 'fixture-counted',
+  title: 'Fixture: something counted one at a time',
+  rules: {
+    ...Object.fromEntries(Object.entries(opened.rules).filter(([key]) => !['cast', 'opening'].includes(key))),
+    medications: {
+      fixture_counted: { label: 'Fixture counted', class: 'fixture', unit: 'mg', counted: { presets: [], step: 7, strength: 'fixture words' } },
+      fixture_unit: { label: 'Fixture unit', class: 'fixture', unit: 'units', counted: { presets: [], step: 1 } },
+    },
+  },
+};
+const SAVED_COUNTING = JSON.stringify([{ id: counting.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: counting }] }]);
+
 test('a solo run: start, give a drug, reload, end', async ({ page }) => {
   await page.goto(`/solo/${CASE}`);
   await expect(page.getByTestId('solo-patient')).toContainText(scenario.patient.name);
@@ -460,6 +483,102 @@ test('a tray laid out in shelves: a learner changes shelf, gives from the second
   await page.keyboard.press('End');
   await expect(other).toHaveAttribute('aria-selected', 'true');
   await expect(other).toBeFocused();
+
+  await page.getByRole('button', { name: '■ End' }).click();
+  await page.getByRole('button', { name: 'Confirm: end the case' }).click();
+  await expect(page.getByTestId('solo-ended')).toBeVisible();
+});
+
+test('something counted one at a time: a tile in the tray’s one list, no syringe to draw it up in, and given by the count', async ({ context, page }) => {
+  await context.addInitScript((saved) => {
+    // A new window is a blank page first, and a blank page has no storage.
+    try {
+      localStorage.setItem('capno:custom-scenarios:v1', saved);
+    } catch {
+      return;
+    }
+  }, SAVED_COUNTING);
+
+  await page.goto(`/solo/${counting.id}`);
+  await page.getByTestId('solo-start').click();
+  await expect(page.getByTestId('solo-running')).toBeVisible();
+  const station = page.getByTestId('station');
+  await expect(station.getByTestId('station-status')).toHaveText('Running');
+
+  // No shelves: one list under its heading. What is counted comes after
+  // the syringes and the bag, each tile reading what one of it is: the
+  // case's words for it, or else what one press gives.
+  await expect(station.getByRole('tablist')).toHaveCount(0);
+  await expect(station.getByRole('heading', { name: 'Drugs and fluids' })).toBeVisible();
+  await expect(station.locator('[data-item]')).toHaveText([/Propofol/, /Fentanyl/, /Rocuronium/, /Phenylephrine/, /Ephedrine/, /Lactated Ringer's\s*bag/, /Fixture counted\s*fixture words/, /Fixture unit\s*1 unit/]);
+  const counted = station.locator('[data-item="fixture_counted"]');
+  await expect(counted).toHaveAttribute('data-kind', 'counted');
+  // A syringe's tile has its label's colour band, and what is counted has none.
+  await expect(station.locator('[data-item="propofol"] [data-label-band]')).toHaveCount(1);
+  await expect(counted.locator('[data-label-band]')).toHaveCount(0);
+
+  // Picked, it has a stepper and nothing to draw it up in: no syringe, no
+  // volume, and no amount one tap away, since the fixture offers none.
+  const dose = station.getByTestId('dose');
+  const amount = station.getByTestId('amount');
+  const give = station.getByTestId('give');
+  const more = station.getByRole('button', { name: 'Raise dose' });
+  const less = station.getByRole('button', { name: 'Lower dose' });
+  await counted.click();
+  await expect(counted).toHaveAttribute('aria-pressed', 'true');
+  await expect(dose).toContainText('Fixture counted');
+  await expect(dose).toContainText('fixture words');
+  await expect(dose.getByTestId('syringe')).toHaveCount(0);
+  await expect(dose.locator('[data-preset]')).toHaveCount(0);
+  await expect(amount).toHaveText('--');
+  await expect(give).toBeDisabled();
+  // One press is one of them, in its own unit; never fewer than one.
+  await more.click();
+  await expect(amount).toHaveText('7 mg');
+  await more.click();
+  await expect(amount).toHaveText('14 mg');
+  await less.click();
+  await less.click();
+  await expect(amount).toHaveText('7 mg');
+  await more.click();
+  await expect(give).toHaveText('Give 14 mg');
+  await expect(dose.getByTestId('drawn')).toHaveCount(0);
+  await give.click();
+  await expect(station.locator('[data-entry]').first().locator('[data-entry-text]')).toHaveText('Fixture counted 14 mg');
+  await expect(station.locator('[data-entry="refused"]')).toHaveCount(0);
+
+  // Counted in units, one of it reads as one unit, on the tile, in the
+  // dose panel and on the record.
+  const unit = station.locator('[data-item="fixture_unit"]');
+  await unit.click();
+  await expect(amount).toHaveText('--');
+  // It has no words for what one is, so the panel has its name alone:
+  // the tile's "1 unit" beside an amount would be read as the amount.
+  await expect(dose.locator('strong')).toHaveText('Fixture unit');
+  await expect(dose).not.toContainText('1 unit');
+  await more.click();
+  await expect(amount).toHaveText('1 unit');
+  await more.click();
+  await expect(amount).toHaveText('2 units');
+  await less.click();
+  await expect(give).toHaveText('Give 1 unit');
+  await give.click();
+  await expect(station.locator('[data-entry]').first().locator('[data-entry-text]')).toHaveText('Fixture unit 1 unit');
+  // The session took both: neither came back refused.
+  await expect(station.locator('[data-entry="sent"]')).toHaveCount(2);
+  await expect(station.locator('[data-entry="refused"]')).toHaveCount(0);
+
+  // A drug drawn up in a syringe still has its syringe and its volume.
+  await station.locator('[data-item="propofol"]').click();
+  await expect(dose.getByTestId('syringe')).toBeVisible();
+  await more.click();
+  await expect(dose.getByTestId('drawn')).toBeVisible();
+
+  await expect(page.getByText(counting.title)).toHaveCount(0);
+  expect(await fitsAcross(page), 'nothing wider than the window').toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(counted).toContainText('fixture words');
+  expect(await fitsAcross(page), 'nothing wider than a phone').toBe(true);
 
   await page.getByRole('button', { name: '■ End' }).click();
   await page.getByRole('button', { name: 'Confirm: end the case' }).click();

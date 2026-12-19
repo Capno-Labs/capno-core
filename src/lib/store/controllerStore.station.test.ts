@@ -438,3 +438,63 @@ describe('a case whose tray is laid out in shelves', () => {
     expect('shelves' in of('view')[0].view).toBe(false);
   });
 });
+
+describe('a case with something counted one container at a time', () => {
+  /**
+   * A FIXTURE: a copy of the bundled scenario with the rules the app ships
+   * for it and two made-up medications that are neither drawn up nor hung,
+   * but counted. Their figures are arbitrary and say nothing of any drug.
+   */
+  const COUNTED = {
+    fixture_counted: { label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: { presets: [], step: 7, strength: 'fixture words' }, note: 'Made up for the test.' },
+    fixture_unit: { label: 'Fixture unit', class: 'fixture_unit_class', unit: 'units', counted: { presets: [], step: 1 } },
+  };
+  const counting: Scenario = { ...scenario, id: 'fixture-counted', rules: { ...shippedRulesFor(scenario.id)!, medications: COUNTED } };
+  const own = caseFor(counting)!;
+  const openOwn = () => store().loadScenario(counting, undefined, { ...own, level: 'automatic' });
+
+  it('sends what is counted to a station with the view, as a list of its own, and the rest of the view is what it was', () => {
+    openOwn();
+    line.sent.length = 0;
+    fromStation({ t: 'hello', device: 'station-a' });
+    expect(sent().map((m) => m.t)).toEqual(['view', 'tick']);
+    const { counted, ...rest } = of('view')[0].view;
+    expect(counted).toStrictEqual([
+      { id: 'fixture_counted', label: 'Fixture', unit: 'mg', presets: [], step: 7, strength: 'fixture words' },
+      { id: 'fixture_unit', label: 'Fixture unit', unit: 'units', presets: [], step: 1 },
+    ]);
+    expect(rest).toEqual(learnerViewSchema.parse(shipped.view));
+    expect(hostMessageSchema.safeParse(of('view')[0]).success).toBe(true);
+    // Its class and its note are the author's, and no message to a station holds either.
+    for (const authors of ['fixture_counted_class', 'fixture_unit_class', 'Made up for the test.']) expect(JSON.stringify(sent()), authors).not.toContain(authors);
+  });
+
+  it('takes a counted thing a station gives as it takes anything given: it is written in the session’s log in its own unit', () => {
+    openOwn();
+    fromStation({ t: 'hello', device: 'station-a' });
+    store().start();
+    pass(2);
+    // What a station sends for it: the item, an amount and its unit, and no route.
+    fromStation(input(1, { type: 'give', item: 'fixture_counted', amount: 14, unit: 'mg' }, { type: 'give', item: 'fixture_unit', amount: 1, unit: 'units' }));
+    pass(3);
+    expect(of('ack')).toEqual([{ t: 'ack', device: 'station-a', seq: 1 }]);
+    const log = store().engine!.getFullLog().map((l) => l.label);
+    expect(log).toEqual(expect.arrayContaining(['Fixture 14 mg', 'Fixture unit 1 unit']));
+    // Nothing came back refused.
+    expect(of('out').flatMap((m) => m.outs).filter((o) => o.type === 'refused')).toEqual([]);
+    store().endAndArchive();
+    // What a tile reads goes to a station's view and nowhere else: not to a display, not into the log or the snapshot.
+    expect(display.sent.length).toBeGreaterThan(0);
+    expect(JSON.stringify(display.sent)).not.toContain('fixture words');
+    expect(JSON.stringify(sent().filter((m) => m.t !== 'view'))).not.toContain('fixture words');
+    expect(JSON.stringify(store().snapshot)).not.toContain('fixture words');
+  });
+
+  it('leaves a case with none exactly as it was: the bundled case’s view counts nothing', () => {
+    open();
+    line.sent.length = 0;
+    fromStation({ t: 'hello', device: 'station-a' });
+    expect('counted' in of('view')[0].view).toBe(false);
+    expect(of('view')[0].view).toEqual(learnerViewSchema.parse(shipped.view));
+  });
+});

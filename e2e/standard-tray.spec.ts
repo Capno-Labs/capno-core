@@ -301,3 +301,165 @@ test('the standard tray: five tabs, each with its items, a long shelf that says 
   await page.getByRole('button', { name: 'Confirm: end the case' }).click();
   await expect(page.getByTestId('room-ended')).toBeVisible();
 });
+
+test('the standard tray, counted one at a time: a tablet, a vial and a unit of blood have a tile with no syringe, are given by the count, and are recorded in their own unit', async ({ context, page }) => {
+  await context.addInitScript((saved) => {
+    // A new window is a blank page first, and a blank page has no storage.
+    try {
+      localStorage.setItem('capno:custom-scenarios:v1', saved);
+    } catch {
+      return;
+    }
+  }, SAVED);
+
+  await page.goto(`/room/${trayCase.id}`);
+  const [station] = await Promise.all([context.waitForEvent('page'), page.getByTestId('open-station').click()]);
+  await expect(station.getByTestId('station-status')).toHaveText('Waiting to start');
+  await station.setViewportSize({ width: 1024, height: 768 });
+  await page.bringToFront();
+  await page.getByTestId('room-start').click();
+  await expect(page.getByTestId('room-running')).toBeVisible();
+  await station.bringToFront();
+  await expect(station.getByTestId('station-status')).toHaveText('Running');
+
+  const tabs = station.getByRole('tablist', { name: 'Shelves of the tray' }).getByRole('tab');
+  const shown = station.locator('[role="tabpanel"]:not([hidden])');
+  const dose = station.getByTestId('dose');
+  const amount = station.getByTestId('amount');
+  const give = station.getByTestId('give');
+  const more = station.getByRole('button', { name: 'Raise dose' });
+  const newest = station.locator('[data-entry]').first().locator('[data-entry-text]');
+  // What the library counts one at a time, read from the library as the first test reads its shelves.
+  type Counted = { label: string; unit: string; counted?: { step: number; strength?: string } };
+  const counted = Object.fromEntries(
+    Object.values(library as Record<string, { medications?: Record<string, Counted> }>).flatMap((item) => Object.entries(item.medications ?? {}).filter(([, m]) => m.counted !== undefined)),
+  );
+  expect(Object.keys(counted), 'the tray counts two powders, a premixed bag, two tablets and three blood products').toEqual([
+    'dantrolene',
+    'magnesium_sulfate',
+    'hydrocortisone',
+    'aspirin',
+    'misoprostol',
+    'red_cells',
+    'plasma',
+    'platelets',
+  ]);
+  /** A counted tile: outlined, no colour band, and under its name what one of it is. */
+  const tile = async (tab: number, id: string, reads: string) => {
+    await tabs.nth(tab).click();
+    await expect(tabs.nth(tab)).toHaveAttribute('aria-selected', 'true');
+    const found = shown.locator(`[data-item="${id}"]`);
+    await expect(found).toHaveAttribute('data-kind', 'counted');
+    await expect(found.locator('[data-label-band]')).toHaveCount(0);
+    await expect(found).toHaveText(new RegExp(`${reads.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    return found;
+  };
+
+  // A tablet, on the Other shelf: the tile reads what one tablet is.
+  const aspirin = await tile(2, 'aspirin', '325 mg tablet');
+  await tile(2, 'misoprostol', '200 mcg tablet');
+  await aspirin.click();
+  await expect(aspirin).toHaveAttribute('aria-pressed', 'true');
+  await expect(dose.locator('strong')).toHaveText('Aspirin');
+  // Beside the name, the case's words for what one is.
+  await expect(dose).toContainText('325 mg tablet');
+  // Nothing to draw it up in, no volume, and no amount one tap away.
+  await expect(dose.getByTestId('syringe')).toHaveCount(0);
+  await expect(dose.locator('[data-preset]')).toHaveCount(0);
+  await expect(amount).toHaveText('--');
+  await expect(give).toBeDisabled();
+  // One press is one tablet, and the amount reads as a mass.
+  await more.click();
+  await expect(amount).toHaveText('325 mg');
+  await more.click();
+  await expect(amount).toHaveText('650 mg');
+  await expect(give).toHaveText('Give 650 mg');
+  await expect(dose.getByTestId('drawn')).toHaveCount(0);
+  expect(await fitsAcross(station), 'nothing wider than the tablet with a counted dose panel open').toBe(true);
+  await give.click();
+  await expect(newest).toHaveText('Aspirin 650 mg');
+
+  // A unit of blood, on the Fluids shelf after the two bags: no source
+  // gives a unit a strength, so the tile reads what one press gives.
+  await tabs.nth(3).click();
+  expect(await shown.locator('[data-item]').evaluateAll((all) => all.map((found) => [found.getAttribute('data-item'), found.getAttribute('data-kind')]))).toEqual([
+    ['crystalloid', 'fluid'],
+    ['saline', 'fluid'],
+    ['red_cells', 'counted'],
+    ['plasma', 'counted'],
+    ['platelets', 'counted'],
+  ]);
+  const redCells = await tile(3, 'red_cells', '1 unit');
+  await tile(3, 'plasma', '1 unit');
+  await tile(3, 'platelets', '1 unit');
+  await redCells.click();
+  await expect(dose.locator('strong')).toHaveText('Red blood cells');
+  // With no such words the panel has the name alone: the tile's "1 unit"
+  // beside an amount of two or three would be read as the amount.
+  await expect(dose).not.toContainText('1 unit');
+  await expect(dose.getByTestId('syringe')).toHaveCount(0);
+  await more.click();
+  await expect(amount).toHaveText('1 unit');
+  await more.click();
+  await expect(amount).toHaveText('2 units');
+  await give.click();
+  await expect(newest).toHaveText('Red blood cells 2 units');
+  // And one of them is one unit, on the button and on the record.
+  await shown.locator('[data-item="platelets"]').click();
+  await more.click();
+  await expect(give).toHaveText('Give 1 unit');
+  await give.click();
+  await expect(newest).toHaveText('Platelets 1 unit');
+
+  // A powder, on the Emergency shelf: counted by the vial, in the
+  // milligrams a vial holds, with nothing to draw the mixed solution up in.
+  const dantrolene = await tile(1, 'dantrolene', '20 mg vial + 60 mL sterile water');
+  await dantrolene.click();
+  await expect(dose.getByTestId('syringe')).toHaveCount(0);
+  await expect(amount).toHaveText('--');
+  await more.click();
+  await expect(amount).toHaveText('20 mg');
+  await more.click();
+  await expect(amount).toHaveText('40 mg');
+  await expect(dose.getByTestId('drawn')).toHaveCount(0);
+  await give.click();
+  await expect(newest).toHaveText('Dantrolene 40 mg');
+  // The premixed bag is counted whole, in grams.
+  const magnesium = await tile(1, 'magnesium_sulfate', '2 g/50 mL (40 mg/mL)');
+  await magnesium.click();
+  await more.click();
+  await expect(give).toHaveText('Give 2 g');
+
+  // The session took each: four lines sent, and none came back refused.
+  await expect(station.locator('[data-entry="sent"]')).toHaveCount(4);
+  await expect(station.locator('[data-entry="refused"]')).toHaveCount(0);
+  await expect(station.getByText(/Not done/)).toHaveCount(0);
+
+  // Every counted tile of the tray reads its library words, or with none what one press gives.
+  for (const [i, shelf] of shelves.entries()) {
+    for (const id of shelf.items.filter((item) => item in counted)) {
+      const one = counted[id];
+      await tile(i, id, one.counted!.strength ?? `${one.counted!.step} ${one.unit === 'units' && one.counted!.step === 1 ? 'unit' : one.unit}`);
+    }
+  }
+
+  // Nothing wider than the window on the three shelves with counted tiles, on a tablet and on a phone.
+  for (const size of [{ width: 1024, height: 768 }, { width: 390, height: 844 }]) {
+    await station.setViewportSize(size);
+    for (const tab of [1, 2, 3]) {
+      await tabs.nth(tab).click();
+      await expect(tabs.nth(tab)).toHaveAttribute('aria-selected', 'true');
+      expect(await fitsAcross(station), `${TABS[tab]} at ${size.width}: nothing wider than the window`).toBe(true);
+      // No counted tile's name or words are cut by its tile.
+      const cut = await shown.locator('[data-item][data-kind="counted"]').evaluateAll((tiles) =>
+        tiles.filter((found) => [...found.querySelectorAll('span')].some((text) => text.scrollWidth > text.clientWidth + 1 || text.getBoundingClientRect().right > found.getBoundingClientRect().right)).map((found) => found.getAttribute('data-item')),
+      );
+      expect(cut, `${TABS[tab]} at ${size.width}: nothing on a counted tile is cut`).toEqual([]);
+    }
+  }
+
+  await page.bringToFront();
+  await page.getByRole('button', { name: '■ End' }).click();
+  await page.getByRole('button', { name: 'Confirm: end the case' }).click();
+  await expect(page.getByTestId('room-ended')).toBeVisible();
+});

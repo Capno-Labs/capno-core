@@ -137,7 +137,7 @@ class ScriptedPatient implements Patient {
     const was = this.given.get(item);
     this.given.set(item, { total: (was?.total ?? 0) + base, doses: (was?.doses ?? 0) + 1, lastAtSec: this.tSec });
     const by = route ?? entry.route;
-    const log = formatAmount(entry.label, entry.unit, base, by);
+    const log = formatAmount(entry.label, entry.unit, base, by, entry.counted);
     if (kind === 'volume') {
       return { as: 'fluid', fields: { item, class: entry.class, volumeMl: base, volumeMlPerKg: base / this.weightKg, route: by }, log };
     }

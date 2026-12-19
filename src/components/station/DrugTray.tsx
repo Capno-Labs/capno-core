@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { TabList, TabPanel } from '@/components/ui/Tabs';
 import { labelFill, nameStyle } from '@/lib/station/label';
-import { counted, drawn, givable, startingAmount, stepAmount, strength, type Control, type Drug, type Fluid } from '@/lib/station/tablet';
+import { counted, drawn, givable, startingAmount, stepAmount, strength, type Control, type Counted, type Drug, type Fluid } from '@/lib/station/tablet';
 import { givables, pickedOn, type Givable, type TrayShelf } from '@/lib/station/tray';
 import { Syringe } from './Syringe';
 
@@ -49,9 +49,34 @@ const SHELF = `${TILES} max-h-[18rem] overflow-y-auto`;
 const SHELF_DOSING = 'supports-[height:1cqh]:max-h-[clamp(3.75rem,calc(100cqh_-_22.75rem_-_var(--tray-tabs,2.75rem)),18rem)]';
 const SHELF_FILLS = 'lg:max-h-none lg:min-h-[3.75rem] lg:flex-1';
 
-/** What a tile reads under the name: a syringe's strength, and a bag's
- *  where the case gives it one. */
-const reads = (item: Givable): string => (item.kind === 'drug' ? strength(item) : (item.strength ?? 'bag'));
+/** What a tile reads under the name: a syringe's strength, a bag's where
+ *  the case gives it one, and for what is counted one at a time what one
+ *  of them is: the case's words for it, or else what one press gives. */
+const reads = (item: Givable): string => {
+  if (item.kind === 'drug') return strength(item);
+  if (item.kind === 'fluid') return item.strength ?? 'bag';
+  return item.strength ?? counted(item.step, item.unit);
+};
+
+/**
+ * A tile's own look, by what it is: a syringe is a filled tile with room
+ * for its label's band, a bag a dashed outline, and what is counted one
+ * at a time a plain outlined tile. Only a syringe has a colour band.
+ */
+const TILE_LOOK: Record<Givable['kind'], string> = {
+  drug: 'bg-panel-2 pl-5',
+  fluid: 'border border-dashed border-line-2 bg-panel pl-3',
+  counted: 'border border-line-2 bg-panel pl-3',
+};
+
+/** What the dose panel reads beside the name: what the tile reads, and
+ *  for what is counted one at a time only the case's own words. With
+ *  none, the tile's "1 unit" is what one press gives, and beside an
+ *  amount of three it would be read as the amount. */
+const beside = (item: Givable): string | undefined => (item.kind === 'counted' ? item.strength : reads(item));
+
+/** A tray with nothing counted one at a time: one list, the same each time it is drawn. */
+const NOTHING_COUNTED: readonly Counted[] = [];
 
 /**
  * A name on its label's black bar: the bar is as wide as the name and no
@@ -106,10 +131,12 @@ function showPick(tray: Element): void {
 }
 
 /**
- * The drug tray: a syringe for each drug and a bag for each fluid. Tap
- * one, set an amount, give. A drug that is drawn up in a syringe has one
- * to draw the amount up in; every item has the case's own amounts one tap
- * away, where the case offers any, and a stepper. The amount starts from
+ * The drug tray: a syringe for each drug, a bag for each fluid, and a
+ * tile for each thing counted one at a time (a tablet, a vial, a unit of
+ * blood). Tap one, set an amount, give. A drug that is drawn up in a
+ * syringe has one to draw the amount up in; every item has the case's
+ * own amounts one tap away, where the case offers any, and a stepper,
+ * which for what is counted moves by one of them. The amount starts from
  * nothing.
  *
  * A syringe's tile carries its label: a band of the colour the case gives
@@ -118,7 +145,8 @@ function showPick(tray: Element): void {
  * The band has a hairline along it, so that a white label is seen on a
  * light panel. No words stand on the colour. A name too long for its tile
  * goes on to a second line, in the middle of a word if it must: no letter
- * of a drug's name is cut off.
+ * of a drug's name is cut off. What is counted one at a time has no
+ * label band: its tile is outlined, and reads what one of them is.
  *
  * A case can lay the tray out in shelves. The tray then has a row of tabs
  * in place of its heading, one shelf to a tab, and a shelf can hold a
@@ -135,11 +163,13 @@ function showPick(tray: Element): void {
 export function DrugTray({
   drugs,
   fluids,
+  countedItems = NOTHING_COUNTED,
   shelves = null,
   embedded = false,
   running,
   onGiveDrug,
   onGiveFluid,
+  onGiveCounted,
   dial,
 }: {
   drugs: readonly Drug[];
@@ -154,10 +184,26 @@ export function DrugTray({
   onGiveFluid: (fluid: Fluid, amount: number) => void;
   /** How a control on a shelf is drawn: the station's own dial. */
   dial?: (control: Control) => ReactNode;
-}) {
+} & (
+  | {
+      /** What is counted one container at a time, after the drugs and the
+       *  fluids. (Named so as not to hide `counted`, which writes an amount.) */
+      countedItems?: readonly Counted[];
+      /** How one of them is given. A host that hands the tray anything
+       *  counted hands it this too, or the type check fails: a tile with
+       *  no way to give it would be a Give button that does nothing. */
+      onGiveCounted: (item: Counted, amount: number) => void;
+    }
+  // A host with nothing counted passes neither, as before there was any.
+  | { countedItems?: undefined; onGiveCounted?: undefined }
+)) {
   const items = useMemo<Givable[]>(
-    () => [...drugs.map((d) => ({ kind: 'drug' as const, ...d })), ...fluids.map((f) => ({ kind: 'fluid' as const, ...f }))],
-    [drugs, fluids],
+    () => [
+      ...drugs.map((d) => ({ kind: 'drug' as const, ...d })),
+      ...fluids.map((f) => ({ kind: 'fluid' as const, ...f })),
+      ...countedItems.map((c) => ({ kind: 'counted' as const, ...c })),
+    ],
+    [drugs, fluids, countedItems],
   );
   const [picked, setPicked] = useState<string | null>(null);
   // The amount set for the picked item; picking another starts it afresh.
@@ -246,7 +292,8 @@ export function DrugTray({
   const give = () => {
     if (!item || !givable(amount)) return;
     if (item.kind === 'drug') onGiveDrug(item, amount);
-    else onGiveFluid(item, amount);
+    else if (item.kind === 'fluid') onGiveFluid(item, amount);
+    else onGiveCounted?.(item, amount);
   };
   const tile = (i: Givable) => {
     const on = i.id === item?.id;
@@ -254,11 +301,12 @@ export function DrugTray({
       <button
         key={i.id}
         type="button"
-        className={`relative flex min-h-14 flex-col justify-center gap-0.5 overflow-hidden rounded-ctl py-1.5 pr-2 text-left transition duration-150 ease-brand ${
-          i.kind === 'drug' ? 'bg-panel-2 pl-5' : 'border border-dashed border-line-2 bg-panel pl-3'
-        } ${on ? 'ring-2 ring-brand-strong' : 'ring-1 ring-line hover:bg-panel-3'}`}
+        className={`relative flex min-h-14 flex-col justify-center gap-0.5 overflow-hidden rounded-ctl py-1.5 pr-2 text-left transition duration-150 ease-brand ${TILE_LOOK[i.kind]} ${
+          on ? 'ring-2 ring-brand-strong' : 'ring-1 ring-line hover:bg-panel-3'
+        }`}
         aria-pressed={on}
         data-item={i.id}
+        data-kind={i.kind}
         data-marking={i.kind === 'drug' ? i.marking : undefined}
         onClick={() => setPicked(i.id)}
       >
@@ -344,7 +392,9 @@ export function DrugTray({
 }
 
 /** The dose panel: the picked item, its amounts one tap away, its syringe
- *  when it is drawn up in one, the stepper, and Give. */
+ *  when it is drawn up in one, the stepper, and Give. What is counted one
+ *  at a time has no syringe and no volume: its stepper moves by one of
+ *  them, and the amount reads in its own unit. */
 function Dose({
   item,
   amount,
@@ -369,7 +419,7 @@ function Dose({
         >
           {item.label}
         </strong>
-        <span className="text-xs text-muted">{reads(item)}</span>
+        {beside(item) !== undefined && <span className="text-xs text-muted">{beside(item)}</span>}
         <span className="flex-1" />
         {item.kind === 'drug' && ready && (
           <span className="text-xs text-muted">

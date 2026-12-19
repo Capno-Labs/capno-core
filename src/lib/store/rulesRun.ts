@@ -91,8 +91,9 @@ export class RulesRun {
     /** Who is at the controller, for the input log. */
     private readonly by: string,
     /** What a learner station is sent to draw itself, when the case has
-     *  one: names, units and ranges, a bag's strength, a syringe's
-     *  marking, the tray's shelves, and the case's opening for learners. */
+     *  one: names, units and ranges, the strength of a bag or of
+     *  something counted one at a time, a syringe's marking, the tray's
+     *  shelves, and the case's opening for learners. */
     readonly view: LearnerView | null = null,
     /** Bring back a run that stood here, in place of starting one. */
     resume?: RunPlace,

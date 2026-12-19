@@ -309,12 +309,18 @@ the case file (section 9, **Rules**) as `shelves`.
 
 The library has a **standard tray** a case of your own can use: five
 shelves, **Standard**, **Emergency**, **Other**, **Fluids** and
-**Pumps**, with drugs, bags of fluid and infusions on them. In the
+**Pumps**, with drugs, two tablets, bags of fluid, blood and infusions
+on them. In the
 editor's **Rules**, under **From the library**, put in the five shelves
 in that order ("Standard tray 1 of 5" to "5 of 5"). A syringe's tile
 reads its strength: the one its label supplies it in, or the one a
 bundled scenario draws it up in. A bag's tile reads what its label says
-it holds, or the one word "bag". A shelf too long for the screen scrolls,
+it holds, or the one word "bag". Some things are counted one at a time
+with − and +: a vial of dantrolene or of hydrocortisone, the bag of
+magnesium sulfate, a tablet of aspirin or of misoprostol, a unit of red
+blood cells, plasma or platelets. Each tile reads what one of them is
+("20 mg vial + 60 mL sterile water", "325 mg tablet", "1 unit"), and
+the amount is read and logged in micrograms, milligrams, grams or units. A shelf too long for the screen scrolls,
 and says "More below" across its foot until its end is in view. A
 syringe's label has the colour of its drug's class; a drug that reverses
 another (naloxone, sugammadex) has a striped label, and epinephrine and
@@ -323,9 +329,8 @@ ephedrine and lactated Ringer's have an amount one tap away, the ones the
 bundled induction case offers; every other amount is set with − and +.
 Nothing on the tray does anything to the patient or earns a mark by
 itself: giving a drug is recorded, and what it does in your case is for
-your case's rules or for you. Aspirin, misoprostol and blood are not on
-it yet. Where every strength comes from, and which class each drug is in,
-is in
+your case's rules or for you. Where every strength comes from, and which
+class each drug is in, is in
 [curriculum.md](curriculum.md#clinical-sources-for-the-standard-tray).
 
 A case can come with an **opening**: a few lines for the learners to read

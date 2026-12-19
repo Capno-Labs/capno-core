@@ -148,8 +148,8 @@ them. There is no code to type and nothing to sign in to.
    one, and press **Start the case**. Once the case is running, the
    opening is under **Opening** on the station.
 2. Watch the monitor and work the case at the station: give drugs and
-   fluids from the tray (tap one, draw the amount up on its syringe or
-   tap an amount, give; if the tray has tabs, each tab is a shelf, and
+   fluids from the tray (tap one, draw the amount up on its syringe, tap
+   an amount or count it out with − and +, give; if the tray has tabs, each tab is a shelf, and
    changing tab puts away what you had picked), set the machine's controls (drag a flowmeter's
    float or a dial, tap a mark, or use − and +; a setting counts a second
    after you let go), tap each step when you have done it, look things

@@ -33,6 +33,11 @@ const view = learnerViewSchema.parse({
     { id: 'drug_u', label: 'Drug U', unit: 'units', perMl: 1, presets: [1, 2], step: 1, color: '#ffffff' },
   ],
   fluids: [{ id: 'fluid_a', label: 'Fluid A', unit: 'mL', presets: [250, 500], step: 250 }],
+  // Counted one at a time and not drawn up or hung: made up, like the rest.
+  counted: [
+    { id: 'counted_a', label: 'Counted A', unit: 'mg', presets: [], step: 7, strength: 'fixture words' },
+    { id: 'counted_u', label: 'Counted U', unit: 'units', presets: [], step: 1 },
+  ],
   controls: [
     { id: 'flow', label: 'Gas flow', unit: 'L/min', min: 0, max: 15, step: 0.5, initial: 0, dot: '#1d9a52' },
     { id: 'agent', label: 'Agent', unit: '%', min: 0, max: 8, step: 0.1, initial: 2 },
@@ -47,6 +52,7 @@ const view = learnerViewSchema.parse({
 });
 const [drugA, drugB, inhaler, drugU] = view.drugs;
 const [fluidA] = view.fluids;
+const [countedA, countedU] = view.counted!;
 const [flow, agent, cuff] = view.controls;
 const [stepA] = view.steps;
 const [findingA] = view.findings;
@@ -217,6 +223,28 @@ describe('what each button sends', () => {
     expect(entry).toEqual(expect.objectContaining({ kind: 'fluid', key: 'fluid_a', text: 'Fluid A 500 mL' }));
   });
 
+  it('something counted one at a time: the item, the amount and its unit, with no route and no volume drawn', () => {
+    const { action, entry } = sentBy((m) => m.giveCounted(countedA, 14));
+    // Exactly this: a give like any other, and no key more.
+    expect(action).toEqual({ type: 'give', item: 'counted_a', amount: 14, unit: 'mg', utteranceId: 'station-one-1' });
+    expect(entry).toEqual(expect.objectContaining({ kind: 'drug', key: 'counted_a', text: 'Counted A 14 mg' }));
+    // One of what is counted in units is read as one unit, and two as two.
+    const one = sentBy((m) => m.giveCounted(countedU, 1));
+    expect(one.action).toEqual({ type: 'give', item: 'counted_u', amount: 1, unit: 'units', utteranceId: 'station-one-1' });
+    expect(one.entry.text).toBe('Counted U 1 unit');
+    expect(sentBy((m) => m.giveCounted(countedU, 2)).entry.text).toBe('Counted U 2 units');
+  });
+
+  it('something counted one at a time is counted from nothing, one of it a press', () => {
+    expect(startingAmount(countedA.presets)).toBeNull();
+    const one = stepAmount(null, countedA.step, 1);
+    expect(one).toBe(7);
+    expect(stepAmount(one, countedA.step, 1)).toBe(14);
+    // Never below one of them, and from nothing − leaves nothing.
+    expect(stepAmount(one, countedA.step, -1)).toBe(7);
+    expect(stepAmount(null, countedA.step, -1)).toBeNull();
+  });
+
   it('a step: that it was done', () => {
     const { action, entry } = sentBy((m) => m.perform(stepA));
     expect(action).toEqual({ type: 'perform', what: 'step_a', utteranceId: 'station-one-1' });
@@ -257,6 +285,7 @@ describe('what each button sends', () => {
     for (const amount of [null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY, MAX_AMOUNT + 1]) {
       expect(model.giveDrug(drugA, amount)).toBeNull();
       expect(model.giveFluid(fluidA, amount)).toBeNull();
+      expect(model.giveCounted(countedA, amount)).toBeNull();
     }
     expect(sent).toEqual([]);
     expect(model.entries).toEqual([]);
@@ -266,6 +295,7 @@ describe('what each button sends', () => {
     const { model, sent, run } = station();
     model.giveDrug(drugA, 50);
     model.giveFluid(fluidA, 250);
+    model.giveCounted(countedA, 7);
     model.perform(stepA);
     model.ask(findingA);
     model.say(recognise, recognise.topics[0]);

@@ -105,6 +105,25 @@ few words a station shows on its tile in place of "bag". Neither is read
 by anything but the screen: what is given from a bag is a volume, and
 `fluid` and `total` criteria count it as they did.
 
+What is given one container at a time is `counted`: a tablet, a vial as
+it comes, a unit of blood, a premixed bag given whole. It is the third
+container a medication can have, beside a syringe and a bag, and a
+medication is in one of the three. Its unit is a mass or units, never a
+volume; its `step` is what one container holds, so one press of the
+stepper is one of them; and it may carry a `strength`, a few words for
+what one container is, which a station shows on its tile. To the pack it
+is a drug given: `give`, `giveClass` and `total` find it, and `fluid` on
+it is refused when the case is compiled, since a bolus of it could never
+happen. Its formulary entry carries `counted: true`, read for one thing:
+the log writes one of something counted in units as "1 unit". No other
+entry carries the flag, so every other log line, "1 units" included, is
+what it was, and a record made before anything could be counted replays
+to the same lines. A station is sent what is counted as a list of its
+own (`counted` in the view), absent for a case that has none, and never
+among the drugs or the fluids: a page older than the list drops it and
+draws the rest, where a counted thing among the fluids would make that
+page refuse the whole view (`case/view.ts`).
+
 A syringe may carry a `marking`, `stripes` or `bar`: how a station draws
 its label besides its colour. It goes into the layout and the view with
 the rest of the syringe and into nothing of the pack, so no rule can read
@@ -134,9 +153,9 @@ The view holds names, units and ranges, the patient's name, age and
 weight, and the case's opening for learners when it has one (each line,
 with the name of whoever says it). Where the case names shelves it also
 holds them: each shelf's name, and the ids of what is on it, which are
-ids the view already has. Where the case gives a bag a strength it holds
-that too, as written, and where it gives a syringe a marking, that one
-word. It does not hold the scenario's title,
+ids the view already has. Where the case gives a bag or something
+counted a strength it holds that too, as written, and where it gives a
+syringe a marking, that one word. It does not hold the scenario's title,
 which names the problem the learners are there to find, or its `scene`.
 `learnerViewSchema` drops any other key, so a host that parses what it is
 about to send cannot send more.
@@ -243,8 +262,9 @@ about to send cannot send more.
 
 The session hands a host everything, including the marks and a log that
 says what was right. What a learner's device may be sent is the host's to
-filter: names, units and ranges, a bag's strength, a syringe's marking,
-the shelves the tray is laid out in, and the case's opening for learners,
+filter: names, units and ranges, the strength of a bag or of something
+counted one at a time, a syringe's marking, the shelves the tray is laid
+out in, and the case's opening for learners,
 never the rules, the marks or the vitals (CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`,
 `facts()` and the `suggested` output are for an instructor's screen only.
 

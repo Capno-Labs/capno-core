@@ -27,6 +27,11 @@ export const formularySchema = z.record(
       unit: z.enum(GIVE_UNITS),
       /** The route it is logged with when the learner names none. */
       route: z.enum(ROUTES).optional(),
+      /** It is counted one container at a time (a tablet, a vial, a unit
+       *  of blood). Read for one thing: the log writes one of something
+       *  counted in units as "1 unit". Left out for everything else, whose
+       *  log lines are as they were. */
+      counted: z.literal(true).optional(),
     })
     .strict(),
 );
@@ -47,11 +52,15 @@ export const measures = (unit: GiveUnit) => UNITS[unit].measures;
 export const toBase = (amount: number, unit: GiveUnit) => amount * UNITS[unit].inBase;
 
 /** An amount as the log writes it: in the item's own unit, with the route
- *  when there is one. `base` is in mg, mL or units. */
-export function formatAmount(label: string, unit: GiveUnit, base: number, route?: Route): string {
+ *  when there is one. `base` is in mg, mL or units. One of something
+ *  `counted` in units is written "1 unit"; anything else is written as it
+ *  always was ("1 units" included), so that a record made before a
+ *  medication could be counted replays to the same line. */
+export function formatAmount(label: string, unit: GiveUnit, base: number, route?: Route, counted?: boolean): string {
   const shown = Math.round((base / UNITS[unit].inBase) * 100) / 100;
   const by = route && route !== 'other' ? ` ${route === 'inhaled' ? 'inhaled' : route.toUpperCase()}` : '';
-  return `${label} ${shown} ${unit}${by}`;
+  const written = counted && unit === 'units' && shown === 1 ? 'unit' : unit;
+  return `${label} ${shown} ${written}${by}`;
 }
 
 /** A hand-given IV bolus as the log writes it. */

@@ -12,9 +12,9 @@ export const OPENING_LIMITS = { lines: 12, length: 400 } as const;
 
 /**
  * How far a tray goes: so many shelves, each with a name short enough to
- * be a tab on a narrow screen and so many things on it, and a bag's
- * strength short enough to be read on its tile. Held here for the reason
- * the opening's limits are.
+ * be a tab on a narrow screen and so many things on it, and a strength
+ * (a bag's, or that of something counted one at a time) short enough to
+ * be read on its tile. Held here for the reason the opening's limits are.
  */
 export const TRAY_LIMITS = { shelves: 8, label: 24, items: 32, strength: 32 } as const;
 
@@ -58,6 +58,20 @@ const knownMarking = z.enum(SYRINGE_MARKINGS).optional().catch(undefined);
  * read as none: the label is then drawn plain, and the rest of the view
  * stands.
  *
+ * `counted` holds what is given one container at a time, for a case that
+ * has any: a tablet, a vial as it comes, a unit of blood. Each has its
+ * name, the unit it is counted in (a mass or units, never a volume), what
+ * one container holds (`step`: one press of + or − is one of them), the
+ * amounts one tap away where the case offers any, and a few words for
+ * what one container is where the case gives them. It is absent for a
+ * case with nothing counted. A station page older than this key drops it,
+ * as it drops any key it does not list: it draws the rest of the tray as
+ * it always did and shows nothing counted until it is reloaded. That is
+ * why nothing counted is ever sent among the `drugs` or the `fluids`: an
+ * older page would print a strength per mL on a drug that has none, and
+ * it refuses a fluid in a unit that is not a volume, and the whole view
+ * with it.
+ *
  * A key that is not listed here is dropped when a view is parsed, so a
  * host that parses what it is about to send cannot send more than this.
  */
@@ -95,6 +109,27 @@ export const learnerViewSchema = z.object({
       strength: z.string().min(1).max(TRAY_LIMITS.strength).optional(),
     }),
   ),
+  /**
+   * What is counted one container at a time, where the case has any. A
+   * list of its own: see above for why none of it is a drug or a fluid
+   * here. `presets` may be empty, as a bag's may.
+   */
+  counted: z
+    .array(
+      z.object({
+        id,
+        label: z.string(),
+        unit: z.enum(['mcg', 'mg', 'g', 'units']),
+        /** The amounts one tap away. None, where the case offers none. */
+        presets: z.array(z.number().positive()),
+        /** What one container holds: one press of + or − is one of them. */
+        step: z.number().positive(),
+        /** What one container is, as its label reads, where the case
+         *  says. Read on the tile. */
+        strength: z.string().min(1).max(TRAY_LIMITS.strength).optional(),
+      }),
+    )
+    .optional(),
   controls: z.array(
     z.object({
       id,
@@ -130,7 +165,7 @@ export const learnerViewSchema = z.object({
   /**
    * The tray's shelves, in the order their tabs are shown: each one's name
    * and what is on it, by id. An id is one of this view's drugs or fluids,
-   * or one of its controls (an infusion is a control: a shelf that lists
+   * something it counts, or one of its controls (an infusion is a control: a shelf that lists
    * one has its dial). Names and an arrangement, and nothing else: not the
    * shelf's own id, and not its note. Absent for a case that names no
    * shelves: the tray is then one list, as it always was.

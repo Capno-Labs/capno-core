@@ -539,15 +539,16 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 
   One shelf can be used without the others, and one drug without its
   shelf (`medications/naloxone`, `pumps/propofol`). An item of the tray is
-  a name, a strength as supplied, a route, a class and a label colour
-  (and, on seven syringes, a marking). None has a rule or an effect: what
+  a name, a strength as supplied where a source gives one, a route where
+  one is written, a class and, for a syringe, a label colour (and, on
+  seven syringes, a marking). None has a rule or an effect: what
   a drug does in a case is for that case's rules to say. None the tray
   added has a dose one tap away either; only phenylephrine, ephedrine and
   lactated Ringer's, which the tray shares with the bundled induction
   case, keep the amounts that case offers. What is on each shelf, which
   class each drug is in, and where each strength, size and range comes
   from, is in curriculum.md ("Clinical sources for the standard tray").
-  Four things to know when a case's rules name what the tray brings:
+  Five things to know when a case's rules name what the tray brings:
 
   - A rule names a medication or a control by its id in the library item,
     which is the last part of the item's own id: `naloxone`,
@@ -555,10 +556,23 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
     infusion's id ends in `_infusion` (`propofol_infusion`), because a
     shelf cannot hold an id that is both a medication and a control.
   - What is counted in millilitres is a fluid to the rules: sodium
-    bicarbonate, dantrolene, the lipid emulsion bag, magnesium sulfate,
-    hydrocortisone, the oxytocin bag and the two bags of fluid. A rule
-    finds one with `fluid` or with `total` and `"unit": "mL"`. `give` and
-    `giveClass` do not match it.
+    bicarbonate, the lipid emulsion bag, the oxytocin bag and the two
+    bags of fluid. A rule finds one with `fluid` or with `total` and
+    `"unit": "mL"`. `give` and `giveClass` do not match it.
+  - What is counted one at a time is a drug given to the rules:
+    dantrolene and hydrocortisone (by the vial, in mg), magnesium sulfate
+    (by the bag, in g), aspirin and misoprostol (by the tablet, in mg and
+    in mcg), and red cells, plasma and platelets (in units; their ids are
+    `red_cells`, `plasma` and `platelets`). A rule finds one with `give`,
+    `giveClass`, or `total` in a unit of its measure; `fluid` is refused
+    for it. A total is of one medication: a case that has the same drug
+    twice, as a syringe of its own and as the tray's vial, has two
+    totals. Dantrolene, hydrocortisone and magnesium sulfate were counted
+    in millilitres of the mixed solution when the tray was first
+    published. A rule written then that names one of them with `fluid`,
+    or with a `total`, `limit` or `respond` in mL, no longer compiles,
+    and the editor's **Rules** section says which: write the amount in
+    mg or g.
   - `giveClass` matches every medication of that class the case has. With
     the Emergency shelf in a case, `"giveClass": "vasopressor"` is met by
     either epinephrine syringe and by vasopressin as well as by
@@ -656,7 +670,8 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   new `id` goes after the rest. The earlier shelf is replaced whole, its
   `items` included. Within one list a shelf is written once: two of one
   `id` in the same file are an error.
-- A medication is drawn up in a `syringe` or hung in a `bag`. Either may
+- A medication is drawn up in a `syringe`, hung in a `bag`, or `counted`
+  one container at a time, and is in only one of the three. Each may
   leave `presets`, the amounts one tap away, empty: the learner then sets
   an amount with − and + alone, a `step` at a time. A bag may carry a
   `strength`: up to 32 characters, sent to a learner's screen as written
@@ -667,6 +682,29 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 
   ```jsonc
   "bag": { "presets": [], "step": 10, "strength": "example strength" }
+  ```
+
+  What is given one container at a time is `counted`: a tablet, a vial as
+  it comes, a unit of blood, a premixed bag given whole. Its `unit` is a
+  mass (`mcg`, `mg`, `g`) or `units`, never a volume, and its `step` is
+  what one container holds in that unit, so one press of + is one of
+  them. An amount in `presets` is a whole number of steps. It may carry a
+  `strength`, as a bag may: up to 32 characters for what one container
+  is, sent to a learner's screen as written and shown on its tile.
+  Nothing computes from it. With none, the tile reads what one press
+  gives ("1 unit"). The tile has no colour band and the dose panel no
+  syringe, because there is no strength per millilitre to draw. To a
+  case's rules it is a drug given: `give`, `giveClass` and `total` (in
+  any unit of its measure) find it, and so do `limit` and `respond`.
+  `fluid` is refused for it, since a bolus of it cannot happen. A total
+  is of one medication: a case that has the same drug twice, under two
+  ids, has two totals. The session's log writes the amount in the
+  medication's unit, and one of something counted in `units` as
+  "1 unit". The words below are made up to show the shape, and say
+  nothing clinical:
+
+  ```jsonc
+  "counted": { "presets": [], "step": 5, "strength": "example words" }
   ```
 
   A syringe may carry a `marking`, which says how its label is drawn
@@ -687,8 +725,9 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 
   A station page that was already open when the app was updated does not
   know of shelves and draws the tray as one list. It does not know of a
-  marking either, and draws that label plain. It does not take a bag
-  with no presets at all: reload it.
+  marking either, and draws that label plain. It does not know of what
+  is counted one at a time, and shows none of it until it is reloaded. It
+  does not take a bag with no presets at all: reload it.
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Rules** section says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run

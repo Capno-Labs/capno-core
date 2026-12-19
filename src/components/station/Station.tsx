@@ -272,12 +272,14 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
           <DrugTray
             drugs={view.drugs}
             fluids={view.fluids}
+            countedItems={view.counted}
             shelves={shelves}
             embedded={embedded}
             dial={dial}
             running={running}
             onGiveDrug={(drug, amount) => model.giveDrug(drug, amount)}
             onGiveFluid={(fluid, amount) => model.giveFluid(fluid, amount)}
+            onGiveCounted={(item, amount) => model.giveCounted(item, amount)}
           />
         </section>
 

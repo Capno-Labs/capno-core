@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { scoreSession, SimulationEngine, type Scenario } from '../../engine';
 import scenarioJson from '../../../scenarios/induction-hypotension.json';
+import { trayShelves } from '../../station/tray';
 import { learnerActionSchema } from '../protocol';
 import { lintPack, parsePack, SCRIPTED_PATIENT, type PatientKind } from '../session';
 import { at, learner, replaySession, runSession, type RunResult } from '../testkit';
@@ -1466,7 +1467,7 @@ describe('a tray laid out in shelves', () => {
       return result.ok ? '' : result.errors.join('\n');
     };
     expect(problems(() => undefined)).toBe('');
-    expect(problems((raw) => raw.layout.shelves[1].items.push('no_such_item'))).toMatch(/shelf "fixture_first" holds "no_such_item", which is not a syringe, a bag or a control of this case/);
+    expect(problems((raw) => raw.layout.shelves[1].items.push('no_such_item'))).toMatch(/shelf "fixture_first" holds "no_such_item", which is not a syringe, a bag, something counted or a control of this case/);
     expect(problems((raw) => raw.layout.shelves[1].items.push('test_fluid'))).toMatch(/"test_fluid" is on two shelves, "fixture_second" and "fixture_first"/);
     expect(problems((raw) => raw.layout.shelves[1].items.push('test_pressor'))).toMatch(/shelf "fixture_first" holds "test_pressor" twice/);
     expect(problems((raw) => raw.layout.shelves.push({ id: 'fixture_first', label: 'Fixture shelf again', items: ['test_cuff'] }))).toMatch(/shelf "fixture_first" is laid out twice/);
@@ -1762,5 +1763,397 @@ describe('a marking on a syringe’s label', () => {
       sent.drugs[0].marking = known;
       expect(learnerViewSchema.parse(sent).drugs[0].marking).toBe(known);
     }
+  });
+});
+
+describe('a medication counted one container at a time', () => {
+  /**
+   * FIXTURES: three made-up medications that are neither drawn up nor
+   * hung, but counted. One in milligrams, with words for what one of it is
+   * and an amount one tap away; one in grams, with a route; one in units,
+   * with nothing to read. Every figure is arbitrary.
+   */
+  const COUNTED = {
+    test_counted: { label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: { presets: [14], step: 7, strength: 'fixture words' } },
+    test_gram: { label: 'Fixture gram', class: 'fixture_gram_class', unit: 'g', route: 'iv', counted: { presets: [], step: 2 } },
+    test_unit: { label: 'Fixture unit', class: 'fixture_unit_class', unit: 'units', counted: { presets: [], step: 1 } },
+  };
+  const IDS = Object.keys(COUNTED);
+  const counting = (change: (c: Loose) => void = () => undefined) => {
+    const c = whole();
+    Object.assign(c.medications, clone(COUNTED));
+    change(c);
+    return c;
+  };
+  const errors = (change: (c: Loose) => void) => errorsOf(counting(change)).join('\n');
+  /** Why a case that compiles does not load: what the layout's own check says. */
+  const loadErrors = (change: (c: Loose) => void) => {
+    const result = loadCase(compiledCase(counting(change), {}));
+    return result.ok ? '' : result.errors.join('\n');
+  };
+  /** Why a layout written by hand does not load. */
+  const problems = (edit: (raw: { pack: Loose; layout: Loose }) => void) => {
+    const raw = clone(compiledCase(counting(), {}));
+    edit(raw);
+    const result = loadCase(raw);
+    return result.ok ? '' : result.errors.join('\n');
+  };
+  const load = (raw: Loose) => {
+    const result = loadCase(compiledCase(raw, {}));
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  };
+  const withCounted = load(counting());
+  const view = learnerView(withCounted.pack, withCounted.layout);
+  const plain = learnerView(pack, layout);
+  const AS_SENT = [
+    { id: 'test_counted', label: 'Fixture', unit: 'mg', presets: [14], step: 7, strength: 'fixture words' },
+    { id: 'test_gram', label: 'Fixture gram', unit: 'g', presets: [], step: 2 },
+    { id: 'test_unit', label: 'Fixture unit', unit: 'units', presets: [], step: 1 },
+  ];
+  const labelsOf = (r: RunResult) => r.archive.snapshot.log.map((l) => l.label);
+  const give = (sec: number, item: string, amount: number, unit: 'mg' | 'g' | 'units' | 'mL') => at(sec, { type: 'give', item, amount, unit });
+
+  it('compiles and loads in milligrams, grams and units, with nothing for the lint to say, and is sent as a list of its own', () => {
+    expect(withCounted.layout.counted).toStrictEqual({
+      test_counted: { presets: [14], step: 7, strength: 'fixture words' },
+      test_gram: { presets: [], step: 2 },
+      test_unit: { presets: [], step: 1 },
+    });
+    expect(lintPack(withCounted.pack).problems).toEqual([]);
+    expect(view.counted).toStrictEqual(AS_SENT);
+    // As it arrives: plain JSON its own schema accepts unchanged.
+    expect(learnerViewSchema.parse(JSON.parse(JSON.stringify(view)))).toStrictEqual(view);
+    // None of it is among the drugs or the fluids, and nothing else of the view moves.
+    expect([...view.drugs, ...view.fluids].map((entry) => entry.id)).toEqual(['test_pressor', 'test_fluid']);
+    const { counted: _counted, ...rest } = view;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(plain));
+    // A name, a unit, a step, amounts and a few words: not its class, its route or anything a rule reads.
+    const sent = JSON.stringify(view.counted);
+    for (const text of ['fixture_counted_class', 'fixture_gram_class', 'fixture_unit_class', '"class"', '"route"', '"iv"', '"note"']) expect(sent, text).not.toContain(text);
+    expect(Object.keys(learnerViewSchema.parse(JSON.parse(JSON.stringify(view)))).sort()).toEqual(['controls', 'counted', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+  });
+
+  it('is not there at all for a case that counts nothing: the layout, the pack and the view are what they were', () => {
+    expect('counted' in compiledCase().layout).toBe(false);
+    // Loading fills nothing in: a loaded layout has the keys it always had.
+    expect('counted' in layout).toBe(false);
+    expect(Object.keys(layout).sort()).toEqual(['bags', 'controls', 'findings', 'statements', 'steps', 'syringes']);
+    // Not in the pack either: no entry of its formulary says whether it is counted.
+    expect(JSON.stringify(compiledCase())).not.toContain('counted');
+    expect('counted' in plain).toBe(false);
+    expect(Object.keys(learnerViewSchema.parse(JSON.parse(JSON.stringify(plain)))).sort()).toEqual(['controls', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+    // A layout that is handed an empty list of them sends none.
+    const empty = clone(compiledCase());
+    empty.layout.counted = {};
+    const loadedEmpty = loadCase(empty);
+    if (!loadedEmpty.ok) throw new Error(loadedEmpty.errors.join('; '));
+    expect(JSON.stringify(learnerView(loadedEmpty.loaded.pack, loadedEmpty.loaded.layout))).toBe(JSON.stringify(plain));
+  });
+
+  it('is a drug to the pack, with one flag in its formulary: its amounts and its words are how it is drawn, and nothing of the rules', () => {
+    const packOf = (c: Loose) => compiledCase(c, {}).pack;
+    const flagged = packOf(counting());
+    expect(flagged.formulary.test_counted).toStrictEqual({ label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: true });
+    expect(flagged.formulary.test_gram).toStrictEqual({ label: 'Fixture gram', class: 'fixture_gram_class', unit: 'g', route: 'iv', counted: true });
+    expect(flagged.formulary.test_unit).toStrictEqual({ label: 'Fixture unit', class: 'fixture_unit_class', unit: 'units', counted: true });
+    // What is drawn up or hung is as it was: no flag.
+    expect(flagged.formulary.test_pressor).toStrictEqual(compiledCase().pack.formulary.test_pressor);
+    expect(flagged.formulary.test_fluid).toStrictEqual(compiledCase().pack.formulary.test_fluid);
+    // With no words and no amount one tap away, it is the same pack.
+    const bare = counting((c) => (c.medications.test_counted.counted = { presets: [], step: 7 }));
+    expect(JSON.stringify(packOf(bare))).toBe(JSON.stringify(flagged));
+    expect(load(bare).layout.counted!.test_counted).toStrictEqual({ presets: [], step: 7 });
+    expect('strength' in learnerView(load(bare).pack, load(bare).layout).counted![0]).toBe(false);
+    // Drawn up in syringes instead, the pack is the same but for that flag.
+    const syringed = packOf(
+      counting((c) => {
+        for (const id of IDS) {
+          delete c.medications[id].counted;
+          c.medications[id].syringe = { perMl: 1, presets: [], step: 1, color: '#123abc' };
+        }
+      }),
+    );
+    const unflagged = clone(flagged);
+    for (const id of IDS) delete unflagged.formulary[id].counted;
+    expect(JSON.stringify(unflagged)).toBe(JSON.stringify(syringed));
+  });
+
+  it('holds a step, at most four amounts and a few words, and no key the format does not have', () => {
+    expect(errors(() => undefined)).toBe('');
+    expect(errors((c) => (c.medications.test_counted.counted.strength = 'x'.repeat(TRAY_LIMITS.strength)))).toBe('');
+    expect(errors((c) => (c.medications.test_counted.counted.strength = 'x'.repeat(TRAY_LIMITS.strength + 1)))).toBe(
+      "medications.test_counted.counted.strength: a counted medication's strength is at most 32 characters",
+    );
+    // No words, or only spaces, would be a tile that reads blank.
+    for (const blank of ['', '  ']) {
+      expect(errors((c) => (c.medications.test_counted.counted.strength = blank))).toBe(
+        'medications.test_counted.counted.strength: a strength needs some words: write them, or leave it out',
+      );
+    }
+    // It has no strength per mL, no colour and no size: those are a syringe's.
+    for (const key of ['perMl', 'color', 'sizeMl', 'marking', 'per']) {
+      expect(errors((c) => (c.medications.test_counted.counted[key] = 1)), key).toMatch(new RegExp(`medications\\.test_counted\\.counted: Unrecognized key: "${key}"`));
+    }
+    expect(errors((c) => (c.medications.test_counted.counted.presets = [7, 14, 21, 28, 35]))).toMatch(/medications\.test_counted\.counted\.presets/);
+    expect(errors((c) => delete c.medications.test_counted.counted.step)).toMatch(/medications\.test_counted\.counted\.step/);
+    expect(errors((c) => (c.medications.test_counted.counted.step = 0))).toMatch(/medications\.test_counted\.counted\.step/);
+    // In a library item too.
+    const item = { medications: { test_item: { label: 'Fixture item', class: 'fixture_item_class', unit: 'mg', counted: { presets: [], step: 1, strength: ' ' } } } };
+    expect(errorsOf({ ...CASE, use: [...CASE.use, 'made-up/counted'] }, { ...LIBRARY, 'made-up/counted': item }).join('\n')).toBe(
+      'library "made-up/counted": medications.test_item.counted.strength: a strength needs some words: write them, or leave it out',
+    );
+  });
+
+  it('does not load counted by volume, in two containers, or offering an amount that is not a whole number of what one holds, and says so in plain words', () => {
+    expect(loadErrors(() => undefined)).toBe('');
+    // A volume is hung in a bag: what is counted is a mass or units.
+    for (const volume of ['mL', 'L']) {
+      expect(loadErrors((c) => (c.medications.test_counted.unit = volume)), volume).toBe('counted "test_counted" holds something given by volume');
+    }
+    // One container: a syringe and counted, or a bag and counted.
+    const twice = '"test_counted" is in more than one container: a medication is drawn up in a syringe, hung in a bag or counted, and only one of these';
+    expect(loadErrors((c) => (c.medications.test_counted.syringe = { perMl: 1, presets: [], step: 1, color: '#123abc' }))).toBe(twice);
+    expect(loadErrors((c) => (c.medications.test_counted.bag = { presets: [], step: 1 })).split('\n')).toEqual([
+      'bag "test_counted" holds something given in mg: a bag holds a volume, and what is given one at a time is "counted"',
+      twice,
+    ]);
+    // A bag in units is pointed at what it should be.
+    expect(
+      loadErrors((c) => {
+        delete c.medications.test_unit.counted;
+        c.medications.test_unit.bag = { presets: [], step: 1 };
+      }),
+    ).toBe('bag "test_unit" holds something given in units: a bag holds a volume, and what is given one at a time is "counted"');
+    // An amount one tap away is some whole number of containers.
+    const fraction = 'counted "test_counted" offers an amount that is not a whole number of what one holds';
+    expect(loadErrors((c) => (c.medications.test_counted.counted.presets = [7, 10]))).toBe(fraction);
+    expect(loadErrors((c) => (c.medications.test_counted.counted.presets = [3.5]))).toBe(fraction);
+    expect(loadErrors((c) => (c.medications.test_counted.counted.presets = [7, 14, 21, 700]))).toBe('');
+    // Three tenths is three of a tenth, whatever floating point makes of the division.
+    expect(loadErrors((c) => (c.medications.test_counted.counted = { presets: [0.3, 0.7], step: 0.1 }))).toBe('');
+  });
+
+  it('does not load, written by hand into a layout, with something counted the pack lacks, or one the pack has and the screen has no place for', () => {
+    expect(problems(() => undefined)).toBe('');
+    expect(problems((raw) => (raw.layout.counted.no_such_medication = { presets: [], step: 1 }))).toBe('counted "no_such_medication" is not in the pack\'s formulary');
+    expect(problems((raw) => delete raw.layout.counted.test_unit)).toBe('"test_unit" is in the formulary and nowhere on the learner\'s screen');
+    expect(problems((raw) => delete raw.layout.counted)).toMatch(/"test_counted" is in the formulary and nowhere on the learner's screen/);
+    expect(problems((raw) => (raw.layout.syringes.test_gram = { perMl: 1, presets: [], step: 1, color: '#123abc' }))).toMatch(/"test_gram" is in more than one container/);
+    expect(problems((raw) => (raw.layout.counted.test_counted.strength = 'x'.repeat(TRAY_LIMITS.strength + 1)))).toMatch(/^layout\.counted\.test_counted\.strength/);
+    expect(problems((raw) => (raw.layout.counted.test_counted.strength = ' '))).toMatch(/^layout\.counted\.test_counted\.strength/);
+    expect(problems((raw) => (raw.layout.counted.test_counted.color = '#123abc'))).toMatch(/^layout\.counted\.test_counted/);
+  });
+
+  it('goes on a shelf like anything else that is given, and on no shelf is still on the tray', () => {
+    const shelved = counting((c) => (c.shelves = [{ id: 'fixture_shelf', label: 'Fixture shelf', items: ['test_unit', 'test_pressor', 'test_counted'] }]));
+    expect(errorsOf(shelved).join('\n')).toBe('');
+    const on = load(shelved);
+    expect(on.layout.shelves).toStrictEqual([{ id: 'fixture_shelf', label: 'Fixture shelf', items: ['test_unit', 'test_pressor', 'test_counted'] }]);
+    const sent = learnerView(on.pack, on.layout);
+    expect(sent.shelves).toStrictEqual([{ label: 'Fixture shelf', items: ['test_unit', 'test_pressor', 'test_counted'] }]);
+    // A station draws it on its shelf, in the order written, and what is on none under a last tab.
+    const tabs = trayShelves(sent)!;
+    expect(tabs.map((tab) => [tab.label, tab.items.map((item) => `${item.kind} ${item.id}`)])).toEqual([
+      ['Fixture shelf', ['counted test_unit', 'drug test_pressor', 'counted test_counted']],
+      ['Other', ['fluid test_fluid', 'counted test_gram']],
+    ]);
+    // Written by hand, a shelf may hold it, and may not hold what the layout lacks.
+    const raw = clone(compiledCase(shelved, {}));
+    raw.layout.shelves[0].items.push('no_such_item');
+    const refused = loadCase(raw);
+    expect(refused.ok ? '' : refused.errors.join('\n')).toBe('shelf "fixture_shelf" holds "no_such_item", which is not a syringe, a bag, something counted or a control of this case');
+  });
+
+  it('is found by a rule that looks for a drug given, its class or its total, in any unit of its measure, and is refused to one that looks for a bolus of fluid', () => {
+    const ruled = counting((c) => {
+      c.events.push(
+        { id: 'fixture-given', log: 'Fixture: given.', on: { give: 'test_counted' } },
+        { id: 'fixture-class', log: 'Fixture: one of its class.', on: { giveClass: 'fixture_unit_class' } },
+        { id: 'fixture-mg', log: 'Fixture: 14 mg in all.', when: { total: 'test_counted', unit: 'mg', gte: 14 } },
+        { id: 'fixture-g', log: 'Fixture: 4 g in all.', when: { total: 'test_gram', unit: 'g', gte: 4 } },
+        { id: 'fixture-g-as-mg', log: 'Fixture: 4000 mg in all.', when: { total: 'test_gram', unit: 'mg', gte: 4000 } },
+        { id: 'fixture-units', log: 'Fixture: 2 units in all.', when: { total: 'test_unit', unit: 'units', gte: 2 } },
+        { limit: 'test_unit', unit: 'units', total: 2, overNote: 'Fixture: over the made-up count.' },
+        {
+          respond: 'test_gram',
+          unit: 'g',
+          usual: { from: 4, to: 6 },
+          event: 'ephedrine-effect',
+          from: 'post-induction-hypotension',
+          below: { id: 'fixture-gram-little', label: 'Fixture: little', description: 'Half of the change. Made up for the test.', share: 0.5 },
+          above: { id: 'fixture-gram-much', label: 'Fixture: much', description: 'Twice the change. Made up for the test.', share: 2 },
+          overNote: 'Fixture: over the made-up weight.',
+        },
+      );
+    });
+    const ruledPack = load(ruled).pack;
+    expect(lintPack(ruledPack).problems).toEqual([]);
+    // One container, then another, of each: what the stepper sets, and nothing anyone should give.
+    const run = runSession({
+      pack: ruledPack,
+      learner: learner(give(200, 'test_counted', 7, 'mg'), give(205, 'test_counted', 7, 'mg'), give(210, 'test_gram', 2, 'g'), give(215, 'test_gram', 2, 'g'), give(220, 'test_unit', 1, 'units'), give(225, 'test_unit', 2, 'units'))(),
+      maxSec: 260,
+    });
+    expect(run.outs.filter((o) => o.type === 'refused')).toEqual([]);
+    const lines = labelsOf(run);
+    const times = (line: string) => lines.filter((l) => l === line).length;
+    expect(times('Fixture: given.')).toBe(2);
+    expect(times('Fixture: one of its class.')).toBe(2);
+    for (const once of ['Fixture: 14 mg in all.', 'Fixture: 4 g in all.', 'Fixture: 4000 mg in all.', 'Fixture: 2 units in all.', 'Fixture: over the made-up count.']) expect(times(once), once).toBe(1);
+    // Answered by the band its total falls in: 2 g is under the usual 4 to 6, and 4 g is in it.
+    expect(run.archive.snapshot.firedEventIds.filter((id) => id !== 'post-induction-hypotension')).toEqual(['fixture-gram-little', 'ephedrine-effect']);
+    expect(times('Fixture: over the made-up weight.')).toBe(0);
+    // A bolus of it is not something that can happen: the rule is refused, not left never true.
+    expect(errors((c) => (c.actions['give-fluid-bolus'].done = { fluid: 'test_counted', atLeastMl: 1 }))).toBe(
+      'actions.give-fluid-bolus: "test_counted" is counted in mg, not given by volume: name it with "give", "giveClass" or "total"',
+    );
+    expect(errors((c) => c.events.push({ id: 'fixture-bolus', log: 'Fixture.', on: { fluid: 'test_unit', atLeastMl: 1 } }))).toMatch(/"test_unit" is counted in units, not given by volume/);
+    // And a total in a unit that does not measure it is refused as for any medication.
+    expect(errors((c) => (c.named['pressor was given'] = { total: 'test_counted', unit: 'mL', gte: 1 }))).toMatch(/"test_counted" is written in mg, which mL does not measure/);
+    expect(errors((c) => (c.named['pressor was given'] = { total: 'test_unit', unit: 'mg', gte: 1 }))).toMatch(/"test_unit" is written in units, which mg does not measure/);
+  });
+
+  it('is written in the log in its own unit, with its route where it has one, and one of what is counted in units reads "1 unit"', () => {
+    const STOPPED_AT_SEC = 260;
+    const c = counting((c) => (c.medications.test_drawn_unit = { label: 'Fixture drawn unit', class: 'fixture_drawn_class', unit: 'units', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc' } }));
+    const run = runSession({
+      pack: load(c).pack,
+      learner: learner(
+        give(200, 'test_counted', 14, 'mg'),
+        give(205, 'test_gram', 2, 'g'),
+        give(210, 'test_unit', 1, 'units'),
+        give(215, 'test_unit', 2, 'units'),
+        give(220, 'test_drawn_unit', 1, 'units'),
+        // In another unit of its measure it is still written in its own.
+        give(225, 'test_gram', 500, 'mg'),
+        // One of something counted in grams or in milligrams is one gram or one milligram: "unit" is for units alone.
+        give(227, 'test_gram', 1, 'g'),
+        give(228, 'test_counted', 1, 'mg'),
+        // In a unit that does not measure it, it is refused in words and nothing is written.
+        give(230, 'test_counted', 60, 'mL'),
+      )(),
+      maxSec: STOPPED_AT_SEC,
+    });
+    const given = labelsOf(run).filter((line) => line.startsWith('Fixture'));
+    expect(given).toEqual(['Fixture 14 mg', 'Fixture gram 2 g IV', 'Fixture unit 1 unit', 'Fixture unit 2 units', 'Fixture drawn unit 1 units', 'Fixture gram 0.5 g IV', 'Fixture gram 1 g IV', 'Fixture 1 mg']);
+    expect(run.outs.filter((o) => o.type === 'refused').map((o) => (o.type === 'refused' ? o.reason : ''))).toEqual(['Fixture is given in mg, not mL']);
+    // It replays from its inputs byte for byte, like any other: ten steps to the second, to where the run was stopped.
+    const again = replaySession({ pack: load(c).pack, inputLog: run.inputLog, totalSteps: STOPPED_AT_SEC * 10 });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(run.archive));
+    expect(JSON.stringify(again.outs)).toBe(JSON.stringify(run.outs));
+  });
+
+  /**
+   * The view's schema as a station page had it before anything could be
+   * counted, copied here whole and not kept up with the one in `view.ts`.
+   * It stands for a station page that was opened before the app was
+   * updated and is still open when a newer controller sends it a view.
+   */
+  const olderViewSchema = (() => {
+    const id = z.string().min(1).max(64);
+    const named = z.object({ id, label: z.string() });
+    return z.object({
+      patient: z.string(),
+      drugs: z.array(
+        z.object({
+          id,
+          label: z.string(),
+          unit: z.enum(['mcg', 'mg', 'g', 'units']),
+          perMl: z.number().positive(),
+          per: z.enum(['puff']).optional(),
+          presets: z.array(z.number().positive()),
+          step: z.number().positive(),
+          sizeMl: z.number().positive().optional(),
+          color: z.string(),
+          marking: z.enum(['stripes', 'bar']).optional().catch(undefined),
+        }),
+      ),
+      fluids: z.array(
+        z.object({ id, label: z.string(), unit: z.enum(['mL', 'L']), presets: z.array(z.number().positive()), step: z.number().positive(), strength: z.string().min(1).max(32).optional() }),
+      ),
+      controls: z.array(
+        z.object({ id, label: z.string(), unit: z.string().optional(), min: z.number(), max: z.number(), step: z.number().positive(), initial: z.number().nullable(), dot: z.string().optional() }),
+      ),
+      steps: z.array(named),
+      findings: z.array(named),
+      // The kinds are the protocol's own list, which is the one it was then.
+      statements: z.array(z.object({ kind: z.enum(STATEMENT_KINDS), heading: z.string(), topics: z.array(named).min(1) })),
+      opening: z.array(z.object({ say: z.string().min(1).max(400), speaker: z.string().min(1).max(400).optional() })).max(12).optional(),
+      shelves: z.array(z.object({ label: z.string().min(1).max(24), items: z.array(id).min(1).max(32) })).max(8).optional(),
+    });
+  })();
+
+  it('leaves an older station page its tray: a page that does not know of what is counted drops it, and reads the rest as it always did', () => {
+    // The older schema is a fair copy: a view with nothing counted reads the same through it and through today's.
+    const sentPlain = JSON.parse(JSON.stringify(plain));
+    expect(olderViewSchema.parse(sentPlain)).toStrictEqual(learnerViewSchema.parse(sentPlain));
+    // Sent a view with things counted, the older page has every drug, fluid and control it had, and nothing counted.
+    const older = olderViewSchema.parse(JSON.parse(JSON.stringify(view)));
+    expect('counted' in older).toBe(false);
+    expect(older).toStrictEqual(olderViewSchema.parse(sentPlain));
+    expect(JSON.stringify(older)).not.toMatch(/test_counted|test_gram|test_unit|fixture words/);
+  });
+
+  it('leaves an older station page its shelves: an id it does not hold is skipped, and a shelf of nothing it can draw is no tab', () => {
+    const shelved = load(
+      counting((c) => {
+        c.shelves = [
+          { id: 'fixture_mixed', label: 'Fixture mixed', items: ['test_counted', 'test_pressor', 'test_dial'] },
+          { id: 'fixture_counted_only', label: 'Fixture counted only', items: ['test_gram', 'test_unit'] },
+        ];
+      }),
+    );
+    const sent = JSON.parse(JSON.stringify(learnerView(shelved.pack, shelved.layout)));
+    // Today's page draws both shelves, and the fluid no shelf lists under a last one.
+    expect(trayShelves(learnerViewSchema.parse(sent))!.map((tab) => [tab.label, tab.items.map((item) => item.id)])).toEqual([
+      ['Fixture mixed', ['test_counted', 'test_pressor', 'test_dial']],
+      ['Fixture counted only', ['test_gram', 'test_unit']],
+      ['Other', ['test_fluid']],
+    ]);
+    // The older page takes the view, and draws what it knows of it.
+    const older = olderViewSchema.parse(sent);
+    expect(older.shelves).toStrictEqual([
+      { label: 'Fixture mixed', items: ['test_counted', 'test_pressor', 'test_dial'] },
+      { label: 'Fixture counted only', items: ['test_gram', 'test_unit'] },
+    ]);
+    expect(trayShelves(older)!.map((tab) => [tab.label, tab.items.map((item) => item.id)])).toEqual([
+      ['Fixture mixed', ['test_pressor', 'test_dial']],
+      ['Other', ['test_fluid']],
+    ]);
+  });
+
+  it('is never sent among the drugs or the fluids, which an older station page would misread or refuse whole', () => {
+    const sent = JSON.parse(JSON.stringify(view)) as { drugs: unknown[]; fluids: unknown[]; counted?: unknown[] };
+    const [one] = sent.counted!;
+    delete sent.counted;
+    expect(olderViewSchema.safeParse(sent).success).toBe(true);
+    // As a fluid: a unit that is not a volume, and the page refuses the view.
+    expect(olderViewSchema.safeParse({ ...sent, fluids: [...sent.fluids, one] }).success).toBe(false);
+    // As a drug: it has no strength per mL and no colour, and the page refuses the view.
+    expect(olderViewSchema.safeParse({ ...sent, drugs: [...sent.drugs, one] }).success).toBe(false);
+    // What the view is built from puts none there, whatever unit a pack written by hand gives it.
+    for (const unit of ['mg', 'g', 'mcg', 'units', 'mL', 'L'] as const) {
+      const odd = clone(withCounted.pack);
+      odd.formulary!.test_counted.unit = unit;
+      const built = learnerView(odd, withCounted.layout);
+      expect([...built.drugs, ...built.fluids].map((entry) => entry.id), unit).toEqual(['test_pressor', 'test_fluid']);
+      // In a volume it is not sent at all.
+      expect((built.counted ?? []).some((entry) => entry.id === 'test_counted'), unit).toBe(unit !== 'mL' && unit !== 'L');
+    }
+  });
+
+  it('arrives at a station no longer than it was sent: the view’s own schema holds the same limit on its words and drops any other key', () => {
+    const parse = (counted: unknown) => learnerViewSchema.safeParse({ ...plain, counted });
+    const one = { id: 'test_counted', label: 'Fixture', unit: 'mg', presets: [], step: 7 };
+    expect(parse([one]).success).toBe(true);
+    expect(parse([{ ...one, strength: 'x'.repeat(TRAY_LIMITS.strength) }]).success).toBe(true);
+    expect(parse([{ ...one, strength: 'x'.repeat(TRAY_LIMITS.strength + 1) }]).success).toBe(false);
+    expect(parse([{ ...one, strength: '' }]).success).toBe(false);
+    expect(parse([{ ...one, unit: 'mL' }]).success).toBe(false);
+    expect(parse([{ ...one, step: 0 }]).success).toBe(false);
+    // A host that parses what it is about to send cannot send its class, its route or its note.
+    const more = parse([{ ...one, class: 'fixture_counted_class', route: 'iv', note: 'Fixture.', when: { fact: 'map', lt: 1 } }]);
+    expect(more.success && more.data.counted).toStrictEqual([one]);
   });
 });
