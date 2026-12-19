@@ -493,6 +493,68 @@
       }
     }
   },
+  "medications/aspirin": {
+    "label": "Aspirin",
+    "note": "A tablet, counted in milligrams: one press is one 325 mg tablet, the strength the bundled myocardial ischemia scenario stages (\"aspirin 325 mg\") and the strength its label gives a tablet (Aspirin 325 mg tablet, Allegiant Health, title and Active ingredient; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=88b54062-8b3d-4024-a957-62b3255184b9). The label is for taking by mouth. The case format has no such route, so its route is other and the log writes none. No amount is offered one tap away. The stepper moves by one tablet: the tray's own step, not a dose. Counted in milligrams, it is a drug given to a case's rules.",
+    "medications": {
+      "aspirin": {
+        "label": "Aspirin",
+        "class": "antiplatelet",
+        "unit": "mg",
+        "route": "other",
+        "counted": { "presets": [], "step": 325, "strength": "325 mg tablet" }
+      }
+    }
+  },
+  "medications/misoprostol": {
+    "label": "Misoprostol",
+    "note": "Tablets, as the bundled hemorrhage scenario stages them (\"misoprostol tablets\"), counted in micrograms: one press is one 200 mcg tablet, the larger of the two tablets its label lists, 100 mcg and 200 mcg (CYTOTEC, Pfizer, Description and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ab12da7-5731-4e06-bf1c-bc3f2e711f12). The label is for taking by mouth. The scenario leaves its route open (\"misoprostol 600-1000 mcg by route\") and the case format has no oral route, so its route is other and the log writes none. No amount is offered one tap away. The stepper moves by one tablet: the tray's own step, not a dose. Counted in micrograms, it is a drug given to a case's rules.",
+    "medications": {
+      "misoprostol": {
+        "label": "Misoprostol",
+        "class": "misoprostol",
+        "unit": "mcg",
+        "route": "other",
+        "counted": { "presets": [], "step": 200, "strength": "200 mcg tablet" }
+      }
+    }
+  },
+  "medications/red_cells": {
+    "label": "Red blood cells",
+    "note": "Red blood cells, counted in units, as the bundled hemorrhage scenario counts blood (\"cooler with labeled RBC/FFP/platelet units\"). No volume and no strength is shown: no source of a kind the tray takes gives one for a unit, so the tile reads what one press gives. No route is written: the scenario says how blood is run (\"through a warmer and rapid infuser\") without naming a route for it, so the log writes none. No amount is offered one tap away. The stepper moves by one unit: the tray's own step, not a dose. Counted in units, it is a drug given to a case's rules.",
+    "medications": {
+      "red_cells": {
+        "label": "Red blood cells",
+        "class": "blood-product",
+        "unit": "units",
+        "counted": { "presets": [], "step": 1 }
+      }
+    }
+  },
+  "medications/plasma": {
+    "label": "Plasma",
+    "note": "Plasma, counted in units, as the bundled hemorrhage scenario counts blood (\"cooler with labeled RBC/FFP/platelet units\"). No volume and no strength is shown: no source of a kind the tray takes gives one for a unit, so the tile reads what one press gives. No route is written: the scenario says how blood is run (\"through a warmer and rapid infuser\") without naming a route for it, so the log writes none. No amount is offered one tap away. The stepper moves by one unit: the tray's own step, not a dose. Counted in units, it is a drug given to a case's rules.",
+    "medications": {
+      "plasma": {
+        "label": "Plasma",
+        "class": "blood-product",
+        "unit": "units",
+        "counted": { "presets": [], "step": 1 }
+      }
+    }
+  },
+  "medications/platelets": {
+    "label": "Platelets",
+    "note": "Platelets, counted in units, as the bundled hemorrhage scenario counts blood (\"cooler with labeled RBC/FFP/platelet units\"). No volume and no strength is shown: no source of a kind the tray takes gives one for a unit, so the tile reads what one press gives. No route is written: the scenario says how blood is run (\"through a warmer and rapid infuser\") without naming a route for it, so the log writes none. No amount is offered one tap away. The stepper moves by one unit: the tray's own step, not a dose. Counted in units, it is a drug given to a case's rules.",
+    "medications": {
+      "platelets": {
+        "label": "Platelets",
+        "class": "blood-product",
+        "unit": "units",
+        "counted": { "presets": [], "step": 1 }
+      }
+    }
+  },
   "pumps/norepinephrine": {
     "label": "Norepinephrine infusion",
     "note": "An infusion, in the label's own unit. The dial runs from off to 12 mcg/min, the top of the starting range the label states, 8 to 12 mcg per minute (LEVOPHED, Hospira, section 2.2; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=2c7dd2b0-cc10-4db6-bf56-6eb154ebeb10). The label gives no maximum, and the bundled scenarios give no rate. Where a dial stops is how far the control turns, not a recommended dose. The step of 1 mcg/min is the dial's own.",
@@ -577,7 +639,7 @@
   },
   "shelves/other": {
     "label": "Standard tray 3 of 5: Other",
-    "note": "The third shelf of the standard tray. Aspirin and misoprostol are not on it: a tablet has no container in the case format (docs/curriculum.md, under the standard tray). A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "note": "The third shelf of the standard tray. The last two on it, aspirin and misoprostol, are tablets, counted one at a time. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
     "use": [
       "medications/ketamine",
       "medications/ipratropium",
@@ -589,18 +651,23 @@
       "medications/ondansetron",
       "medications/neostigmine",
       "medications/flumazenil",
-      "medications/adenosine"
+      "medications/adenosine",
+      "medications/aspirin",
+      "medications/misoprostol"
     ],
-    "shelves": [{ "id": "other", "label": "Other", "items": ["ketamine", "ipratropium", "diphenhydramine", "tranexamic_acid", "oxytocin", "methylergonovine", "carboprost", "ondansetron", "neostigmine", "flumazenil", "adenosine"] }]
+    "shelves": [{ "id": "other", "label": "Other", "items": ["ketamine", "ipratropium", "diphenhydramine", "tranexamic_acid", "oxytocin", "methylergonovine", "carboprost", "ondansetron", "neostigmine", "flumazenil", "adenosine", "aspirin", "misoprostol"] }]
   },
   "shelves/fluids": {
     "label": "Standard tray 4 of 5: Fluids",
-    "note": "The fourth shelf of the standard tray: the two bags of fluid. Red cells, plasma and platelets are not on it: blood counted in units has no container in the case format (docs/curriculum.md, under the standard tray). A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "note": "The fourth shelf of the standard tray: the two bags of fluid, and red cells, plasma and platelets, counted in units. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
     "use": [
       "medications/crystalloid",
-      "medications/saline"
+      "medications/saline",
+      "medications/red_cells",
+      "medications/plasma",
+      "medications/platelets"
     ],
-    "shelves": [{ "id": "fluids", "label": "Fluids", "items": ["crystalloid", "saline"] }]
+    "shelves": [{ "id": "fluids", "label": "Fluids", "items": ["crystalloid", "saline", "red_cells", "plasma", "platelets"] }]
   },
   "shelves/pumps": {
     "label": "Standard tray 5 of 5: Pumps",

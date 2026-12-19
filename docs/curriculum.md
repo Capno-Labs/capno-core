@@ -608,7 +608,8 @@ The library (`src/lib/rules/cases/library.json`) holds a **standard
 tray**: five shelves of items a case can `use`, the same for any case.
 They are Standard, Emergency, Other, Fluids and Pumps, and
 docs/scenario.schema.md says how a case uses them. An item of the tray is
-a name, a strength as supplied, a route and a label: the label's colour,
+a name, a strength as supplied where a source gives one, a route where
+one is written, and a label: the label's colour,
 the class that colour stands for, and on seven syringes a marking. It has
 nothing else. None has a rule, an effect or a mark: what a drug does in a
 case, and what counts, is for that case's rules to say. None of the items
@@ -679,7 +680,12 @@ below. Every label here was opened in December 2026.
 | Flumazenil syringe size | 10 mL | A volume the label above supplies it in. How supplied: a 10 mL multiple-dose vial (a 5 mL vial is also listed) |
 | Adenosine syringe | 3 mg/mL | Adenosine Injection, USP, Fresenius Kabi ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=6785cf30-360f-409b-a4b2-fc910728f01f)). How supplied: 3 mg in each mL |
 | Adenosine syringe size | 4 mL | A volume the label above supplies it in. How supplied: 12 mg in 4 mL, the larger of the two prefilled syringes (6 mg in 2 mL is also listed) |
+| Aspirin | 325 mg tablet, 325 mg a press | Aspirin 325 mg tablet, Allegiant Health ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=88b54062-8b3d-4024-a957-62b3255184b9)). Title and Active ingredient: aspirin 325 mg, a tablet taken by mouth. The bundled myocardial ischemia scenario stages the same strength: "aspirin 325 mg" |
+| Misoprostol | 200 mcg tablet, 200 mcg a press | CYTOTEC (misoprostol) tablets, Pfizer ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ab12da7-5731-4e06-bf1c-bc3f2e711f12)). Description and How supplied: tablets of 100 mcg and of 200 mcg, taken by mouth. The tray counts the larger. The bundled hemorrhage scenario stages tablets: "misoprostol tablets" |
 | 0.9% sodium chloride | 1,000 mL bag, counted in mL | Sodium Chloride Injection, USP in VIAFLEX plastic container, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f55bd888-5e01-474d-871b-24654c070178)). How supplied: 0.9%, in containers up to 1,000 mL. The tile reads the size of the bag: the name carries the 0.9% |
+| Red blood cells | none shown, 1 unit a press | The bundled hemorrhage scenario counts blood in units: "cooler with labeled RBC/FFP/platelet units". It gives a unit no volume and no strength, and no label is cited, so none is shown |
+| Plasma | none shown, 1 unit a press | As for red blood cells, from the same words of the same scenario, which write plasma as FFP |
+| Platelets | none shown, 1 unit a press | As for red blood cells, from the same words of the same scenario |
 | Epinephrine infusion dial | 0 to 10 mcg/min | The bundled anaphylaxis and bradycardia scenarios: "epinephrine infusion (2-10 mcg/min)". The label doses the infusion by weight, which is another unit (Epinephrine Injection USP, 1 mg/10 mL, International Medication Systems, section 2, [DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f2b5f15b-8541-466a-a27a-ee57bc4aac67)) |
 | Nitroglycerin infusion dial | 0 to 640 mcg/min | Nitroglycerin Injection, USP, American Regent ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8c52cdf6-87be-4719-b105-f08be096d462)). Dosage and administration, Table 1: the highest rate in its column of doses. The table is a chart of dilutions and flow rates, and the label gives no maximum |
 | Esmolol infusion dial | 0 to 300 mcg/kg/min | BREVIBLOC (esmolol hydrochloride) injection, Baxter ([DailyMed](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=595cc3d5-1306-4828-aefa-5595219ffd62)). Section 2.2: 250 to 300 mcg/kg/min may be needed for hypertension, and more than 300 has not been studied. The bundled myocardial ischemia scenario states the same top: "50-300 mcg/kg/min" |
@@ -694,24 +700,34 @@ them (phenylephrine 100 mcg, ephedrine 5 and 10 mg, lactated Ringer's
 250 and 500 mL), which are that scenario's own figures and are offered
 on the tray in any case that uses it.
 
-**Routes.** An item has one route, and the session's log writes it. All
-but four are given into a vein, which is a route each cited label gives
-for its drug. The epinephrine dilution has no label: its route is that of
+**Routes.** An item has at most one route, and the session's log writes
+it. All but nine are given into a vein, which is a route each cited label
+gives for its drug. The epinephrine dilution has no label: its route is
+that of
 the bundled anaphylaxis scenario: "epinephrine 50-100 mcg IV".
 Methylergonovine and carboprost are given into a muscle, a route their
 labels give and the one written in
 the bundled hemorrhage scenario: "methylergonovine 0.2 mg IM", and in
 the same scenario: "carboprost 250 mcg IM".
-Albuterol and ipratropium are inhaled, as their labels have them. A tile
-on a learner station does not show a route.
+Albuterol and ipratropium are inhaled, as their labels have them.
+Aspirin and misoprostol are tablets taken by mouth, as their labels have
+them. The case format has no oral route, so each is written `other` and
+the log writes no route for it. For misoprostol
+the bundled hemorrhage scenario leaves the route open: "misoprostol 600-1000 mcg by route".
+Red blood cells, plasma and platelets have no route written, and the log
+writes none. How blood is run is said in
+the same scenario: "transfuse RBCs, plasma, and platelets in a balanced ratio through a warmer and rapid infuser",
+which names no route beside the blood. A tile on a learner station does
+not show a route.
 
 **What is the tray's own, and not a dose.** The amount one press of a
 stepper changes is a share of the item's own container: one millilitre of
 a syringe, or half, a quarter, a tenth or a twentieth of one where the
 syringe is small or an amount its source states could not otherwise be
-set; one unit of insulin; one puff of an inhaler; one vial, one bag or
-one 50 mL container of what is counted in millilitres; 10 mL of the lipid
-bag; 250 mL of a litre of fluid. A dial's lowest setting is 0, which is
+set; one unit of insulin; one puff of an inhaler; one tablet or one unit
+of blood, which are counted one at a time; one vial, one bag or one 50 mL
+container of what is counted in millilitres; 10 mL of the lipid bag;
+250 mL of a litre of fluid. A dial's lowest setting is 0, which is
 off, and its step is the dial's own. Each item's note in the library says
 which.
 
@@ -750,8 +766,9 @@ reverses a muscle relaxant. The table itself is not reproduced here, and
 nothing here says a US label follows it: no US colour table was opened.
 A drug's `class` in the library, which is what a rule's `giveClass`
 matches, is the same class in the library's own lower-case words;
-`crystalloid` and the classes of the drugs drawn white are the library's
-own. Each class, with what on the tray has it:
+`crystalloid`, `blood-product`, the two tablets' classes and the classes
+of the drugs drawn white are the library's own. Each class, with what on
+the tray has it:
 
 | Class | On the tray | Its label |
 |---|---|---|
@@ -782,23 +799,31 @@ own. Each class, with what on the tray has it:
 | `prostaglandin` | Carboprost | white |
 | `antiemetic` | Ondansetron | salmon |
 | `benzodiazepine-antagonist` | Flumazenil | orange, striped |
+| `antiplatelet` | Aspirin | none: a tablet, counted one at a time |
+| `misoprostol` | Misoprostol | none: a tablet, counted one at a time |
 | `crystalloid` | Lactated Ringer's, 0.9% sodium chloride | none: a bag |
+| `blood-product` | Red blood cells, Plasma, Platelets | none: counted in units |
 
 An infusion is a control and has no class: a rule names it by its id.
 The review is about labels for syringes, and an inhaler is not one: the
 two inhalers are drawn white, and ipratropium's class is its own
 (`inhaled-anticholinergic`), which a rule that looks for an
-`anticholinergic` does not match.
+`anticholinergic` does not match. Misoprostol's class is its own too
+(`misoprostol`), so a rule that looks for carboprost's `prostaglandin`
+is not met by a tablet of misoprostol. A tablet and a unit of blood have
+no label to colour: each is an outlined tile with no colour band.
 
 **Left off, and why.**
 
-- **Aspirin and misoprostol** are not on the tray. Both are tablets. In
-  the case format a syringe's tile always reads a strength per millilitre
-  (or per puff) and a bag is counted in mL or L, so a tablet could only
-  be shown as something it is not.
-- **Red cells, plasma and platelets** are not on the tray. Blood is
-  counted in units, a bag is counted in mL or L, and no source gives one
-  volume for a unit.
+- **A volume or a strength for a unit of blood.** No source of a kind
+  the tray takes gives one, so each of the three tiles reads 1 unit and
+  an amount is a count of units.
+- **A route for blood.** The scenario says how blood is run and names no
+  route beside it, so none is written and the log writes none.
+- **An oral route.** The format has none; the two tablets are `other`,
+  and the log writes no route for them.
+- **The 100 mcg tablet of misoprostol.** The label lists two tablets and
+  the tray has one, the larger.
 - **A strength for the oxytocin bag.** Each label gives a range of units
   to add and no one strength, and the scenario gives none, so the tile
   reads "bag". Its stepper moves by 250 mL, a quarter of the 1,000 mL
@@ -849,6 +874,18 @@ two inhalers are drawn white, and ipratropium's class is its own
   50 mL the 2 g bag of magnesium, and 50 mL is 50 mEq of bicarbonate. The
   log reads in millilitres. A strength per millilitre for the two powders
   would be arithmetic their labels do not print.
+- Aspirin, misoprostol, red blood cells, plasma and platelets are
+  counted one at a time: one press of the stepper is one tablet or one
+  unit. A tablet's amount is shown and logged as a mass (325 mg, then
+  650 mg), not as a number of tablets, and a rule totals it in the same
+  unit. Aspirin is the 325 mg tablet because that is the strength the
+  scenario stages. One unit of blood is logged as "1 unit".
+- Blood has no route written. That is the narrow reading of
+  the bundled hemorrhage scenario: "Establish a second large-bore IV with a rapid infuser and fluid warmer",
+  and blood is then run through that infuser. The scenario writes no
+  route beside the blood itself, so the tray writes none. Read the other
+  way, the three would be given into a vein, and their log lines would
+  end in IV.
 - Insulin with dextrose is one item, counted in units of insulin. Its
   tile reads the insulin's 100 units/mL, which is the vial's strength and
   not the mixture's.

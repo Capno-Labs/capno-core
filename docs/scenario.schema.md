@@ -539,15 +539,15 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 
   One shelf can be used without the others, and one drug without its
   shelf (`medications/naloxone`, `pumps/propofol`). An item of the tray is
-  a name, a strength as supplied, a route, a class and a label colour
-  (and, on seven syringes, a marking). None has a rule or an effect: what
+  a name, a strength as supplied, a route, a class and, for a syringe, a
+  label colour (and, on seven syringes, a marking). None has a rule or an effect: what
   a drug does in a case is for that case's rules to say. None the tray
   added has a dose one tap away either; only phenylephrine, ephedrine and
   lactated Ringer's, which the tray shares with the bundled induction
   case, keep the amounts that case offers. What is on each shelf, which
   class each drug is in, and where each strength, size and range comes
   from, is in curriculum.md ("Clinical sources for the standard tray").
-  Four things to know when a case's rules name what the tray brings:
+  Five things to know when a case's rules name what the tray brings:
 
   - A rule names a medication or a control by its id in the library item,
     which is the last part of the item's own id: `naloxone`,
@@ -559,6 +559,13 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
     hydrocortisone, the oxytocin bag and the two bags of fluid. A rule
     finds one with `fluid` or with `total` and `"unit": "mL"`. `give` and
     `giveClass` do not match it.
+  - What is counted one at a time is a drug given to the rules: aspirin
+    and misoprostol (by the tablet, in mg and in mcg), and red cells,
+    plasma and platelets (in units; their ids are `red_cells`, `plasma`
+    and `platelets`). A rule finds one with `give`, `giveClass`, or
+    `total` in a unit of its measure; `fluid` is refused for it. A total
+    is of one medication: a case that has the same drug twice, as a
+    syringe of its own and as something the tray counts, has two totals.
   - `giveClass` matches every medication of that class the case has. With
     the Emergency shelf in a case, `"giveClass": "vasopressor"` is met by
     either epinephrine syringe and by vasopressin as well as by

@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
-import { strength } from '../../station/tablet';
+import { counted, strength } from '../../station/tablet';
 import { trayShelves } from '../../station/tray';
 import { BUILT_IN_CASES, BUILT_IN_LIBRARY, caseFor } from '../builtin';
 import { assembleCase, compileCase, learnerView, learnerViewSchema, libraryItemSchema, loadCase, type LearnerView, type LibraryItem } from '../case';
@@ -16,6 +16,8 @@ import { at, learner, runSession } from '../testkit';
  * What is held here is what a clinician would check. Each shelf holds the
  * list the tray is meant to hold, in its order. Each tile reads the
  * strength its source gives, and each dial stops where its source stops.
+ * What is counted one at a time (a tablet, a unit of blood) reads what
+ * one of it is, and one press of its stepper is one of it.
  * Each item has the route and the class written here. No item the tray
  * added has a dose one tap away. Every note names where its number comes
  * from. And the one bundled case with rules is what it was.
@@ -29,9 +31,9 @@ import { at, learner, runSession } from '../testkit';
 
 const WHOLE_TRAY = ['shelves/standard', 'shelves/emergency', 'shelves/other', 'shelves/fluids', 'shelves/pumps'];
 
-/** The shelves the tray is meant to hold, in order: each thing by its id, and what was left out of each. */
+/** The shelves the tray is meant to hold, in order: each thing by its id. */
 const SHELVES = [
-  { id: 'standard', tab: 'Standard', items: ['midazolam', 'fentanyl', 'propofol', 'lidocaine', 'rocuronium', 'succinylcholine', 'phenylephrine', 'ephedrine'], leftOut: [] },
+  { id: 'standard', tab: 'Standard', items: ['midazolam', 'fentanyl', 'propofol', 'lidocaine', 'rocuronium', 'succinylcholine', 'phenylephrine', 'ephedrine'] },
   {
     id: 'emergency',
     tab: 'Emergency',
@@ -56,23 +58,20 @@ const SHELVES = [
       'albuterol',
       'hydrocortisone',
     ],
-    leftOut: [],
   },
   {
     id: 'other',
     tab: 'Other',
-    items: ['ketamine', 'ipratropium', 'diphenhydramine', 'tranexamic_acid', 'oxytocin', 'methylergonovine', 'carboprost', 'ondansetron', 'neostigmine', 'flumazenil', 'adenosine'],
-    // Tablets: the case format has no container that would not misstate one.
-    leftOut: ['aspirin', 'misoprostol'],
+    // The last two are tablets, counted one at a time.
+    items: ['ketamine', 'ipratropium', 'diphenhydramine', 'tranexamic_acid', 'oxytocin', 'methylergonovine', 'carboprost', 'ondansetron', 'neostigmine', 'flumazenil', 'adenosine', 'aspirin', 'misoprostol'],
   },
   {
     id: 'fluids',
     tab: 'Fluids',
-    items: ['crystalloid', 'saline'],
-    // Blood counted in units: a bag is counted in mL or L.
-    leftOut: ['red cells', 'plasma', 'platelets'],
+    // The two bags of fluid, then blood, counted in units.
+    items: ['crystalloid', 'saline', 'red_cells', 'plasma', 'platelets'],
   },
-  { id: 'pumps', tab: 'Pumps', items: ['epinephrine_infusion', 'nitroglycerin_infusion', 'esmolol_infusion', 'lipid_infusion', 'propofol_infusion'], leftOut: [] },
+  { id: 'pumps', tab: 'Pumps', items: ['epinephrine_infusion', 'nitroglycerin_infusion', 'esmolol_infusion', 'lipid_infusion', 'propofol_infusion'] },
 ] as const;
 
 /** What each tile reads under its name, and each dial's range: the numbers of the tray, in one place. */
@@ -115,8 +114,14 @@ const READS: Record<string, string> = {
   neostigmine: '1 mg/mL',
   flumazenil: '0.1 mg/mL',
   adenosine: '3 mg/mL',
+  aspirin: '325 mg tablet',
+  misoprostol: '200 mcg tablet',
   crystalloid: 'bag',
   saline: '1,000 mL bag',
+  // No source of a kind the tray takes gives a unit of blood a volume or a strength: the tile reads what one press gives.
+  red_cells: '1 unit',
+  plasma: '1 unit',
+  platelets: '1 unit',
   epinephrine_infusion: '0 to 10 mcg/min by 1',
   nitroglycerin_infusion: '0 to 640 mcg/min by 5',
   esmolol_infusion: '0 to 300 mcg/kg/min by 50',
@@ -153,9 +158,10 @@ const SIZES: Record<string, number> = {
 };
 
 /**
- * How each drug and each bag is given: its route, its class (what a rule's
- * `giveClass` matches), and what one press of its stepper adds, in the
- * unit it is counted in. A press is the tray's own and not a dose.
+ * How each drug, each bag and each thing counted one at a time is given:
+ * its route (`none` where the library writes none), its class (what a
+ * rule's `giveClass` matches), and what one press of its stepper adds, in
+ * the unit it is counted in. A press is the tray's own and not a dose.
  */
 const GIVEN: Record<string, readonly [route: string, drugClass: string, press: string]> = {
   midazolam: ['iv', 'benzodiazepine', '0.5 mg'],
@@ -194,9 +200,19 @@ const GIVEN: Record<string, readonly [route: string, drugClass: string, press: s
   neostigmine: ['iv', 'relaxant-reversal', '0.5 mg'],
   flumazenil: ['iv', 'benzodiazepine-antagonist', '0.1 mg'],
   adenosine: ['iv', 'antiarrhythmic', '3 mg'],
+  // A tablet is taken by mouth, a route the case format does not have.
+  aspirin: ['other', 'antiplatelet', '325 mg'],
+  misoprostol: ['other', 'misoprostol', '200 mcg'],
   crystalloid: ['iv', 'crystalloid', '250 mL'],
   saline: ['iv', 'crystalloid', '250 mL'],
+  // The bundled scenario names no route for blood in a word the format has.
+  red_cells: ['none', 'blood-product', '1 units'],
+  plasma: ['none', 'blood-product', '1 units'],
+  platelets: ['none', 'blood-product', '1 units'],
 };
+
+/** What is counted one container at a time, and never drawn up or hung: its id and what one container holds. */
+const COUNTED: Record<string, string> = { aspirin: '325 mg', misoprostol: '200 mcg', red_cells: '1 unit', plasma: '1 unit', platelets: '1 unit' };
 
 /** The marker colour of each dial that has one: its drug's class colour. A dial that is not here has none. */
 const MARKERS: Record<string, string> = { norepinephrine_infusion: '#cfa9ea', epinephrine_infusion: '#cfa9ea', propofol_infusion: '#ffe24a' };
@@ -288,6 +304,8 @@ const reads = (view: LearnerView): Record<string, string> =>
   Object.fromEntries([
     ...view.drugs.map((drug) => [drug.id, strength(drug)]),
     ...view.fluids.map((fluid) => [fluid.id, fluid.strength ?? 'bag']),
+    // What is counted reads its own words, or with none what one press gives.
+    ...(view.counted ?? []).map((one) => [one.id, one.strength ?? counted(one.step, one.unit)]),
     ...view.controls.map((control) => [control.id, `${control.min} to ${control.max} ${control.unit} by ${control.step}`]),
   ]);
 
@@ -298,9 +316,8 @@ describe('the standard tray, as the library holds it', () => {
       const { shelves } = item(WHOLE_TRAY[i]);
       expect(shelves.map(({ id, label, items }) => ({ id, label, items }))).toEqual([{ id: meant.id, label: meant.tab, items: [...meant.items] }]);
     }
-    // 8, 18, 11, 2 and 5: forty-four things, and five left out.
-    expect(SHELVES.map((meant) => meant.items.length)).toEqual([8, 18, 11, 2, 5]);
-    expect(SHELVES.flatMap((meant) => meant.leftOut)).toEqual(['aspirin', 'misoprostol', 'red cells', 'plasma', 'platelets']);
+    // 8, 18, 13, 5 and 5: forty-nine things.
+    expect(SHELVES.map((meant) => meant.items.length)).toEqual([8, 18, 13, 5, 5]);
   });
 
   it('has every thing on a shelf in the library once, and on exactly one shelf', () => {
@@ -309,8 +326,9 @@ describe('the standard tray, as the library holds it', () => {
     // Each is brought by one library item, and every medication and pump of the library is on a shelf.
     for (const thing of shelved) expect(bringer.get(thing), thing).toHaveLength(1);
     expect([...bringer.keys()].sort()).toEqual([...shelved].sort());
-    // What was left out is nowhere in the library, under any name.
-    for (const absent of ['aspirin', 'misoprostol', 'red_cells', 'plasma', 'platelets']) expect(JSON.stringify(BUILT_IN_LIBRARY)).not.toContain(`"${absent}"`);
+    // The two tablets end the Other shelf, and blood ends the Fluids shelf after the two bags.
+    expect(SHELVES[2].items.slice(-2)).toEqual(['aspirin', 'misoprostol']);
+    expect(SHELVES[3].items).toEqual(['crystalloid', 'saline', 'red_cells', 'plasma', 'platelets']);
   });
 
   it('has each shelf item use what is on its shelf and nothing else, so a shelf can be used by itself', () => {
@@ -329,14 +347,14 @@ describe('the standard tray, as the library holds it', () => {
 
   it('offers no dose one tap away on any item it adds, and no rule, event or mark on any item at all', () => {
     for (const id of newItems) {
-      for (const medication of Object.values(item(id).medications)) expect((medication.syringe ?? medication.bag)!.presets, id).toEqual([]);
+      for (const medication of Object.values(item(id).medications)) expect((medication.syringe ?? medication.bag ?? medication.counted)!.presets, id).toEqual([]);
     }
     for (const id of [...newItems, ...shelfItems]) {
       const { topics, statements, named, phases, actions, events, copies, ends, steps, findings, cast } = item(id);
       for (const part of [topics, statements, named, phases, actions, events, copies, ends, steps, findings, cast]) expect(Object.keys(part), id).toEqual([]);
     }
     // Of the whole tray, the only amounts one tap away are the three the library already had.
-    const offered = Object.fromEntries([...whole.view.drugs, ...whole.view.fluids].filter((entry) => entry.presets.length > 0).map((entry) => [entry.id, entry.presets]));
+    const offered = Object.fromEntries([...whole.view.drugs, ...whole.view.fluids, ...whole.view.counted!].filter((entry) => entry.presets.length > 0).map((entry) => [entry.id, entry.presets]));
     expect(offered).toEqual({ phenylephrine: [100], ephedrine: [5, 10], crystalloid: [250, 500] });
   });
 
@@ -351,11 +369,26 @@ describe('the standard tray, as the library holds it', () => {
     expect(Object.fromEntries(whole.view.controls.flatMap((control) => (control.dot === undefined ? [] : [[control.id, control.dot]])))).toEqual(MARKERS);
   });
 
-  it('gives each drug and bag by the route, in the class and by the press written here', () => {
+  it('gives each drug, bag and counted thing by the route, in the class and by the press written here', () => {
     const medications = Object.fromEntries(medicationItems.flatMap((id) => Object.entries(item(id).medications)));
-    expect(Object.fromEntries(Object.entries(medications).map(([id, m]) => [id, [m.route, m.class, `${(m.syringe ?? m.bag)!.step} ${m.unit}`]]))).toEqual(GIVEN);
-    // All but four are given into a vein: two into a muscle, and two inhaled.
-    expect(Object.entries(GIVEN).flatMap(([id, [route]]) => (route === 'iv' ? [] : [`${id} ${route}`]))).toEqual(['albuterol inhaled', 'ipratropium inhaled', 'methylergonovine im', 'carboprost im']);
+    expect(Object.fromEntries(Object.entries(medications).map(([id, m]) => [id, [m.route ?? 'none', m.class, `${(m.syringe ?? m.bag ?? m.counted)!.step} ${m.unit}`]]))).toEqual(GIVEN);
+    // All but nine are given into a vein: two inhaled, two into a muscle, two tablets with no route the format has, and blood with none written.
+    expect(Object.entries(GIVEN).flatMap(([id, [route]]) => (route === 'iv' ? [] : [`${id} ${route}`]))).toEqual([
+      'albuterol inhaled',
+      'ipratropium inhaled',
+      'methylergonovine im',
+      'carboprost im',
+      'aspirin other',
+      'misoprostol other',
+      'red_cells none',
+      'plasma none',
+      'platelets none',
+    ]);
+    // A medication is in one container: a syringe, a bag, or counted one at a time.
+    for (const [id, m] of Object.entries(medications)) expect([m.syringe, m.bag, m.counted].filter((held) => held !== undefined), id).toHaveLength(1);
+    // What is counted is counted in a mass or in units, one container a press, and the view says the same.
+    expect(Object.fromEntries(Object.entries(medications).flatMap(([id, m]) => (m.counted ? [[id, counted(m.counted.step, m.unit)]] : [])))).toEqual(COUNTED);
+    expect(Object.fromEntries(whole.view.counted!.map((one) => [one.id, counted(one.step, one.unit)]))).toEqual(COUNTED);
     // A press is a share of a millilitre of the syringe that a learner can read on its barrel, or one puff.
     for (const drug of whole.view.drugs) {
       const perPress = drug.step / drug.perMl;
@@ -412,10 +445,12 @@ describe('the standard tray, as the library holds it', () => {
       'antiemetic',
       'antifibrinolytic',
       'antihistamine',
+      'antiplatelet',
       'benzodiazepine',
       'benzodiazepine-antagonist',
       'beta-agonist',
       'beta-blocker',
+      'blood-product',
       'buffer',
       'calcium',
       'corticosteroid',
@@ -428,6 +463,7 @@ describe('the standard tray, as the library holds it', () => {
       'lipid',
       'local-anesthetic',
       'magnesium',
+      'misoprostol',
       'opioid',
       'opioid-antagonist',
       'oxytocic',
@@ -443,7 +479,7 @@ describe('a case that uses the whole tray', () => {
   it.each(BUILT_IN_SCENARIOS.map((s) => s.id))('compiles and loads on %s, with nothing for the lint to say', (scenarioId) => {
     const { pack, view } = trayOn(scenarioId);
     expect(lintPack(pack).problems).toEqual([]);
-    expect([view.drugs.length, view.fluids.length, view.controls.length]).toEqual([30, 8, 6]);
+    expect([view.drugs.length, view.fluids.length, view.controls.length, view.counted!.length]).toEqual([30, 8, 6, 5]);
   });
 
   it('is sent to a learner station as five shelves, each with its tab’s name and its things in order, and neither a shelf’s id nor any note', () => {
@@ -478,7 +514,7 @@ describe('a case that uses the whole tray', () => {
       'ipratropium per puff',
     ]);
     // A name is what a learner reads and what the log writes: no two are the same.
-    const names = [...whole.view.drugs, ...whole.view.fluids, ...whole.view.controls].map((entry) => entry.label);
+    const names = [...whole.view.drugs, ...whole.view.fluids, ...whole.view.counted!, ...whole.view.controls].map((entry) => entry.label);
     expect(new Set(names).size).toBe(names.length);
   });
 
@@ -572,6 +608,85 @@ describe('what a case can say of the tray', () => {
     );
   });
 
+  it('finds what is counted one at a time as a drug given: a rule names it with `give`, `giveClass` or `total`, and never with `fluid`', () => {
+    expect(whole.view.counted!.map((one) => one.id)).toEqual(Object.keys(COUNTED));
+    const { pack } = withTray({
+      events: [
+        { id: 'fixture-tablet', log: 'Fixture: the tablet.', on: { give: 'aspirin' } },
+        { id: 'fixture-blood', log: 'Fixture: blood.', on: { giveClass: 'blood-product' } },
+        { id: 'fixture-prostaglandin', log: 'Fixture: a prostaglandin.', on: { giveClass: 'prostaglandin' } },
+        { id: 'fixture-two-tablets', log: 'Fixture: two tablets in all.', when: { total: 'aspirin', unit: 'mg', gte: 650 } },
+        { id: 'fixture-two-units', log: 'Fixture: two units in all.', when: { total: 'red_cells', unit: 'units', gte: 2 } },
+        // In another unit of its measure: 400 mcg of misoprostol is 0.4 mg.
+        { id: 'fixture-in-mg', log: 'Fixture: counted in milligrams.', when: { total: 'misoprostol', unit: 'mg', gte: 0.4 } },
+      ],
+    });
+    const give = (sec: number, drug: string, amount: number, unit: 'mcg' | 'mg' | 'units') => at(sec, { type: 'give', item: drug, amount, unit });
+    // One press of each stepper, and a second of three: amounts the tray can set, and nothing anyone should give.
+    const run = runSession({
+      pack,
+      learner: learner(
+        give(5, 'aspirin', 325, 'mg'),
+        give(10, 'aspirin', 325, 'mg'),
+        give(15, 'misoprostol', 200, 'mcg'),
+        give(20, 'misoprostol', 200, 'mcg'),
+        give(25, 'red_cells', 1, 'units'),
+        give(30, 'red_cells', 1, 'units'),
+        give(35, 'plasma', 1, 'units'),
+        give(40, 'platelets', 2, 'units'),
+        give(45, 'carboprost', 250, 'mcg'),
+      )(),
+      maxSec: 60,
+    });
+    const lines = run.archive.snapshot.log.map((line) => line.label);
+    expect(run.outs.filter((out) => out.type === 'refused')).toEqual([]);
+    // The log writes each in its own unit. A tablet has no route the format has and blood has none written, so no route follows.
+    expect(lines.filter((line) => /^(Aspirin|Misoprostol|Red blood cells|Plasma|Platelets) /.test(line))).toEqual([
+      'Aspirin 325 mg',
+      'Aspirin 325 mg',
+      'Misoprostol 200 mcg',
+      'Misoprostol 200 mcg',
+      'Red blood cells 1 unit',
+      'Red blood cells 1 unit',
+      'Plasma 1 unit',
+      'Platelets 2 units',
+    ]);
+    const times = (line: string) => lines.filter((l) => l === line).length;
+    expect(times('Fixture: the tablet.')).toBe(2);
+    expect(times('Fixture: blood.')).toBe(4);
+    // Misoprostol's class is its own: a rule on carboprost's class is met by carboprost alone.
+    expect(times('Fixture: a prostaglandin.')).toBe(1);
+    for (const once of ['Fixture: two tablets in all.', 'Fixture: two units in all.', 'Fixture: counted in milligrams.']) expect(times(once), once).toBe(1);
+    // A bolus of something counted cannot happen: the rule is refused when the case is compiled.
+    const refused = compileCase(
+      { id: 'tray-fixture', version: '0.0.1', scenario: scenario.id, patient: 'scripted', use: WHOLE_TRAY, events: [{ id: 'fixture-bolus', log: 'Fixture.', on: { fluid: 'red_cells', atLeastMl: 250 } }] },
+      scenario,
+      { library: BUILT_IN_LIBRARY },
+    );
+    expect(refused.ok ? [] : refused.errors).toEqual(['events.0: "red_cells" is counted in units, not given by volume: name it with "give", "giveClass" or "total"']);
+  });
+
+  it('refuses a volume of something counted, in words, and writes nothing: a station page with an older view of it cannot give a wrong amount', () => {
+    const run = runSession({
+      pack: whole.pack,
+      learner: learner(at(5, { type: 'give', item: 'red_cells', amount: 250, unit: 'mL' }), at(10, { type: 'give', item: 'aspirin', amount: 5, unit: 'mL' }))(),
+      maxSec: 20,
+    });
+    expect(run.outs.flatMap((out) => (out.type === 'refused' ? [out.reason] : []))).toEqual(['Red blood cells is given in units, not mL', 'Aspirin is given in mg, not mL']);
+    expect(run.archive.snapshot.log.map((line) => line.label).filter((line) => /Red blood cells|Aspirin/.test(line))).toEqual([]);
+  });
+
+  it('still writes one unit of a syringe’s drug as it always did: only what is counted reads "1 unit"', () => {
+    const give = (sec: number, drug: string) => at(sec, { type: 'give', item: drug, amount: 1, unit: 'units' });
+    const run = runSession({ pack: whole.pack, learner: learner(give(5, 'vasopressin'), give(10, 'insulin_dextrose'), give(15, 'platelets'))(), maxSec: 30 });
+    expect(run.outs.filter((out) => out.type === 'refused')).toEqual([]);
+    expect(run.archive.snapshot.log.map((line) => line.label).filter((line) => / 1 units?\b/.test(line))).toEqual(['Vasopressin 1 units IV', 'Insulin with dextrose 1 units IV', 'Platelets 1 unit']);
+    // The flag that says so is on what is counted and on nothing else.
+    const flagged = Object.entries(whole.pack.formulary ?? {}).flatMap(([id, entry]) => (entry.counted ? [id] : []));
+    expect(flagged).toEqual(Object.keys(COUNTED));
+    for (const [id, entry] of Object.entries(whole.pack.formulary ?? {})) expect('counted' in entry, id).toBe(id in COUNTED);
+  });
+
   it('lets a case put a medication of its own on a shelf the tray brought, by the shelf’s id, without moving its tab', () => {
     const own = { fixture_drug: { label: 'Fixture drug', class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc' } } };
     const other = SHELVES[2];
@@ -654,17 +769,20 @@ describe('the curriculum’s page on the standard tray', () => {
       else if (drug) expected.push([`${drug.label} syringe`, strength(drug)], [`${drug.label} syringe size`, drug.sizeMl === undefined ? 'none' : `${drug.sizeMl} mL`]);
       if (thing === 'insulin_dextrose') expected.push(['Insulin with dextrose: the dextrose', '50%, 25 g in 50 mL']);
       if (fluid) expected.push([fluid.label, `${fluid.strength ?? 'none shown'}, counted in mL`]);
+      // What is counted one at a time: what its tile reads, and what one press gives.
+      const one = whole.view.counted!.find((entry) => entry.id === thing);
+      if (one) expected.push([one.label, `${one.strength ?? 'none shown'}, ${counted(one.step, one.unit)} a press`]);
       if (control) expected.push([`${control.label} dial`, `${control.min} to ${control.max} ${control.unit}`]);
     }
     expect(rows).toEqual(expected);
-    expect(rows).toHaveLength(62);
+    expect(rows).toHaveLength(67);
   });
 
   it('links every label a note of the tray cites, and no label the notes do not', () => {
     const cited = new Set(newItems.flatMap((id) => (item(id).note ?? '').match(DAILYMED) ?? []));
     const linked = new Set(section.match(DAILYMED) ?? []);
     expect([...linked].sort()).toEqual([...cited].sort());
-    expect(cited.size).toBe(36);
+    expect(cited.size).toBe(38);
     // What the page quotes of a scenario is that scenario's own words.
     const quoted = rows.length > 0 ? [...section.matchAll(/scenarios?[^|"\n]*: "([^"]+)"/g)].map((match) => match[1]) : [];
     expect(quoted.length).toBeGreaterThan(4);
@@ -683,7 +801,7 @@ describe('the curriculum’s page on the standard tray', () => {
       const [, has, label] = classRows[i];
       const members = medications.filter((m) => m.class === name);
       expect(has, name).toBe(members.map((m) => m.label).join(', '));
-      // A syringe's class is named by its colour, with "striped" where it is; what is drawn as a bag has no label.
+      // A syringe's class is named by its colour, with "striped" where it is; a bag and what is counted have no label.
       const colours = new Set(members.map((m) => (m.syringe ? COLOUR_WORD[m.syringe.color] : 'none')));
       expect(colours.size, name).toBe(1);
       expect(label.startsWith([...colours][0]), `${name}: ${label}`).toBe(true);
@@ -698,7 +816,8 @@ describe('the curriculum’s page on the standard tray', () => {
     expect(page).not.toContain('Syringe label colours are the interface');
     expect(section.replace(/\s+/g, ' ')).toContain("**The class is the table's; the colour on the screen is the app's own.**");
     expect(section).toContain('Syringe%20labelling%202022');
-    // What is left out of the tray is named, with the reason.
-    for (const absent of ['Aspirin and misoprostol', 'Red cells, plasma and platelets']) expect(section).toContain(`**${absent}** are not on the tray`);
+    // What is still left off is named, with the reason, and nothing that is now on the tray is said to be off it.
+    for (const leftOff of ['A volume or a strength for a unit of blood.', 'An oral route.', 'A route for blood.']) expect(section).toContain(`**${leftOff}**`);
+    expect(section).not.toContain('are not on the tray');
   });
 });

@@ -814,7 +814,7 @@ group('the app’s own library, as an author browses it', () => {
 
   it('has a row for every item, and none that does not fit the scenario it is bundled with', () => {
     expect(rows.map((row) => row.id).sort()).toEqual(Object.keys(BUILT_IN_LIBRARY).sort());
-    expect(rows).toHaveLength(54);
+    expect(rows).toHaveLength(59);
     expect(rows.filter((row) => row.unfit !== undefined).map((row) => [row.id, row.unfit])).toEqual([]);
   });
 });
