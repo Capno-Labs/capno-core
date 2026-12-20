@@ -50,7 +50,7 @@ export default function StationPage() {
     return (
       <StationNotice>
         <p className="text-base font-semibold text-ink">This link has no key in it.</p>
-        <p>A learner station is opened from the faculty controller’s “Before you start” panel.</p>
+        <p>A learner station is opened from the Set up tab of the faculty controller’s run screen.</p>
       </StationNotice>
     );
   }

@@ -23,6 +23,9 @@ const marked = (page: Page, label: string) => page.getByRole('button', { name: `
 const markButton = (page: Page, label: string, word: 'Observed' | 'Missed') => page.getByRole('button', { name: `${label}: ${word}` });
 const overruled = (label: string) => `The rules leave “${label}” to you for the rest of this run. Mark it yourself, here or at the debrief.`;
 
+/** The bar's menu of session controls (copy, Auto events, skip, Reset). */
+const sessionMenu = (page: Page) => page.locator('summary[aria-label="More session controls"]');
+
 test('on a run with rules, a mark is cleared, the patient goes back to its start values, and what is off is not offered', async ({ context, page }) => {
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
@@ -30,12 +33,13 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
   const learnerAlarms = page.getByLabel(/Learners can do the same on their display/);
   await expect(learnerAlarms).toHaveCount(1);
   await expect(page.locator('[data-return-to-start]')).toHaveCount(1);
-  const beforeStart = page.locator('[data-tour="connect"]');
+  const beforeStart = page.locator('[data-run-setup]');
   await expect(beforeStart).toContainText('Learners can silence alarms, set limits and switch alarms off on their display.');
 
   // The case's rules on, a learner station and a student display open.
   await page.locator('[data-rules="automatic"]').click();
-  await expect(page.locator('[data-rules="automatic"]')).toHaveAttribute('aria-pressed', 'true');
+  // With the rules on, how much they do is chosen at the top of the Set up tab.
+  await expect(page.locator('[data-level="automatic"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('rules-choice')).toContainText('Skipping ahead and learners’ alarm setup are not offered.');
   await expect(beforeStart).toContainText('Only you can change alarm limits.');
   await expect(beforeStart).not.toContainText('Learners can silence alarms');
@@ -50,16 +54,27 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
 
   await page.bringToFront();
   await page.locator('[data-tour="start"]').click();
+  // From the start the Vitals tab is open; the rules' level is one tap away, in Set up.
+  await expect(page.getByTestId('rules-panel')).toBeHidden();
+  await page.getByRole('tab', { name: 'Set up', exact: true }).click();
   await expect(page.getByTestId('rules-panel')).toBeVisible();
+  // The learner station's link stays there after the start.
+  await expect(page.getByTestId('station-link')).toBeVisible();
+  await page.getByRole('tab', { name: 'Vitals', exact: true }).click();
 
   // What stays off on such a run is not drawn: no skipping ahead even with
   // Auto events on, and no alarm setup for learners.
-  await page.getByRole('button', { name: 'Auto events: off' }).click();
-  await expect(page.getByRole('button', { name: 'Auto events: on' })).toBeVisible();
-  await expect(page.getByRole('button', { name: '+1 min' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '+5 min' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Auto events: on' }).click();
-  await expect(page.getByRole('button', { name: 'Auto events: off' })).toBeVisible();
+  await sessionMenu(page).click();
+  await page.getByRole('menuitem', { name: 'Auto events: off' }).click();
+  await sessionMenu(page).click();
+  await expect(page.getByRole('menuitem', { name: 'Auto events: on' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: '+1 min' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: '+5 min' })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: /Reset/ })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Auto events: on' }).click();
+  await sessionMenu(page).click();
+  await expect(page.getByRole('menuitem', { name: 'Auto events: off' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(learnerAlarms).toHaveCount(0);
 
   // Every action's row on the screen: not only the critical ones, every group open.

@@ -32,9 +32,10 @@ export const DEMO_TOUR_STEPS: readonly DemoTourStep[] = [
     anchor: '[data-tour="connect"]',
     title: 'Connect the student display',
     body:
-      'Students watch a mirrored monitor. Open the student display in another tab ' +
-      '(Copy join link or Open display ↗) — it joins with this 4-character code. ' +
-      'Tabs of this browser connect instantly; other devices need the cloud backend.',
+      'Students watch a mirrored monitor. The Set up tab, open until you start, ' +
+      'has what joins one: open the student display in another tab (Copy join link ' +
+      'or Open display ↗) — it joins with this 4-character code. Tabs of this ' +
+      'browser connect instantly; other devices need the cloud backend.',
   },
   {
     id: 'start',
@@ -42,7 +43,8 @@ export const DEMO_TOUR_STEPS: readonly DemoTourStep[] = [
     title: 'Start the session',
     body:
       'Start (or the spacebar) begins the clock. Nothing fires on its own unless ' +
-      'you turn Auto events on — you set the pace.',
+      'you turn Auto events on in the menu beside it (⋯) — you set the pace. ' +
+      'Reset and skipping ahead are in that menu too.',
   },
   {
     id: 'flow',
@@ -59,7 +61,8 @@ export const DEMO_TOUR_STEPS: readonly DemoTourStep[] = [
     anchor: '[data-tour="vitals"]',
     title: 'Drive the physiology',
     body:
-      'Sliders ramp vitals over the selected transition time, with rhythm and ' +
+      'The Vitals tab, open from the start (Set up stays one tap away beside it): ' +
+      'sliders ramp vitals over the selected transition time, with rhythm and ' +
       'CO₂ waveform controls below. Every change shows up on the student monitor.',
   },
   {
