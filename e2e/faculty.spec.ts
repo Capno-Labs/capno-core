@@ -5,6 +5,8 @@ const SAFETY = 'Simulation only — not for clinical use';
 test('the home page and the case library open, with the safety line', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText(SAFETY).first()).toBeVisible();
+  // No account portal is configured, so no way back to a program's home.
+  await expect(page.getByTestId('program-home')).toHaveCount(0);
 
   await page.goto('/scenarios');
   await expect(page.locator('a[href="/faculty/run/anaphylaxis"]').first()).toBeVisible();

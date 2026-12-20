@@ -8,6 +8,7 @@ import { Icon } from '@/components/ui/Icon';
 import { MAIN_NAV, WORKSPACE_NAV, isNavActive, type NavItem } from './nav';
 import { OfflineCard } from './OfflineCard';
 import { ProfileRow } from './ProfileRow';
+import { useProgramHome } from './useProgramHome';
 
 /** 'hidden' below lg — or always, in rail mode. */
 const labelClass = (rail: boolean) => (rail ? 'hidden' : 'hidden lg:block');
@@ -43,6 +44,9 @@ function NavLink({ item, rail, pathname }: { item: NavItem; rail: boolean; pathn
  */
 export function SideNav({ rail }: { rail: boolean }) {
   const pathname = usePathname();
+  // The way back to a program's home page, in a tab that page opened
+  // (`useProgramHome`; config-gated by NEXT_PUBLIC_ACCOUNT_PORTAL_URL).
+  const programHome = useProgramHome();
   return (
     <div className="flex h-full flex-col gap-1 p-3">
       <Link
@@ -65,6 +69,20 @@ export function SideNav({ rail }: { rail: boolean }) {
           </span>
         </span>
       </Link>
+      {programHome && (
+        <a
+          href={programHome}
+          aria-label="Program home"
+          title="Program home"
+          data-testid="program-home"
+          className={`mb-2 flex min-h-[42px] items-center gap-3 rounded-ctl px-3 py-2 text-sm font-semibold text-brand-strong transition duration-150 ease-brand hover:bg-panel-2 ${
+            rail ? 'justify-center px-0' : 'justify-center px-0 lg:justify-start lg:px-3'
+          }`}
+        >
+          <Icon name="arrow-left" size={18} />
+          <span className={`truncate ${labelClass(rail)}`}>Program home</span>
+        </a>
+      )}
       <nav aria-label="Main" className="grid gap-1">
         {MAIN_NAV.map((item) => (
           <NavLink key={item.href} item={item} rail={rail} pathname={pathname} />
