@@ -1,14 +1,15 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { FlowRail } from '@/components/controller/FlowRail';
 import { PhaseStepper } from '@/components/controller/PhaseStepper';
-import { RulesPanel } from '@/components/controller/RulesPanel';
+import { RulesLevel, RulesSuggestions } from '@/components/controller/RulesPanel';
 import { RunDock } from '@/components/controller/RunDock';
 import { SessionControls } from '@/components/controller/SessionControls';
 import { VitalControls } from '@/components/controller/VitalControls';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
 import { Icon } from '@/components/ui/Icon';
+import { Tabs } from '@/components/ui/Tabs';
 import { nextUnfiredEvent, sessionPace } from '@/lib/engine/flow';
 import { formatClock } from '@/lib/format';
 import { useBeforeUnload } from '@/lib/hooks/useBeforeUnload';
@@ -30,12 +31,21 @@ export interface RunCockpitProps {
   /** The end of the top bar's second line, after the phases. */
   barEnd?: ReactNode;
   /**
-   * Under the top bar, above the rules and the zones: what the host shows
-   * before the start, and anything else of its own that is not a panel.
-   * The host decides when each is shown. In a fitted window whatever
-   * stands here takes its height from the zones, so a tall piece caps its
-   * own height and scrolls inside it (`PreStartPanel` does, with
-   * `fit:max-h-[38dvh] fit:shrink-0 fit:overflow-y-auto`).
+   * The host's piece of the Set up tab, the tab beside the vitals that is
+   * open before the start and one tap away after it: connecting the
+   * displays and the station, what the run is set to. On a run with a
+   * case's rules on, how much they do stands at the top of that tab
+   * whether or not the host gives a piece. With neither, there is no Set
+   * up tab and the vitals stand alone.
+   */
+  setup?: ReactNode;
+  /**
+   * Under the top bar, above the zones: anything of the host's own that is
+   * not a panel (the studio's guided tour). The host decides when each is
+   * shown. In a fitted window whatever stands here takes its height from
+   * the zones, so a tall piece caps its own height and scrolls inside it
+   * (`fit:max-h-[38dvh] fit:shrink-0 fit:overflow-y-auto`). What is set
+   * before the start goes in `setup`, not here.
    */
   underBar?: ReactNode;
   /**
@@ -120,6 +130,7 @@ export function RunCockpit({
   eyebrow = 'Live session',
   beforeControls,
   barEnd,
+  setup,
   underBar,
   overVitals,
   underVitals,
@@ -135,7 +146,15 @@ export function RunCockpit({
     start,
     pause,
     triggerEvent,
+    rules,
   } = useControllerStore();
+
+  // The right rail's two tabs: Set up is open before the start and Vitals
+  // from the start on (and Set up again after a Reset, which is a new
+  // start). Between those the instructor chooses.
+  const idle = snapshot?.status === 'idle';
+  const [railTab, setRailTab] = useState<'vitals' | 'setup'>(idle ? 'setup' : 'vitals');
+  useEffect(() => setRailTab(idle ? 'setup' : 'vitals'), [idle]);
 
   useBeforeUnload(snapshot?.status === 'running' || snapshot?.status === 'paused');
   // The controller is often a tablet on a stand: its screen stays awake
@@ -186,6 +205,17 @@ export function RunCockpit({
   const pace = sessionPace(engine.scenario, snapshot.elapsedSec);
   const hardBudget = engine.scenario.targetDurationSec !== undefined;
   const paceLive = snapshot.status === 'running' || snapshot.status === 'paused';
+
+  // The vitals rail: the host's panel over the vital controls, the
+  // controls, and the host's panel under them. Drawn alone, or as the
+  // Vitals tab beside Set up.
+  const vitals = (
+    <>
+      {overVitals}
+      <VitalControls />
+      {underVitals}
+    </>
+  );
 
   // In a host's frame the screen is a box of the frame's `<main>`. Alone
   // it is the page's main part itself, so the page has that landmark and
@@ -259,7 +289,6 @@ export function RunCockpit({
       </div>
 
       {underBar}
-      <RulesPanel />
 
       {/* Cockpit grid. Below `desk` this is the proven two-column layout
           (iPad landscape stays two columns — see tailwind.config.ts); at
@@ -360,12 +389,42 @@ export function RunCockpit({
               cards' rings from being clipped by whichever box that is. */}
           <div
             className="min-w-0 space-y-3 max-lg:order-3 desk:col-start-3 desk:row-start-1 desk:row-span-2 desk:self-start fit:p-px fit3:sticky fit3:top-0 fit3:h-[100cqh] fit3:overflow-y-auto fit3:overscroll-contain"
-            data-tour="vitals"
+            data-tour={setup || rules ? undefined : 'vitals'}
             data-run-zone="vitals"
           >
-            {overVitals}
-            <VitalControls />
-            {underVitals}
+            {setup || rules ? (
+              <Tabs
+                label="Right rail"
+                tabs={[
+                  {
+                    id: 'vitals' as const,
+                    label: 'Vitals',
+                    // The tour's anchor is inside the tab, so its step on
+                    // the vitals shows this tab when Set up is open.
+                    panel: (
+                      <div className="space-y-3" data-tour="vitals">
+                        {vitals}
+                      </div>
+                    ),
+                  },
+                  {
+                    id: 'setup' as const,
+                    label: 'Set up',
+                    panel: (
+                      <div className="space-y-3" data-run-setup>
+                        <RulesLevel />
+                        {setup}
+                      </div>
+                    ),
+                  },
+                ]}
+                value={railTab}
+                onChange={setRailTab}
+                listClassName="flex"
+              />
+            ) : (
+              vitals
+            )}
           </div>
         </div>
 
@@ -376,7 +435,12 @@ export function RunCockpit({
             className="min-w-0 max-lg:order-2 desk:col-start-1 desk:row-start-1 desk:row-span-2 desk:self-start fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]"
             data-run-zone="flow"
           >
-            <FlowRail />
+            <div className="flex flex-col gap-3 fit:h-full fit:min-h-0">
+              <RulesSuggestions />
+              <div className="fit:min-h-0 fit:flex-1">
+                <FlowRail />
+              </div>
+            </div>
           </div>
           <div
             className="min-w-0 max-lg:order-4 desk:col-start-2 desk:row-start-2 desk:self-start fit2:h-56 fit2:shrink-0 fit3:min-h-0 desk:fit3:self-stretch"

@@ -93,6 +93,14 @@ The canonical smoke flow:
    page**: `[data-tab-panel="<id>"]` is `hidden` while another tab is
    chosen, and keeps its state. So a selector can match a card in a hidden
    panel: choose the tab first, or scope to the visible panel.
+   The right rail has two tabs, `Vitals` and `Set up`: Set up is chosen
+   before the start (connect the display, the pre-brief, the case's rules
+   and the station's link, the solo link, what the run is set to; on a run
+   with rules, `[data-testid="rules-panel"]` at its top) and Vitals from
+   the start on, so choose `Vitals` before touching a slider before the
+   start. The bar's menu `summary[aria-label="More session controls"]`
+   holds the copy buttons, `Auto events: on|off`, `+1 min`/`+5 min` and
+   `↺ Reset` → `Confirm reset`, each a `menuitem`.
    `[data-tour="flow"]` is only ever on the rail's visible panel. Two
    things about the dock: Notes is not a `data-tab-panel` (below 1440 px it
    is hidden by its tab, at 1440 px and wider it is always shown), and the

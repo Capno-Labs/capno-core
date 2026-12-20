@@ -1,18 +1,23 @@
 'use client';
 
-import { Icon } from '@/components/ui/Icon';
 import { useRouter } from 'next/navigation';
+import { useState, type MouseEvent } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { joinUrl } from '@/components/controller/JoinLink';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
+import { Menu, MenuItem } from '@/components/ui/Menu';
 import { copyText } from '@/lib/clipboard';
-import { toast } from '@/lib/store/toastStore';
 import { useControllerStore } from '@/lib/store/controllerStore';
+import { toast } from '@/lib/store/toastStore';
 
 /**
- * Start / pause / reset / end controls plus the session code for students.
- * Elapsed time lives in the run screen's sticky command bar (`RunCockpit`),
- * not here.
+ * The session's controls in the run screen's bar (`RunCockpit`): the
+ * session code with how it is syncing, Start or Resume or Pause, a menu of
+ * what is used now and then, and End. Elapsed time is the bar's own.
+ *
+ * In the menu: copying the code and the display's join link, Auto events,
+ * skipping ahead, and Reset. A run with a case's rules on offers neither
+ * skipping nor Reset, so they are not drawn there.
  */
 export function SessionControls() {
   const router = useRouter();
@@ -32,58 +37,34 @@ export function SessionControls() {
   if (!snapshot) return null;
 
   const status = snapshot.status;
+  const live = status === 'running' || status === 'paused';
 
   const handleEnd = () => {
     const id = endAndArchive();
     if (id) router.push(`/debrief/${id}`);
   };
+  const copy = async (text: string, done: string) => {
+    const ok = await copyText(text);
+    toast(ok ? done : 'Copy failed', ok ? 'success' : 'error');
+  };
 
   return (
     <div className="flex flex-wrap items-center gap-2 fit3:flex-nowrap">
-      <div className="mr-2 flex items-center gap-2.5 rounded-ctl bg-panel-2 px-3 py-1 ring-1 ring-line">
-        <span className="flex flex-col text-[9px] font-semibold uppercase leading-tight tracking-wider text-muted">
-          Session
-          <span>code</span>
+      <div
+        className="flex items-center gap-2 rounded-ctl bg-panel-2 px-2.5 py-1 ring-1 ring-line"
+        title="The session code: the student display joins with it"
+      >
+        <span className="text-[9px] font-semibold uppercase leading-tight tracking-wider text-muted">Code</span>
+        {/* `data-session-code` holds the code and nothing else: the marker
+            the browser tests, the verify steps and the demo script read. */}
+        <span className="font-mono text-lg font-bold tracking-[0.25em] text-ink" data-session-code>
+          {sessionCode}
         </span>
-        <div className="flex items-center gap-2 font-mono text-xl font-bold tracking-[0.3em] text-ink">
-          {/* `data-session-code` holds the code and nothing else: the marker
-              the browser tests, the verify steps and the demo script read. */}
-          <span data-session-code>{sessionCode}</span>
-          {status === 'running' && (
-            <span
-              className="h-1.5 w-1.5 rounded-full bg-green motion-safe:animate-pulse"
-              title="Session running"
-            />
-          )}
-          {status === 'paused' && (
-            <span className="h-1.5 w-1.5 rounded-full bg-warn" title="Session paused" />
-          )}
-        </div>
+        {status === 'running' && (
+          <span className="h-1.5 w-1.5 rounded-full bg-green motion-safe:animate-pulse" title="Session running" />
+        )}
+        {status === 'paused' && <span className="h-1.5 w-1.5 rounded-full bg-warn" title="Session paused" />}
         <SyncHealthBadge health={syncHealth} />
-        <div className="flex gap-1">
-          <button
-            className="rounded-ctl px-1.5 py-1 text-[11px] text-ink-2 ring-1 ring-line-2 hover:bg-panel-3"
-            title="Copy session code"
-            onClick={async () =>
-              (await copyText(sessionCode))
-                ? toast('Code copied', 'success')
-                : toast('Copy failed', 'error')
-            }
-          >
-            ⧉ code
-          </button>
-          <button
-            className="inline-flex items-center gap-1 rounded-ctl px-1.5 py-1 text-[11px] text-ink-2 ring-1 ring-line-2 hover:bg-panel-3"
-            title="Copy a link that joins the student display directly"
-            onClick={async () =>
-              (await copyText(joinUrl(sessionCode)))
-                ? toast('Join link copied', 'success')
-                : toast('Copy failed', 'error')
-            }
-          >
-            <Icon name="link" size={12} /> link
-          </button>
-        </div>
       </div>
 
       {status !== 'running' && status !== 'ended' && (
@@ -97,44 +78,33 @@ export function SessionControls() {
         </button>
       )}
 
-      {/* Not on a run with a case's rules on: skipping would move the clock
-          without the patient and the rules, so it is not offered there. */}
-      {rules === null && snapshot.autoEventsEnabled && (status === 'running' || status === 'paused') && (
-        <span className="flex items-center gap-1" title="Skip uneventful scenario time">
-          <button className="btn-ghost" onClick={() => skipAhead(60)}>
-            +1 min
-          </button>
-          <button className="btn-ghost" onClick={() => skipAhead(300)}>
-            +5 min
-          </button>
-        </span>
-      )}
-
       {status !== 'ended' && (
-        <button
-          className={`rounded-ctl px-2 py-1 text-xs font-semibold ring-1 ${
-            snapshot.autoEventsEnabled
-              ? 'bg-brand-soft text-brand-strong ring-brand/30'
-              : 'bg-panel-2 text-muted ring-line hover:bg-panel-3'
-          }`}
-          aria-pressed={snapshot.autoEventsEnabled}
-          title={
-            snapshot.autoEventsEnabled
-              ? 'Scripted deteriorations fire on their authored timeline'
-              : 'Nothing fires on its own — you press every event'
-          }
-          onClick={() => setAutoEvents(!snapshot.autoEventsEnabled)}
-        >
-          Auto events: {snapshot.autoEventsEnabled ? 'on' : 'off'}
-        </button>
+        <Menu label="More session controls" triggerClassName="btn-ghost">
+          <MenuItem icon="copy" onSelect={() => void copy(sessionCode, 'Code copied')}>
+            Copy the session code
+          </MenuItem>
+          <MenuItem icon="link" onSelect={() => void copy(joinUrl(sessionCode), 'Join link copied')}>
+            Copy the display’s join link
+          </MenuItem>
+          <MenuItem icon={snapshot.autoEventsEnabled ? 'check' : 'play'} onSelect={() => setAutoEvents(!snapshot.autoEventsEnabled)}>
+            {/* The menu item's name says what it is now, as the old button did. */}
+            Auto events: {snapshot.autoEventsEnabled ? 'on' : 'off'}
+          </MenuItem>
+          {/* Not on a run with a case's rules on: skipping would move the
+              clock without the patient and the rules. */}
+          {rules === null && snapshot.autoEventsEnabled && live && (
+            <>
+              <MenuItem icon="arrow-right" onSelect={() => skipAhead(60)}>
+                +1 min
+              </MenuItem>
+              <MenuItem icon="arrow-right" onSelect={() => skipAhead(300)}>
+                +5 min
+              </MenuItem>
+            </>
+          )}
+          {rules === null && status !== 'idle' && <ResetItem onConfirm={reset} />}
+        </Menu>
       )}
-
-      <ConfirmButton
-        label="↺ Reset"
-        confirmLabel="Confirm reset"
-        onConfirm={reset}
-        disabled={status === 'idle'}
-      />
 
       {status !== 'ended' && (
         // Wrapper span carries the tour anchor — ConfirmButton is shared UI.
@@ -153,5 +123,30 @@ export function SessionControls() {
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * Reset, in the menu, asks once more before it acts: the first press turns
+ * it into "Confirm reset" and keeps the menu open; the second resets and
+ * closes it.
+ */
+function ResetItem({ onConfirm }: { onConfirm: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const first = (e: MouseEvent) => {
+    // The menu closes on any press inside it; this one keeps it open.
+    e.stopPropagation();
+    setAsking(true);
+  };
+  return asking ? (
+    <MenuItem icon="reset" tone="danger" onSelect={onConfirm}>
+      Confirm reset
+    </MenuItem>
+  ) : (
+    <span onClick={first}>
+      <MenuItem icon="reset" onSelect={() => undefined}>
+        ↺ Reset
+      </MenuItem>
+    </span>
   );
 }

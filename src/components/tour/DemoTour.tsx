@@ -50,6 +50,11 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
     onClose();
   }, [onClose]);
 
+  // An anchor behind a tab that is not chosen (the run screen's Vitals, while
+  // Set up is open before the start) is shown first: its tab is chosen, and
+  // the anchor is looked for again once it is on the page.
+  const [shown, setShown] = useState(0);
+
   // Find and track the step's anchor. Missing anchors (conditional controls,
   // future drift) fall back to a centered card — the tour never strands.
   useEffect(() => {
@@ -57,6 +62,12 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
     if (!el) {
       setRect(null);
       return;
+    }
+    const hiddenPanel = el.closest('[role="tabpanel"][hidden]');
+    if (hiddenPanel && shown < 3) {
+      document.querySelector<HTMLElement>(`[role="tab"][aria-controls="${CSS.escape(hiddenPanel.id)}"]`)?.click();
+      const again = window.setTimeout(() => setShown((n) => n + 1), 60);
+      return () => window.clearTimeout(again);
     }
     // Showing the anchor may scroll a box inside the page: the run
     // screen's left column, where the monitor and the vitals scroll as
@@ -112,7 +123,7 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
         if (was) box.scrollTo({ ...was, behavior: 'instant' });
       }
     };
-  }, [step]);
+  }, [step, shown]);
 
   useEffect(() => {
     cardRef.current?.focus({ preventScroll: true });
@@ -126,8 +137,15 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [close]);
 
-  const next = () => (last ? close() : setIdx((i) => i + 1));
-  const back = () => setIdx((i) => Math.max(0, i - 1));
+  const next = () => {
+    setShown(0);
+    if (last) close();
+    else setIdx((i) => i + 1);
+  };
+  const back = () => {
+    setShown(0);
+    setIdx((i) => Math.max(0, i - 1));
+  };
 
   // Below `sm` the card is a bottom sheet; anchored cards sit under their
   // target (flipped above when there's no room), clamped to the viewport. An

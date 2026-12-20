@@ -208,7 +208,9 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   const showAll = page.getByRole('button', { name: 'Show all', exact: true });
   const showThem = page.getByRole('button', { name: /non-critical actions? hidden/ });
 
-  // A browser that has stored nothing opens as the screen always has.
+  // A browser that has stored nothing opens as the screen always has (the
+  // vitals one tap away before the start, beside Set up).
+  await tab(page, 'Vitals').click();
   await expect(page.getByRole('radio', { name: '3 s' })).toHaveAttribute('aria-checked', 'true');
   await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
   expect(await storedLayout(page)).toBeNull();
@@ -244,8 +246,9 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results' });
 
   // After Reset the case has not started again: what is pressed is not kept.
-  await page.getByRole('button', { name: '↺ Reset' }).click();
-  await page.getByRole('button', { name: 'Confirm reset' }).click();
+  await page.locator('summary[aria-label="More session controls"]').click();
+  await page.getByRole('menuitem', { name: '↺ Reset' }).click();
+  await page.getByRole('menuitem', { name: 'Confirm reset' }).click();
   await expect(page.locator('[data-run-clock]')).toHaveText('0:00');
   await expect(page.locator('[data-tour="start"]')).toHaveText(/Start/);
   await critical.click();
@@ -262,6 +265,7 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   // with the ramp as it was left.
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
+  await tab(page, 'Vitals').click();
   await expect(page.getByRole('radio', { name: '10 s' })).toHaveAttribute('aria-checked', 'true');
   await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
   await expect(critical).toHaveAttribute('aria-pressed', 'false');
@@ -352,7 +356,7 @@ test.describe('in a two-column window that fits', () => {
   const startButton = (page: Page) => page.locator('[data-tour="start"]');
   const sliders = (page: Page) => page.locator('[data-run-zone="vitals"] input[type="range"]');
   /** The last control of the vitals: it adds a second ECG lead, and then takes it away. */
-  const lastControl = (page: Page) => page.locator('[data-run-zone="vitals"] button').last();
+  const lastControl = (page: Page) => page.locator('[data-run-zone="vitals"] [data-tour="vitals"] button').last();
 
   /**
    * Turns the wheel over the vitals until their last control is in reach,
@@ -394,8 +398,10 @@ test.describe('in a two-column window that fits', () => {
       await page.locator('[data-rules="automatic"]').click();
       await expect(page.getByTestId('rules-panel')).toBeVisible();
 
-      // Before the start the band under the bar is open and the rules have
-      // a band of their own: the left column is shorter than the monitor.
+      // Before the start the Set up tab is open over the vitals; with the
+      // Vitals tab chosen, the machine readings on the monitor leave the
+      // vitals little of the column.
+      await tab(page, 'Vitals').click();
       await wheelToTheLastControl(page);
       await pressTheLastControl(page);
 
@@ -422,6 +428,7 @@ test.describe('in a two-column window that fits', () => {
     await page.goto(`/faculty/run/${CASE_WITH_RULES}`);
     await expect(startButton(page)).toBeVisible();
     await expect(sliders(page)).toHaveCount(8);
+    await tab(page, 'Vitals').click();
 
     // Before the start the band under the bar takes that room. The column
     // scrolls, and the vitals are seen in the whole of it: when the wheel
@@ -613,4 +620,31 @@ test.describe('in a two-column window that fits', () => {
     await expect.poll(() => zoneBox(page, 'monitor'), 'closing the tour gives the monitor back').toEqual(withTheTourClosed);
     expect(await fitsDown(page), 'the page is still no taller than the window').toBe(true);
   });
+});
+
+test('the Set up tab is open before the start and one tap away after it; the bar keeps only what is used all the time', async ({ page }) => {
+  await page.goto(`/faculty/run/${CASE}`);
+  const setup = page.locator('[data-run-setup]');
+  const vitals = page.locator('[data-run-zone="vitals"] [data-tab-panel="vitals"]');
+  await expect(setup).toBeVisible();
+  await expect(vitals).toBeHidden();
+  // Connecting the display is there, with the code the bar shows.
+  const code = (await page.locator('[data-session-code]').first().innerText()).trim();
+  await expect(page.locator('[data-tour="connect"]')).toContainText(code);
+  // No band stands between the bar and the zones any more.
+  await expect(page.getByText('Before you start')).toHaveCount(0);
+  await expect(page.getByTestId('rules-panel')).toHaveCount(0);
+  // The bar: Start, the menu, End; copying, Auto events and Reset are in the menu.
+  await expect(page.getByRole('button', { name: 'Auto events: off' })).toHaveCount(0);
+  await expect(page.locator('summary[aria-label="More session controls"]')).toBeVisible();
+
+  await page.locator('[data-tour="start"]').click();
+  await expect(vitals).toBeVisible();
+  await expect(setup).toBeHidden();
+  await tab(page, 'Set up').click();
+  await expect(setup).toBeVisible();
+  // What could be chosen only before the start is not offered now.
+  await expect(page.getByText('Show the patient pre-brief until Start')).toHaveCount(0);
+  await tab(page, 'Vitals').click();
+  await expect(vitals).toBeVisible();
 });

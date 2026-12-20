@@ -98,7 +98,7 @@ Tips and pitfalls:
   a key — browsers will not play audio before that. The speaker button cycles
   full → low → off, and the choice is remembered on that device.
 - **Optional patient pre-brief.** Tick **Show the patient pre-brief until
-  Start** in the *Before you start* panel and displays show the patient until
+  Start** in the **Set up** tab (beside Vitals, open until you start) and displays show the patient until
   you start: name, age, weight, ASA class, allergies, history, medications,
   airway exam and plan — never the scenario title, objectives or events. The
   monitor takes over the moment you start. It is **off by default**, because
@@ -136,23 +136,34 @@ Tips and pitfalls:
 
 ## 4. Running the session
 
-Top-bar controls:
+The top bar keeps what is used all the time: the code, Start/Pause, a menu
+(**⋯**) and End. What is set once per run is in the **Set up** tab beside
+**Vitals** in the right rail: connecting the display (the code, **Copy join
+link**, **Open display ↗**), the pre-brief, the case's rules and the learner
+station, the solo-run link, and what this run is set to. Set up is the tab
+that is open before you start; from Start on, Vitals is, and Set up stays
+one tap away (the station's link and the display's join link stay there for
+the whole run).
 
-- The **Session code** chip includes small sync dots: **Local** (same-device
+- The **Code** chip includes small sync dots: **Local** (same-device
   windows) is effectively always green; a **Cloud** dot appears only on
   Supabase installations — green means other devices receive live vitals,
   orange is connecting, red means cross-device displays may be stale.
 - **▶ Start** begins the clock; it becomes **⏸ Pause** / **▶ Resume**. Next to
   the clock, a countdown shows time remaining against the scenario's slot
   budget (orange in the final stretch, red once over).
-- **+1 min / +5 min** skip uneventful scenario time — vitals ramps, scheduled
-  events, and the clock all jump forward together. These buttons appear only
-  while **Auto events** is on; in a fully manual session you pace every beat
-  yourself.
-- **Auto events: off/on** — off (the default) means nothing fires on its own;
-  you press every event. On restores the scenario's authored auto-fire
-  timeline. Flipping it mid-run is safe: past-due events never retro-fire.
-- **↺ Reset** (with a "Confirm reset" step) returns the scenario to baseline.
+- The **⋯** menu holds what is used now and then:
+  - **Copy the session code** and **Copy the display's join link**.
+  - **Auto events: off/on** — off (the default) means nothing fires on its
+    own; you press every event. On restores the scenario's authored
+    auto-fire timeline. Flipping it mid-run is safe: past-due events never
+    retro-fire.
+  - **+1 min / +5 min** skip uneventful scenario time — vitals ramps,
+    scheduled events, and the clock all jump forward together. They are
+    offered only while **Auto events** is on and the session has started; in
+    a fully manual session you pace every beat yourself.
+  - **↺ Reset** (press it, then **Confirm reset**) returns the scenario to
+    baseline.
 - **■ End session** (with a "Confirm end → debrief" step) archives the session
   and opens the debrief report.
 
@@ -222,16 +233,18 @@ this way. Another browser or device starts from the usual layout.
 A scenario can ship with rules: what counts as each expected action, and
 what sets off each event. *General Anesthesia Induction with
 Post-Induction Hypotension* is the first. For such a scenario the
-**Before you start** panel has **The case's rules**: **Off**, **Suggest**
-or **Automatic**. It is **Off** unless you choose otherwise, and Off is
-the controller exactly as described in this guide.
+**Set up** tab has **The case's rules**: **Off**, **Suggest** or
+**Automatic**, chosen before you start. It is **Off** unless you choose
+otherwise, and Off is the controller exactly as described in this guide.
+Once they are on, **The rules** at the top of the Set up tab sets how much
+they do (and **Turn off**, before the start, turns them off again).
 
 - **Automatic**: the case fires events, marks actions and moves the phase
   by its rules. You can overrule any of it.
-- **Suggest**: each of those waits as a chip in **The rules** panel, with
+- **Suggest**: each of those waits as a chip over the case flow, with
   **Accept** and **Pass over**.
-- **Manual** (on the panel's dial once the case is running): the rules
-  decide nothing.
+- **Manual** (on **The rules** in the Set up tab): the rules decide
+  nothing.
 
 With rules on, everything you do on the controller is written in the log
 under "Instructor override", and the session keeps a record of every
@@ -356,7 +369,7 @@ a new key, and the old link stops working.
 
 **If the controller's page is reloaded.** A run with rules on comes back
 where it stood: the same session code, the same station link, the same
-marks and events, with a line in **The rules** saying so and a note in the
+marks and events, with a line over the case flow saying so and a note in the
 record. The clock does not run while the page is away. The learner station
 and the student display carry on by themselves. This works in the same
 browser tab only (a reload, or leaving the page and coming back to this
@@ -669,7 +682,7 @@ event's category. It reads as done / now / later:
   logs it to the timeline.
 - **Auto events are off by default** — nothing fires on its own, and scripted
   deteriorations show their authored time as "suggested ~M:SS" so you keep the
-  pace. Flip **Auto events** in the top bar to restore the authored timeline
+  pace. Flip **Auto events** in the top bar's **⋯** menu to restore the authored timeline
   (cards then show a live "auto M:SS" countdown, orange when imminent);
   firing an auto event early cancels its scheduled copy.
 
