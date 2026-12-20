@@ -5,8 +5,8 @@ import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { CopilotPanel } from '@/components/controller/CopilotPanel';
-import { PreStartPanel } from '@/components/controller/PreStartPanel';
 import { RunCockpit } from '@/components/controller/RunCockpit';
+import { RunSetup } from '@/components/controller/RunSetup';
 import { SyncPill } from '@/components/shell/SyncPill';
 import { DemoTour } from '@/components/tour/DemoTour';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -21,7 +21,7 @@ import { resumable } from '@/lib/store/resumeRun';
  * gate, and runs the guided tour. The screen itself is `RunCockpit`
  * (`src/components/controller/RunCockpit.tsx`), which lays out everything
  * drawn here; this page hands it the pieces that are the studio's own:
- * the tour and its button, the band shown before the start, the co-pilot,
+ * the tour and its button, its piece of the Set up tab, the co-pilot,
  * and the shell's sync pill and theme toggle.
  */
 export default function FacultyRunPage() {
@@ -111,12 +111,8 @@ export default function FacultyRunPage() {
             <ThemeToggle />
           </span>
         }
-        underBar={
-          <>
-            {tourOpen && <DemoTour onClose={() => setTourOpen(false)} />}
-            <PreStartPanel />
-          </>
-        }
+        underBar={tourOpen && <DemoTour onClose={() => setTourOpen(false)} />}
+        setup={<RunSetup />}
         underVitals={<CopilotPanel />}
       />
     </FacultyGate>

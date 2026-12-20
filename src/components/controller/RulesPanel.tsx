@@ -5,19 +5,18 @@ import { RULES_ORDER, RULES_TEXT, suggestionWords } from '@/lib/rules/words';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
- * On a run with a case's rules on: how much the rules do by themselves,
- * and, while they only suggest, what they are suggesting, each a chip the
- * instructor accepts or passes over. Changing the level and answering a
- * suggestion are the instructor's own inputs: logged and kept with the
- * session. Not shown on a run without rules.
+ * On a run with a case's rules on: how much the rules do by themselves.
+ * Changing the level is the instructor's own input: logged and kept with
+ * the session. It stands in the run screen's Set up tab (`RunCockpit`).
+ * Not shown on a run without rules.
  */
-export function RulesPanel() {
-  const { rules, snapshot, resumed, setRulesLevel, answerSuggestion } = useControllerStore();
+export function RulesLevel() {
+  const { rules, snapshot, setRulesLevel } = useControllerStore();
   if (!rules || !snapshot) return null;
-  const { level, suggestions } = rules;
+  const { level } = rules;
   const over = snapshot.status === 'ended';
   return (
-    <section className="card !p-3 fit:shrink-0" data-testid="rules-panel" aria-label="The rules">
+    <section className="card !p-3" data-testid="rules-panel" aria-label="The rules">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="label">The rules</h2>
         <div className="flex gap-1" role="group" aria-label="How much the rules do">
@@ -40,14 +39,34 @@ export function RulesPanel() {
       <p className="mt-1 text-xs text-muted">
         {over && rules.endedBy ? 'The case ended by its rules.' : RULES_TEXT[level].says}
       </p>
+    </section>
+  );
+}
+
+/**
+ * On a run with a case's rules on, over the case flow: what the rules are
+ * suggesting while they only suggest, each a chip the instructor accepts
+ * or passes over (an input of theirs, logged), and a word when the run was
+ * brought back after a reload. Draws nothing when there is nothing to say,
+ * so it takes no room on a run that needs none.
+ */
+export function RulesSuggestions() {
+  const { rules, snapshot, resumed, answerSuggestion } = useControllerStore();
+  if (!rules || !snapshot) return null;
+  const { level, suggestions } = rules;
+  const over = snapshot.status === 'ended';
+  const waiting = level === 'suggest' && !over;
+  if (!(resumed && !over) && suggestions.length === 0 && !waiting) return null;
+  return (
+    <section className="card !p-3 fit:shrink-0" data-testid="rules-suggestions" aria-label="What the rules suggest">
       {resumed && !over && (
-        <p className="mt-1 text-xs text-ink-2" data-testid="resumed">
+        <p className="text-xs text-ink-2" data-testid="resumed">
           Brought back after this page was reloaded. The clock did not run while the page was away, and the learner
           station and the student display carry on from here.
         </p>
       )}
       {suggestions.length > 0 && (
-        <ul className="mt-2 space-y-1.5" data-testid="suggestions">
+        <ul className="space-y-1.5" data-testid="suggestions">
           {suggestions.map((s) => (
             <li
               key={s.id}
@@ -68,8 +87,8 @@ export function RulesPanel() {
           ))}
         </ul>
       )}
-      {level === 'suggest' && suggestions.length === 0 && !over && (
-        <p className="mt-2 text-xs text-muted">Nothing is waiting.</p>
+      {waiting && suggestions.length === 0 && (
+        <p className="text-xs text-muted">The rules suggest; nothing is waiting.</p>
       )}
     </section>
   );

@@ -239,9 +239,10 @@ instead of guessing in either direction.
   `<main>`, and must then be the only thing that takes room in the
   window (`e2e/run-screen-alone.spec.ts`). A new piece of a host's goes
   in a place, or in a new place: the part lays the places out, and a
-  host lays out only the inside of its own piece (a tall piece under
-  the bar caps its own height in a fitted window, as `PreStartPanel`
-  does).
+  host lays out only the inside of its own piece (what a host shows
+  before the start goes in the Set up tab, `setup`, not in a band over
+  the zones; a tall piece under the bar caps its own height in a fitted
+  window).
 - The faculty run screen's panels stay mounted behind their tabs
   (`src/components/ui/Tabs.tsx`): a hidden panel keeps its state, has no
   size and takes no focus. A panel that measures the page, moves focus or

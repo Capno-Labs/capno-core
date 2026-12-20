@@ -29,7 +29,10 @@ const panel = (place: string) => React.createElement('div', { 'data-place': plac
 
 // Every place there is. The type check fails here when the screen gains a
 // place, until it is given a marker (and the test is told its name).
-const places = (tall: boolean): Required<Omit<RunCockpitProps, 'framed'>> => ({
+// `setup` is the one left out: given, it puts the vitals rail behind two
+// tabs, and a page drawn to a file cannot switch tabs. The Set up tab is
+// tested in the app itself (`run-screen.spec.ts`).
+const places = (tall: boolean): Required<Omit<RunCockpitProps, 'framed' | 'setup'>> => ({
   eyebrow: mark('eyebrow'),
   beforeControls: mark('beforeControls'),
   barEnd: mark('barEnd'),
