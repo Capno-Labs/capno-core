@@ -2347,6 +2347,50 @@ describe('SimulationEngine.returnToStart', () => {
   });
 });
 
+describe('SimulationEngine.clearActionMark', () => {
+  it('unmarks the action and writes one line of the mark’s own kind, saying which mark it had', () => {
+    const e = newEngine();
+    e.start();
+    e.tick(30);
+    const action = e.scenario.expectedActions[0];
+    e.markAction(action.id, 'delayed');
+    e.tick(10);
+    const before = e.getFullLog().length;
+    e.clearActionMark(action.id);
+    expect(e.getFullLog().slice(before)).toEqual([{ t: 40, kind: 'action', label: action.label, detail: 'mark cleared (was delayed)' }]);
+    const rec = e.snapshot().actions.find((a) => a.actionId === action.id)!;
+    expect(rec.status).toBe('pending');
+    expect(rec.markedAtSec).toBeUndefined();
+    // Unmarked at the end, it is missed like any other.
+    e.end();
+    expect(e.snapshot().actions.find((a) => a.actionId === action.id)?.status).toBe('missed');
+  });
+
+  it('does nothing for an action that is not marked, or one the scenario does not have', () => {
+    const e = newEngine();
+    e.start();
+    e.tick(5);
+    const before = e.getFullLog().length;
+    e.clearActionMark(e.scenario.expectedActions[0].id);
+    e.clearActionMark('no-such-action');
+    expect(e.getFullLog()).toHaveLength(before);
+    expect(e.snapshot().actions.every((a) => a.status === 'pending')).toBe(true);
+  });
+
+  it('leaves the faculty controller’s own clearing tap as it was: marking an action pending writes nothing', () => {
+    const e = newEngine();
+    e.start();
+    const action = e.scenario.expectedActions[0];
+    e.markAction(action.id, 'done');
+    const before = e.getFullLog().length;
+    e.markAction(action.id, 'pending');
+    expect(e.getFullLog()).toHaveLength(before);
+    const rec = e.snapshot().actions.find((a) => a.actionId === action.id)!;
+    expect(rec.status).toBe('pending');
+    expect(rec.markedAtSec).toBeUndefined();
+  });
+});
+
 describe('a phase that starts with a change', () => {
   const staged = (): Scenario => {
     const base = scenario();

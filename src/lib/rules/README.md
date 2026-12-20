@@ -48,6 +48,90 @@ of the scenario's expected actions, and what sets off each of its events.
 There is no code in one, and every object is strict, so a misspelt
 criterion is an error and not a rule that never fires.
 
+A case can name who else is in the room (`cast`) and give them lines. A
+line the case says when something happens (`tell` on an event) and a
+finding's answer (`tell`, and each answer it gives `instead`) can each
+name a `speaker` from the cast. The session then logs it and sends it as
+that person's line ("<name>: <line>"); with nobody named it is logged as
+"Told: <line>", as it always was. The compiler refuses a speaker who is
+not in the cast. A pack or a case written without speakers compiles,
+loads and replays as before: the field is optional everywhere.
+
+A case file can also carry an `opening`: up to twelve lines the learners
+are told before the start, each with a `speaker` from the cast when
+someone says it. It is not a rule and nothing runs it. The compiler
+checks its speakers and puts it in the layout; no rule, list or event of
+the pack is made from it, so the session never reads it or logs it, and
+a record replays the same with it or without. (A scenario that carries
+its own rules carries them whole, opening included, in the record's copy
+of the scenario, as it always has.) It is not the scenario's `scene`,
+which is faculty's and is never sent to a learner's screen.
+
+A case file can lay the tray out in `shelves`: a list of
+`{ id, label, items, note? }`, in the order written, each with a short
+`label` and the ids of what is on it. An item is one of the case's
+medications, or one of the machine's controls (an infusion is a control:
+on a shelf its dial is drawn with the drugs, not with the machine). The
+compiler refuses an item the case does not have, and an item on two
+shelves. Like the opening, shelves are layout: they go into the layout
+and into no rule, list or event of the pack, so a session never reads
+them and a record replays the same with them or without. The view sends
+them as a list of `{ label, items }`: a shelf's name and the ids of what
+is on it, and not the shelf's own id, which is the author's word for it
+and which nothing on a station reads. A medication on no shelf is not an
+error: a station draws it under a last tab, "Other"
+(`src/lib/station/tray.ts`), so a saved case that gains one shelf still
+compiles. A case with no shelves compiles to exactly what it did, and
+`cases/cases.test.ts` holds the bundled case to its bytes.
+
+Shelves are a list, and the other things a case names by id are records,
+for one reason: the order of the tabs is what shelves are for, and a
+list is what every store keeps in order. A custom scenario carries its
+case file, and one saved to the cloud is kept in a `jsonb` column
+(`db/schema.sql`); PostgreSQL's `jsonb` does not keep the order of an
+object's keys, so a record of shelves would come back with its tabs in
+another order. A record is refused, in words that say shelves are a
+list. What a record gave is kept by the one rule of assembly that is the
+shelves' own: the shelves of what a case uses come first, in the order
+used, then the case's own, and a shelf whose id is already there
+replaces the earlier one where it stood. A case can so restate a shelf
+it was given, its name or what is on it, without moving its tab. Within
+one file a shelf is written once: two of one id in the same list are
+refused. `case/case.test.ts` holds each of these, the store included.
+
+A bag, like a syringe, may offer no amount one tap away (`presets: []`):
+the stepper is then the only way to one. It may carry a `strength`, a
+few words a station shows on its tile in place of "bag". Neither is read
+by anything but the screen: what is given from a bag is a volume, and
+`fluid` and `total` criteria count it as they did.
+
+What is given one container at a time is `counted`: a tablet, a vial as
+it comes, a unit of blood, a premixed bag given whole. It is the third
+container a medication can have, beside a syringe and a bag, and a
+medication is in one of the three. Its unit is a mass or units, never a
+volume; its `step` is what one container holds, so one press of the
+stepper is one of them; and it may carry a `strength`, a few words for
+what one container is, which a station shows on its tile. To the pack it
+is a drug given: `give`, `giveClass` and `total` find it, and `fluid` on
+it is refused when the case is compiled, since a bolus of it could never
+happen. Its formulary entry carries `counted: true`, read for one thing:
+the log writes one of something counted in units as "1 unit". No other
+entry carries the flag, so every other log line, "1 units" included, is
+what it was, and a record made before anything could be counted replays
+to the same lines. A station is sent what is counted as a list of its
+own (`counted` in the view), absent for a case that has none, and never
+among the drugs or the fluids: a page older than the list drops it and
+draws the rest, where a counted thing among the fluids would make that
+page refuse the whole view (`case/view.ts`).
+
+A syringe may carry a `marking`, `stripes` or `bar`: how a station draws
+its label besides its colour. It goes into the layout and the view with
+the rest of the syringe and into nothing of the pack, so no rule can read
+it, it is in no log, and a record replays the same with it or without.
+The compiler refuses any other word. A station's own reading of a view is
+more forgiving on purpose (`case/view.ts`): a marking it does not know is
+read as none, so a page older than its host still draws the tray.
+
 `compileCase(file, scenario, options)` turns a case file into a raw pack
 and a layout; `loadCase` parses both and checks the one against the
 other; `learnerView` is what a learner station is sent to draw itself.
@@ -65,10 +149,16 @@ in through `options`. The format has no defaults for a strength, an
 amount, a range or a criterion: each is the case's own and is reviewed
 with it. The tests' library and case are made up, and say so.
 
-The view holds names, units and ranges, and the patient's name, age and
-weight. It does not hold the scenario's title, which names the problem
-the learners are there to find. `learnerViewSchema` drops any other key,
-so a host that parses what it is about to send cannot send more.
+The view holds names, units and ranges, the patient's name, age and
+weight, and the case's opening for learners when it has one (each line,
+with the name of whoever says it). Where the case names shelves it also
+holds them: each shelf's name, and the ids of what is on it, which are
+ids the view already has. Where the case gives a bag or something
+counted a strength it holds that too, as written, and where it gives a
+syringe a marking, that one word. It does not hold the scenario's title,
+which names the problem the learners are there to find, or its `scene`.
+`learnerViewSchema` drops any other key, so a host that parses what it is
+about to send cannot send more.
 
 ## What it holds to
 
@@ -96,10 +186,36 @@ so a host that parses what it is about to send cannot send more.
    log as the instructor's, and is kept in the input log, so a session an
    instructor steered still replays. `post` never accepts one; a host
    checks that the sender may overrule before it calls `override`.
+   An instructor's mark stands (`mark_action`): while it does, the rules
+   neither mark that action nor hint at it, nor fire the event its window
+   opens with. They do keep judging it, quietly: what the learners do is
+   counted when they do it, and a verdict is kept when one is reached.
+   A mark is taken back with `clear_mark`. If it was the instructor's own
+   and the rules had not handed over a verdict for the action, the rules
+   carry on. If the window opened under the mark, the event it opens with
+   is fired then, even when the learners have already done the action;
+   after it, a verdict reached under the mark is handed over, once. Hints
+   that fell due under the mark are not said late. If it was the
+   rules' own mark, or the rules had judged the action before the
+   instructor marked it, the action stays unmarked and is the
+   instructor's for the rest of the session (`judged` says which it will
+   be). The rules never judge an action afresh from the moment a mark is
+   cleared: that would count a step done after its deadline. A clearing
+   is refused for an action that is not marked, and while the clock is
+   not running it is carried out at once.
 4. **The faculty controller's controls are a closed list** (`command`),
    one for each write method of `src/lib/store/controllerStore.ts`. A test
    holds the two together: a control the store gains fails the type check
-   until it has a command or a stated reason not to.
+   until it has a command or a stated reason not to. `return_to_start`
+   is one of them: the engine's own return to the scenario's baseline,
+   which leaves the clock, the phase, the marks and what has fired, and
+   drops a change still on its way from an event fired by hand or by the
+   rules. Changes on the scenario's own timeline stay, the later changes
+   of a timed event that has already fired included. The rules go on
+   reading the numbers after it and answering what the learners do; a
+   rule that fires once does not fire again. The capnogram's shape goes
+   back to the start's with the rest, the one the session draws for a
+   tube in the esophagus included, while the tube stays where it is.
 5. **How much the rules decide is an input** (`set_rules`): automatic,
    suggest (each decision waits to be accepted or passed over) or manual.
 6. **The patient is a plug-in.** The session knows it only through
@@ -108,7 +224,12 @@ so a host that parses what it is about to send cannot send more.
    ramp them to. A host may offer other kinds to `parsePack`. A kind
    declares the vitals it computes; a command that would write one is
    refused, and an instructor who wants that number elsewhere holds it
-   (`hold_vital`) until it is released. The faculty controller's store
+   (`hold_vital`) until it is released. `return_to_start` is refused for
+   a kind that declares any number, and for any patient from the first
+   step on which it writes anything to the monitor (a number, a machine
+   reading, a rhythm, a shape): the baseline would be written over on the
+   next step. `returnsToStart` says which, on the session and on the
+   store, and the controller offers the control by it. The faculty controller's store
    gives a host what that patient reports of itself and the numbers being
    held (`patient`), takes something to tell it (`signalPatient`, the
    `signal` action), and lets a held number go (`releaseVital`). No
@@ -120,13 +241,16 @@ so a host that parses what it is about to send cannot send more.
    with both, a run sends nothing over the network, which is how a solo
    run (`src/app/solo`) is hosted.
 7. **Scoring and the record are the engine's.** Marks go through
-   `engine.markAction`; the archive is an `ArchivedSession` scored by
-   `scoreSession`. Coaching cues never enter the snapshot.
+   `engine.markAction`, and a mark taken back through
+   `engine.clearActionMark`, which writes the log line for it; the
+   archive is an `ArchivedSession` scored by `scoreSession`. Coaching
+   cues never enter the snapshot.
 8. **No clinical numbers here.** A scripted pack's clinical content is its
    scenario's own reviewed events and text. Timing windows and coaching
    text are teaching decisions that belong to whoever reviews a pack.
 9. **How much a session coaches is fixed when it is built** (`mode`):
-   `guided` shows every hint, `practice` only the last, `exam` none, and
+   `guided` shows every hint, `practice` only the last, `exam` none (a
+   hint can also be for one situation only, its own `when`), and
    a rule or a reaction can be for some of the three only. The faculty
    controller's store takes it with the case (`practice` when it is not
    said), brings a reloaded run back at the level it ran at, and writes
@@ -138,8 +262,10 @@ so a host that parses what it is about to send cannot send more.
 
 The session hands a host everything, including the marks and a log that
 says what was right. What a learner's device may be sent is the host's to
-filter: names, units and ranges, never the rules, the marks or the vitals
-(CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`,
+filter: names, units and ranges, the strength of a bag or of something
+counted one at a time, a syringe's marking, the shelves the tray is laid
+out in, and the case's opening for learners,
+never the rules, the marks or the vitals (CLAUDE.md, invariant 3). `openWindows()`, `suggestions()`, `heldVitals()`,
 `facts()` and the `suggested` output are for an instructor's screen only.
 
 ## Running the tests

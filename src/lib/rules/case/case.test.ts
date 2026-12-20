@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { scoreSession, SimulationEngine, type Scenario } from '../../engine';
 import scenarioJson from '../../../scenarios/induction-hypotension.json';
+import { trayShelves } from '../../station/tray';
 import { learnerActionSchema } from '../protocol';
 import { lintPack, parsePack, SCRIPTED_PATIENT, type PatientKind } from '../session';
 import { at, learner, replaySession, runSession, type RunResult } from '../testkit';
@@ -14,9 +16,11 @@ import {
   LIMITS,
   loadCase,
   mustCompile,
+  OPENING_LIMITS,
   paced,
   STATEMENT_KINDS,
   tooMuch,
+  TRAY_LIMITS,
   type Pace,
   type RawCase,
 } from './index';
@@ -280,6 +284,13 @@ describe('a made-up case', () => {
     // A finding with nothing else to say is asked and answered with no condition.
     expect(pack.director.reactions.find((r) => r.id === 'finding-test_list')!.when).toBeUndefined();
   });
+
+  it('compiles an answer nobody is named for to the line and nothing else, as it did before an answer could name anyone', () => {
+    const answers = compiledCase().pack.director.reactions.filter((r: Loose) => r.on.action === 'ask');
+    expect(answers).toHaveLength(3);
+    for (const answer of answers) expect(answer.do.map((effect: Loose) => Object.keys(effect))).toEqual([['tell']]);
+    expect(JSON.stringify(compiledCase())).not.toContain('speaker');
+  });
 });
 
 describe('what a case uses of the library', () => {
@@ -378,6 +389,8 @@ describe('a case file with a problem', () => {
     expect(done('no such name')).toMatch(/there is no named criterion "no such name"/);
     expect(broken((c) => (c.statements[0].topics = ['no_such_topic']))).toMatch(/statements\.0: "no_such_topic" is not one of the case's topics/);
     expect(broken((c) => (c.findings.test_look.instead[0].when = 'no such name'))).toMatch(/findings\.test_look\.instead\.0: there is no named criterion "no such name"/);
+    expect(broken((c) => (c.actions['recognize-hypotension'].hints[0].when = 'no such name'))).toMatch(/actions\.recognize-hypotension\.hints\.0: there is no named criterion "no such name"/);
+    expect(broken((c) => (c.actions['recognize-hypotension'].hints[0].when = { step: 'no_such_step' }))).toMatch(/actions\.recognize-hypotension\.hints\.0: "no_such_step" is not one of the case's steps/);
     expect(broken((c) => (c.named['the fall has come'] = { not: 'the fall has come' }))).toMatch(/the named criterion "the fall has come" refers to itself/);
   });
 
@@ -410,6 +423,26 @@ describe('a case file with a problem', () => {
   it('does not compile for an entry that says nothing that happens, or has nothing to be named after', () => {
     expect(broken((c) => (c.events[0] = { when: 'the fall has come' }))).toMatch(/events\.0/);
     expect(broken((c) => (c.events[0] = { log: 'A line', when: 'the fall has come' }))).toMatch(/events\.0: needs an id/);
+  });
+
+  it('does not compile for a line given to someone who is not in the cast, or a speaker with no line', () => {
+    const said = { id: 'said', tell: 'Made-up line.', speaker: 'made_up_surgeon', when: 'the fall has come' };
+    expect(broken((c) => (c.events[0] = said))).toMatch(/events\.0: "made_up_surgeon" is not one of the case's cast/);
+    expect(broken((c) => ((c.cast = { made_up_surgeon: 'The made-up surgeon' }), (c.events[0] = said)))).toBe('');
+    expect(broken((c) => (c.events[0] = { id: 'silent', log: 'A line', speaker: 'made_up_surgeon', when: 'the fall has come' }))).toMatch(/names a speaker and no line/);
+    // A line with nothing else has nothing to be named after, like a log line.
+    expect(broken((c) => (c.events[0] = { tell: 'Made-up line.', when: 'the fall has come' }))).toMatch(/events\.0: needs an id/);
+  });
+
+  it('does not compile for an answer given to someone who is not in the cast, the finding’s own or one it gives instead', () => {
+    expect(broken((c) => (c.findings.test_look.speaker = 'made_up_surgeon'))).toMatch(/findings\.test_look: "made_up_surgeon" is not one of the case's cast/);
+    expect(broken((c) => (c.findings.test_look.instead[0].speaker = 'made_up_nurse'))).toMatch(/findings\.test_look\.instead\.0: "made_up_nurse" is not one of the case's cast/);
+    // Each is looked up for itself: one in the cast does not let another in.
+    const one = broken((c) => ((c.cast = { made_up_surgeon: 'The made-up surgeon' }), (c.findings.test_look.speaker = 'made_up_surgeon'), (c.findings.test_look.instead[0].speaker = 'made_up_nurse')));
+    expect(one).toMatch(/findings\.test_look\.instead\.0: "made_up_nurse" is not one of the case's cast/);
+    expect(one).not.toMatch(/made_up_surgeon/);
+    // A key that is not the format's is an error, on an answer as anywhere.
+    expect(broken((c) => (c.findings.test_look.instead[0].speeker = 'made_up_nurse'))).toMatch(/findings\.test_look\.instead\.0/);
   });
 
   it('does not compile for a response that cannot be scaled', () => {
@@ -674,6 +707,77 @@ describe('a compiled case run by the rules runtime', () => {
     expect(told(run)).toEqual([`On the list: ${scenario.patient.allergies.join('; ')}`, 'Nothing new to see.', 'Something new to see.']);
   });
 
+  it('tells the learners a line when something happens, from one of the cast or from nobody, and a case with no cast compiles as it did', () => {
+    expect(compiledCase().pack.cast).toBeUndefined();
+    const withLines = whole();
+    withLines.cast = { made_up_surgeon: 'The made-up surgeon' };
+    withLines.events = [
+      ...withLines.events,
+      { id: 'surgeon-speaks', tell: 'Made-up line: starting now.', speaker: 'made_up_surgeon', when: { fact: 'elapsedSec', gte: 5 } },
+      { id: 'room-is-told', tell: 'Made-up line: nobody in particular.', when: { fact: 'elapsedSec', gte: 8 } },
+      { id: 'answered', tell: 'Made-up line: help is on its way.', speaker: 'made_up_surgeon', on: { calledForHelp: true } },
+    ];
+    const spoken = compiledCase(withLines, {});
+    expect(spoken.pack.cast).toEqual({ made_up_surgeon: { label: 'The made-up surgeon' } });
+    const parsed = parsePack(spoken.pack);
+    if (!parsed.ok) throw new Error(parsed.errors.join('; '));
+    expect(lintPack(parsed.pack).problems).toEqual([]);
+    const r = runSession({ pack: parsed.pack, learner: learner(at(12, { type: 'call_help' }), at(14, { type: 'call_help' }))(), maxSec: 20 });
+    const lines = r.outs.flatMap((o) => (o.type === 'told' ? [{ atSec: Math.round(o.atSec), say: o.say, speaker: o.speaker }] : []));
+    expect(lines).toEqual([
+      { atSec: 5, say: 'Made-up line: starting now.', speaker: 'made_up_surgeon' },
+      { atSec: 8, say: 'Made-up line: nobody in particular.', speaker: undefined },
+      // What answers something a learner does is said every time.
+      { atSec: 12, say: 'Made-up line: help is on its way.', speaker: 'made_up_surgeon' },
+      { atSec: 14, say: 'Made-up line: help is on its way.', speaker: 'made_up_surgeon' },
+    ]);
+    // In the log under the speaker's name, as a finding's answer is.
+    expect(labels(r)).toEqual(expect.arrayContaining(['The made-up surgeon: Made-up line: starting now.', 'Told: Made-up line: nobody in particular.']));
+  });
+
+  it('gives a finding’s answer to whoever it names, each answer its own, and leaves an answer nobody is named for as it was', () => {
+    const asked = whole();
+    asked.cast = { made_up_surgeon: 'The made-up surgeon', made_up_nurse: 'The made-up nurse' };
+    asked.findings.test_look.speaker = 'made_up_surgeon';
+    asked.findings.test_look.instead[0].speaker = 'made_up_nurse';
+    const spoken = compiledCase(asked, {});
+    const answer = (id: string) => spoken.pack.director.reactions.find((r: Loose) => r.id === id).do;
+    expect(answer('looked')).toStrictEqual([{ tell: 'Nothing new to see.', speaker: 'made_up_surgeon' }]);
+    expect(answer('looked-instead-1')).toStrictEqual([{ tell: 'Something new to see.', speaker: 'made_up_nurse' }]);
+    expect(answer('finding-test_list')).toStrictEqual([{ tell: `On the list: ${scenario.patient.allergies.join('; ')}` }]);
+
+    const result = loadCase(spoken);
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    expect(lintPack(result.loaded.pack).problems).toEqual([]);
+    // The same learner as above: the list at 20 s, the look at 30 s and again at 235 s, once the fall has come.
+    const r = runSession({ pack: result.loaded.pack, learner: thorough(), maxSec: RUN_SEC + 10 });
+    expect(r.outs.flatMap((o) => (o.type === 'told' ? [{ say: o.say, speaker: o.speaker }] : []))).toEqual([
+      { say: `On the list: ${scenario.patient.allergies.join('; ')}`, speaker: undefined },
+      { say: 'Nothing new to see.', speaker: 'made_up_surgeon' },
+      { say: 'Something new to see.', speaker: 'made_up_nurse' },
+    ]);
+    // In the log as that person's line, the way a told line with a speaker is; with nobody named, as before.
+    const said = labels(r).filter((label) => /new to see|On the list/.test(label));
+    expect(said).toEqual([
+      `Told: On the list: ${scenario.patient.allergies.join('; ')}`,
+      'The made-up surgeon: Nothing new to see.',
+      'The made-up nurse: Something new to see.',
+    ]);
+    expect(labels(run).filter((label) => /new to see|On the list/.test(label))).toEqual([
+      `Told: On the list: ${scenario.patient.allergies.join('; ')}`,
+      'Told: Nothing new to see.',
+      'Told: Something new to see.',
+    ]);
+    // Who answers changes the words in the log and nothing else of the record.
+    const { log: _spokenLog, ...restSpoken } = r.archive.snapshot;
+    const { log: _plainLog, ...restPlain } = run.archive.snapshot;
+    expect(JSON.stringify(restSpoken)).toBe(JSON.stringify(restPlain));
+    expect(JSON.stringify(r.archive.score)).toBe(JSON.stringify(run.archive.score));
+    // And it replays from its inputs byte for byte, like any other.
+    const again = replaySession({ pack: result.loaded.pack, inputLog: r.inputLog, totalSteps: Math.round(r.archive.snapshot.elapsedSec * 10) });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(r.archive));
+  });
+
   it('answers an amount by the band its total falls in', () => {
     const giving = (...amounts: number[]) =>
       runSession({
@@ -696,6 +800,35 @@ describe('a compiled case run by the rules runtime', () => {
   it('says its hint to a learner who waits, in a mode that coaches', () => {
     const idle = runSession({ pack, learner: learner()(), mode: 'guided', maxSec: 300 });
     expect(idle.outs.flatMap((o) => (o.type === 'cue' ? [o.say] : []))).toContain('Test hint: say what you see.');
+  });
+
+  it('says a hint that is for one situation only in that situation', () => {
+    const HINT = 'Test hint: say what you see.';
+    /** The case with its hint made a hint for one situation. */
+    const hintFor = (when: unknown) => {
+      const c = whole();
+      c.actions['recognize-hypotension'].hints[0].when = when;
+      const compiled = compileCase(c, scenario);
+      if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+      const result = loadCase(compiled.case);
+      if (!result.ok) throw new Error(result.errors.join('; '));
+      return result.loaded.pack;
+    };
+    const cues = (of: typeof pack, ...script: ReturnType<typeof at>[]) =>
+      runSession({ pack: of, learner: learner(...script)(), mode: 'guided', maxSec: 300 }).outs.flatMap((o) => (o.type === 'cue' ? [{ say: o.say, atSec: Math.round(o.atSec) }] : []));
+    const falls = event('post-induction-hypotension').autoAtSec!;
+    const step = at(falls + 30, { type: 'perform', what: 'test_step_one' });
+    // For a learner who has not yet done the step: said to one who waits, 11 s into the window.
+    const before = hintFor({ not: { step: 'test_step_one' } });
+    expect(cues(before)).toEqual([{ say: HINT, atSec: falls + 11 }]);
+    // For one who has done it: not said until then, and 11 s after it, not 11 s into the window.
+    const after = hintFor({ step: 'test_step_one' });
+    expect(cues(after)).toEqual([]);
+    expect(cues(after, step)).toEqual([{ say: HINT, atSec: falls + 41 }]);
+    // The condition is written out with the rest of the rules, a named one included.
+    const named = hintFor('pressor was given');
+    const detector = (named as unknown as Loose).director.detectors.find((d: Loose) => d.actionId === 'recognize-hypotension');
+    expect(detector.hints).toEqual([{ tier: 1, afterSec: 11, say: HINT, when: { fact: expect.stringMatching(/^test_pressor\.total/), gt: 0 } }]);
   });
 
   it('is reproduced from its input log byte for byte, under even and uneven frame times', () => {
@@ -907,5 +1040,1120 @@ describe('what a learner’s screen is sent', () => {
     expect(fewer.drugs).toEqual([]);
     expect(fewer.fluids).toEqual([]);
     expect(fewer.controls).toEqual([]);
+  });
+});
+
+describe('a case’s opening for learners', () => {
+  /**
+   * A FIXTURE: lines made up for the test. They say nothing about a
+   * patient or a case and are not something to teach from.
+   */
+  const OPENING = [
+    { tell: 'Fixture opening line one: made up for the test.' },
+    { tell: 'Fixture opening line two: someone in the room says it.', speaker: 'made_up_nurse', note: 'Made up for the test.' },
+    { tell: 'Fixture opening line three: nobody in particular.' },
+  ];
+  const CAST = { made_up_nurse: 'The made-up nurse' };
+  const opened = (change: (c: Loose) => void = () => undefined) => {
+    const c = whole();
+    c.cast = { ...CAST };
+    c.opening = clone(OPENING);
+    change(c);
+    return c;
+  };
+  const errors = (change: (c: Loose) => void) => errorsOf(opened(change)).join('\n');
+  const loadedCase = (raw: RawCase) => {
+    const result = loadCase(raw);
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  };
+  const withOpening = loadedCase(compiledCase(opened(), {}));
+  const view = learnerView(withOpening.pack, withOpening.layout);
+
+  it('is laid out in the order written, each line with the cast member who says it, and the notes left behind', () => {
+    expect(withOpening.layout.opening).toStrictEqual([
+      { say: 'Fixture opening line one: made up for the test.' },
+      { say: 'Fixture opening line two: someone in the room says it.', speaker: 'made_up_nurse' },
+      { say: 'Fixture opening line three: nobody in particular.' },
+    ]);
+  });
+
+  it('is sent to a learner’s screen with the view, under the names the cast gives its speakers, and nothing else is', () => {
+    expect(view.opening).toStrictEqual([
+      { say: 'Fixture opening line one: made up for the test.' },
+      { say: 'Fixture opening line two: someone in the room says it.', speaker: 'The made-up nurse' },
+      { say: 'Fixture opening line three: nobody in particular.' },
+    ]);
+    // Everything else of the view is what the case is sent without one.
+    const { opening: _opening, ...rest } = view;
+    expect(rest).toEqual(learnerView(pack, layout));
+    // Plain JSON its own schema takes unchanged: what a station parses on arrival.
+    const sent = JSON.stringify(view);
+    expect(learnerViewSchema.parse(JSON.parse(sent))).toStrictEqual(view);
+    // The lines and the speaker's name, and nothing of how the case wrote them.
+    for (const key of ['tell', 'note', 'when', 'made_up_nurse', 'Made up for the test.']) expect(sent, key).not.toContain(`"${key}"`);
+    expect(sent).not.toContain(scenario.title);
+  });
+
+  it('is not there at all for a case that has none: the layout and the view are what they were', () => {
+    expect('opening' in compiledCase().layout).toBe(false);
+    expect('opening' in layout).toBe(false);
+    expect('opening' in learnerView(pack, layout)).toBe(false);
+    expect(Object.keys(learnerViewSchema.parse(learnerView(pack, layout))).sort()).toEqual(['controls', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+    // An opening written and left empty is none.
+    const empty = compiledCase(opened((c) => (c.opening = [])), {});
+    expect('opening' in empty.layout).toBe(false);
+    expect(JSON.stringify(empty.layout)).toBe(JSON.stringify(compiledCase(opened((c) => delete c.opening), {}).layout));
+  });
+
+  it('is layout and nothing of the pack: the session runs, logs and replays the same with it or without', () => {
+    const without = loadedCase(compiledCase(opened((c) => delete c.opening), {}));
+    expect(JSON.stringify(compiledCase(opened(), {}).pack)).toBe(JSON.stringify(compiledCase(opened((c) => delete c.opening), {}).pack));
+    const script = () =>
+      learner(
+        at(5, { type: 'perform', what: 'test_step_one' }),
+        at(20, { type: 'ask', what: 'test_list' }),
+        at(205, { type: 'give', item: 'test_pressor', amount: 8, unit: 'mcg' }),
+        at(240, { type: 'call_help' }),
+      )();
+    // Each to the case's own end, so the record holds a whole run.
+    const maxSec = scenario.estimatedMinutes * 60 + 10;
+    const a = runSession({ pack: withOpening.pack, learner: script(), maxSec });
+    const b = runSession({ pack: without.pack, learner: script(), maxSec });
+    expect(b.outcome).toBe('time');
+    expect(JSON.stringify(a.archive)).toBe(JSON.stringify(b.archive));
+    expect(JSON.stringify(a.inputLog)).toBe(JSON.stringify(b.inputLog));
+    // Not a line of it is in the record, the log, or anything the session said back.
+    const said = JSON.stringify([a.archive, a.outs, a.inputLog, a.trace]);
+    for (const line of OPENING) expect(said).not.toContain(line.tell);
+    expect(said).not.toContain('Fixture opening');
+    // A record made by the case without an opening replays against the case with one, byte for byte.
+    const again = replaySession({ pack: withOpening.pack, inputLog: b.inputLog, totalSteps: Math.round(b.archive.snapshot.elapsedSec * 10) });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(b.archive));
+  });
+
+  it('does not compile for a line given to someone who is not in the cast', () => {
+    expect(errors((c) => (c.opening[1].speaker = 'made_up_surgeon'))).toMatch(/opening\.1: "made_up_surgeon" is not one of the case's cast/);
+    expect(errors((c) => delete c.cast)).toMatch(/opening\.1: "made_up_nurse" is not one of the case's cast/);
+    expect(errors(() => undefined)).toBe('');
+  });
+
+  it('holds at most twelve lines, each within the format’s length for written words, and no key the format does not have', () => {
+    expect(OPENING_LIMITS).toEqual({ lines: 12, length: 400 });
+    const line = (i: number) => ({ tell: `Fixture opening line ${i}.` });
+    expect(errors((c) => (c.opening = Array.from({ length: OPENING_LIMITS.lines }, (_, i) => line(i))))).toBe('');
+    expect(errors((c) => (c.opening = Array.from({ length: OPENING_LIMITS.lines + 1 }, (_, i) => line(i))))).toMatch(/^opening: /);
+    expect(errors((c) => (c.opening[0].tell = 'x'.repeat(OPENING_LIMITS.length)))).toBe('');
+    expect(errors((c) => (c.opening[0].tell = 'x'.repeat(OPENING_LIMITS.length + 1)))).toMatch(/opening\.0\.tell/);
+    // The same length the format gives any written words: a finding's answer of that length compiles, one longer does not.
+    expect(broken((c) => (c.findings.test_look.tell = 'x'.repeat(OPENING_LIMITS.length)))).toBe('');
+    expect(broken((c) => (c.findings.test_look.tell = 'x'.repeat(OPENING_LIMITS.length + 1)))).toMatch(/findings\.test_look\.tell/);
+    expect(errors((c) => (c.opening[0].tell = ''))).toMatch(/opening\.0\.tell/);
+    expect(errors((c) => (c.opening[0] = { say: 'Fixture.' }))).toMatch(/opening\.0/);
+    expect(errors((c) => (c.opening[0].when = { calledForHelp: true }))).toMatch(/opening\.0/);
+    expect(errors((c) => (c.opening = 'Fixture opening as one string.'))).toMatch(/^opening: /);
+  });
+
+  it('is shown as it is written: nothing is put into a line', () => {
+    const quoted = loadedCase(compiledCase(opened((c) => (c.opening[0].tell = 'Fixture: {patient.allergies} {notice} {label:surgical-incision}')), {}));
+    expect(learnerView(quoted.pack, quoted.layout).opening![0]).toEqual({ say: 'Fixture: {patient.allergies} {notice} {label:surgical-incision}' });
+  });
+
+  it('is the case’s own: a library item cannot bring one', () => {
+    const c = whole();
+    c.use = ['made-up/opening'];
+    const found = errorsOf(c, { 'made-up/opening': { opening: clone(OPENING) } }).join('\n');
+    expect(found).toMatch(/library "made-up\/opening"/);
+  });
+
+  it('does not load, written by hand into a layout, when a line is given to someone the pack’s cast does not list or it is too long', () => {
+    const raw = clone(compiledCase(opened(), {}));
+    raw.layout.opening[0].speaker = 'made_up_surgeon';
+    const result = loadCase(raw);
+    expect(result.ok ? '' : result.errors.join('\n')).toMatch(/opening line 1 is given to "made_up_surgeon", who is not in the pack's cast/);
+    const long = clone(compiledCase(opened(), {}));
+    long.layout.opening = Array.from({ length: OPENING_LIMITS.lines + 1 }, () => ({ say: 'Fixture.' }));
+    const refused = loadCase(long);
+    expect(refused.ok ? '' : refused.errors.join('\n')).toMatch(/^layout\.opening/);
+    // The name goes to a station with the line, and a station takes a name no longer than a line. The case
+    // format holds a cast's names to that already; a pack written by hand does not, and without this check
+    // the case loads and its station refuses the whole view.
+    const named = clone(compiledCase(opened(), {}));
+    named.pack.cast.made_up_nurse.label = 'x'.repeat(OPENING_LIMITS.length + 1);
+    const tooLong = loadCase(named);
+    expect(tooLong.ok ? '' : tooLong.errors.join('\n')).toMatch(/opening line 2 is given to "made_up_nurse", whose name is longer than 400 characters/);
+    named.pack.cast.made_up_nurse.label = 'x'.repeat(OPENING_LIMITS.length);
+    const fits = loadedCase(named);
+    expect(learnerViewSchema.safeParse(learnerView(fits.pack, fits.layout)).success).toBe(true);
+  });
+
+  it('arrives at a station no longer and no wider than it was sent: the view’s own schema holds the same limits and drops any other key', () => {
+    const base = learnerView(pack, layout);
+    const parse = (opening: unknown) => learnerViewSchema.safeParse({ ...base, opening });
+    expect(parse(Array.from({ length: OPENING_LIMITS.lines }, () => ({ say: 'Fixture.' }))).success).toBe(true);
+    expect(parse(Array.from({ length: OPENING_LIMITS.lines + 1 }, () => ({ say: 'Fixture.' }))).success).toBe(false);
+    expect(parse([{ say: 'x'.repeat(OPENING_LIMITS.length + 1) }]).success).toBe(false);
+    expect(parse([{ say: '' }]).success).toBe(false);
+    const more = parse([{ say: 'Fixture.', speaker: 'The made-up nurse', when: { fact: 'map', lt: 1 }, note: 'Fixture.', tell: 'Fixture.' }]);
+    expect(more.success && more.data.opening).toStrictEqual([{ say: 'Fixture.', speaker: 'The made-up nurse' }]);
+  });
+});
+
+describe('a tray laid out in shelves', () => {
+  /**
+   * A FIXTURE: shelves made up for the test, over the made-up case's own
+   * made-up tray and machine. Their names say nothing of what is on them.
+   */
+  const SHELVES = [
+    { id: 'fixture_second', label: 'Fixture shelf two', items: ['test_fluid', 'test_dial'], note: 'Made up for the test.' },
+    { id: 'fixture_first', label: 'Fixture shelf one', items: ['test_pressor'] },
+  ];
+  const AS_LAID = [
+    { id: 'fixture_second', label: 'Fixture shelf two', items: ['test_fluid', 'test_dial'] },
+    { id: 'fixture_first', label: 'Fixture shelf one', items: ['test_pressor'] },
+  ];
+  /** Where each made-up shelf stands in the list as written. */
+  const SECOND = 0;
+  const FIRST = 1;
+  /** As a station is sent them: each shelf's name and what is on it, without the shelf's own id. */
+  const AS_SENT = AS_LAID.map(({ label, items }) => ({ label, items }));
+  const shelved = (change: (c: Loose) => void = () => undefined) => {
+    const c = whole();
+    c.shelves = clone(SHELVES);
+    change(c);
+    return c;
+  };
+  const errors = (change: (c: Loose) => void) => errorsOf(shelved(change)).join('\n');
+  const loadedCase = (raw: RawCase) => {
+    const result = loadCase(raw);
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  };
+  const withShelves = loadedCase(compiledCase(shelved(), {}));
+  const view = learnerView(withShelves.pack, withShelves.layout);
+
+  it('is laid out in the order written, a medication or a control on each, and the notes left behind', () => {
+    expect(withShelves.layout.shelves).toStrictEqual(AS_LAID);
+    expect(lintPack(withShelves.pack).problems).toEqual([]);
+  });
+
+  it('is sent to a learner’s screen with the view as a list of names and ids, and nothing else of the view changes', () => {
+    expect(view.shelves).toStrictEqual(AS_SENT);
+    const { shelves: _shelves, ...rest } = view;
+    expect(rest).toEqual(learnerView(pack, layout));
+    // Plain JSON its own schema takes unchanged: what a station parses on arrival.
+    const sent = JSON.stringify(view);
+    expect(learnerViewSchema.parse(JSON.parse(sent))).toStrictEqual(view);
+    // Every id on a shelf is one the view already holds, and a shelf brings no words but its name.
+    const offered = [...view.drugs, ...view.fluids, ...view.controls].map((entry) => entry.id);
+    for (const shelf of view.shelves!) for (const item of shelf.items) expect(offered).toContain(item);
+    expect(sent).not.toContain('"note"');
+    expect(sent).not.toContain('Made up for the test.');
+    // A shelf's own id is the author's word for it. Nothing on a station reads it, and it is not sent.
+    expect(sent).not.toContain('fixture_first');
+    expect(sent).not.toContain('fixture_second');
+  });
+
+  it('is not there at all for a case that names none: the layout and the view are what they were', () => {
+    expect('shelves' in compiledCase().layout).toBe(false);
+    expect('shelves' in layout).toBe(false);
+    expect('shelves' in learnerView(pack, layout)).toBe(false);
+    // Shelves written and left empty are none, byte for byte.
+    const empty = compiledCase(shelved((c) => (c.shelves = [])), {});
+    expect(JSON.stringify(empty)).toBe(JSON.stringify(compiledCase(whole(), {})));
+  });
+
+  it('is layout and nothing of the pack: the session runs, logs and replays the same with it or without', () => {
+    const without = loadedCase(compiledCase(whole(), {}));
+    expect(JSON.stringify(compiledCase(shelved(), {}).pack)).toBe(JSON.stringify(compiledCase(whole(), {}).pack));
+    const script = () =>
+      learner(
+        at(5, { type: 'perform', what: 'test_step_one' }),
+        at(205, { type: 'give', item: 'test_pressor', amount: 8, unit: 'mcg' }),
+        at(210, { type: 'give', item: 'test_fluid', amount: 22, unit: 'mL' }),
+        at(215, { type: 'set', target: 'test_dial', value: 3, change: 'down' }),
+      )();
+    const maxSec = scenario.estimatedMinutes * 60 + 10;
+    const a = runSession({ pack: withShelves.pack, learner: script(), maxSec });
+    const b = runSession({ pack: without.pack, learner: script(), maxSec });
+    expect(b.outcome).toBe('time');
+    expect(JSON.stringify(a.archive)).toBe(JSON.stringify(b.archive));
+    expect(JSON.stringify([a.archive, a.outs, a.inputLog, a.trace])).not.toContain('Fixture shelf');
+    // A record the case left before it had shelves replays against the case with them, byte for byte.
+    const again = replaySession({ pack: withShelves.pack, inputLog: b.inputLog, totalSteps: Math.round(b.archive.snapshot.elapsedSec * 10) });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(b.archive));
+  });
+
+  it('does not compile for an item the case does not have, or one on two shelves, and says so in plain words', () => {
+    expect(errors(() => undefined)).toBe('');
+    expect(errors((c) => c.shelves[FIRST].items.push('no_such_item'))).toBe(
+      'shelves.fixture_first: "no_such_item" is not one of the case\'s medications or the machine\'s controls',
+    );
+    expect(errors((c) => c.shelves[FIRST].items.push('test_fluid'))).toBe(
+      'shelves.fixture_first: "test_fluid" is already on the shelf "fixture_second": a thing goes on one shelf',
+    );
+    expect(errors((c) => c.shelves[FIRST].items.push('test_dial'))).toMatch(/"test_dial" is already on the shelf "fixture_second"/);
+    expect(errors((c) => c.shelves[FIRST].items.push('test_pressor'))).toBe('shelves.fixture_first: "test_pressor" is on this shelf twice');
+    // A step, a finding or a name every object has is not something a shelf holds.
+    expect(errors((c) => (c.shelves[FIRST].items = ['test_step_one']))).toMatch(/"test_step_one" is not one of the case's medications or the machine's controls/);
+    expect(errors((c) => (c.shelves[FIRST].items = ['constructor']))).toMatch(/"constructor" is not one of the case's medications or the machine's controls/);
+    // An id that is both a medication and a control cannot be told apart on a shelf.
+    const both = errors((c) => {
+      c.machine.test_pressor = { label: 'Test dial two', min: 0, max: 9, step: 1, initial: null };
+    });
+    expect(both).toBe('shelves.fixture_first: "test_pressor" is both a medication and a control in this case, so a shelf cannot say which it holds');
+  });
+
+  it('holds an id, a short name, at least one item, and no key the format does not have', () => {
+    expect(TRAY_LIMITS).toEqual({ shelves: 8, label: 24, items: 32, strength: 32 });
+    expect(errors((c) => (c.shelves[FIRST].label = 'x'.repeat(TRAY_LIMITS.label)))).toBe('');
+    // Each is refused in words an author can act on, once, and not in the schema library's own.
+    // What is wrong with one shelf as written is said of its place in the list it is written in.
+    expect(errors((c) => (c.shelves[FIRST].label = 'x'.repeat(TRAY_LIMITS.label + 1)))).toBe("shelves.1.label: a shelf's name is at most 24 characters");
+    expect(errors((c) => (c.shelves[FIRST].label = ''))).toBe('shelves.1.label: a shelf needs a name');
+    // A name of nothing but spaces would be a tab with no name.
+    expect(errors((c) => (c.shelves[FIRST].label = '   '))).toBe('shelves.1.label: a shelf needs a name');
+    expect(errors((c) => (c.shelves[FIRST].items = []))).toBe('shelves.1.items: a shelf holds at least one thing');
+    expect(errors((c) => (c.shelves[FIRST].items = Array.from({ length: TRAY_LIMITS.items + 1 }, () => 'test_pressor')))).toBe(
+      'shelves.1.items: a shelf holds at most 32 things',
+    );
+    expect(errors((c) => (c.shelves[FIRST].colour = '#f00'))).toMatch(/^shelves\.1/);
+    // A shelf that is not written as one, or that leaves its name or its items out, is told so in the same words.
+    expect(errors((c) => (c.shelves = ['test_pressor']))).toBe('shelves.0: a shelf is written with its "id", "label" and "items"');
+    expect(errors((c) => delete c.shelves[FIRST].label)).toBe('shelves.1.label: a shelf needs a name');
+    expect(errors((c) => delete c.shelves[FIRST].items)).toBe('shelves.1.items: a shelf holds at least one thing');
+    // Its id is the word the case knows it by: a shelf has one, of an id's length.
+    expect(errors((c) => delete c.shelves[SECOND].id)).toBe('shelves.0.id: a shelf needs an id');
+    expect(errors((c) => (c.shelves[SECOND].id = ''))).toBe('shelves.0.id: a shelf needs an id');
+    expect(errors((c) => (c.shelves[SECOND].id = 'x'.repeat(64)))).toBe('');
+    expect(errors((c) => (c.shelves[SECOND].id = 'x'.repeat(65)))).toBe("shelves.0.id: a shelf's id is at most 64 characters");
+  });
+
+  it('is written once in a list: two shelves of one id in the same file are refused, in a case and in a library item', () => {
+    const again = { id: 'fixture_second', label: 'Fixture shelf two, again', items: ['test_pressor'] };
+    expect(errors((c) => (c.shelves = [c.shelves[SECOND], again]))).toBe('shelves.1.id: there is already a shelf "fixture_second" in this list: a shelf is written once');
+    const twice = { 'made-up/shelves': { shelves: [SHELVES[FIRST], { ...SHELVES[FIRST], label: 'Fixture shelf one, again' }] } };
+    expect(errorsOf({ ...whole(), use: ['made-up/shelves'] }, twice).join('\n')).toBe(
+      'library "made-up/shelves": shelves.1.id: there is already a shelf "fixture_first" in this list: a shelf is written once',
+    );
+  });
+
+  it('holds at most eight shelves, the library’s and the case’s own counted together', () => {
+    const many = (count: number) => {
+      const c = whole();
+      c.medications = Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`fixture_item_${i}`, { label: `Fixture item ${i}`, class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc' } }]),
+      );
+      // The made-up rules name the made-up tray's own two, which this tray leaves out.
+      Object.assign(c, { named: {}, actions: {}, events: [], phases: [], findings: {} });
+      c.shelves = Array.from({ length: count }, (_, i) => ({ id: `fixture_shelf_${i}`, label: `Fixture shelf ${i}`, items: [`fixture_item_${i}`] }));
+      return c;
+    };
+    expect(errorsOf(many(TRAY_LIMITS.shelves)).join('\n')).toBe('');
+    expect(errorsOf(many(TRAY_LIMITS.shelves + 1)).join('\n')).toBe('shelves: a tray has at most 8 shelves');
+    // Eight of the case's own and a ninth a library item brings, with something of its own on it.
+    const brought = {
+      medications: { fixture_item_more: { label: 'Fixture item more', class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc' } } },
+      shelves: [{ id: 'fixture_shelf_more', label: 'Fixture shelf more', items: ['fixture_item_more'] }],
+    };
+    const nine: Loose = { ...many(TRAY_LIMITS.shelves), use: ['made-up/shelf'] };
+    expect(errorsOf(nine, { 'made-up/shelf': brought }).join('\n')).toBe('shelves: a tray has at most 8 shelves');
+    expect(errorsOf({ ...nine, shelves: nine.shelves.slice(1) }, { 'made-up/shelf': brought }).join('\n')).toBe('');
+    // A shelf the case restates is the one shelf it was: eight, with one of them given again by the case.
+    const restated = { ...brought, shelves: [{ id: 'fixture_shelf_0', label: 'Fixture shelf more', items: ['fixture_item_more'] }] };
+    expect(errorsOf({ ...nine, shelves: [...nine.shelves.slice(1), { id: 'fixture_shelf_0', label: 'Fixture shelf 0', items: ['fixture_item_0', 'fixture_item_more'] }] }, { 'made-up/shelf': restated }).join('\n')).toBe('');
+  });
+
+  it('compiles with a medication on no shelf: the station draws it under a last tab, so a saved case that gains one shelf still runs', () => {
+    const one = compiledCase(shelved((c) => c.shelves.splice(SECOND, 1)), {});
+    expect(one.layout.shelves).toStrictEqual([AS_LAID[FIRST]]);
+    const { pack: p, layout: l } = loadedCase(one);
+    // The view still offers everything: what is on no shelf is in its lists, and on no shelf of the view.
+    const sent = learnerView(p, l);
+    expect(sent.fluids.map((f) => f.id)).toEqual(['test_fluid']);
+    expect(sent.shelves).toStrictEqual([AS_SENT[FIRST]]);
+  });
+
+  it('can be brought by a library item, in the order the item writes them, and checked like the case’s own', () => {
+    const library = { 'made-up/shelves': { shelves: clone(SHELVES) } };
+    const using = { ...whole(), use: ['made-up/shelves'] };
+    expect(compiledCase(using, library).layout.shelves).toStrictEqual(AS_LAID);
+    const broken = { 'made-up/shelves': { shelves: [{ id: 'fixture_first', label: 'Fixture shelf one', items: ['no_such_item'] }] } };
+    expect(errorsOf(using, broken).join('\n')).toMatch(/shelves\.fixture_first: "no_such_item" is not one of the case's medications/);
+  });
+
+  /**
+   * The one thing a record by id gave that a list has to be given: a later
+   * shelf of an id already there takes the earlier one's place. Without
+   * it, a case that changed the name of a shelf it uses, or put one more
+   * thing on it, would move that shelf's tab to the end of the row.
+   */
+  it('assembles what the case uses first, in the order used, then the case’s own: a shelf of an id already there replaces the earlier one where it stood', () => {
+    const laid = (file: Loose, library: Record<string, unknown>) => compiledCase(file, library).layout.shelves;
+    const library = { 'made-up/shelves': { shelves: clone(SHELVES) } };
+    const using = { ...whole(), use: ['made-up/shelves'] };
+    // The case restates the first tab's shelf, its name and what is on it, and the tab does not move.
+    const restated = { id: 'fixture_second', label: 'Fixture shelf two, again', items: ['test_dial', 'test_fluid'] };
+    expect(laid({ ...using, shelves: [restated] }, library)).toStrictEqual([restated, AS_LAID[FIRST]]);
+    // A shelf of the case's own that is new goes after what it was given, in the order written,
+    // and the order the case writes the ones it restates in moves nothing.
+    const added = { id: 'fixture_third', label: 'Fixture shelf three', items: ['test_cuff'] };
+    const later = { id: 'fixture_first', label: 'Fixture shelf one, again', items: ['test_pressor'] };
+    expect(laid({ ...using, shelves: [added, later, restated] }, library)).toStrictEqual([restated, later, added]);
+    // The note goes with the entry it was written on: a restated shelf does not keep the earlier one's.
+    const assembled = assembleCase({ ...using, shelves: [restated] }, library);
+    expect(assembled.ok && assembled.file.shelves).toStrictEqual([restated, SHELVES[FIRST]]);
+    // Two items that bring a shelf of one id: the later one's stands, where the earlier one's stood.
+    const two = {
+      'made-up/shelves': { shelves: clone(SHELVES) },
+      'made-up/more-shelves': { shelves: [added, restated] },
+    };
+    expect(laid({ ...whole(), use: ['made-up/shelves', 'made-up/more-shelves'] }, two)).toStrictEqual([restated, AS_LAID[FIRST], added]);
+    expect(laid({ ...whole(), use: ['made-up/more-shelves', 'made-up/shelves'] }, two)).toStrictEqual([added, AS_LAID[SECOND], AS_LAID[FIRST]]);
+    // What is on a restated shelf is checked as it now stands, against the other shelves as they now stand.
+    const clash = { id: 'fixture_second', label: 'Fixture shelf two', items: ['test_pressor'] };
+    expect(errorsOf({ ...using, shelves: [clash] }, library).join('\n')).toBe('shelves.fixture_first: "test_pressor" is already on the shelf "fixture_second": a thing goes on one shelf');
+  });
+
+  /**
+   * Why shelves are a list. A custom scenario carries its case file in its
+   * `rules`, and a scenario saved to the cloud is kept in a PostgreSQL
+   * `jsonb` column (`db/schema.sql`). `jsonb` "does not preserve the order
+   * of object keys" (the PostgreSQL manual, "JSON Types"): it keeps an
+   * object's keys sorted, the shorter key first and keys of one length by
+   * their bytes. It keeps a list as written. `stored` is that store, as
+   * far as order goes: what a file is when it comes back from it.
+   */
+  const stored = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(stored);
+    if (value === null || typeof value !== 'object') return value;
+    const bytes = (key: string) => Buffer.from(key, 'utf8');
+    const keys = Object.keys(value).sort((a, b) => bytes(a).length - bytes(b).length || Buffer.compare(bytes(a), bytes(b)));
+    return Object.fromEntries(keys.map((key) => [key, stored((value as Loose)[key])]));
+  };
+
+  it('comes back from a store that sorts every object’s keys with its shelves in the order written, where a record by id would not', () => {
+    const written = shelved();
+    const back = stored(clone(written)) as Loose;
+    // The store is one that reorders: the file's own keys come back sorted, and so do a shelf's.
+    expect(Object.keys(back)).not.toEqual(Object.keys(written));
+    expect(Object.keys(back.shelves[SECOND])).toEqual(['id', 'note', 'items', 'label']);
+    expect(back).toEqual(written);
+    // And the case compiles to the same shelves in the same order, for the layout and for a station.
+    const before = loadedCase(compiledCase(written, {}));
+    const after = loadedCase(compiledCase(back, {}));
+    expect(before.layout.shelves).toStrictEqual(AS_LAID);
+    expect(after.layout.shelves).toStrictEqual(AS_LAID);
+    expect(JSON.stringify(after.layout.shelves)).toBe(JSON.stringify(before.layout.shelves));
+    expect(JSON.stringify(learnerView(after.pack, after.layout).shelves)).toBe(JSON.stringify(view.shelves));
+
+    // The same shelves written the old way, a record by id. The store hands them back in another
+    // order (the shorter id first), which is the order their tabs would have been drawn in.
+    const record = Object.fromEntries(SHELVES.map(({ id, ...shelf }) => [id, shelf]));
+    expect(Object.keys(record)).toEqual(['fixture_second', 'fixture_first']);
+    expect(Object.keys(stored(record) as Loose)).toEqual(['fixture_first', 'fixture_second']);
+    // So a record is not a way to write shelves: it is refused, as written and as stored, in words that say what they are.
+    const refusal = 'shelves: a tray\'s shelves are a list, in the order their tabs are shown, each with its "id", "label" and "items"';
+    expect(errors((c) => (c.shelves = record))).toBe(refusal);
+    expect(errorsOf(stored(shelved((c) => (c.shelves = record)))).join('\n')).toBe(refusal);
+    expect(errorsOf({ ...whole(), use: ['made-up/shelves'] }, { 'made-up/shelves': { shelves: record } }).join('\n')).toBe(`library "made-up/shelves": ${refusal}`);
+  });
+
+  it('does not load, written by hand into a layout, with a shelf that holds what the layout lacks, a thing twice, or too much', () => {
+    const problems = (edit: (raw: { pack: Loose; layout: Loose }) => void) => {
+      const raw = clone(compiledCase(shelved(), {}));
+      edit(raw);
+      const result = loadCase(raw);
+      return result.ok ? '' : result.errors.join('\n');
+    };
+    expect(problems(() => undefined)).toBe('');
+    expect(problems((raw) => raw.layout.shelves[1].items.push('no_such_item'))).toMatch(/shelf "fixture_first" holds "no_such_item", which is not a syringe, a bag, something counted or a control of this case/);
+    expect(problems((raw) => raw.layout.shelves[1].items.push('test_fluid'))).toMatch(/"test_fluid" is on two shelves, "fixture_second" and "fixture_first"/);
+    expect(problems((raw) => raw.layout.shelves[1].items.push('test_pressor'))).toMatch(/shelf "fixture_first" holds "test_pressor" twice/);
+    expect(problems((raw) => raw.layout.shelves.push({ id: 'fixture_first', label: 'Fixture shelf again', items: ['test_cuff'] }))).toMatch(/shelf "fixture_first" is laid out twice/);
+    expect(problems((raw) => (raw.layout.shelves[0].label = 'x'.repeat(TRAY_LIMITS.label + 1)))).toMatch(/^layout\.shelves\.0\.label/);
+    expect(problems((raw) => (raw.layout.shelves[0].label = ' '))).toMatch(/^layout\.shelves\.0\.label/);
+    expect(problems((raw) => (raw.layout.shelves[0].note = 'Fixture.'))).toMatch(/^layout\.shelves\.0/);
+    const nine = Array.from({ length: TRAY_LIMITS.shelves + 1 }, (_, i) => ({ id: `fixture_${i}`, label: 'Fixture', items: ['test_pressor'] }));
+    expect(problems((raw) => (raw.layout.shelves = nine))).toMatch(/^layout\.shelves/);
+  });
+
+  it('is sent with what the view offers of it, and not sent empty', () => {
+    const fewer = learnerView({ ...withShelves.pack, formulary: {} }, withShelves.layout);
+    expect(fewer.shelves).toStrictEqual([{ label: 'Fixture shelf two', items: ['test_dial'] }]);
+    expect('shelves' in learnerView({ ...withShelves.pack, formulary: {}, controls: {} }, withShelves.layout)).toBe(false);
+  });
+
+  it('arrives at a station no longer and no wider than it was sent: the view’s own schema holds the same limits and drops any other key', () => {
+    const base = learnerView(pack, layout);
+    const parse = (shelves: unknown) => learnerViewSchema.safeParse({ ...base, shelves });
+    const shelf = (i: number) => ({ label: `Fixture ${i}`, items: ['test_pressor'] });
+    expect(parse(Array.from({ length: TRAY_LIMITS.shelves }, (_, i) => shelf(i))).success).toBe(true);
+    expect(parse(Array.from({ length: TRAY_LIMITS.shelves + 1 }, (_, i) => shelf(i))).success).toBe(false);
+    expect(parse([{ ...shelf(0), label: 'x'.repeat(TRAY_LIMITS.label + 1) }]).success).toBe(false);
+    expect(parse([{ ...shelf(0), items: [] }]).success).toBe(false);
+    // A shelf's own id is one of the keys dropped: a host that parses what it is about to send cannot send it.
+    const more = parse([{ ...shelf(0), id: 'fixture_id', note: 'Fixture.', when: { fact: 'map', lt: 1 }, marks: ['verify-iv'] }]);
+    expect(more.success && more.data.shelves).toStrictEqual([shelf(0)]);
+  });
+
+  /**
+   * The view's schema as a station page had it before a case could have
+   * shelves, copied here whole and not kept up with the one in `view.ts`.
+   * It stands for a station page that was opened before the app was
+   * updated and is still open when a newer controller sends it a view.
+   */
+  const olderViewSchema = (() => {
+    const id = z.string().min(1).max(64);
+    const named = z.object({ id, label: z.string() });
+    return z.object({
+      patient: z.string(),
+      drugs: z.array(
+        z.object({
+          id,
+          label: z.string(),
+          unit: z.enum(['mcg', 'mg', 'g', 'units']),
+          perMl: z.number().positive(),
+          per: z.enum(['puff']).optional(),
+          presets: z.array(z.number().positive()),
+          step: z.number().positive(),
+          sizeMl: z.number().positive().optional(),
+          color: z.string(),
+        }),
+      ),
+      fluids: z.array(z.object({ id, label: z.string(), unit: z.enum(['mL', 'L']), presets: z.array(z.number().positive()).min(1), step: z.number().positive() })),
+      controls: z.array(
+        z.object({ id, label: z.string(), unit: z.string().optional(), min: z.number(), max: z.number(), step: z.number().positive(), initial: z.number().nullable(), dot: z.string().optional() }),
+      ),
+      steps: z.array(named),
+      findings: z.array(named),
+      // The kinds are the protocol's own list, which is the one it was then.
+      statements: z.array(z.object({ kind: z.enum(STATEMENT_KINDS), heading: z.string(), topics: z.array(named).min(1) })),
+      opening: z.array(z.object({ say: z.string().min(1).max(400), speaker: z.string().min(1).max(400).optional() })).max(12).optional(),
+    });
+  })();
+
+  it('leaves an older station page its flat tray: a page that does not know of shelves drops them, and reads the rest as it always did', () => {
+    // The older schema is a fair copy: a view with no shelves reads the same through it and through today's.
+    const plain = JSON.parse(JSON.stringify(learnerView(pack, layout)));
+    expect(olderViewSchema.parse(plain)).toStrictEqual(learnerViewSchema.parse(plain));
+    // Sent a view with shelves, the older page has every drug, fluid and control, a control a shelf lists included, and no shelves.
+    const older = olderViewSchema.parse(JSON.parse(JSON.stringify(view)));
+    expect('shelves' in older).toBe(false);
+    expect(older).toStrictEqual(olderViewSchema.parse(plain));
+    expect(older.controls.map((c) => c.id)).toEqual(['test_dial', 'test_cuff']);
+  });
+
+  it('an older station page does not take a bag with no amount one tap away: it refuses that view whole, and that is the one thing here an older page cannot read', () => {
+    const c = shelved();
+    c.medications.test_fluid.bag = { presets: [], step: 11, strength: 'fixture strength' };
+    const bare = loadedCase(compiledCase(c, {}));
+    const sent = JSON.parse(JSON.stringify(learnerView(bare.pack, bare.layout)));
+    expect(learnerViewSchema.safeParse(sent).success).toBe(true);
+    expect(olderViewSchema.safeParse(sent).success).toBe(false);
+    // With one amount offered it reads again, the strength dropped and "bag" read in its place.
+    sent.fluids[0].presets = [11];
+    const older = olderViewSchema.parse(sent);
+    expect(older.fluids).toStrictEqual([{ id: 'test_fluid', label: 'Test fluid', unit: 'mL', presets: [11], step: 11 }]);
+  });
+});
+
+describe('a bag with no amount one tap away, and a strength to read', () => {
+  /** A FIXTURE: the made-up fluid's bag with no amounts offered and made-up words for its strength. */
+  const BAG = { presets: [], step: 11, strength: 'fixture strength' };
+  const bagged = (change: (c: Loose) => void = () => undefined) => {
+    const c = whole();
+    c.medications.test_fluid.bag = clone(BAG);
+    change(c);
+    return c;
+  };
+  const errors = (change: (c: Loose) => void) => errorsOf(bagged(change)).join('\n');
+  const loadedBag = (() => {
+    const result = loadCase(compiledCase(bagged(), {}));
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  })();
+
+  it('compiles and loads, with nothing for the lint to say, and is sent with its strength and no amounts', () => {
+    expect(loadedBag.layout.bags).toStrictEqual({ test_fluid: BAG });
+    expect(lintPack(loadedBag.pack).problems).toEqual([]);
+    const view = learnerView(loadedBag.pack, loadedBag.layout);
+    expect(view.fluids).toStrictEqual([{ id: 'test_fluid', label: 'Test fluid', unit: 'mL', presets: [], step: 11, strength: 'fixture strength' }]);
+    expect(learnerViewSchema.parse(JSON.parse(JSON.stringify(view)))).toStrictEqual(view);
+    // A bag that says no strength is sent none, as before.
+    expect('strength' in learnerView(pack, layout).fluids[0]).toBe(false);
+  });
+
+  it('is the same pack: the amounts offered and the strength are how a bag is drawn, and nothing of the rules', () => {
+    expect(JSON.stringify(compiledCase(bagged(), {}).pack)).toBe(JSON.stringify(compiledCase(whole(), {}).pack));
+  });
+
+  it('is still a volume to the rules: a bolus of a size and a total in mL count as they did', () => {
+    const falls = event('post-induction-hypotension').autoAtSec!;
+    const run = runSession({
+      pack: loadedBag.pack,
+      // What the stepper gives: one step, then two.
+      learner: learner(at(falls + 10, { type: 'give', item: 'test_fluid', amount: 11, unit: 'mL' }), at(falls + 20, { type: 'give', item: 'test_fluid', amount: 33, unit: 'mL' }))(),
+      maxSec: falls + 60,
+    });
+    expect(run.outs.filter((o) => o.type === 'refused')).toEqual([]);
+    expect(run.archive.snapshot.actions.find((a) => a.actionId === 'give-fluid-bolus')?.status).toBe('done');
+    expect(run.archive.snapshot.firedEventIds).toContain('fluid-bolus-effect');
+    const labels = run.archive.snapshot.log.map((l) => l.label);
+    expect(labels).toContain('Test fluid 11 mL');
+    // Over the made-up total of 33 mL once the second is in.
+    expect(labels).toContain('Test note: over the made-up volume.');
+  });
+
+  it('holds a few words for a strength, on a bag only', () => {
+    expect(errors((c) => (c.medications.test_fluid.bag.strength = 'x'.repeat(TRAY_LIMITS.strength)))).toBe('');
+    expect(errors((c) => (c.medications.test_fluid.bag.strength = 'x'.repeat(TRAY_LIMITS.strength + 1)))).toBe(
+      "medications.test_fluid.bag.strength: a bag's strength is at most 32 characters",
+    );
+    // No words, or only spaces, would be a tile that reads blank where it read "bag".
+    for (const blank of ['', '  ']) {
+      expect(errors((c) => (c.medications.test_fluid.bag.strength = blank))).toBe('medications.test_fluid.bag.strength: a strength needs some words: write them, or leave it out');
+    }
+    expect(errors((c) => (c.medications.test_pressor.syringe.strength = 'fixture strength'))).toMatch(/medications\.test_pressor\.syringe/);
+    // Still at most four amounts, and still a step.
+    expect(errors((c) => (c.medications.test_fluid.bag.presets = [1, 2, 3, 4, 5]))).toMatch(/medications\.test_fluid\.bag\.presets/);
+    expect(errors((c) => delete c.medications.test_fluid.bag.step)).toMatch(/medications\.test_fluid\.bag\.step/);
+  });
+});
+
+describe('a marking on a syringe’s label', () => {
+  /** A FIXTURE: the made-up pressor's syringe with a marking. Which marking a real drug takes is its library item's to say. */
+  const marked = (marking: unknown = 'stripes') => {
+    const c = whole();
+    c.medications.test_pressor.syringe.marking = marking;
+    return c;
+  };
+  const load = (raw: Loose) => {
+    const result = loadCase(compiledCase(raw, {}));
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  };
+  const plain = learnerView(pack, layout);
+
+  it.each(['stripes', 'bar'] as const)('compiles and loads as %s, with nothing for the lint to say, and is sent with the rest of the syringe', (marking) => {
+    const { pack: markedPack, layout: markedLayout } = load(marked(marking));
+    expect(lintPack(markedPack).problems).toEqual([]);
+    expect(markedLayout.syringes.test_pressor).toStrictEqual({ perMl: 3, presets: [7, 8, 9], step: 1, color: '#123abc', marking });
+    const view = learnerView(markedPack, markedLayout);
+    expect(view.drugs).toStrictEqual([{ id: 'test_pressor', label: 'Test pressor', unit: 'mcg', perMl: 3, presets: [7, 8, 9], step: 1, color: '#123abc', marking }]);
+    // As it arrives: plain JSON its own schema accepts unchanged.
+    expect(learnerViewSchema.parse(JSON.parse(JSON.stringify(view)))).toStrictEqual(view);
+    // And nothing else of the view moves.
+    const { drugs: _drugs, ...rest } = view;
+    const { drugs: _plainDrugs, ...plainRest } = plain;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(plainRest));
+  });
+
+  it('is not there at all for a syringe that has none: the layout and the view are what they were', () => {
+    expect('marking' in layout.syringes.test_pressor).toBe(false);
+    expect(plain.drugs.some((drug) => 'marking' in drug)).toBe(false);
+    // The marked view less its one key is the plain view, byte for byte.
+    const { pack: markedPack, layout: markedLayout } = load(marked());
+    const view = learnerView(markedPack, markedLayout);
+    const without = { ...view, drugs: view.drugs.map(({ marking: _marking, ...drug }) => drug) };
+    expect(JSON.stringify(without)).toBe(JSON.stringify(plain));
+  });
+
+  it('is how a label is drawn and nothing of the pack: the session runs, logs and replays the same with it or without', () => {
+    const withMarking = load(marked('bar'));
+    const without = load(whole());
+    expect(JSON.stringify(compiledCase(marked('bar'), {}).pack)).toBe(JSON.stringify(compiledCase(whole(), {}).pack));
+    const script = () =>
+      learner(at(5, { type: 'perform', what: 'test_step_one' }), at(205, { type: 'give', item: 'test_pressor', amount: 8, unit: 'mcg' }), at(210, { type: 'give', item: 'test_fluid', amount: 22, unit: 'mL' }))();
+    const maxSec = scenario.estimatedMinutes * 60 + 10;
+    const a = runSession({ pack: withMarking.pack, learner: script(), maxSec });
+    const b = runSession({ pack: without.pack, learner: script(), maxSec });
+    expect(b.outcome).toBe('time');
+    expect(b.archive.snapshot.firedEventIds).toContain('phenylephrine-effect');
+    expect(JSON.stringify(a.archive)).toBe(JSON.stringify(b.archive));
+    expect(JSON.stringify(a.outs)).toBe(JSON.stringify(b.outs));
+    // No word of it in the record, the log, or anything the session said back.
+    expect(JSON.stringify([a.archive, a.outs, a.inputLog, a.trace])).not.toMatch(/marking|stripes|"bar"/);
+    // A record the case left before its syringe had a marking replays against the case with one, byte for byte.
+    const again = replaySession({ pack: withMarking.pack, inputLog: b.inputLog, totalSteps: Math.round(b.archive.snapshot.elapsedSec * 10) });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(b.archive));
+  });
+
+  it('is one of the two the format has: any other is refused, in a case and in a library item, and a bag takes none', () => {
+    const refusal = "medications.test_pressor.syringe.marking: a syringe's marking is one of: stripes, bar; leave it out for a plain label";
+    for (const other of ['dots', 'STRIPES', '', 7, true, null, ['stripes']]) expect(errorsOf(marked(other)).join('\n'), JSON.stringify(other)).toBe(refusal);
+    const item = { medications: { test_marked: { label: 'Test marked', class: 'test_class', unit: 'mg', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc', marking: 'dots' } } } };
+    expect(errorsOf({ ...CASE, use: ['made-up/marked'] }, { 'made-up/marked': item }).join('\n')).toMatch(/library "made-up\/marked": medications\.test_marked\.syringe\.marking: a syringe's marking is one of: stripes, bar/);
+    const bagged = whole();
+    bagged.medications.test_fluid.bag.marking = 'stripes';
+    expect(errorsOf(bagged).join('\n')).toMatch(/medications\.test_fluid\.bag: Unrecognized key: "marking"/);
+  });
+
+  it('does not load, written by hand into a layout, with a marking the format does not have', () => {
+    const raw = compiledCase(marked(), {});
+    expect(loadCase(raw).ok).toBe(true);
+    raw.layout.syringes.test_pressor.marking = 'dots';
+    expect(loadCase(raw).ok).toBe(false);
+  });
+
+  /**
+   * The view's schema as a station page had it before a syringe could
+   * carry a marking, copied here whole and not kept up with the one in
+   * `view.ts`. It stands for a station page that was opened before the
+   * app was updated and is still open when a newer controller sends it a
+   * view.
+   */
+  const olderViewSchema = (() => {
+    const id = z.string().min(1).max(64);
+    const named = z.object({ id, label: z.string() });
+    return z.object({
+      patient: z.string(),
+      drugs: z.array(
+        z.object({
+          id,
+          label: z.string(),
+          unit: z.enum(['mcg', 'mg', 'g', 'units']),
+          perMl: z.number().positive(),
+          per: z.enum(['puff']).optional(),
+          presets: z.array(z.number().positive()),
+          step: z.number().positive(),
+          sizeMl: z.number().positive().optional(),
+          color: z.string(),
+        }),
+      ),
+      fluids: z.array(
+        z.object({ id, label: z.string(), unit: z.enum(['mL', 'L']), presets: z.array(z.number().positive()), step: z.number().positive(), strength: z.string().min(1).max(32).optional() }),
+      ),
+      controls: z.array(
+        z.object({ id, label: z.string(), unit: z.string().optional(), min: z.number(), max: z.number(), step: z.number().positive(), initial: z.number().nullable(), dot: z.string().optional() }),
+      ),
+      steps: z.array(named),
+      findings: z.array(named),
+      // The kinds are the protocol's own list, which is the one it was then.
+      statements: z.array(z.object({ kind: z.enum(STATEMENT_KINDS), heading: z.string(), topics: z.array(named).min(1) })),
+      opening: z.array(z.object({ say: z.string().min(1).max(400), speaker: z.string().min(1).max(400).optional() })).max(12).optional(),
+      shelves: z.array(z.object({ label: z.string().min(1).max(24), items: z.array(id).min(1).max(32) })).max(8).optional(),
+    });
+  })();
+
+  it('leaves an older station page its tray: a page that does not know of markings drops them, and draws every syringe as it always did', () => {
+    // The older schema is a fair copy: a view with no marking reads the same through it and through today's.
+    const sentPlain = JSON.parse(JSON.stringify(plain));
+    expect(olderViewSchema.parse(sentPlain)).toStrictEqual(learnerViewSchema.parse(sentPlain));
+    for (const marking of ['stripes', 'bar']) {
+      const { pack: markedPack, layout: markedLayout } = load(marked(marking));
+      const older = olderViewSchema.parse(JSON.parse(JSON.stringify(learnerView(markedPack, markedLayout))));
+      expect(older.drugs.some((drug) => 'marking' in drug)).toBe(false);
+      expect(older).toStrictEqual(olderViewSchema.parse(sentPlain));
+    }
+  });
+
+  it('is read as none by a station that has no drawing for it: a marking a page does not know is not a reason to refuse the view', () => {
+    const sent = JSON.parse(JSON.stringify(plain)) as { drugs: Record<string, unknown>[] };
+    for (const unknown of ['dots', 7, null, { stripes: true }]) {
+      sent.drugs[0].marking = unknown;
+      const read = learnerViewSchema.safeParse(sent);
+      expect(read.success, JSON.stringify(unknown)).toBe(true);
+      // Nothing of it is left to draw or to send on, and the rest of the view stands.
+      expect(read.success && read.data.drugs[0].marking).toBeUndefined();
+      expect(read.success && JSON.stringify(read.data)).toBe(JSON.stringify(plain));
+    }
+    // The two it draws are kept.
+    for (const known of ['stripes', 'bar']) {
+      sent.drugs[0].marking = known;
+      expect(learnerViewSchema.parse(sent).drugs[0].marking).toBe(known);
+    }
+  });
+});
+
+describe('a medication counted one container at a time', () => {
+  /**
+   * FIXTURES: three made-up medications that are neither drawn up nor
+   * hung, but counted. One in milligrams, with words for what one of it is
+   * and an amount one tap away; one in grams, with a route; one in units,
+   * with nothing to read. Every figure is arbitrary.
+   */
+  const COUNTED = {
+    test_counted: { label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: { presets: [14], step: 7, strength: 'fixture words' } },
+    test_gram: { label: 'Fixture gram', class: 'fixture_gram_class', unit: 'g', route: 'iv', counted: { presets: [], step: 2 } },
+    test_unit: { label: 'Fixture unit', class: 'fixture_unit_class', unit: 'units', counted: { presets: [], step: 1 } },
+  };
+  const IDS = Object.keys(COUNTED);
+  const counting = (change: (c: Loose) => void = () => undefined) => {
+    const c = whole();
+    Object.assign(c.medications, clone(COUNTED));
+    change(c);
+    return c;
+  };
+  const errors = (change: (c: Loose) => void) => errorsOf(counting(change)).join('\n');
+  /** Why a case that compiles does not load: what the layout's own check says. */
+  const loadErrors = (change: (c: Loose) => void) => {
+    const result = loadCase(compiledCase(counting(change), {}));
+    return result.ok ? '' : result.errors.join('\n');
+  };
+  /** Why a layout written by hand does not load. */
+  const problems = (edit: (raw: { pack: Loose; layout: Loose }) => void) => {
+    const raw = clone(compiledCase(counting(), {}));
+    edit(raw);
+    const result = loadCase(raw);
+    return result.ok ? '' : result.errors.join('\n');
+  };
+  const load = (raw: Loose) => {
+    const result = loadCase(compiledCase(raw, {}));
+    if (!result.ok) throw new Error(result.errors.join('; '));
+    return result.loaded;
+  };
+  const withCounted = load(counting());
+  const view = learnerView(withCounted.pack, withCounted.layout);
+  const plain = learnerView(pack, layout);
+  const AS_SENT = [
+    { id: 'test_counted', label: 'Fixture', unit: 'mg', presets: [14], step: 7, strength: 'fixture words' },
+    { id: 'test_gram', label: 'Fixture gram', unit: 'g', presets: [], step: 2 },
+    { id: 'test_unit', label: 'Fixture unit', unit: 'units', presets: [], step: 1 },
+  ];
+  const labelsOf = (r: RunResult) => r.archive.snapshot.log.map((l) => l.label);
+  const give = (sec: number, item: string, amount: number, unit: 'mg' | 'g' | 'units' | 'mL') => at(sec, { type: 'give', item, amount, unit });
+
+  it('compiles and loads in milligrams, grams and units, with nothing for the lint to say, and is sent as a list of its own', () => {
+    expect(withCounted.layout.counted).toStrictEqual({
+      test_counted: { presets: [14], step: 7, strength: 'fixture words' },
+      test_gram: { presets: [], step: 2 },
+      test_unit: { presets: [], step: 1 },
+    });
+    expect(lintPack(withCounted.pack).problems).toEqual([]);
+    expect(view.counted).toStrictEqual(AS_SENT);
+    // As it arrives: plain JSON its own schema accepts unchanged.
+    expect(learnerViewSchema.parse(JSON.parse(JSON.stringify(view)))).toStrictEqual(view);
+    // None of it is among the drugs or the fluids, and nothing else of the view moves.
+    expect([...view.drugs, ...view.fluids].map((entry) => entry.id)).toEqual(['test_pressor', 'test_fluid']);
+    const { counted: _counted, ...rest } = view;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(plain));
+    // A name, a unit, a step, amounts and a few words: not its class, its route or anything a rule reads.
+    const sent = JSON.stringify(view.counted);
+    for (const text of ['fixture_counted_class', 'fixture_gram_class', 'fixture_unit_class', '"class"', '"route"', '"iv"', '"note"']) expect(sent, text).not.toContain(text);
+    expect(Object.keys(learnerViewSchema.parse(JSON.parse(JSON.stringify(view)))).sort()).toEqual(['controls', 'counted', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+  });
+
+  it('is not there at all for a case that counts nothing: the layout, the pack and the view are what they were', () => {
+    expect('counted' in compiledCase().layout).toBe(false);
+    // Loading fills nothing in: a loaded layout has the keys it always had.
+    expect('counted' in layout).toBe(false);
+    expect(Object.keys(layout).sort()).toEqual(['bags', 'controls', 'findings', 'statements', 'steps', 'syringes']);
+    // Not in the pack either: no entry of its formulary says whether it is counted.
+    expect(JSON.stringify(compiledCase())).not.toContain('counted');
+    expect('counted' in plain).toBe(false);
+    expect(Object.keys(learnerViewSchema.parse(JSON.parse(JSON.stringify(plain)))).sort()).toEqual(['controls', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+    // A layout that is handed an empty list of them sends none.
+    const empty = clone(compiledCase());
+    empty.layout.counted = {};
+    const loadedEmpty = loadCase(empty);
+    if (!loadedEmpty.ok) throw new Error(loadedEmpty.errors.join('; '));
+    expect(JSON.stringify(learnerView(loadedEmpty.loaded.pack, loadedEmpty.loaded.layout))).toBe(JSON.stringify(plain));
+  });
+
+  it('is a drug to the pack, with one flag in its formulary: its amounts and its words are how it is drawn, and nothing of the rules', () => {
+    const packOf = (c: Loose) => compiledCase(c, {}).pack;
+    const flagged = packOf(counting());
+    expect(flagged.formulary.test_counted).toStrictEqual({ label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: true });
+    expect(flagged.formulary.test_gram).toStrictEqual({ label: 'Fixture gram', class: 'fixture_gram_class', unit: 'g', route: 'iv', counted: true });
+    expect(flagged.formulary.test_unit).toStrictEqual({ label: 'Fixture unit', class: 'fixture_unit_class', unit: 'units', counted: true });
+    // What is drawn up or hung is as it was: no flag.
+    expect(flagged.formulary.test_pressor).toStrictEqual(compiledCase().pack.formulary.test_pressor);
+    expect(flagged.formulary.test_fluid).toStrictEqual(compiledCase().pack.formulary.test_fluid);
+    // With no words and no amount one tap away, it is the same pack.
+    const bare = counting((c) => (c.medications.test_counted.counted = { presets: [], step: 7 }));
+    expect(JSON.stringify(packOf(bare))).toBe(JSON.stringify(flagged));
+    expect(load(bare).layout.counted!.test_counted).toStrictEqual({ presets: [], step: 7 });
+    expect('strength' in learnerView(load(bare).pack, load(bare).layout).counted![0]).toBe(false);
+    // Drawn up in syringes instead, the pack is the same but for that flag.
+    const syringed = packOf(
+      counting((c) => {
+        for (const id of IDS) {
+          delete c.medications[id].counted;
+          c.medications[id].syringe = { perMl: 1, presets: [], step: 1, color: '#123abc' };
+        }
+      }),
+    );
+    const unflagged = clone(flagged);
+    for (const id of IDS) delete unflagged.formulary[id].counted;
+    expect(JSON.stringify(unflagged)).toBe(JSON.stringify(syringed));
+  });
+
+  it('holds a step, at most four amounts and a few words, and no key the format does not have', () => {
+    expect(errors(() => undefined)).toBe('');
+    expect(errors((c) => (c.medications.test_counted.counted.strength = 'x'.repeat(TRAY_LIMITS.strength)))).toBe('');
+    expect(errors((c) => (c.medications.test_counted.counted.strength = 'x'.repeat(TRAY_LIMITS.strength + 1)))).toBe(
+      "medications.test_counted.counted.strength: a counted medication's strength is at most 32 characters",
+    );
+    // No words, or only spaces, would be a tile that reads blank.
+    for (const blank of ['', '  ']) {
+      expect(errors((c) => (c.medications.test_counted.counted.strength = blank))).toBe(
+        'medications.test_counted.counted.strength: a strength needs some words: write them, or leave it out',
+      );
+    }
+    // It has no strength per mL, no colour and no size: those are a syringe's.
+    for (const key of ['perMl', 'color', 'sizeMl', 'marking', 'per']) {
+      expect(errors((c) => (c.medications.test_counted.counted[key] = 1)), key).toMatch(new RegExp(`medications\\.test_counted\\.counted: Unrecognized key: "${key}"`));
+    }
+    expect(errors((c) => (c.medications.test_counted.counted.presets = [7, 14, 21, 28, 35]))).toMatch(/medications\.test_counted\.counted\.presets/);
+    expect(errors((c) => delete c.medications.test_counted.counted.step)).toMatch(/medications\.test_counted\.counted\.step/);
+    expect(errors((c) => (c.medications.test_counted.counted.step = 0))).toMatch(/medications\.test_counted\.counted\.step/);
+    // In a library item too.
+    const item = { medications: { test_item: { label: 'Fixture item', class: 'fixture_item_class', unit: 'mg', counted: { presets: [], step: 1, strength: ' ' } } } };
+    expect(errorsOf({ ...CASE, use: [...CASE.use, 'made-up/counted'] }, { ...LIBRARY, 'made-up/counted': item }).join('\n')).toBe(
+      'library "made-up/counted": medications.test_item.counted.strength: a strength needs some words: write them, or leave it out',
+    );
+  });
+
+  it('does not load counted by volume, in two containers, or offering an amount that is not a whole number of what one holds, and says so in plain words', () => {
+    expect(loadErrors(() => undefined)).toBe('');
+    // A volume is hung in a bag: what is counted is a mass or units.
+    for (const volume of ['mL', 'L']) {
+      expect(loadErrors((c) => (c.medications.test_counted.unit = volume)), volume).toBe('counted "test_counted" holds something given by volume');
+    }
+    // One container: a syringe and counted, or a bag and counted.
+    const twice = '"test_counted" is in more than one container: a medication is drawn up in a syringe, hung in a bag or counted, and only one of these';
+    expect(loadErrors((c) => (c.medications.test_counted.syringe = { perMl: 1, presets: [], step: 1, color: '#123abc' }))).toBe(twice);
+    expect(loadErrors((c) => (c.medications.test_counted.bag = { presets: [], step: 1 })).split('\n')).toEqual([
+      'bag "test_counted" holds something given in mg: a bag holds a volume, and what is given one at a time is "counted"',
+      twice,
+    ]);
+    // A bag in units is pointed at what it should be.
+    expect(
+      loadErrors((c) => {
+        delete c.medications.test_unit.counted;
+        c.medications.test_unit.bag = { presets: [], step: 1 };
+      }),
+    ).toBe('bag "test_unit" holds something given in units: a bag holds a volume, and what is given one at a time is "counted"');
+    // An amount one tap away is some whole number of containers.
+    const fraction = 'counted "test_counted" offers an amount that is not a whole number of what one holds';
+    expect(loadErrors((c) => (c.medications.test_counted.counted.presets = [7, 10]))).toBe(fraction);
+    expect(loadErrors((c) => (c.medications.test_counted.counted.presets = [3.5]))).toBe(fraction);
+    expect(loadErrors((c) => (c.medications.test_counted.counted.presets = [7, 14, 21, 700]))).toBe('');
+    // Three tenths is three of a tenth, whatever floating point makes of the division.
+    expect(loadErrors((c) => (c.medications.test_counted.counted = { presets: [0.3, 0.7], step: 0.1 }))).toBe('');
+  });
+
+  it('does not load, written by hand into a layout, with something counted the pack lacks, or one the pack has and the screen has no place for', () => {
+    expect(problems(() => undefined)).toBe('');
+    expect(problems((raw) => (raw.layout.counted.no_such_medication = { presets: [], step: 1 }))).toBe('counted "no_such_medication" is not in the pack\'s formulary');
+    expect(problems((raw) => delete raw.layout.counted.test_unit)).toBe('"test_unit" is in the formulary and nowhere on the learner\'s screen');
+    expect(problems((raw) => delete raw.layout.counted)).toMatch(/"test_counted" is in the formulary and nowhere on the learner's screen/);
+    expect(problems((raw) => (raw.layout.syringes.test_gram = { perMl: 1, presets: [], step: 1, color: '#123abc' }))).toMatch(/"test_gram" is in more than one container/);
+    expect(problems((raw) => (raw.layout.counted.test_counted.strength = 'x'.repeat(TRAY_LIMITS.strength + 1)))).toMatch(/^layout\.counted\.test_counted\.strength/);
+    expect(problems((raw) => (raw.layout.counted.test_counted.strength = ' '))).toMatch(/^layout\.counted\.test_counted\.strength/);
+    expect(problems((raw) => (raw.layout.counted.test_counted.color = '#123abc'))).toMatch(/^layout\.counted\.test_counted/);
+  });
+
+  it('goes on a shelf like anything else that is given, and on no shelf is still on the tray', () => {
+    const shelved = counting((c) => (c.shelves = [{ id: 'fixture_shelf', label: 'Fixture shelf', items: ['test_unit', 'test_pressor', 'test_counted'] }]));
+    expect(errorsOf(shelved).join('\n')).toBe('');
+    const on = load(shelved);
+    expect(on.layout.shelves).toStrictEqual([{ id: 'fixture_shelf', label: 'Fixture shelf', items: ['test_unit', 'test_pressor', 'test_counted'] }]);
+    const sent = learnerView(on.pack, on.layout);
+    expect(sent.shelves).toStrictEqual([{ label: 'Fixture shelf', items: ['test_unit', 'test_pressor', 'test_counted'] }]);
+    // A station draws it on its shelf, in the order written, and what is on none under a last tab.
+    const tabs = trayShelves(sent)!;
+    expect(tabs.map((tab) => [tab.label, tab.items.map((item) => `${item.kind} ${item.id}`)])).toEqual([
+      ['Fixture shelf', ['counted test_unit', 'drug test_pressor', 'counted test_counted']],
+      ['Other', ['fluid test_fluid', 'counted test_gram']],
+    ]);
+    // Written by hand, a shelf may hold it, and may not hold what the layout lacks.
+    const raw = clone(compiledCase(shelved, {}));
+    raw.layout.shelves[0].items.push('no_such_item');
+    const refused = loadCase(raw);
+    expect(refused.ok ? '' : refused.errors.join('\n')).toBe('shelf "fixture_shelf" holds "no_such_item", which is not a syringe, a bag, something counted or a control of this case');
+  });
+
+  it('is found by a rule that looks for a drug given, its class or its total, in any unit of its measure, and is refused to one that looks for a bolus of fluid', () => {
+    const ruled = counting((c) => {
+      c.events.push(
+        { id: 'fixture-given', log: 'Fixture: given.', on: { give: 'test_counted' } },
+        { id: 'fixture-class', log: 'Fixture: one of its class.', on: { giveClass: 'fixture_unit_class' } },
+        { id: 'fixture-mg', log: 'Fixture: 14 mg in all.', when: { total: 'test_counted', unit: 'mg', gte: 14 } },
+        { id: 'fixture-g', log: 'Fixture: 4 g in all.', when: { total: 'test_gram', unit: 'g', gte: 4 } },
+        { id: 'fixture-g-as-mg', log: 'Fixture: 4000 mg in all.', when: { total: 'test_gram', unit: 'mg', gte: 4000 } },
+        { id: 'fixture-units', log: 'Fixture: 2 units in all.', when: { total: 'test_unit', unit: 'units', gte: 2 } },
+        { limit: 'test_unit', unit: 'units', total: 2, overNote: 'Fixture: over the made-up count.' },
+        {
+          respond: 'test_gram',
+          unit: 'g',
+          usual: { from: 4, to: 6 },
+          event: 'ephedrine-effect',
+          from: 'post-induction-hypotension',
+          below: { id: 'fixture-gram-little', label: 'Fixture: little', description: 'Half of the change. Made up for the test.', share: 0.5 },
+          above: { id: 'fixture-gram-much', label: 'Fixture: much', description: 'Twice the change. Made up for the test.', share: 2 },
+          overNote: 'Fixture: over the made-up weight.',
+        },
+      );
+    });
+    const ruledPack = load(ruled).pack;
+    expect(lintPack(ruledPack).problems).toEqual([]);
+    // One container, then another, of each: what the stepper sets, and nothing anyone should give.
+    const run = runSession({
+      pack: ruledPack,
+      learner: learner(give(200, 'test_counted', 7, 'mg'), give(205, 'test_counted', 7, 'mg'), give(210, 'test_gram', 2, 'g'), give(215, 'test_gram', 2, 'g'), give(220, 'test_unit', 1, 'units'), give(225, 'test_unit', 2, 'units'))(),
+      maxSec: 260,
+    });
+    expect(run.outs.filter((o) => o.type === 'refused')).toEqual([]);
+    const lines = labelsOf(run);
+    const times = (line: string) => lines.filter((l) => l === line).length;
+    expect(times('Fixture: given.')).toBe(2);
+    expect(times('Fixture: one of its class.')).toBe(2);
+    for (const once of ['Fixture: 14 mg in all.', 'Fixture: 4 g in all.', 'Fixture: 4000 mg in all.', 'Fixture: 2 units in all.', 'Fixture: over the made-up count.']) expect(times(once), once).toBe(1);
+    // Answered by the band its total falls in: 2 g is under the usual 4 to 6, and 4 g is in it.
+    expect(run.archive.snapshot.firedEventIds.filter((id) => id !== 'post-induction-hypotension')).toEqual(['fixture-gram-little', 'ephedrine-effect']);
+    expect(times('Fixture: over the made-up weight.')).toBe(0);
+    // A bolus of it is not something that can happen: the rule is refused, not left never true.
+    expect(errors((c) => (c.actions['give-fluid-bolus'].done = { fluid: 'test_counted', atLeastMl: 1 }))).toBe(
+      'actions.give-fluid-bolus: "test_counted" is counted in mg, not given by volume: name it with "give", "giveClass" or "total"',
+    );
+    expect(errors((c) => c.events.push({ id: 'fixture-bolus', log: 'Fixture.', on: { fluid: 'test_unit', atLeastMl: 1 } }))).toMatch(/"test_unit" is counted in units, not given by volume/);
+    // And a total in a unit that does not measure it is refused as for any medication.
+    expect(errors((c) => (c.named['pressor was given'] = { total: 'test_counted', unit: 'mL', gte: 1 }))).toMatch(/"test_counted" is written in mg, which mL does not measure/);
+    expect(errors((c) => (c.named['pressor was given'] = { total: 'test_unit', unit: 'mg', gte: 1 }))).toMatch(/"test_unit" is written in units, which mg does not measure/);
+  });
+
+  it('is written in the log in its own unit, with its route where it has one, and one of what is counted in units reads "1 unit"', () => {
+    const STOPPED_AT_SEC = 260;
+    const c = counting((c) => (c.medications.test_drawn_unit = { label: 'Fixture drawn unit', class: 'fixture_drawn_class', unit: 'units', syringe: { perMl: 1, presets: [], step: 1, color: '#123abc' } }));
+    const run = runSession({
+      pack: load(c).pack,
+      learner: learner(
+        give(200, 'test_counted', 14, 'mg'),
+        give(205, 'test_gram', 2, 'g'),
+        give(210, 'test_unit', 1, 'units'),
+        give(215, 'test_unit', 2, 'units'),
+        give(220, 'test_drawn_unit', 1, 'units'),
+        // In another unit of its measure it is still written in its own.
+        give(225, 'test_gram', 500, 'mg'),
+        // One of something counted in grams or in milligrams is one gram or one milligram: "unit" is for units alone.
+        give(227, 'test_gram', 1, 'g'),
+        give(228, 'test_counted', 1, 'mg'),
+        // In a unit that does not measure it, it is refused in words and nothing is written.
+        give(230, 'test_counted', 60, 'mL'),
+      )(),
+      maxSec: STOPPED_AT_SEC,
+    });
+    const given = labelsOf(run).filter((line) => line.startsWith('Fixture'));
+    expect(given).toEqual(['Fixture 14 mg', 'Fixture gram 2 g IV', 'Fixture unit 1 unit', 'Fixture unit 2 units', 'Fixture drawn unit 1 units', 'Fixture gram 0.5 g IV', 'Fixture gram 1 g IV', 'Fixture 1 mg']);
+    expect(run.outs.filter((o) => o.type === 'refused').map((o) => (o.type === 'refused' ? o.reason : ''))).toEqual(['Fixture is given in mg, not mL']);
+    // It replays from its inputs byte for byte, like any other: ten steps to the second, to where the run was stopped.
+    const again = replaySession({ pack: load(c).pack, inputLog: run.inputLog, totalSteps: STOPPED_AT_SEC * 10 });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(run.archive));
+    expect(JSON.stringify(again.outs)).toBe(JSON.stringify(run.outs));
+  });
+
+  /**
+   * The view's schema as a station page had it before anything could be
+   * counted, copied here whole and not kept up with the one in `view.ts`.
+   * It stands for a station page that was opened before the app was
+   * updated and is still open when a newer controller sends it a view.
+   */
+  const olderViewSchema = (() => {
+    const id = z.string().min(1).max(64);
+    const named = z.object({ id, label: z.string() });
+    return z.object({
+      patient: z.string(),
+      drugs: z.array(
+        z.object({
+          id,
+          label: z.string(),
+          unit: z.enum(['mcg', 'mg', 'g', 'units']),
+          perMl: z.number().positive(),
+          per: z.enum(['puff']).optional(),
+          presets: z.array(z.number().positive()),
+          step: z.number().positive(),
+          sizeMl: z.number().positive().optional(),
+          color: z.string(),
+          marking: z.enum(['stripes', 'bar']).optional().catch(undefined),
+        }),
+      ),
+      fluids: z.array(
+        z.object({ id, label: z.string(), unit: z.enum(['mL', 'L']), presets: z.array(z.number().positive()), step: z.number().positive(), strength: z.string().min(1).max(32).optional() }),
+      ),
+      controls: z.array(
+        z.object({ id, label: z.string(), unit: z.string().optional(), min: z.number(), max: z.number(), step: z.number().positive(), initial: z.number().nullable(), dot: z.string().optional() }),
+      ),
+      steps: z.array(named),
+      findings: z.array(named),
+      // The kinds are the protocol's own list, which is the one it was then.
+      statements: z.array(z.object({ kind: z.enum(STATEMENT_KINDS), heading: z.string(), topics: z.array(named).min(1) })),
+      opening: z.array(z.object({ say: z.string().min(1).max(400), speaker: z.string().min(1).max(400).optional() })).max(12).optional(),
+      shelves: z.array(z.object({ label: z.string().min(1).max(24), items: z.array(id).min(1).max(32) })).max(8).optional(),
+    });
+  })();
+
+  it('leaves an older station page its tray: a page that does not know of what is counted drops it, and reads the rest as it always did', () => {
+    // The older schema is a fair copy: a view with nothing counted reads the same through it and through today's.
+    const sentPlain = JSON.parse(JSON.stringify(plain));
+    expect(olderViewSchema.parse(sentPlain)).toStrictEqual(learnerViewSchema.parse(sentPlain));
+    // Sent a view with things counted, the older page has every drug, fluid and control it had, and nothing counted.
+    const older = olderViewSchema.parse(JSON.parse(JSON.stringify(view)));
+    expect('counted' in older).toBe(false);
+    expect(older).toStrictEqual(olderViewSchema.parse(sentPlain));
+    expect(JSON.stringify(older)).not.toMatch(/test_counted|test_gram|test_unit|fixture words/);
+  });
+
+  it('leaves an older station page its shelves: an id it does not hold is skipped, and a shelf of nothing it can draw is no tab', () => {
+    const shelved = load(
+      counting((c) => {
+        c.shelves = [
+          { id: 'fixture_mixed', label: 'Fixture mixed', items: ['test_counted', 'test_pressor', 'test_dial'] },
+          { id: 'fixture_counted_only', label: 'Fixture counted only', items: ['test_gram', 'test_unit'] },
+        ];
+      }),
+    );
+    const sent = JSON.parse(JSON.stringify(learnerView(shelved.pack, shelved.layout)));
+    // Today's page draws both shelves, and the fluid no shelf lists under a last one.
+    expect(trayShelves(learnerViewSchema.parse(sent))!.map((tab) => [tab.label, tab.items.map((item) => item.id)])).toEqual([
+      ['Fixture mixed', ['test_counted', 'test_pressor', 'test_dial']],
+      ['Fixture counted only', ['test_gram', 'test_unit']],
+      ['Other', ['test_fluid']],
+    ]);
+    // The older page takes the view, and draws what it knows of it.
+    const older = olderViewSchema.parse(sent);
+    expect(older.shelves).toStrictEqual([
+      { label: 'Fixture mixed', items: ['test_counted', 'test_pressor', 'test_dial'] },
+      { label: 'Fixture counted only', items: ['test_gram', 'test_unit'] },
+    ]);
+    expect(trayShelves(older)!.map((tab) => [tab.label, tab.items.map((item) => item.id)])).toEqual([
+      ['Fixture mixed', ['test_pressor', 'test_dial']],
+      ['Other', ['test_fluid']],
+    ]);
+  });
+
+  it('is never sent among the drugs or the fluids, which an older station page would misread or refuse whole', () => {
+    const sent = JSON.parse(JSON.stringify(view)) as { drugs: unknown[]; fluids: unknown[]; counted?: unknown[] };
+    const [one] = sent.counted!;
+    delete sent.counted;
+    expect(olderViewSchema.safeParse(sent).success).toBe(true);
+    // As a fluid: a unit that is not a volume, and the page refuses the view.
+    expect(olderViewSchema.safeParse({ ...sent, fluids: [...sent.fluids, one] }).success).toBe(false);
+    // As a drug: it has no strength per mL and no colour, and the page refuses the view.
+    expect(olderViewSchema.safeParse({ ...sent, drugs: [...sent.drugs, one] }).success).toBe(false);
+    // What the view is built from puts none there, whatever unit a pack written by hand gives it.
+    for (const unit of ['mg', 'g', 'mcg', 'units', 'mL', 'L'] as const) {
+      const odd = clone(withCounted.pack);
+      odd.formulary!.test_counted.unit = unit;
+      const built = learnerView(odd, withCounted.layout);
+      expect([...built.drugs, ...built.fluids].map((entry) => entry.id), unit).toEqual(['test_pressor', 'test_fluid']);
+      // In a volume it is not sent at all.
+      expect((built.counted ?? []).some((entry) => entry.id === 'test_counted'), unit).toBe(unit !== 'mL' && unit !== 'L');
+    }
+  });
+
+  it('arrives at a station no longer than it was sent: the view’s own schema holds the same limit on its words and drops any other key', () => {
+    const parse = (counted: unknown) => learnerViewSchema.safeParse({ ...plain, counted });
+    const one = { id: 'test_counted', label: 'Fixture', unit: 'mg', presets: [], step: 7 };
+    expect(parse([one]).success).toBe(true);
+    expect(parse([{ ...one, strength: 'x'.repeat(TRAY_LIMITS.strength) }]).success).toBe(true);
+    expect(parse([{ ...one, strength: 'x'.repeat(TRAY_LIMITS.strength + 1) }]).success).toBe(false);
+    expect(parse([{ ...one, strength: '' }]).success).toBe(false);
+    expect(parse([{ ...one, unit: 'mL' }]).success).toBe(false);
+    expect(parse([{ ...one, step: 0 }]).success).toBe(false);
+    // A host that parses what it is about to send cannot send its class, its route or its note.
+    const more = parse([{ ...one, class: 'fixture_counted_class', route: 'iv', note: 'Fixture.', when: { fact: 'map', lt: 1 } }]);
+    expect(more.success && more.data.counted).toStrictEqual([one]);
   });
 });

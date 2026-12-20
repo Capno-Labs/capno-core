@@ -91,7 +91,9 @@ export class RulesRun {
     /** Who is at the controller, for the input log. */
     private readonly by: string,
     /** What a learner station is sent to draw itself, when the case has
-     *  one: names, units and ranges. */
+     *  one: names, units and ranges, the strength of a bag or of
+     *  something counted one at a time, a syringe's marking, the tray's
+     *  shelves, and the case's opening for learners. */
     readonly view: LearnerView | null = null,
     /** Bring back a run that stood here, in place of starting one. */
     resume?: RunPlace,
@@ -195,6 +197,24 @@ export class RulesRun {
   /** The case's rules have ended it (the caller should now call `end`). */
   get endedBy(): string | null {
     return this.session.endOutcome;
+  }
+
+  /**
+   * Whether the patient can be taken back to the scenario's start values:
+   * only one that writes nothing to the monitor itself. For the controller
+   * to offer the control or not; sent all the same, the session refuses it.
+   */
+  get returnsToStart(): boolean {
+    return this.session.returnsToStart;
+  }
+
+  /**
+   * Whether the rules have handed over a verdict for an expected action. A
+   * mark cleared on such an action leaves it to the instructor for the rest
+   * of the run; cleared on any other, the rules carry on with it.
+   */
+  judged(actionId: string): boolean {
+    return this.session.judged(actionId);
   }
 
   snapshot(): SimSnapshot {

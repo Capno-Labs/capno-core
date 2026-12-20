@@ -1,10 +1,12 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { ActionStatus, ArchivedSession, Scenario } from '../../engine';
 import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
-import { BUILT_IN_CASES, caseFor, compileBuiltIn, compileRulesFor, shippedRulesFor } from '../builtin';
+import { BUILT_IN_CASES, BUILT_IN_LIBRARY, caseFor, compileBuiltIn, compileRulesFor, shippedRulesFor } from '../builtin';
+import { assembleCase, compileCase } from '../case';
 import type { LearnerAction } from '../protocol';
-import { lintPack, STEP_SEC, type Pack } from '../session';
-import { at, learner, once, replaySession, runSession, type VirtualLearner } from '../testkit';
+import { BrainSession, lintPack, STEP_SEC, type Pack } from '../session';
+import { at, learner, once, replaySession, runSession, TEST_ENDED_AT, type VirtualLearner } from '../testkit';
 
 /**
  * The cases the app ships: each compiles against its bundled scenario,
@@ -75,6 +77,48 @@ describe('every case the app ships', () => {
     });
     // A size is the barrel a station draws: every amount offered fits in it.
     for (const d of drugs) for (const amount of d.presets) expect(amount, d.id).toBeLessThanOrEqual((d.sizeMl ?? 0) * d.perMl);
+  });
+
+  it.each(Object.keys(BUILT_IN_CASES))('%s ships no opening for learners: a station is sent for it what it always was', (id) => {
+    expect(BUILT_IN_CASES[id]).not.toHaveProperty('opening');
+    const view = caseFor(bundled(id))!.view;
+    expect('opening' in view).toBe(false);
+    expect(Object.keys(view).sort()).toEqual(['controls', 'drugs', 'findings', 'fluids', 'patient', 'statements', 'steps']);
+  });
+
+  it.each(Object.keys(BUILT_IN_CASES))('%s ships no shelves: its tray is one list, and a station is sent for it what it always was', (id) => {
+    expect(BUILT_IN_CASES[id]).not.toHaveProperty('shelves');
+    // The library has shelves to use (the standard tray, `tray.test.ts`): a
+    // shipped case uses none of them, itself or through an item it uses.
+    const assembled = assembleCase(BUILT_IN_CASES[id], BUILT_IN_LIBRARY);
+    if (!assembled.ok) throw new Error(assembled.errors.join('; '));
+    expect(assembled.file.shelves).toEqual([]);
+    const view = caseFor(bundled(id))!.view;
+    expect('shelves' in view).toBe(false);
+    for (const fluid of view.fluids) expect('strength' in fluid).toBe(false);
+    // And no syringe of it carries a marking: each label is its colour, as it was.
+    for (const drug of view.drugs) expect('marking' in drug).toBe(false);
+  });
+
+  /**
+   * The bundled case, as bytes. A case that names no shelves has to go on
+   * compiling to exactly what it did, and a station has to be sent for it
+   * exactly what it was. These two figures were taken from the app as it
+   * stood before a case could lay its tray out in shelves: the sha256 of
+   * what the shipped case file compiles to (pack, layout, offer and
+   * notice, as JSON), and of the view a station is sent for it. A change
+   * to the format that moved a byte of either shows here.
+   *
+   * They also move, as they should, when the case file, a library item it
+   * uses or its scenario is changed on purpose. Then look at what changed,
+   * see that it is what was meant, and put the new figures here.
+   */
+  it('induction hypotension compiles to the bytes it did before a case could have shelves, and is sent the same view', () => {
+    const sha256 = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    const compiled = compileCase(BUILT_IN_CASES['induction-hypotension'], hypotension, { library: BUILT_IN_LIBRARY });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    expect(sha256(compiled.case)).toBe('84e4279adea32b3a8294d085ceb327b0389ae2184f311f3676db519ce746646a');
+    expect(sha256(caseFor(hypotension)!.view)).toBe('dc3ffacafe5a735c8a09a68c29efa03d03c11a8aaa1e7d505c4e3779b6debbcb');
   });
 
   it('offers rules for a scenario that has a case, and none for one that has not', () => {
@@ -244,6 +288,83 @@ describe('induction hypotension, by its rules', () => {
   });
 });
 
+describe('induction hypotension, with a mark taken back', () => {
+  type Move = [atSec: number, who: 'learner' | 'instructor', input: unknown];
+  /** The bundled case with the learners' and the instructor's moves, each at its second. */
+  function steered(moves: Move[], untilSec = 60) {
+    const session = new BrainSession(pack(), { sessionId: 'TEST', mode: 'exam' });
+    session.start();
+    for (let i = 0; i < Math.round(untilSec / STEP_SEC); i++) {
+      for (const [atSec, who, input] of moves) {
+        if (Math.abs(atSec - i * STEP_SEC) > 1e-9) continue;
+        if (who === 'learner') session.post([input]);
+        else session.override([input]);
+      }
+      session.step(STEP_SEC);
+    }
+    const steps = session.stepCount;
+    const inputLog = session.inputs();
+    return { archive: session.end(TEST_ENDED_AT), steps, inputLog };
+  }
+  const preoxygenate = hypotension.expectedActions.find((a) => a.id === 'preoxygenate')!;
+  const marked = (archive: ArchivedSession) =>
+    archive.snapshot.log.filter((l) => l.kind === 'action' && l.label === preoxygenate.label).map((l) => l.detail);
+  const oxygenOn: LearnerAction = { type: 'set', target: 'o2_flow', change: 'on' };
+  const slip = { type: 'mark_action', actionId: 'preoxygenate', status: 'done' };
+  const takenBack = { type: 'clear_mark', actionId: 'preoxygenate' };
+
+  it('preoxygenation marked done by mistake, the induction given, the oxygen turned on only then, the mark cleared: missed', () => {
+    const run = steered([
+      [5, 'instructor', slip],
+      [20, 'learner', give('propofol', 100, 'mg')],
+      [30, 'learner', oxygenOn],
+      [40, 'instructor', takenBack],
+    ]);
+    // The rules reached "missed" at the induction, under the mark, and the clearing brings it.
+    expect(marked(run.archive)).toEqual(['done', 'mark cleared (was done)', 'missed']);
+    expect(mark(run.archive, 'preoxygenate')).toBe('missed');
+
+    // It is what the rules say with no mark at all.
+    const noSlip = steered([
+      [20, 'learner', give('propofol', 100, 'mg')],
+      [30, 'learner', oxygenOn],
+    ]);
+    expect(marked(noSlip.archive)).toEqual(['missed']);
+    expect(run.archive.score).toEqual(noSlip.archive.score);
+
+    const again = replaySession({ pack: pack(), inputLog: run.inputLog, totalSteps: run.steps });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(run.archive));
+  });
+
+  it('the oxygen turned on before the induction, under the same mistaken mark: done when the mark is cleared', () => {
+    const run = steered([
+      [5, 'instructor', slip],
+      [10, 'learner', oxygenOn],
+      [20, 'learner', give('propofol', 100, 'mg')],
+      [40, 'instructor', takenBack],
+    ]);
+    expect(marked(run.archive)).toEqual(['done', 'mark cleared (was done)', 'done']);
+    expect(mark(run.archive, 'preoxygenate')).toBe('done');
+  });
+
+  it('the mark cleared before the induction: the rules carry on, and judge at the induction', () => {
+    const late = steered([
+      [5, 'instructor', slip],
+      [10, 'instructor', takenBack],
+      [20, 'learner', give('propofol', 100, 'mg')],
+      [30, 'learner', oxygenOn],
+    ]);
+    expect(marked(late.archive)).toEqual(['done', 'mark cleared (was done)', 'missed']);
+    const inTime = steered([
+      [5, 'instructor', slip],
+      [10, 'instructor', takenBack],
+      [15, 'learner', oxygenOn],
+      [20, 'learner', give('propofol', 100, 'mg')],
+    ]);
+    expect(marked(inTime.archive)).toEqual(['done', 'mark cleared (was done)', 'done']);
+  });
+});
+
 describe('a scenario that carries its own rules', () => {
   const shippedRules = shippedRulesFor('induction-hypotension')!;
   /** A copy of the bundled scenario, as the editor saves one, with rules of its own. */
@@ -268,6 +389,75 @@ describe('a scenario that carries its own rules', () => {
     expect(built.pack.director).toEqual(pack().director);
     const { archive } = runSession({ pack: built.pack, learner: learner(...induction(100))(), maxSec: 60 });
     expect(fired(archive)).toContain('propofol-induction');
+  });
+
+  it('can carry an opening for learners in its rules, sent with the view and no part of how it runs', () => {
+    // A FIXTURE: lines made up for the test, which say nothing about a patient.
+    const opening = [{ tell: 'Fixture opening line: made up for the test.' }, { tell: 'Fixture line for someone to say.', speaker: 'fixture_nurse' }];
+    const plain = compileRulesFor(copy(shippedRules));
+    const opened = compileRulesFor(copy({ ...shippedRules, cast: { fixture_nurse: 'The fixture nurse' }, opening }));
+    if (!plain.ok || !opened.ok) throw new Error('the rules do not compile');
+    expect(opened.view.opening).toEqual([{ say: 'Fixture opening line: made up for the test.' }, { say: 'Fixture line for someone to say.', speaker: 'The fixture nurse' }]);
+    const { opening: _opening, ...rest } = opened.view;
+    expect(rest).toEqual(plain.view);
+    // The rules are the same rules: only the cast, which the opening's speaker needs, is added.
+    expect(opened.pack.director).toEqual(plain.pack.director);
+    const { cast, scenario: openedScenario, kind: _kind, ...packRest } = opened.pack;
+    const { scenario: plainScenario, kind: _plainKind, ...plainRest } = plain.pack;
+    expect(cast).toEqual({ fixture_nurse: { label: 'The fixture nurse' } });
+    expect(JSON.stringify(packRest)).toBe(JSON.stringify(plainRest));
+    expect(JSON.stringify(packRest)).not.toContain('Fixture');
+    // The scenario is carried as it was written, its rules block whole, as
+    // it always is: that block is where this scenario's opening is written.
+    const { rules: openedRules, ...openedDoc } = openedScenario;
+    const { rules: _plainRules, ...plainDoc } = plainScenario;
+    expect(openedDoc).toEqual(plainDoc);
+    expect(openedRules).toHaveProperty('opening', opening);
+    // Run the same way, the two leave the same log, marks, score and history.
+    const worked = (of: Pack) => runSession({ pack: of, learner: learner(...induction(100), at(50, { type: 'ask', what: 'allergies' }))(), maxSec: 120 });
+    const a = worked(opened.pack).archive;
+    const b = worked(plain.pack).archive;
+    expect(JSON.stringify([a.snapshot, a.score, a.history])).toBe(JSON.stringify([b.snapshot, b.score, b.history]));
+    expect(JSON.stringify([a.snapshot, a.score, a.history])).not.toContain('Fixture');
+    const refused = compileRulesFor(copy({ ...shippedRules, opening }));
+    expect(refused.ok ? '' : refused.errors.join(' ')).toMatch(/opening\.1: "fixture_nurse" is not one of the case's cast/);
+  });
+
+  it('can lay its tray out in shelves in its rules, sent with the view and no part of how it runs', () => {
+    // A FIXTURE: shelves made up for the test over the bundled case's own tray and machine.
+    // Their names say nothing of what is on them, and the bundled case is not shipped this way.
+    const shelves = [
+      { id: 'fixture_one', label: 'Fixture shelf one', items: ['propofol', 'fentanyl', 'rocuronium'] },
+      { id: 'fixture_two', label: 'Fixture shelf two', items: ['phenylephrine', 'crystalloid', 'cuff'], note: 'Made up for the test.' },
+    ];
+    const plain = compileRulesFor(copy(shippedRules));
+    const shelved = compileRulesFor(copy({ ...shippedRules, shelves }));
+    if (!plain.ok || !shelved.ok) throw new Error('the rules do not compile');
+    expect(shelved.view.shelves).toStrictEqual([
+      { label: 'Fixture shelf one', items: ['propofol', 'fentanyl', 'rocuronium'] },
+      { label: 'Fixture shelf two', items: ['phenylephrine', 'crystalloid', 'cuff'] },
+    ]);
+    // Ephedrine is on neither: it is still offered, and a station draws it under its last tab.
+    expect(shelved.view.drugs.map((d) => d.id)).toContain('ephedrine');
+    const { shelves: _shelves, ...rest } = shelved.view;
+    expect(JSON.stringify(rest)).toBe(JSON.stringify(plain.view));
+    // The same pack but for the scenario's own copy of its rules, where the shelves are written.
+    const { scenario: shelvedScenario, kind: _kind, ...packRest } = shelved.pack;
+    const { scenario: plainScenario, kind: _plainKind, ...plainRest } = plain.pack;
+    expect(JSON.stringify(packRest)).toBe(JSON.stringify(plainRest));
+    expect(JSON.stringify(packRest)).not.toContain('Fixture');
+    const { rules: shelvedRules, ...shelvedDoc } = shelvedScenario;
+    const { rules: _plainRules, ...plainDoc } = plainScenario;
+    expect(shelvedDoc).toEqual(plainDoc);
+    expect(shelvedRules).toHaveProperty('shelves', shelves);
+    // Run the same way, the two leave the same log, marks, score and history.
+    const worked = (of: Pack) => runSession({ pack: of, learner: learner(...induction(100), at(50, give('crystalloid', 250, 'mL')), at(60, set('cuff', 60)))(), maxSec: 120 });
+    const a = worked(shelved.pack).archive;
+    const b = worked(plain.pack).archive;
+    expect(JSON.stringify([a.snapshot, a.score, a.history])).toBe(JSON.stringify([b.snapshot, b.score, b.history]));
+    expect(JSON.stringify([a.snapshot, a.score, a.history])).not.toContain('Fixture');
+    const refused = compileRulesFor(copy({ ...shippedRules, shelves: [{ id: 'fixture_one', label: 'Fixture shelf one', items: ['no_such_item'] }] }));
+    expect(refused.ok ? '' : refused.errors.join(' ')).toMatch(/shelves\.fixture_one: "no_such_item" is not one of the case's medications or the machine's controls/);
   });
 
   it('runs by its own before the ones the app ships for its id', () => {

@@ -11,7 +11,8 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
  * Start / pause / reset / end controls plus the session code for students.
- * Elapsed time lives in the run page's sticky command bar, not here.
+ * Elapsed time lives in the run screen's sticky command bar (`RunCockpit`),
+ * not here.
  */
 export function SessionControls() {
   const router = useRouter();
@@ -20,6 +21,7 @@ export function SessionControls() {
     sessionId,
     sessionCode,
     syncHealth,
+    rules,
     start,
     pause,
     reset,
@@ -44,7 +46,9 @@ export function SessionControls() {
           <span>code</span>
         </span>
         <div className="flex items-center gap-2 font-mono text-xl font-bold tracking-[0.3em] text-ink">
-          {sessionCode}
+          {/* `data-session-code` holds the code and nothing else: the marker
+              the browser tests, the verify steps and the demo script read. */}
+          <span data-session-code>{sessionCode}</span>
           {status === 'running' && (
             <span
               className="h-1.5 w-1.5 rounded-full bg-green motion-safe:animate-pulse"
@@ -93,7 +97,9 @@ export function SessionControls() {
         </button>
       )}
 
-      {snapshot.autoEventsEnabled && (status === 'running' || status === 'paused') && (
+      {/* Not on a run with a case's rules on: skipping would move the clock
+          without the patient and the rules, so it is not offered there. */}
+      {rules === null && snapshot.autoEventsEnabled && (status === 'running' || status === 'paused') && (
         <span className="flex items-center gap-1" title="Skip uneventful scenario time">
           <button className="btn-ghost" onClick={() => skipAhead(60)}>
             +1 min

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { caseFor } from '@/lib/rules/builtin';
+import type { OpeningLine } from '@/lib/rules/case/view';
 import type { SessionMode } from '@/lib/rules/protocol';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
@@ -43,6 +44,9 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
   const [found, setFound] = useState<Found>('looking');
   /** Bumped to host a fresh session of the same case. */
   const [again, setAgain] = useState(0);
+  /** The case's opening for learners, as its learner station is sent it:
+   *  the page that hosts the run draws it on its start card. */
+  const [opening, setOpening] = useState<readonly OpeningLine[]>([]);
 
   useEffect(() => {
     const scenario = getScenario(scenarioId);
@@ -69,6 +73,7 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
         ...(alone ? { stationsHere: true, displaysHere: true } : {}),
       },
     );
+    setOpening(shipped.view.opening ?? []);
     setFound('ready');
     return () => teardown();
   }, [scenarioId, again, alone, mode, loadScenario, teardown]);
@@ -88,6 +93,7 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
     found,
     /** Host a fresh session of the same case. */
     runAgain: () => setAgain((n) => n + 1),
+    opening,
     engine,
     snapshot,
     sessionCode,

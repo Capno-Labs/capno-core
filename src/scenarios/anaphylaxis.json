@@ -1,6 +1,6 @@
 {
   "id": "anaphylaxis",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "title": "Intraoperative Anaphylaxis",
   "summary": "A 45-year-old woman undergoing laparoscopic cholecystectomy develops anaphylaxis minutes after cefazolin and rocuronium are given. Learners must recognize the reaction, give epinephrine early, resuscitate with fluids and infusions, and plan tryptase testing and ICU disposition."
   ,
@@ -46,7 +46,7 @@
       "thyromentalCm": 7,
       "neckMobility": "normal",
       "dentition": "Intact, no loose teeth",
-      "notes": "Grade 1 view at intubation; 7.0 ETT secured at 21 cm; already intubated at scenario start."
+      "notes": "Grade 1 view at intubation; 7.0 ETT secured at 21 cm."
     },
     "plan": "Laparoscopic cholecystectomy under general endotracheal anesthesia. Cefazolin 2 g IV for surgical prophylaxis; rocuronium for relaxation; sevoflurane maintenance."
   },

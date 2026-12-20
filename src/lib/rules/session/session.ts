@@ -74,7 +74,7 @@ interface Move {
 }
 /** What an instructor does that needs no step to be taken: carried out at
  *  once while the clock is not running. */
-const AT_ONCE = ['command', 'set_rules', 'accept_suggestion', 'dismiss_suggestion'] as const;
+const AT_ONCE = ['command', 'set_rules', 'accept_suggestion', 'dismiss_suggestion', 'clear_mark'] as const;
 type CommandOverride = Extract<FacultyAction, { type: (typeof AT_ONCE)[number] }>;
 const atOnce = (override: QueuedOverride): override is CommandOverride => (AT_ONCE as readonly string[]).includes(override.type);
 
@@ -95,6 +95,14 @@ function written(part: object | undefined): string[] {
   return Object.entries(part ?? {})
     .filter(([, value]) => typeof value === 'number' && Number.isFinite(value))
     .map(([key]) => key);
+}
+
+/** Whether what a patient wrote on a step holds anything at all: a number,
+ *  a machine reading, a rhythm, a shape. */
+function holdsAnything(projection: object): boolean {
+  return Object.values(projection).some(
+    (part) => part !== undefined && (typeof part !== 'object' || part === null || Object.values(part).some((value) => value !== undefined)),
+  );
 }
 
 /** An input waiting for the next step. */
@@ -150,6 +158,9 @@ export class BrainSession {
   /** What the patient wrote into the session on the last step: an
    *  instructor's change to any of it would be gone on the next. */
   private driven: DrivePatch = {};
+  /** The patient has written something to the monitor itself, on this step
+   *  or an earlier one: see `returnsToStart`. */
+  private patientWrote = false;
   /**
    * Numbers the patient computes that an instructor is holding: the value
    * the monitor is taken to and kept at, from where it stood, starting
@@ -211,13 +222,20 @@ export class BrainSession {
     this.show();
   }
 
-  /** Write what the patient computes into the session, and the rhythm it
-   *  shows when it has changed it. */
+  /** Write what the patient computes into the session, and the rhythm, the
+   *  capnogram's shape and the ECG's shape it shows when it has changed
+   *  them. */
   private show(): void {
-    const { rhythm, ...patch } = this.patient.project();
+    const projection = this.patient.project();
+    if (!this.patientWrote && holdsAnything(projection)) this.patientWrote = true;
+    const { rhythm, capnoShape, ecg, ecgOverSec, ...patch } = projection;
     this.driven = patch;
     this.engine.drive(this.held(patch));
     if (rhythm !== undefined && rhythm !== this.engine.getVitals().rhythm) this.engine.setRhythm(rhythm, false);
+    if (capnoShape !== undefined && capnoShape !== (this.engine.getVitals().capnoShape ?? 'normal')) this.engine.setCapnoShape(capnoShape);
+    // The engine changes, and logs, only the fields that differ from what
+    // the monitor has or is already moving to.
+    if (ecg !== undefined) this.engine.setEcg(ecg, ecgOverSec ?? 0);
   }
 
   /** Something the rules have decided: done, offered, or left alone. */
@@ -376,7 +394,8 @@ export class BrainSession {
    * clock never takes, so `pause` and `resume` are carried out here. So is a
    * `command` given while the clock is not running: an instructor sets the
    * monitor up before the start, and changes it while paused, and sees it
-   * happen.
+   * happen. A mark taken back is carried out the same way then; while the
+   * clock runs it waits its turn with the marks.
    */
   override(inputs: readonly unknown[], by?: string): number {
     const origin = sender({ by });
@@ -443,6 +462,30 @@ export class BrainSession {
    */
   openWindows(): OpenWindow[] {
     return this.director.openWindows();
+  }
+
+  /**
+   * Whether the patient can be taken back to the scenario's start values
+   * (`return_to_start`). Only a patient that writes nothing to the monitor
+   * itself can: its numbers are the scenario's baseline and what events and
+   * the instructor made of them, so the baseline is somewhere to go back
+   * to. False for a kind that declares numbers of its own, and for any
+   * patient from the first step on which it writes anything (a number, a
+   * machine reading, a rhythm, a shape): what it writes is its own state,
+   * which the session cannot put back.
+   */
+  get returnsToStart(): boolean {
+    return this.pack.kind.ownedVitals.length === 0 && !this.patientWrote;
+  }
+
+  /**
+   * Whether the rules have handed over a verdict for an expected action (a
+   * mark, or under `suggest` or `manual` what would have been one). A mark
+   * taken back on such an action leaves it to the instructor for the rest
+   * of the session: the rules do not judge it twice.
+   */
+  judged(actionId: string): boolean {
+    return this.director.judged(actionId);
   }
 
   facts(): Facts {
@@ -627,6 +670,21 @@ export class BrainSession {
         }
         return;
       }
+      case 'clear_mark': {
+        const expected = scenario.expectedActions.find((a) => a.id === override.actionId);
+        if (!expected) return refuse(`this case has no expected action "${override.actionId}"`);
+        const marked = this.engine.snapshot().actions.some((a) => a.actionId === expected.id && a.status !== 'pending');
+        if (!marked) return refuse(`"${expected.label}" is not marked`);
+        byInstructor();
+        this.engine.clearActionMark(expected.id);
+        this.out.push({ type: 'action_marked', actionId: expected.id, status: 'pending', atSec });
+        // Last, so that a verdict the rules hand over now is written after
+        // the line that says the mark was cleared. If the mark was the
+        // rules' own, or they had judged the action before the instructor
+        // marked it, they hand nothing over: it is the instructor's now.
+        this.director.handBack(expected.id);
+        return;
+      }
       case 'set_rules': {
         if (override.level === this.rules) return refuse(`the rules are already ${this.rules}`);
         byInstructor();
@@ -675,7 +733,8 @@ export class BrainSession {
    * it. Where the engine logs nothing (the pre-brief, the alarm silence, the
    * next-event pointer) nothing is added, and a note is the instructor's own
    * words already. Refused: a change to a number the patient computes, which
-   * would be gone on the next step.
+   * would be gone on the next step, and for the same reason a return to the
+   * start values for a patient that writes anything to the monitor itself.
    */
   private carryOut(command: InstructorCommand, refuse: (reason: string) => void, byInstructor: () => void): void {
     const engine = this.engine;
@@ -713,6 +772,13 @@ export class BrainSession {
         engine.applyNamedEffect(`Released: ${named(key)}`, {});
         return this.show();
       }
+      case 'return_to_start':
+        // Refused before anything is written. What the engine puts back is
+        // the scenario's baseline, and a patient that writes to the monitor
+        // would write over it on its next step.
+        if (!this.returnsToStart) return refuse(`the ${kind.id} patient runs its own numbers, so it has no start values to go back to`);
+        byInstructor();
+        return engine.returnToStart(command.overSec ?? 0);
       case 'set_rhythm':
         byInstructor();
         // A brady or tachy rhythm brings the rate with it, unless the rate

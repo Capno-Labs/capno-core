@@ -334,6 +334,25 @@ export async function runCopilot(
   return parseCopilotResponse(text, scenario, snapshot.firedEventIds);
 }
 
+/** What the panel says when it has dropped a proposal to skip ahead. */
+export const NO_SKIP_WITH_RULES = 'Skipping ahead is not offered while the case’s rules are on.';
+
+/**
+ * The proposals a run is offered. On a run with a case's rules on,
+ * skipping ahead is not a control: it would move the clock without the
+ * patient and the rules, and the run screen does not draw it there. So a
+ * proposal to skip is dropped, and a note says so. On a case run by hand
+ * every proposal is offered, as before.
+ */
+export function proposalsOffered(
+  proposals: CopilotProposal[],
+  rulesOn: boolean,
+): { proposals: CopilotProposal[]; notes: string[] } {
+  if (!rulesOn) return { proposals, notes: [] };
+  const offered = proposals.filter((p) => p.command.type !== 'skip_ahead');
+  return { proposals: offered, notes: offered.length < proposals.length ? [NO_SKIP_WITH_RULES] : [] };
+}
+
 /**
  * The subset of controller-store actions the co-pilot may drive. Session
  * lifecycle and alarm silencing are intentionally absent.

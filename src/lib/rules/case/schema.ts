@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { GIVE_UNITS, ROUTES } from '../protocol';
 import { STATEMENT_KINDS } from './layout';
+import { OPENING_LIMITS, SYRINGE_MARKINGS, TRAY_LIMITS } from './view';
 
 /**
  * A case as data.
@@ -32,6 +33,9 @@ const words = z.string().min(1).max(400);
 /** A colour as a learner station draws it: a hex colour and nothing else,
  *  so a case cannot put anything but a colour in a style. */
 const colour = z.string().regex(/^#[0-9a-fA-F]{3,8}$/);
+/** Words a learner has to be able to read: not nothing, and not only
+ *  spaces, which would be a tab with no name or a tile that reads blank. */
+const SOMETHING = /\S/;
 
 /**
  * How large a case may be. A case is written by people and read by a
@@ -125,7 +129,8 @@ export const criterionSchema: z.ZodType<Criterion> = z.lazy(() =>
 
 /** A medication or fluid on the tray: how the log names it, the class a
  *  criterion can match on, the unit its amounts are written in, and how it
- *  is drawn up (a syringe) or hung (a bag). */
+ *  is drawn up (a syringe), hung (a bag) or counted one container at a
+ *  time (`counted`). It is in one of the three. */
 const medicationSchema = z
   .object({
     label: words,
@@ -146,11 +151,57 @@ const medicationSchema = z
          *  learner station draws. Left out, the station sizes one itself. */
         sizeMl: z.number().positive().optional(),
         color: colour,
+        /** How the label is drawn besides its colour: diagonal white
+         *  `stripes` across it (a drug that reverses or opposes another,
+         *  told from it at a glance), or the name on a black `bar`. A
+         *  drawing on a learner station and nothing else: no rule reads
+         *  it and it is in no log. Left out, the label is plain. */
+        marking: z
+          .enum(SYRINGE_MARKINGS, `a syringe's marking is one of: ${SYRINGE_MARKINGS.join(', ')}; leave it out for a plain label`)
+          .optional(),
       })
       .strict()
       .optional(),
     bag: z
-      .object({ presets: z.array(z.number().positive()).min(1).max(4), step: z.number().positive() })
+      .object({
+        /** The volumes one tap away. None, when no source gives a fixed
+         *  volume: the stepper is then the only way, as for a syringe. */
+        presets: z.array(z.number().positive()).max(4),
+        step: z.number().positive(),
+        /** How strong what is in the bag is, as its label reads: a few
+         *  words a learner station shows on the tile in place of "bag".
+         *  Nothing computes from it: amounts are still volumes, and
+         *  `fluid` and `total` criteria count them as before. */
+        strength: z
+          .string()
+          .max(TRAY_LIMITS.strength, `a bag's strength is at most ${TRAY_LIMITS.strength} characters`)
+          .regex(SOMETHING, 'a strength needs some words: write them, or leave it out')
+          .optional(),
+      })
+      .strict()
+      .optional(),
+    /** Counted one container at a time: a tablet, a vial as it comes, a
+     *  unit of blood, a premixed bag given whole. Its amounts are in the
+     *  medication's own unit, which is a mass (mcg, mg, g) or units and
+     *  never a volume. To a case's rules it is a drug given: `give`,
+     *  `giveClass` and `total` find it, and `fluid` does not. */
+    counted: z
+      .object({
+        /** The amounts one tap away. None, when no source gives a fixed
+         *  amount: the stepper is then the only way, as for a syringe. */
+        presets: z.array(z.number().positive()).max(4),
+        /** What one container holds, in the medication's unit: one press
+         *  of + or − is one of them. */
+        step: z.number().positive(),
+        /** What one container is, as its label reads: a few words a
+         *  learner station shows on the tile. Nothing computes from it.
+         *  Left out, the tile reads what one press gives. */
+        strength: z
+          .string()
+          .max(TRAY_LIMITS.strength, `a counted medication's strength is at most ${TRAY_LIMITS.strength} characters`)
+          .regex(SOMETHING, 'a strength needs some words: write them, or leave it out')
+          .optional(),
+      })
       .strict()
       .optional(),
     /** What a host's own kind of patient knows it by, for a patient that
@@ -180,23 +231,98 @@ const controlSchema = z
   })
   .strict();
 
-/** A finding a learner can ask for, and what they are told. `{patient.x}`
- *  in `tell` is that list of the scenario's patient, joined with "; ". A
- *  finding that changes with the patient says what is told `instead`. */
+/**
+ * One shelf of the tray: a short name, which is its tab on a learner
+ * station, and what is on it. An item is the id of one of the case's
+ * medications, or of one of the machine's controls: a control on a shelf
+ * is drawn in that shelf's tab and not with the machine, which is how an
+ * infusion (a control, in this format) is put with the drugs. An item goes
+ * on one shelf. Where a thing is on the tray is all a shelf says: it is
+ * no rule, and nothing of how a session runs.
+ *
+ * Its `id` is the word the case knows it by: what a message about what it
+ * holds names, and what lets a case restate a shelf a library item
+ * brought. It is never shown and never sent to a learner's screen.
+ */
+const A_SHELF_IS = 'a shelf is written with its "id", "label" and "items"';
+const shelfSchema = z
+  .object(
+    {
+      id: z.string('a shelf needs an id').min(1, 'a shelf needs an id').max(64, "a shelf's id is at most 64 characters"),
+      label: z
+        .string('a shelf needs a name')
+        .max(TRAY_LIMITS.label, `a shelf's name is at most ${TRAY_LIMITS.label} characters`)
+        .regex(SOMETHING, 'a shelf needs a name'),
+      items: z
+        .array(id, 'a shelf holds at least one thing')
+        .min(1, 'a shelf holds at least one thing')
+        .max(TRAY_LIMITS.items, `a shelf holds at most ${TRAY_LIMITS.items} things`),
+      note,
+    },
+    A_SHELF_IS,
+  )
+  .strict();
+
+/**
+ * The tray's shelves: a list, in the order their tabs are shown.
+ *
+ * A list, and not a record by id, because the order is what shelves are
+ * for and a list is what every store keeps in order. A case is kept as
+ * JSON in more places than a file: a scenario saved to the cloud is in a
+ * `jsonb` column (`db/schema.sql`), and PostgreSQL's `jsonb` does not
+ * keep the order of an object's keys (it puts the shorter key first,
+ * then sorts by bytes). A record would come back with its tabs in
+ * another order. A list comes back as written.
+ *
+ * A shelf is written once in a list: two of one id in the same file are
+ * refused, so that a slip does not quietly lose a shelf.
+ */
+const SHELVES_ARE_A_LIST = 'a tray\'s shelves are a list, in the order their tabs are shown, each with its "id", "label" and "items"';
+const shelvesSchema = z.array(shelfSchema, SHELVES_ARE_A_LIST).superRefine((shelves, ctx) => {
+  const written = new Set<string>();
+  for (const [i, shelf] of shelves.entries()) {
+    if (written.has(shelf.id)) ctx.addIssue({ code: 'custom', path: [i, 'id'], message: `there is already a shelf "${shelf.id}" in this list: a shelf is written once` });
+    written.add(shelf.id);
+  }
+});
+
+/**
+ * A finding a learner can ask for, and what they are told. `{patient.x}`
+ * in `tell` is that list of the scenario's patient, joined with "; ". A
+ * finding that changes with the patient says what is told `instead`.
+ *
+ * `speaker` says who gives an answer: one of the case's `cast` (the
+ * surgeon answers what the surgeon is asked). It is then logged and shown
+ * as that person's line, as a told line with a speaker is. Each answer
+ * says its own: an `instead` does not take the finding's, so one finding
+ * can be answered by different people as the case changes, or by nobody.
+ */
 const findingSchema = z
   .object({
     id: id.optional(),
     label: words,
     tell: words,
+    speaker: id.optional(),
     /** What they are told instead while something is so: the first of
      *  these whose `when` holds, and `tell` when none does. */
-    instead: z.array(z.object({ when: criterionSchema, tell: words, note }).strict()).min(1).max(8).optional(),
+    instead: z
+      .array(z.object({ when: criterionSchema, tell: words, speaker: id.optional(), note }).strict())
+      .min(1)
+      .max(8)
+      .optional(),
     note,
   })
   .strict();
 
+/**
+ * A hint: what the case says while it waits for an action, after it has
+ * waited `afterSec`. `when` makes it a hint for one situation ("withdraw
+ * the tube" is for a tube that is still in): it is not said while `when`
+ * does not hold, and `afterSec` is then how long the case has waited in
+ * that situation, counted afresh each time it comes to hold.
+ */
 const hintSchema = z
-  .object({ tier: z.union([z.literal(1), z.literal(2), z.literal(3)]), afterSec: z.number().nonnegative(), say: words })
+  .object({ tier: z.union([z.literal(1), z.literal(2), z.literal(3)]), afterSec: z.number().nonnegative(), say: words, when: criterionSchema.optional() })
   .strict();
 
 /** What counts as one of the scenario's expected actions. */
@@ -210,7 +336,8 @@ const actionSchema = z
     deadline: criterionSchema.optional(),
     /** Marked incorrect when this is so. */
     incorrect: criterionSchema.optional(),
-    /** What the case says while it waits, by how long it has waited. */
+    /** What the case says while it waits, by how long it has waited, each
+     *  one in any situation or in one of its own. */
     hints: z.array(hintSchema).max(12).optional(),
     note,
   })
@@ -219,19 +346,29 @@ const actionSchema = z
 /**
  * What happens: one of the scenario's events fires, the patient is told
  * something by one of the names its kind takes, a line is written in the
- * log, the case moves to a phase. At least one of the first three. In a
- * log line, `{notice}` is the case's notice and `{label:<event id>}` the
- * label of one of the scenario's events.
+ * log, the learners are told a line, the case moves to a phase. At least
+ * one of the first four. In a log line, `{notice}` is the case's notice
+ * and `{label:<event id>}` the label of one of the scenario's events.
+ *
+ * `tell` is a line the learners are told when it happens, without having
+ * asked: what someone in the room says ("Insufflating now"). `speaker`
+ * gives it to one of the case's `cast`. It is written content, like a
+ * finding's answer, and it goes in the session log.
  */
 const happens = {
   id: id.optional(),
   fire: id.optional(),
   signal: id.optional(),
   log: words.optional(),
+  tell: words.optional(),
+  speaker: id.optional(),
   note,
 };
-const something = (e: { fire?: string; signal?: string; log?: string }) => e.fire !== undefined || e.signal !== undefined || e.log !== undefined;
-const NOTHING = 'says nothing that happens: give it "fire", "signal" or "log"';
+type Happening = { fire?: string; signal?: string; log?: string; tell?: string; speaker?: string };
+const something = (e: Happening) => e.fire !== undefined || e.signal !== undefined || e.log !== undefined || e.tell !== undefined;
+const NOTHING = 'says nothing that happens: give it "fire", "signal", "log" or "tell"';
+const spoken = (e: Happening) => e.speaker === undefined || e.tell !== undefined;
+const NOBODY_SPEAKS = 'names a speaker and no line: give it "tell"';
 
 /** Once, when a criterion is met. */
 const startsSchema = z
@@ -242,13 +379,15 @@ const startsSchema = z
     then: z.object({ phase: id }).strict().optional(),
   })
   .strict()
-  .refine(something, NOTHING);
+  .refine(something, NOTHING)
+  .refine(spoken, NOBODY_SPEAKS);
 
 /** Every time a learner does something, when `when` holds. */
 const answersSchema = z
   .object({ ...happens, on: criterionSchema, when: criterionSchema.optional() })
   .strict()
-  .refine(something, NOTHING);
+  .refine(something, NOTHING)
+  .refine(spoken, NOBODY_SPEAKS);
 
 /** A line in the log, once, when more than `total` of a medication has
  *  been given in all. */
@@ -327,6 +466,12 @@ const parts = {
   medications: z.record(id, medicationSchema).default({}),
   /** The machine's controls, in the order shown. */
   machine: z.record(id, controlSchema).default({}),
+  /** The tray's shelves, a list in the order their tabs are shown. With
+   *  none the tray is one list, as it always was; with some, a medication
+   *  on no shelf is drawn under a last tab, "Other". What a file uses
+   *  lays its shelves down first; a shelf of the file's own with the id
+   *  of one already there stands where that one stood. */
+  shelves: shelvesSchema.default([]),
   /** The steps a learner reports with one press, in the order shown. */
   steps: z.record(id, words).default({}),
   /** What a learner can ask for, in the order shown. */
@@ -334,6 +479,9 @@ const parts = {
   /** What can be said that the case looks for: each topic and how the log
    *  names it. */
   topics: z.record(id, words).default({}),
+  /** Who can say a line to the learners (the surgeon, the circulating
+   *  nurse): each one's id and the name shown beside what they say. */
+  cast: z.record(id, words).default({}),
   /** How the topics are offered, by kind of statement. */
   statements: z
     .array(z.object({ kind: z.enum(STATEMENT_KINDS), heading: z.string().min(1).max(40), topics: z.array(id).min(1).max(64) }).strict())
@@ -374,6 +522,28 @@ export const caseFileSchema = z
     offer: z.object({ name: z.string().min(1).max(80), says: words }).strict().optional(),
     notice: words.optional(),
     note,
+    /**
+     * The opening: what the learners are told before the case starts
+     * (where they are, what they are handed). A short list of lines, read
+     * in order; `speaker` gives a line to one of the case's `cast`.
+     *
+     * It is written for learners and it is sent to them: a learner station
+     * has it before the start, with the names of what it offers (CLAUDE.md,
+     * invariant 3), and can open it again during the run. So it is the one
+     * part of a case file that must not say what faculty alone should
+     * know. It is not the scenario's `scene`, which is what faculty read
+     * aloud and is never sent to a learner's screen.
+     *
+     * It is shown as it is written: nothing is put into it (`{patient.x}`
+     * is not read here), and nothing decides when a line is said. It goes
+     * into the layout and into no rule, so the session never reads it or
+     * logs it, and a record replays the same with it or without. A line
+     * that should be in the log is an event's `tell`.
+     */
+    opening: z
+      .array(z.object({ tell: words, speaker: id.optional(), note }).strict())
+      .max(OPENING_LIMITS.lines)
+      .optional(),
     /**
      * For a patient that is not scripted: its own settings, as its kind
      * reads them. The compiler adds `gives` and `turns` (each medication's

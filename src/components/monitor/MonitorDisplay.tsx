@@ -208,7 +208,9 @@ export function MonitorDisplay({
     : 'grid-cols-[1fr_minmax(128px,168px)] md:grid-cols-[1fr_minmax(168px,224px)]';
 
   return (
-    <div className="relative flex h-full flex-col gap-2 bg-monitor-bg p-2 md:p-3">
+    // `data-monitor` marks one monitor for the browser tests: a page that
+    // should hold one can count them.
+    <div className="relative flex h-full flex-col gap-2 bg-monitor-bg p-2 md:p-3" data-monitor>
       {sounds && <MonitorAudio snapshot={snapshot} level={soundLevel} clock={clock} />}
       {alarmSetup && setupVitals && (
         <AlarmSetup

@@ -184,11 +184,12 @@ const config: Config = {
     // room, the run page stops scrolling and each zone scrolls on its own, so
     // the monitor preview and the next event never leave the screen. `fit3`
     // is the three-zone `desk` layout, `fit2` the two-column layout (it needs
-    // more height: the monitor and the vitals share a column); `fit` is
-    // either. Anything smaller — short windows, 10–11" iPads, phones — and
-    // print keep ordinary page scroll. These sort BEFORE the screen variants:
-    // to override `md:`/`desk:` on the same element, stack them
-    // (`desk:fit3:self-stretch`).
+    // more height: the monitor and the vitals share a column. That column
+    // scrolls as one, so there the monitor preview can be scrolled out of
+    // sight: see RunCockpit.tsx); `fit` is either. Anything smaller — short
+    // windows, 10–11" iPads, phones — and print keep ordinary page scroll.
+    // These sort BEFORE the screen variants: to override `md:`/`desk:` on
+    // the same element, stack them (`desk:fit3:self-stretch`).
     plugin(({ addVariant }) => {
       const three = 'screen and (min-width: 1440px) and (min-height: 700px)';
       const two =

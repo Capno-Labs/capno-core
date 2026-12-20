@@ -139,7 +139,7 @@ async function main() {
     await faculty.goto(`${BASE}/faculty/run/${SCENARIO}`);
     await faculty.locator('[data-tour="start"]').waitFor();
     await wait(2);
-    const code = (await faculty.locator('.font-mono.text-xl').first().innerText()).trim();
+    const code = (await faculty.locator('[data-session-code]').first().innerText()).trim();
     log(`session code ${code}`);
     await shot(faculty, '03-controller-prestart.png');
 

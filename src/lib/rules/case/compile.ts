@@ -5,6 +5,7 @@ import type { PatientKind } from '../session';
 import type { RawCase } from './layout';
 import { paced, paceSchema, type Pace } from './pace';
 import { caseFileSchema, libraryItemSchema, LIMITS, type CaseFile, type Criterion, type EventEntry, type LibraryItem } from './schema';
+import { TRAY_LIMITS } from './view';
 
 /**
  * Turn a case file into the pack a session runs and the layout a learner
@@ -90,14 +91,33 @@ export function tooMuch(raw: unknown): string | undefined {
   return undefined;
 }
 
-const RECORDS = ['medications', 'machine', 'steps', 'findings', 'topics', 'named', 'actions'] as const;
+const RECORDS = ['medications', 'machine', 'steps', 'findings', 'topics', 'cast', 'named', 'actions'] as const;
 const LISTS = ['statements', 'phases', 'events', 'copies', 'ends'] as const;
+
+/**
+ * Shelves laid down, one list after another, into one. A list keeps its
+ * order wherever a case is kept, which a record's keys do not; and a shelf
+ * has an id, so a later shelf of an id already there replaces the earlier
+ * one where it stood, as a later entry of a record does. That is how a
+ * case restates a shelf it was given (its name, or what is on it) without
+ * moving its tab.
+ */
+function laidShelves(lists: readonly CaseFile['shelves'][]): CaseFile['shelves'] {
+  const stands = new Map<string, number>();
+  const out: CaseFile['shelves'] = [];
+  for (const shelf of lists.flat()) {
+    const at = stands.get(shelf.id);
+    if (at === undefined) stands.set(shelf.id, out.push(shelf) - 1);
+    else out[at] = shelf;
+  }
+  return out;
+}
 
 /**
  * A case with everything it uses laid down under it: each library item
  * once, in the order named (an item's own `use` first), then the case's own
  * parts. A later entry of the same name replaces an earlier one where it
- * stood; lists run on.
+ * stood; lists run on. Shelves are a list of named entries and do both.
  */
 function assemble(file: CaseFile, library: Record<string, unknown>, bad: (where: string, what: string) => void): CaseFile {
   const laid: LibraryItem[] = [];
@@ -123,6 +143,7 @@ function assemble(file: CaseFile, library: Record<string, unknown>, bad: (where:
   const out = { ...file, use: [] } as Record<string, unknown>;
   for (const part of RECORDS) out[part] = Object.assign({}, ...laid.map((item) => item[part]), file[part]);
   for (const part of LISTS) out[part] = [...laid.flatMap((item) => item[part] as unknown[]), ...file[part]];
+  out.shelves = laidShelves([...laid.map((item) => item.shelves), file.shelves]);
   return out as CaseFile;
 }
 
@@ -305,7 +326,10 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
       return { fact: totalFact(where, total, unit), ...bounded(b, UNIT[unit].toBase) };
     }
     if ('fluid' in c) {
-      medication(where, c.fluid);
+      const listed = medication(where, c.fluid);
+      // What is counted one at a time is never a volume, so a bolus of it
+      // would be a criterion that compiles and is never true.
+      if (listed?.counted) bad(where, `"${c.fluid}" is counted in ${listed.unit}, not given by volume: name it with "give", "giveClass" or "total"`);
       return { action: 'fluid', where: { item: c.fluid, volumeMl: { gte: c.atLeastMl } } };
     }
     if ('turn' in c) {
@@ -369,12 +393,21 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
         if (!event) bad(where, `the scenario has no event "${eventId}"`);
         return event?.label ?? '';
       });
-  const happens = (where: string, e: { fire?: string; signal?: string; log?: string; then?: { phase: string } }) => {
+  /** A line the learners are told, given to one of the cast when it names
+   *  one. With nobody named it is the line and nothing else, as it has
+   *  always compiled. */
+  const said = (where: string, tell: string, speaker: string | undefined) => {
+    if (speaker !== undefined && !has(file.cast, speaker)) bad(where, `"${speaker}" is not one of the case's cast`);
+    return { tell, ...(speaker === undefined ? {} : { speaker }) };
+  };
+  const happens = (where: string, e: { fire?: string; signal?: string; log?: string; tell?: string; speaker?: string; then?: { phase: string } }) => {
     if (e.then && !scenario.phases.some((p) => p.id === e.then?.phase)) bad(where, `the scenario has no phase "${e.then.phase}"`);
     return [
       ...(e.fire === undefined ? [] : [fires(where, e.fire)]),
       ...(e.signal === undefined ? [] : [{ signal: e.signal }]),
       ...(e.log === undefined ? [] : [{ log: line(where, e.log) }]),
+      // The format refuses a speaker with no line, so one is only ever met here with its line.
+      ...(e.tell === undefined ? [] : [said(where, e.tell, e.speaker)]),
       ...(e.then ? [{ setPhase: e.then.phase }] : []),
     ];
   };
@@ -414,7 +447,7 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
   file.events.forEach((e, i) => entry(i, e));
 
   // What a learner is told when they ask, in the scenario's own words where
-  // the finding quotes its patient.
+  // the finding quotes its patient, and from whoever the answer names.
   const patient = scenario.patient as unknown as Record<string, unknown>;
   for (const [what, finding] of Object.entries(file.findings)) {
     const where = `findings.${what}`;
@@ -433,11 +466,17 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     // does, and the finding's own `tell` when none of them does.
     const earlier: Condition[] = [];
     for (const [i, other] of (finding.instead ?? []).entries()) {
-      const when = condition(`${where}.instead.${i}`, other.when);
-      reactions.push({ id: named(where, `${id}-instead-${i + 1}`), on, when: earlier.length === 0 ? when : { all: [when, { not: { any: [...earlier] } }] }, do: [{ tell: told(other.tell) }] });
+      const at = `${where}.instead.${i}`;
+      const when = condition(at, other.when);
+      reactions.push({
+        id: named(where, `${id}-instead-${i + 1}`),
+        on,
+        when: earlier.length === 0 ? when : { all: [when, { not: { any: [...earlier] } }] },
+        do: [said(at, told(other.tell), other.speaker)],
+      });
       earlier.push(when);
     }
-    reactions.push({ id: named(where, id), on, ...(earlier.length === 0 ? {} : { when: { not: { any: earlier } } }), do: [{ tell: told(finding.tell) }] });
+    reactions.push({ id: named(where, id), on, ...(earlier.length === 0 ? {} : { when: { not: { any: earlier } } }), do: [said(where, told(finding.tell), finding.speaker)] });
   }
 
   // ── What counts as each expected action, and when the phases turn ────────
@@ -450,7 +489,7 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
       done: condition(where, a.done),
       deadline: a.deadline === undefined ? undefined : condition(where, a.deadline),
       incorrectWhen: a.incorrect === undefined ? undefined : condition(where, a.incorrect),
-      hints: a.hints,
+      hints: a.hints?.map((hint, i) => only({ ...hint, when: hint.when === undefined ? undefined : condition(`${where}.hints.${i}`, hint.when) })),
     });
   });
   const transitions = file.phases.map((p, i) => {
@@ -461,10 +500,38 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
   });
   const end = file.ends.map((e, i) => ({ outcome: e.outcome, when: condition(`ends.${i}`, e.when) }));
 
+  // ── The opening: lines for learners, laid out and never run ──────────────
+  const opening = (file.opening ?? []).map((entry, i) => {
+    const { tell: say, ...who } = said(`opening.${i}`, entry.tell, entry.speaker);
+    return { say, ...who };
+  });
+
   // ── The tray and the machine ─────────────────────────────────────────────
   for (const [i, group] of file.statements.entries()) {
     for (const topic of group.topics) if (!has(file.topics, topic)) bad(`statements.${i}`, `"${topic}" is not one of the case's topics`);
   }
+  // A shelf names what the case has, and a thing is on one shelf: a
+  // learner looks for it in one place.
+  const shelved = new Map<string, string>();
+  if (file.shelves.length > TRAY_LIMITS.shelves) bad('shelves', `a tray has at most ${TRAY_LIMITS.shelves} shelves`);
+  for (const shelf of file.shelves) {
+    // Named by its id, the word its author wrote, and not by its place:
+    // in the list as assembled, what the case uses comes first.
+    const shelfId = shelf.id;
+    const where = `shelves.${shelfId}`;
+    for (const item of shelf.items) {
+      const given = has(file.medications, item);
+      const turned = has(file.machine, item);
+      if (!given && !turned) bad(where, `"${item}" is not one of the case's medications or the machine's controls`);
+      if (given && turned) bad(where, `"${item}" is both a medication and a control in this case, so a shelf cannot say which it holds`);
+      const on = shelved.get(item);
+      if (on === shelfId) bad(where, `"${item}" is on this shelf twice`);
+      else if (on !== undefined) bad(where, `"${item}" is already on the shelf "${on}": a thing goes on one shelf`);
+      shelved.set(item, shelfId);
+    }
+  }
+  // The layout's shelves: the list as assembled, without the notes.
+  const shelves = file.shelves.map(({ id, label, items }) => ({ id, label, items }));
   const labelled = (list: Record<string, string>) => Object.fromEntries(Object.entries(list).map(([k, label]) => [k, { label }]));
   const pick = <T, U>(list: Record<string, T>, of: (value: T) => U | undefined) =>
     Object.fromEntries(Object.entries(list).flatMap(([k, v]) => (of(v) === undefined ? [] : [[k, of(v) as U]])));
@@ -482,24 +549,38 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     },
     patient: file.patient,
     formulary: Object.fromEntries(
-      Object.entries(file.medications).map(([k, m]) => [k, only({ label: m.label, class: m.class, unit: m.unit, route: m.route })]),
+      // `counted` only on what is counted one at a time, so that every
+      // other medication's entry is what it was.
+      Object.entries(file.medications).map(([k, m]) => [k, only({ label: m.label, class: m.class, unit: m.unit, route: m.route, counted: m.counted ? true : undefined })]),
     ),
     physiology,
     controls: Object.fromEntries(Object.entries(file.machine).map(([k, c]) => [k, only({ label: c.label, unit: c.unit, effect: c.effect })])),
     procedures: labelled(file.steps),
     topics: labelled(file.topics),
+    // Only when the case has one, so that a case with nobody to speak
+    // compiles to what it did.
+    ...(Object.keys(file.cast).length > 0 ? { cast: labelled(file.cast) } : {}),
     questions: Object.fromEntries(Object.entries(file.findings).map(([k, f]) => [k, { label: f.label }])),
     director: { transitions, detectors, rules, reactions, end },
   });
+  const counted = pick(file.medications, (m) => m.counted);
   const layout = {
     syringes: pick(file.medications, (m) => m.syringe),
     bags: pick(file.medications, (m) => m.bag),
+    // Only when the case counts something, so that a case with nothing
+    // counted compiles to what it did.
+    ...(Object.keys(counted).length > 0 ? { counted } : {}),
     controls: Object.fromEntries(
       Object.entries(file.machine).map(([k, c]) => [k, only({ min: c.min, max: c.max, step: c.step, initial: c.initial, dot: c.dot })]),
     ),
     steps: Object.keys(file.steps),
     findings: Object.keys(file.findings),
     statements: file.statements,
+    // Only when the case has one, so that a case with no opening compiles
+    // to what it did.
+    ...(opening.length > 0 ? { opening } : {}),
+    // And only when the case names shelves: with none, the tray is one list.
+    ...(shelves.length > 0 ? { shelves } : {}),
   };
   return {
     ok: true,

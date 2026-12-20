@@ -182,6 +182,39 @@ describe('what the patient of a run with rules reports, on the controller', () =
     expect(checkReplayOf(JSON.parse(JSON.stringify(archive())), pack)).toEqual({ state: 'same' });
   });
 
+  it('is not offered a return to the start values: such a patient runs its own numbers, and the session refuses one that is sent', () => {
+    const pack = pokedPack();
+    store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });
+    expect(store().returnsToStart).toBe(false);
+    // Before the start, while it runs and while it is held.
+    store().returnToStart();
+    store().start();
+    pass(1);
+    expect(store().returnsToStart).toBe(false);
+    store().returnToStart(3);
+    pass(1);
+    store().pause();
+    store().returnToStart();
+    const refusal = 'Not done: the poked patient runs its own numbers, so it has no start values to go back to.';
+    expect(toasts()).toEqual([refusal, refusal, refusal]);
+    const labels = store().engine!.getFullLog().map((l) => l.label);
+    expect(labels).not.toContain('Returned to start values');
+    expect(labels).not.toContain('Instructor override');
+    expect(store().snapshot?.vitals.hr).toBe(60);
+    // Refused, and in the record all the same: it is refused again when the record is run again.
+    store().endAndArchive();
+    expect(archive().replay?.inputLog.map((e) => (e.override as { type: string }).type)).toEqual(['command', 'command', 'pause', 'command']);
+    expect(checkReplayOf(JSON.parse(JSON.stringify(archive())), pack)).toEqual({ state: 'same' });
+    // A scripted patient is offered it, and a run with no rules always is.
+    const scripted = scriptedPack();
+    store().loadScenario(scripted.scenario, undefined, { pack: scripted, level: 'automatic' });
+    expect(store().returnsToStart).toBe(true);
+    store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });
+    expect(store().returnsToStart).toBe(false);
+    store().teardown();
+    expect(store().returnsToStart).toBe(true);
+  });
+
   it('is told when there is nothing to let go; without rules a release does nothing', () => {
     const pack = pokedPack();
     store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });

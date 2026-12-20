@@ -1,10 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatClock } from '@/lib/format';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
-import { isFlowmeter, type Entry } from '@/lib/station/tablet';
+import { isFlowmeter, type Control, type Entry } from '@/lib/station/tablet';
+import { shelvedControls, trayShelves } from '@/lib/station/tray';
+import { Conversation } from './Conversation';
+import { OpeningLines } from './Opening';
 import { SaySheet } from './SaySheet';
+import { Sheet } from './Sheet';
 import { Dial } from './Dial';
 import { DrugTray } from './DrugTray';
 import { Flowmeter } from './Flowmeter';
@@ -13,7 +17,6 @@ import { useStation } from './useStation';
 
 const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', sent: '', refused: 'not done' };
 const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft' };
-const NOTICE_LOOK = { told: 'bg-panel ring-line-2', refused: 'bg-red-soft ring-red', cue: 'bg-warn-soft ring-warn' } as const;
 
 const PANEL = 'card flex flex-col gap-2 !p-3';
 /** On its own page each panel scrolls by itself, side by side with the others. */
@@ -25,11 +28,18 @@ const ACT_BUTTON =
  * The learner station: a touch screen the learners work the case on. Laid
  * out where things sit around a workstation: the machine on the left, the
  * drug tray in the middle, the steps and what can be checked on the right,
- * the record along the bottom.
+ * the conversation and the record along the bottom.
  *
  * It draws what the controller sends it (names, units and ranges) and
  * sends what the learner did. It has no vital sign, mark or score to show:
  * the monitor is the student display's.
+ *
+ * A case can come with an opening: a few lines for the learners to read
+ * before the start. While the station waits to start it draws them in a
+ * card above the panels, where there is nothing else to do yet; once the
+ * case is running the card makes way for the work, and an Opening button
+ * beside the clock opens the same lines again. A case with no opening has
+ * neither.
  *
  * `embedded`: it is drawn inside the page that hosts its run (a solo run),
  * beside that page's monitor. It then fills the space it is given instead
@@ -47,8 +57,18 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
   useEffect(() => {
     if (!running) setCalling(false);
   }, [running]);
+  // The opening is on the screen while the station waits to start, and one
+  // tap away after that: held or ended, it can still be read.
+  const waiting = station?.state === 'waiting';
+  const [reading, setReading] = useState(false);
+  const closeOpening = useCallback(() => setReading(false), []);
+  useEffect(() => {
+    if (waiting) setReading(false);
+  }, [waiting]);
   // A station sits untouched while the team works: keep its screen on.
   useWakeLock(view !== null);
+  // The tray's shelves, for a case that names any; null for a tray that is one list.
+  const shelves = useMemo(() => (view ? trayShelves(view) : null), [view]);
 
   if ((!station || !view) && embedded) {
     return (
@@ -82,11 +102,26 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
             ? 'Paused'
             : 'Case ended';
   const undoable = model.undoable;
-  const notice = model.notices[model.notices.length - 1];
   const recent = model.entries.slice(-4).reverse();
+  // A control a shelf lists is drawn in that shelf's tab, so the machine leaves it out.
+  const onShelf = shelvedControls(shelves);
+  const machine = view.controls.filter((c) => !onShelf.has(c.id));
   // The gas flows stand together, as the tubes do on a machine; every other control is a dial under them.
-  const flows = view.controls.filter(isFlowmeter);
-  const dials = view.controls.filter((c) => !isFlowmeter(c));
+  const flows = machine.filter(isFlowmeter);
+  const dials = machine.filter((c) => !isFlowmeter(c));
+  const dial = (c: Control) => (
+    <Dial
+      key={c.id}
+      control={c}
+      value={model.value(c)}
+      disabled={!running}
+      onStep={(direction) => model.adjust(c, direction)}
+      onSet={(value, held) => model.setTo(c, value, held)}
+      onHold={() => model.hold(c)}
+      onRelease={() => model.release(c)}
+    />
+  );
+  const opening = view.opening ?? [];
 
   const Root = embedded ? 'section' : 'main';
   const panel = embedded ? PANEL : `${PANEL} ${PANEL_OWN_SCROLL}`;
@@ -111,6 +146,18 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
         <p className="font-mono text-2xl font-bold tabular-nums text-ink" data-testid="station-clock">
           {formatClock(elapsedSec)}
         </p>
+        {opening.length > 0 && !waiting && (
+          <button
+            type="button"
+            className="btn-secondary min-h-11 px-4"
+            aria-haspopup="dialog"
+            aria-expanded={reading}
+            data-testid="opening-open"
+            onClick={() => setReading(true)}
+          >
+            Opening
+          </button>
+        )}
         {view.statements.length > 0 && (
           <button
             type="button"
@@ -146,18 +193,47 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
         />
       )}
 
+      {reading && !waiting && opening.length > 0 && (
+        <Sheet title="Opening" testId="opening-sheet" onClose={closeOpening}>
+          <OpeningLines lines={opening} />
+        </Sheet>
+      )}
+
+      {opening.length > 0 && waiting && (
+        <section
+          className="card mx-3 mt-3 flex shrink-0 flex-col gap-2 !p-4 lg:max-h-[45%] lg:overflow-y-auto"
+          aria-label="Opening"
+          // On a wide screen a long opening scrolls inside this card, and a keyboard scrolls only what it can focus.
+          tabIndex={0}
+          data-testid="station-opening"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <h2 className="label !mb-0">Opening</h2>
+            <span className="text-xs text-muted">Read this while you wait. Once the case starts it is under Opening, by the clock.</span>
+          </div>
+          <OpeningLines lines={opening} />
+        </section>
+      )}
+
       <div
-        className={`grid flex-1 gap-3 p-3 lg:min-h-0 ${
-          embedded ? 'content-start lg:overflow-y-auto' : 'lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]'
+        // With shelves, a column is as wide as the screen gives it and no
+        // wider: a row of tabs too long for it goes on to a second line. And
+        // the one column a solo run gives the station is what a long shelf
+        // sizes itself by, so its dose panel stays in view (`DrugTray`).
+        className={`grid flex-1 gap-3 p-3 lg:min-h-0 ${shelves ? 'grid-cols-[minmax(0,1fr)] ' : ''}${
+          embedded
+            ? `content-start lg:overflow-y-auto${shelves ? ' lg:[container-type:size]' : ''}`
+            : 'lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]'
         }`}
       >
         {/* In one column the tray comes first: it is what a learner reaches for most. */}
         <section className={embedded ? `${panel} order-2` : panel} aria-label="Machine">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 className="label !mb-0">Machine</h2>
-            {view.controls.length > 0 && <span className="text-xs text-muted">Drag, tap a mark, or use &minus; and +</span>}
+            {machine.length > 0 && <span className="text-xs text-muted">Drag, tap a mark, or use &minus; and +</span>}
           </div>
           {view.controls.length === 0 && <p className="text-sm text-muted">This case has no controls to set.</p>}
+          {view.controls.length > 0 && machine.length === 0 && <p className="text-sm text-muted">This case&rsquo;s controls are on the tray.</p>}
           {flows.length > 0 && (
             <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-line pt-2" role="group" aria-label="Flowmeters">
               {flows.map((c) => (
@@ -174,31 +250,36 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
               ))}
             </div>
           )}
-          {dials.map((c) => (
-            <Dial
-              key={c.id}
-              control={c}
-              value={model.value(c)}
-              disabled={!running}
-              onStep={(direction) => model.adjust(c, direction)}
-              onSet={(value, held) => model.setTo(c, value, held)}
-              onHold={() => model.hold(c)}
-              onRelease={() => model.release(c)}
-            />
-          ))}
+          {dials.map(dial)}
         </section>
 
-        <section className={embedded ? `${panel} order-1` : `${panel} lg:!overflow-hidden`} aria-label="Drugs and fluids">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <h2 className="label !mb-0">Drugs and fluids</h2>
-            <span className="text-xs text-muted">Tap one, set an amount, give</span>
-          </div>
+        {/* On its own page the tray's list scrolls inside the card, and the
+            card itself does not. With shelves the shelf in view does the
+            same, and the card scrolls only when the tabs and the dose panel
+            leave the shelf less than a row. */}
+        <section className={embedded ? `${panel} order-1` : shelves ? panel : `${panel} lg:!overflow-hidden`} aria-label="Drugs and fluids">
+          {/* With shelves, the tray's row of tabs stands where this heading
+              does. The heading is still there for whoever goes through the
+              page by its headings, as the other panels' are. */}
+          {shelves ? (
+            <h2 className="sr-only">Drugs and fluids</h2>
+          ) : (
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <h2 className="label !mb-0">Drugs and fluids</h2>
+              <span className="text-xs text-muted">Tap one, set an amount, give</span>
+            </div>
+          )}
           <DrugTray
             drugs={view.drugs}
             fluids={view.fluids}
+            countedItems={view.counted}
+            shelves={shelves}
+            embedded={embedded}
+            dial={dial}
             running={running}
             onGiveDrug={(drug, amount) => model.giveDrug(drug, amount)}
             onGiveFluid={(fluid, amount) => model.giveFluid(fluid, amount)}
+            onGiveCounted={(item, amount) => model.giveCounted(item, amount)}
           />
         </section>
 
@@ -248,17 +329,7 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
         </section>
       </div>
 
-      {notice && (
-        <div
-          className={`mx-3 mb-2 flex shrink-0 items-baseline gap-3 rounded-ctl px-3 py-2 text-base font-medium text-ink ring-1 ${NOTICE_LOOK[notice.kind]}`}
-          role="status"
-          data-testid="station-said"
-          data-kind={notice.kind}
-        >
-          <span className="font-mono text-xs text-muted">{formatClock(notice.atSec)}</span>
-          <span className="select-text">{notice.text}</span>
-        </div>
-      )}
+      <Conversation notices={model.notices} />
 
       <footer className="card mx-3 mb-3 flex shrink-0 flex-wrap items-center gap-2 !p-2" aria-label="Recorded">
         <div className="w-24 shrink-0 pl-1">
@@ -266,12 +337,16 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
           <div className="text-[11px] text-muted">newest first</div>
         </div>
         {recent.map((e) => (
-          <div key={e.ref} className={`min-w-0 max-w-64 flex-1 basis-40 rounded-ctl px-2.5 py-1.5 ${ENTRY_LOOK[e.state]}`} data-entry={e.state}>
+          <div key={e.ref} className={`min-w-0 max-w-64 flex-1 basis-40 self-stretch rounded-ctl px-2.5 py-1.5 ${ENTRY_LOOK[e.state]}`} data-entry={e.state}>
             <div className="font-mono text-xs text-muted">
               {formatClock(e.atSec)}
               {ENTRY_NOTE[e.state] && <span> · {ENTRY_NOTE[e.state]}</span>}
             </div>
-            <div className={`truncate text-sm font-medium text-ink ${e.state === 'refused' ? 'line-through' : ''}`} title={e.reason}>
+            {/* A recorded line is never cut short: a name can end in its strength
+                ("Epinephrine 100 mcg/mL"), and cut off after that the strength
+                would stand where the amount given is read. It goes on to another
+                line instead. */}
+            <div className={`text-sm font-medium leading-snug text-ink [overflow-wrap:anywhere] ${e.state === 'refused' ? 'line-through' : ''}`} title={e.reason} data-entry-text>
               {e.text}
             </div>
           </div>

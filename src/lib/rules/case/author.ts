@@ -4,7 +4,7 @@ import { assembleCase, compileCase, type CompileOptions } from './compile';
 import { learnerView, type STATEMENT_KINDS } from './layout';
 import { loadCase } from './load';
 import { libraryItemSchema, type CaseFile, type Criterion, type EventEntry, type LibraryItem } from './schema';
-import type { LearnerView } from './view';
+import { TRAY_LIMITS, type LearnerView } from './view';
 
 /**
  * What an authoring page needs of a case file and the library, with no
@@ -28,13 +28,14 @@ export type Draft = Record<string, unknown>;
  */
 export type AuthorOptions = Omit<CompileOptions, 'library'>;
 
-const KINDS = ['problems', 'medications', 'pumps', 'machine', 'steps', 'findings'] as const;
+const KINDS = ['problems', 'medications', 'pumps', 'shelves', 'machine', 'steps', 'findings'] as const;
 export type ItemKind = (typeof KINDS)[number];
 
 const KIND_LABEL: Record<ItemKind, string> = {
   problems: 'Problems',
   medications: 'Medications and fluids',
   pumps: 'Infusions',
+  shelves: 'Shelves',
   machine: 'Machine',
   steps: 'Steps',
   findings: 'Findings',
@@ -104,8 +105,11 @@ function kindOf(id: string, item: LibraryItem): ItemKind {
   const named = id.split('/')[0] as ItemKind;
   if (KINDS.includes(named)) return named;
   const holds = (part: object) => Object.keys(part).length > 0;
-  const rules = [item.use, item.topics, item.statements, item.named, item.phases, item.actions, item.events, item.copies, item.ends];
+  const rules = [item.topics, item.statements, item.named, item.phases, item.actions, item.events, item.copies, item.ends];
   if (rules.some(holds)) return 'problems';
+  // Shelves that bring what they lay out are still shelves.
+  if (holds(item.shelves)) return 'shelves';
+  if (holds(item.use)) return 'problems';
   if (holds(item.medications)) return 'medications';
   if (holds(item.machine)) return 'machine';
   if (holds(item.steps)) return 'steps';
@@ -129,6 +133,7 @@ export function catalog(library: Record<string, unknown>, scenario: Scenario, li
     const add = (part: string, what: string[]) => what.length > 0 && brings.push({ part, what });
     add('Medications', Object.values(item.medications).map((m) => m.label));
     add('Controls', Object.values(item.machine).map((c) => c.label));
+    add('Shelves', item.shelves.map((shelf) => shelf.label));
     add('Steps', Object.values(item.steps));
     add('Findings', Object.values(item.findings).map((f) => f.label));
     add('Statements', item.statements.map((s) => s.heading));
@@ -300,6 +305,45 @@ export function withItem(draft: Draft, itemId: string): Draft {
 /** Take a library item out again. What the case wrote about its parts stays. */
 export function withoutItem(draft: Draft, itemId: string): Draft {
   return { ...draft, use: list<string>(draft.use).filter((id) => id !== itemId) };
+}
+
+/** A shelf of the tray, as a case file writes one. */
+type Shelf = CaseFile['shelves'][number];
+
+/**
+ * Put one of the case's medications or controls on a shelf of the tray, in
+ * the case itself. `file` is the case whole. A thing goes on one shelf, so
+ * it is taken off whichever it was on; a shelf a library item brought is
+ * written into the case with the change, and the case's own word then
+ * stands over the item's, where the item's stood: its tab does not move.
+ * A shelf the case does not have yet is made, named `label` (its id when
+ * none is given), and goes last. With no shelf named the thing is only
+ * taken off: on a tray that has shelves it is then drawn under "Other".
+ *
+ * A shelf left with nothing on it goes from the case. One a library item
+ * brought cannot go that way, because the item's own stands again: the
+ * case then says the thing is on two shelves, and does not compile.
+ */
+export function withShelved(draft: Draft, file: CaseFile, itemId: string, shelfId: string | undefined, label?: string): Draft {
+  const on = file.shelves.filter((shelf) => shelf.items.includes(itemId));
+  if (on.length === (shelfId === undefined ? 0 : 1) && on.every((shelf) => shelf.id === shelfId)) return draft;
+  // The case's own shelves as written: a list, each entry read as it is found.
+  let shelves = list<unknown>(draft.shelves);
+  const is = (id: string) => (entry: unknown) => record<unknown>(entry).id === id;
+  const put = (shelf: Shelf) => {
+    shelves = shelves.some(is(shelf.id)) ? shelves.map((entry) => (is(shelf.id)(entry) ? shelf : entry)) : [...shelves, shelf];
+  };
+  for (const shelf of on) {
+    if (shelf.id === shelfId) continue;
+    const items = shelf.items.filter((item) => item !== itemId);
+    if (items.length > 0) put({ ...shelf, items });
+    else shelves = shelves.filter((entry) => !is(shelf.id)(entry));
+  }
+  if (shelfId !== undefined) {
+    const shelf: Shelf = file.shelves.find((entry) => entry.id === shelfId) ?? { id: shelfId, label: (label ?? shelfId).slice(0, TRAY_LIMITS.label), items: [] };
+    put(shelf.items.includes(itemId) ? shelf : { ...shelf, items: [...shelf.items, itemId] });
+  }
+  return { ...draft, shelves };
 }
 
 /**

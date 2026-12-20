@@ -163,6 +163,8 @@ export function RulesSection({ scenario, update }: { scenario: Scenario; update:
               <p className="font-semibold text-ink">These rules run.</p>
               <p>
                 On the learner station: {count(stands.view.drugs.length, 'drug')}, {count(stands.view.fluids.length, 'fluid')},{' '}
+                {/* Only where the case counts something one at a time: a tablet, a vial, a unit of blood. */}
+                {stands.view.counted && stands.view.counted.length > 0 && <>{count(stands.view.counted.length, 'thing counted one at a time', 'things counted one at a time')}, </>}
                 {count(stands.view.controls.length, 'machine control')}, {count(stands.view.steps.length, 'step')},{' '}
                 {count(stands.view.findings.length, 'thing to look up', 'things to look up')},{' '}
                 {count(
@@ -172,6 +174,13 @@ export function RulesSection({ scenario, update }: { scenario: Scenario; update:
                 )}
                 .
               </p>
+              {stands.view.opening && stands.view.opening.length > 0 && (
+                <p data-testid="rules-opening">
+                  Learners are shown an opening of {count(stands.view.opening.length, 'line')} before the start, on the station
+                  and on the start card of a solo run and of the room screen. It is sent to their screen: write nothing in it
+                  that is for faculty only.
+                </p>
+              )}
               <p>
                 A rule marks {scenario.expectedActions.length - stands.unmarked.length} of this case’s{' '}
                 {count(scenario.expectedActions.length, 'expected action')} and sets off{' '}

@@ -6,6 +6,7 @@ import {
   buildCopilotMessages,
   extractJson,
   parseCopilotResponse,
+  proposalsOffered,
   runCopilot,
   type CopilotActions,
 } from './copilot';
@@ -313,5 +314,34 @@ describe('applyCopilotCommand', () => {
       'skipAhead:60',
       'cycleNibp',
     ]);
+  });
+});
+
+describe('proposalsOffered', () => {
+  const proposed = parseCopilotResponse(
+    JSON.stringify({
+      commands: [
+        { type: 'add_note', text: 'A note' },
+        { type: 'skip_ahead', sec: 60 },
+        { type: 'cycle_nibp' },
+      ],
+    }),
+    fixtureScenario(),
+  ).proposals;
+
+  it('offers every proposal on a case run by hand, a skip ahead included', () => {
+    expect(proposed.map((p) => p.command.type)).toEqual(['add_note', 'skip_ahead', 'cycle_nibp']);
+    expect(proposalsOffered(proposed, false)).toEqual({ proposals: proposed, notes: [] });
+  });
+
+  it('drops a proposal to skip ahead on a run with a case’s rules on, and says so once', () => {
+    const offered = proposalsOffered([...proposed, ...proposed], true);
+    expect(offered.proposals.map((p) => p.command.type)).toEqual(['add_note', 'cycle_nibp', 'add_note', 'cycle_nibp']);
+    expect(offered.notes).toEqual(['Skipping ahead is not offered while the case’s rules are on.']);
+  });
+
+  it('says nothing on such a run when nothing was dropped', () => {
+    const others = proposed.filter((p) => p.command.type !== 'skip_ahead');
+    expect(proposalsOffered(others, true)).toEqual({ proposals: others, notes: [] });
   });
 });

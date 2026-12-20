@@ -26,15 +26,19 @@ import { chromium } from '/opt/node22/lib/node_modules/playwright/index.mjs';
 The canonical smoke flow:
 
 1. Faculty page: `goto /faculty/run/anaphylaxis` (or `/faculty/run/quick-start`
-   for a no-events session). The 4-char session code is in the
-   `.font-mono.text-xl` element. Click `[data-tour="start"]` (event labels
+   for a no-events session). The 4-char session code is the text of
+   `[data-session-code]` (take `.first()`: before the start it is shown
+   twice). Click `[data-tour="start"]` (event labels
    can contain "start" too, so a `/start/i` button match is ambiguous).
 2. Student page: **same browser context** (BroadcastChannel only spans one
    profile), `goto /student`, fill `getByLabel('Session code')`, click
-   `/join/i`. Assert monitor content via `document.body.innerText`.
+   `/join/i`. Assert monitor content via `document.body.innerText`; a
+   tile's reading is `[data-tile-value]` inside its
+   `getByRole('button', { name: 'HR alarm setup' })`.
 3. Sliders: range inputs are `getByLabel('<label> target')`, the typed boxes
    are `getByLabel('<label> typed target')` (labels from VITAL_META, e.g.
-   `HR`, `Et Agent`). Ramp preset buttons: `Instant`, `3 s`, `10 s`.
+   `HR`, `Et Agent`). Ramp preset buttons: `Instant`, `3 s`, `10 s`
+   (`role="radio"`, `aria-checked`).
 4. Rhythm/CO₂ buttons are named by their RHYTHM_LABELS / CAPNO_SHAPE_LABELS
    text (e.g. `Sinus with PVCs`).
 6. Alarm setup: on the faculty preview, click the tile (`getByRole('button',
@@ -64,11 +68,46 @@ The canonical smoke flow:
    every `getByLabel('<action>: Observed')`; a marked row folds after ~2 s
    into a `Change mark — <action>` button. `N` fires the next event from
    anywhere except a text field or an open dialog (no need to blur a button
-   first).
+   first). The list itself is `[data-flow-list]`; it is a scroll box of its
+   own only where the controller fits the window (step 8).
 8. Layout: at ≥1440×700 (or ≥1024×900) the controller fits the window — the
    page does not scroll (`document.documentElement.scrollHeight <=
    innerHeight`) and the Flow list, the vitals rail and the Notes/Log lists
-   scroll on their own. Smaller windows scroll the page as before.
+   scroll on their own. One exception, in the two-column fit (1024 to 1439
+   px wide): the vitals have no scroll box of their own there. Their box is
+   as tall as what it holds, and the box that scrolls is the left column,
+   the parent of the monitor's zone, with the monitor and the vitals in it.
+   Where both fit the column, nothing scrolls. Smaller windows scroll the
+   page as before. The four
+   zones are `[data-run-zone="monitor|vitals|flow|dock"]` and the session
+   clock is `[data-run-clock]`: use these, not class names, to find or
+   measure a zone. The screen itself is `[data-run-screen]`
+   (`RunCockpit`). A monitor's root is `[data-monitor]`; the run page holds
+   exactly one.
+9. Tabs: the dock's are `getByRole('tab', { name: 'Log' | 'Results' |
+   'Patient' })`, with `Notes` as a fourth below 1440 px wide. On a case
+   with a script or a rating scale the left rail has `Script`, `All events`
+   and `Assess` the same way (the twelve bundled cases have neither, so
+   their rail is the Flow alone). `aria-selected` says which is chosen; the
+   arrow keys, Home and End move along a row. **Every panel stays in the
+   page**: `[data-tab-panel="<id>"]` is `hidden` while another tab is
+   chosen, and keeps its state. So a selector can match a card in a hidden
+   panel: choose the tab first, or scope to the visible panel.
+   `[data-tour="flow"]` is only ever on the rail's visible panel. Two
+   things about the dock: Notes is not a `data-tab-panel` (below 1440 px it
+   is hidden by its tab, at 1440 px and wider it is always shown), and the
+   dock has two rows of tabs, one per width, so
+   `[data-tab="log|results|patient"]` there is on the page twice. Find a
+   dock tab by role (which leaves out the hidden row) or add `:visible`.
+10. Remembered between runs (`capno:run-layout:v1` in localStorage,
+   `src/components/controller/runLayout.ts`): the ramp; `Critical only` as
+   last set with its own button once the case has started; the dock tab
+   (Notes, Log or Results, never Patient) last chosen once the case has
+   started. Nothing pressed while the session is idle is stored: not before
+   the first Start, and not between Reset and the next. A new browser
+   context starts from the defaults (3 s, Critical only on at the first
+   start, notes and log at the first start). Clear that key, or use a new
+   context, when a check depends on the defaults.
 
 ## Run-sheet import flow
 

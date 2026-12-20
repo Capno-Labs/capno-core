@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { FacultyGate } from '@/components/FacultyGate';
 import { StationLink } from '@/components/controller/StationLink';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
+import { OpeningBlock } from '@/components/station/Opening';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 import { Toaster } from '@/components/ui/Toaster';
 import { formatClock } from '@/lib/format';
@@ -19,8 +20,10 @@ import { useUnattendedRun } from '@/lib/hooks/useUnattendedRun';
  * case does not run, and reloaded it comes back where it stood.
  *
  * It is a screen learners look at, so it shows what a student display
- * shows and no more: not the case's title, not a mark, not a score. The
- * record is saved on this device for the instructor's debrief.
+ * shows and no more: not the case's title, not a mark, not a score.
+ * Before the start it shows the patient's line and, for a case that has
+ * one, the opening its learner station is sent. The record is saved on
+ * this device for the instructor's debrief.
  */
 export default function RoomPage() {
   return (
@@ -33,7 +36,7 @@ export default function RoomPage() {
 
 function Room() {
   const params = useParams<{ scenarioId: string }>();
-  const { found, runAgain, engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, start, endAndArchive } =
+  const { found, runAgain, opening, engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, start, endAndArchive } =
     useUnattendedRun(params.scenarioId);
 
   if (found === 'no-scenario' || found === 'no-rules') {
@@ -65,6 +68,9 @@ function Room() {
       <Centered>
         <p className="label">Room screen · session {sessionCode}</p>
         <h1 className="text-2xl font-bold tracking-tight text-ink">{who}</h1>
+        {/* The case's opening for learners, when it has one: the same
+            lines their station shows while it waits. */}
+        <OpeningBlock lines={opening} testId="room-opening" />
         <p className="text-sm text-ink-2">
           This screen runs the case and shows the monitor. Nobody is at the controls: the case marks what is done at the
           learner station and moves on by its rules. Leave this page open on the room’s screen.

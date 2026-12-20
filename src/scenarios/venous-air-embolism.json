@@ -1,6 +1,6 @@
 {
   "id": "venous-air-embolism",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "title": "Venous Air Embolism During Sitting Craniotomy",
   "summary": "A 57-year-old man in the sitting position for a posterior fossa craniotomy entrains air through an open venous channel during bone work. The only early clue is an abrupt, otherwise unexplained fall in EtCO2 on an otherwise pristine monitor. Learners must call the diagnosis from the capnograph, get the surgeon flooding the field, reposition, aspirate the central line, and support the circulation before air lock becomes PEA.",
   "tags": {
@@ -19,12 +19,12 @@
     "Communicate the crisis and the abort/expedite decision with the surgical team, and plan postoperative disposition."
   ],
   "setup": [
-    "OR configured mid-craniotomy: patient in the sitting position with head pins, ETT in place, mechanical ventilation, sevoflurane maintenance (no nitrous oxide), arterial line transducing at the tragus, and a multi-orifice central venous catheter positioned at the cavo-atrial junction with an aspiration syringe on a stopcock.",
+    "OR configured mid-craniotomy: patient in the sitting position with head pins (the airway is inaccessible mid-case), ETT in place, mechanical ventilation, sevoflurane maintenance (no nitrous oxide), arterial line transducing at the tragus, and a multi-orifice central venous catheter positioned at the cavo-atrial junction with an aspiration syringe on a stopcock.",
     "The scenario relies on live beat-to-beat arterial pressure — confirm artLine mode so learners see the hemodynamic collapse in real time.",
     "Labeled syringes: phenylephrine, ephedrine, epinephrine 10 mcg/mL and 100 mcg/mL dilutions; pressurized crystalloid line.",
     "Confederate neurosurgeon at the field who, when notified, can flood the field with saline, apply bone wax, and report 'I see an open channel in the bone edge' — and who keeps drilling obliviously if nobody speaks up.",
     "Precordial Doppler prop (optional): faculty can voice the classic change in Doppler sounds as a confirmatory cue for programs that use one.",
-    "Preop imaging note: posterior fossa meningioma near the transverse sinus — the anatomic reason this case entrains air."
+    "Preop imaging note: posterior fossa meningioma near the transverse sinus — the anatomic reason this case entrains air. The chart documents a patent foramen ovale excluded on preoperative bubble study: ask learners why that mattered for position choice."
   ],
   "patient": {
     "name": "Gerald Whitfield",
@@ -38,7 +38,7 @@
     "pmh": [
       "Posterior fossa meningioma abutting the transverse sinus, presenting with headache and ataxia",
       "Hypertension, controlled",
-      "Patent foramen ovale excluded on preoperative bubble study (documented — ask learners why that mattered for position choice)",
+      "Patent foramen ovale excluded on preoperative bubble study",
       "No prior anesthetics of note"
     ],
     "airway": {
@@ -47,7 +47,7 @@
       "thyromentalCm": 7.5,
       "neckMobility": "normal",
       "dentition": "Intact",
-      "notes": "Grade 1 view at intubation; 8.0 armored ETT secured at 23 cm; head fixed in pins, flexed for posterior fossa access — the airway is inaccessible mid-case."
+      "notes": "Grade 1 view at intubation; 8.0 armored ETT secured at 23 cm; head fixed in pins, flexed for posterior fossa access."
     },
     "plan": "Sitting-position suboccipital craniotomy for posterior fossa meningioma under general endotracheal anesthesia; arterial line zeroed at the tragus; multi-orifice CVC for air aspiration; no nitrous oxide."
   },
@@ -294,7 +294,7 @@
     "Document the event, and record the detection and position discussion for any future surgery."
   ],
   "commonErrors": [
-    "Explaining away the EtCO2 fall — 'sampling line,' 'ventilator,' 'she's just light' — while air keeps entraining. The isolated capnograph signal is the diagnosis.",
+    "Explaining away the EtCO2 fall — 'sampling line,' 'ventilator,' 'he's just light' — while air keeps entraining. The isolated capnograph signal is the diagnosis.",
     "Diagnosing VAE but not telling the surgeon in plain words to flood the field — the anesthesia-side maneuvers cannot outrun an open venous channel.",
     "Leaving the patient sitting with the wound above the heart throughout the crisis.",
     "Forgetting the central line placed for exactly this purpose, or aspirating a single-orifice distal port slowly and giving up.",

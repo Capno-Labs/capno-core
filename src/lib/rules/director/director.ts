@@ -45,8 +45,10 @@ interface Seen {
 export interface DirectorHost {
   phaseId(): string;
   setPhase(phaseId: string): void;
-  /** `countedAtSec`: the moment the mark was judged from, when that was a
-   *  spoken action's start and not the present. */
+  /** `countedAtSec`: the moment the mark was judged from, when that was not
+   *  the present: a spoken action's start, or, for a verdict kept under an
+   *  instructor's mark and handed over as the mark is taken back, the
+   *  moment it was reached. */
   markAction(actionId: string, status: Exclude<ActionStatus, 'pending'>, countedAtSec?: number): void;
   fireEvent(eventId: string): void;
   log(label: string): void;
@@ -66,8 +68,30 @@ interface DetectorState {
   openedAtSec: number | null;
   /** Where the window judges the learner's actions from. */
   from: Place;
+  /** The rules' own verdict, once they have reached one. An instructor's
+   *  mark is not written here: see `overruled`. */
   resolved: Resolved | null;
+  /** The moment the verdict was judged from: when the learner began to say
+   *  what earned it, or else the moment the rules reached it. Null with no
+   *  verdict, and for one given as the session ends. */
+  judgedFromSec: number | null;
+  /** The verdict has been handed to the session. */
+  told: boolean;
+  /**
+   * An instructor's mark stands on the action. The rules go on judging it,
+   * quietly: the window opens, its clocks run and a verdict is reached as
+   * they would have been, and the session is told none of it until the
+   * instructor takes the mark back (`handBack`).
+   */
+  overruled: boolean;
+  /** The window opened while an instructor's mark stood: its opening event
+   *  is still to be fired. */
+  owesOpening: boolean;
+  /** The hints whose time has come: said, or passed in silence while an
+   *  instructor's mark stood. */
   hintsFired: Set<number>;
+  /** For each hint that is for one situation and is in it: since when. */
+  hintHeldSince: Map<number, number>;
   /** The window was found shut at an earlier evaluation and is only being
    *  held open for speech that began before it shut. */
   shutSeen: boolean;
@@ -128,7 +152,18 @@ export class Director {
   ) {
     this.detectors = spec.detectors.map((d) => ({
       spec: d,
-      state: { openedAtSec: null, from: START, resolved: null, hintsFired: new Set(), shutSeen: false },
+      state: {
+        openedAtSec: null,
+        from: START,
+        resolved: null,
+        judgedFromSec: null,
+        told: false,
+        overruled: false,
+        owesOpening: false,
+        hintsFired: new Set(),
+        hintHeldSince: new Map(),
+        shutSeen: false,
+      },
     }));
   }
 
@@ -156,6 +191,10 @@ export class Director {
 
     this.detectors.forEach(({ spec, state }, i) => {
       if (state.resolved) return;
+      // A detector under an instructor's mark is judged like any other, but
+      // quietly: what it would have told the session (its opening event, a
+      // hint, its verdict) is kept here, and everything it touches on the
+      // way is its own (its state, and the timers under its own key).
       const key = `d${i}`;
       if (state.openedAtSec === null) {
         if (spec.opens) {
@@ -163,7 +202,10 @@ export class Director {
           state.from = this.opening(spec.opens, facts, nowSec, `${key}:opens`);
         }
         state.openedAtSec = nowSec;
-        if (spec.openEventId) this.host.fireEvent(spec.openEventId);
+        if (spec.openEventId) {
+          if (state.overruled) state.owesOpening = true;
+          else this.host.fireEvent(spec.openEventId);
+        }
       }
       const openedAt = state.openedAtSec;
       // A window that opens on a condition judges only what happens after
@@ -186,22 +228,38 @@ export class Director {
       const judgedFrom = (at: number) => (at === nowSec ? undefined : at);
 
       if (counts(incorrectAt)) {
-        this.resolve(state, spec, 'incorrect', judgedFrom(incorrectAt));
+        this.resolve(state, spec, 'incorrect', nowSec, judgedFrom(incorrectAt));
       } else if (counts(doneAt)) {
         const late = spec.onTimeSec !== undefined && doneAt - openedAt > spec.onTimeSec;
-        this.resolve(state, spec, late ? 'delayed' : 'done', judgedFrom(doneAt));
+        this.resolve(state, spec, late ? 'delayed' : 'done', nowSec, judgedFrom(doneAt));
       } else if (shutAt !== null && awaited(shutAt)) {
         // Shut, but speech that began before it shut is still being worked
         // out and may yet be the action.
         state.shutSeen = true;
       } else if (deadlineAt !== null) {
-        this.resolve(state, spec, spec.onDeadline ?? 'missed');
+        this.resolve(state, spec, spec.onDeadline ?? 'missed', nowSec);
       } else if (lateAt !== null) {
-        this.resolve(state, spec, 'missed');
+        this.resolve(state, spec, 'missed', nowSec);
       } else {
         spec.hints?.forEach((hint, h) => {
-          if (state.hintsFired.has(h) || openFor < hint.afterSec || !hintAllowed(this.mode, hint.tier)) return;
+          if (state.hintsFired.has(h) || !hintAllowed(this.mode, hint.tier)) return;
+          // A hint for one situation waits in it: from when the situation
+          // came to hold in the open window, and afresh if it comes again.
+          let waited = openFor;
+          if (hint.when) {
+            if (!this.test(hint.when, facts, nowSec, START, `${key}:hint${h}`)) {
+              state.hintHeldSince.delete(h);
+              return;
+            }
+            const heldSince = state.hintHeldSince.get(h) ?? nowSec;
+            state.hintHeldSince.set(h, heldSince);
+            waited = nowSec - heldSince;
+          }
+          if (waited < hint.afterSec) return;
           state.hintsFired.add(h);
+          // Under an instructor's mark its time passes unsaid, and it is
+          // not said late when the mark is taken back.
+          if (state.overruled) return;
           this.host.cue({ tier: hint.tier, say: hint.say, highlight: hint.highlight, actionId: spec.actionId });
         });
       }
@@ -243,39 +301,84 @@ export class Director {
    */
   finalize(): void {
     for (const { spec, state } of this.detectors) {
-      if (!state.resolved && state.openedAtSec === null && spec.ifNeverOpened === 'done') {
-        this.resolve(state, spec, 'done');
+      // An action an instructor's mark stands on has its mark already.
+      if (!state.resolved && !state.overruled && state.openedAtSec === null && spec.ifNeverOpened === 'done') {
+        this.resolve(state, spec, 'done', null);
       }
     }
   }
 
   /**
    * The expected actions being waited for now: each window that has opened
-   * and has not been marked, with when it opened. For a host to show an
-   * instructor; nothing in the rules reads it. A window with no `opens`
-   * has been open since the start.
+   * and has not been marked, by the rules or by an instructor, with when it
+   * opened. For a host to show an instructor; nothing in the rules reads
+   * it. A window with no `opens` has been open since the start.
    */
   openWindows(): OpenWindow[] {
     const open: OpenWindow[] = [];
     for (const { spec, state } of this.detectors) {
-      if (state.resolved === null && state.openedAtSec !== null) open.push({ actionId: spec.actionId, sinceSec: state.openedAtSec });
+      if (state.resolved === null && !state.overruled && state.openedAtSec !== null) {
+        open.push({ actionId: spec.actionId, sinceSec: state.openedAtSec });
+      }
     }
     return open;
   }
 
   /**
-   * An instructor has marked an expected action. Their mark stands: the
-   * window for it is closed, so the rules neither mark it again nor hint at
-   * it. The mark itself is the session's to record.
+   * An instructor has marked an expected action. Their mark stands: while
+   * it does, the rules neither mark the action nor hint at it, nor fire the
+   * event its window opens with. They do go on judging it, quietly: what
+   * the learners do is counted at the moment they do it, the window's
+   * clocks run, and a verdict is kept when one is reached. So an instructor
+   * who takes the mark back (`handBack`) gets the rules' own answer, not
+   * one worked out afresh from that moment. The mark itself is the
+   * session's to record; which mark it is decides nothing here.
    */
-  overrule(actionId: string, status: Resolved): void {
+  overrule(actionId: string, _status: Resolved): void {
     for (const { spec, state } of this.detectors) {
-      if (spec.actionId === actionId) state.resolved = status;
+      if (spec.actionId === actionId) state.overruled = true;
     }
   }
 
-  private resolve(state: DetectorState, spec: Detector, status: Resolved, countedAtSec?: number): void {
+  /**
+   * An instructor has taken back their own mark. The rules carry on: an
+   * opening event owed is fired now, and a verdict reached while the mark
+   * stood is handed over now, once. A verdict handed over before is not
+   * handed over again. With no verdict yet, the window is as the quiet
+   * judging left it, and the next evaluation goes on from there.
+   */
+  handBack(actionId: string): void {
+    for (const { spec, state } of this.detectors) {
+      if (spec.actionId !== actionId || !state.overruled) continue;
+      state.overruled = false;
+      if (state.owesOpening) {
+        state.owesOpening = false;
+        if (spec.openEventId) this.host.fireEvent(spec.openEventId);
+      }
+      if (state.resolved !== null && !state.told) {
+        state.told = true;
+        this.host.markAction(spec.actionId, state.resolved, state.judgedFromSec ?? undefined);
+      }
+    }
+  }
+
+  /** Whether the rules have handed over a verdict for this action: it is then
+   *  theirs no longer, whatever is cleared. */
+  judged(actionId: string): boolean {
+    return this.detectors.some(({ spec, state }) => spec.actionId === actionId && state.told);
+  }
+
+  /**
+   * Keep a verdict, and hand it to the session unless an instructor's mark
+   * stands on the action. `nowSec` is the moment it was reached (null as
+   * the session ends); `countedAtSec` the earlier moment it was judged
+   * from, when that was the start of something said.
+   */
+  private resolve(state: DetectorState, spec: Detector, status: Resolved, nowSec: number | null, countedAtSec?: number): void {
     state.resolved = status;
+    state.judgedFromSec = countedAtSec ?? nowSec;
+    if (state.overruled) return;
+    state.told = true;
     this.host.markAction(spec.actionId, status, countedAtSec);
   }
 
@@ -408,7 +511,7 @@ export function namedFacts(spec: DirectorSpec): string[] {
     else if ('fact' in cond) names.add(cond.fact);
   };
   for (const t of spec.transitions) walk(t.when);
-  for (const d of spec.detectors) [d.opens, d.done, d.deadline, d.incorrectWhen].forEach(walk);
+  for (const d of spec.detectors) [d.opens, d.done, d.deadline, d.incorrectWhen, ...(d.hints ?? []).map((hint) => hint.when)].forEach(walk);
   for (const r of spec.rules) walk(r.when);
   for (const r of spec.reactions) walk(r.when);
   for (const e of spec.end) walk(e.when);
@@ -509,7 +612,7 @@ export function namedActions(spec: DirectorSpec): ActionMatch[] {
     else if ('action' in cond) found.push({ action: cond.action, where: cond.where });
   };
   for (const t of spec.transitions) walk(t.when);
-  for (const d of spec.detectors) [d.opens, d.done, d.deadline, d.incorrectWhen].forEach(walk);
+  for (const d of spec.detectors) [d.opens, d.done, d.deadline, d.incorrectWhen, ...(d.hints ?? []).map((hint) => hint.when)].forEach(walk);
   for (const r of spec.rules) walk(r.when);
   for (const r of spec.reactions) {
     found.push(r.on);

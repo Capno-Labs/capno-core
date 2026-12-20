@@ -259,9 +259,9 @@ const onOff = z.boolean();
  *
  * Not here, because each is the host's or the session's own: starting,
  * ending and resetting a session; `pause` and `resume`, firing an event,
- * changing phase and marking an action, which are faculty actions already;
- * and skipping ahead, which would move the engine's clock without the
- * patient and the rules.
+ * changing phase, marking an action and clearing a mark, which are faculty
+ * actions already; and skipping ahead, which would move the engine's clock
+ * without the patient and the rules.
  */
 export const instructorCommandSchema = z.discriminatedUnion('name', [
   // The patient's numbers and what the monitor draws from.
@@ -280,6 +280,10 @@ export const instructorCommandSchema = z.discriminatedUnion('name', [
   z.object({ name: z.literal('set_ecg'), patch: effectPart('ecg'), overSec }),
   z.object({ name: z.literal('set_pulseless'), on: onOff }),
   z.object({ name: z.literal('set_fico2'), value: effectPart('fico2'), overSec }),
+  /** Take the patient back to where the scenario started, the numbers over
+   *  `overSec`. Only for a patient that writes nothing to the monitor itself:
+   *  one that does has no start values to go back to, and is refused. */
+  z.object({ name: z.literal('return_to_start'), overSec }),
   // The anesthesia machine and the block.
   z.object({ name: z.literal('set_vent'), patch: effectPart('vent'), overSec }),
   /** Hold inspired oxygen where it reads (a supply fault), or let it follow
@@ -328,9 +332,9 @@ export type InstructorCommand = z.infer<typeof instructorCommandSchema>;
 /**
  * What an instructor sitting in on a session can do: overrule the rules.
  * Fire one of the scenario's authored events, move the case to a phase, mark
- * an expected action, tell the patient something has happened, or hold the
- * clock. Each is carried out by the brain and kept in the input log, so a
- * session an instructor steered replays exactly.
+ * an expected action or take a mark back, tell the patient something has
+ * happened, or hold the clock. Each is carried out by the brain and kept in
+ * the input log, so a session an instructor steered replays exactly.
  *
  * Not a learner action, and never accepted where one is: the host hands these
  * to the session separately, and it is the host's to know that whoever sent
@@ -354,6 +358,12 @@ export const facultyActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('set_phase'), phaseId: id }),
   /** The instructor's mark stands: the rules do not mark the action again. */
   z.object({ type: z.literal('mark_action'), actionId: id, status: z.enum(MARKS) }),
+  /** Take back the mark on an expected action. If it was the instructor's own,
+   *  the rules carry on with the action: they kept judging while it stood. If it
+   *  was the rules', or the rules had judged the action before the instructor
+   *  marked it, the action is the instructor's from then on. Given while the
+   *  clock is not running, it is carried out at once. */
+  z.object({ type: z.literal('clear_mark'), actionId: id }),
   /**
    * Tell the patient something has happened, by one of the names its kind
    * takes (the same names a rule's `signal` uses): the reaction worsens,
@@ -421,10 +431,15 @@ export interface Cue {
 export type BrainOut =
   | { type: 'snapshot'; snapshot: SimSnapshot }
   | ({ type: 'cue'; atSec: number } & Cue)
-  /** `atSec` is when the brain marked it. `countedAtSec` is the moment it was
-   *  judged from, which is earlier when the action was spoken: the start of
-   *  the utterance. Absent when the mark was not for something the learner
-   *  did (a window that closed). */
+  /** `atSec` is when the brain marked it; a `status` of `pending` is a mark
+   *  taken back. `countedAtSec` is the moment it was judged from, given
+   *  where that can be earlier: the start of the utterance when the action
+   *  was spoken, or, for a mark given later than the rules reached it (a
+   *  suggestion accepted, a verdict kept under an instructor's mark and
+   *  handed over as the mark is taken back), the moment they reached it.
+   *  Absent for an instructor's own mark or its taking back, and for a
+   *  verdict the rules give as they reach it that was not for something
+   *  said. */
   | { type: 'action_marked'; actionId: string; status: ActionStatus; atSec: number; countedAtSec?: number }
   /** Something the learner is told in answer to what they did or asked: a
    *  finding, a result. Part of the case, unlike a cue, and in the session log.

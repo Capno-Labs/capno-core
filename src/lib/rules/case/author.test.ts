@@ -2,9 +2,10 @@ import { describe as group, expect, it } from 'vitest';
 import type { Scenario } from '../../engine';
 import scenarioJson from '../../../scenarios/induction-hypotension.json';
 import type { LearnerAction } from '../protocol';
+import { BUILT_IN_LIBRARY } from '../builtin';
 import { SCRIPTED_PATIENT, type PatientKind } from '../session';
 import { at, learner, runSession } from '../testkit';
-import { authoredRule, blankCase, catalog, choices, describe, standing, triggers, withAction, withItem, withoutItem, withTrigger, type Draft } from './author';
+import { authoredRule, blankCase, catalog, choices, describe, standing, triggers, withAction, withItem, withoutItem, withShelved, withTrigger, type Draft } from './author';
 import { compileCase } from './compile';
 import { loadCase } from './load';
 import type { Criterion } from './schema';
@@ -211,6 +212,40 @@ group('the library, as an author browses it', () => {
     });
   });
 
+  it('lists a set of shelves under Shelves, by its id or by what it holds, with the shelves it brings by name', () => {
+    // A FIXTURE: shelves made up for the test, whose names say nothing of what is on them.
+    const shelves = [
+      { id: 'fixture_one', label: 'Fixture shelf one', items: ['test_pressor'] },
+      { id: 'fixture_two', label: 'Fixture shelf two', items: ['test_fluid'] },
+    ];
+    const told = catalog(
+      {
+        ...LIBRARY,
+        'shelves/fixture': { label: 'Fixture shelves', use: ['medications/test-pressor', 'medications/test-fluid'], shelves },
+        // An id that names no kind: told by what it holds, though it uses other items as a problem does.
+        'made-up/fixture-shelves': { use: ['medications/test-pressor', 'medications/test-fluid'], shelves },
+        // With a rule in it, it is a problem that also lays the tray out.
+        'made-up/fixture-problem': { use: ['medications/test-pressor', 'medications/test-fluid'], shelves, actions: { 'verify-iv': { done: { give: 'test_pressor' } } } },
+      },
+      scenario,
+    );
+    const of = (id: string) => told.find((i) => i.id === id)!;
+    expect(of('shelves/fixture')).toEqual({
+      id: 'shelves/fixture',
+      kind: 'shelves',
+      kindLabel: 'Shelves',
+      label: 'Fixture shelves',
+      brings: [{ part: 'Shelves', what: ['Fixture shelf one', 'Fixture shelf two'] }],
+      uses: ['medications/test-pressor', 'medications/test-fluid'],
+    });
+    expect(of('made-up/fixture-shelves').kind).toBe('shelves');
+    expect(of('made-up/fixture-problem').kind).toBe('problems');
+    // After medications and before the machine, where the tray is.
+    expect([...new Set(told.map((i) => i.kind))]).toEqual(['problems', 'medications', 'shelves', 'machine', 'steps', 'findings']);
+    // Shelves over things the case does not have cannot go in, and say why.
+    expect(catalog({ 'shelves/alone': { shelves } }, scenario)[0].unfit).toBe('shelves.fixture_one: "test_pressor" is not one of the case\'s medications or the machine\'s controls');
+  });
+
   it('says what each item brings, with the expected actions in the scenario’s words', () => {
     const problem = item('problems/test-problem');
     expect(problem.uses).toEqual(['medications/test-pressor', 'medications/test-fluid']);
@@ -352,6 +387,44 @@ group('what an author can pick from', () => {
     }
   });
 
+  it('a bag with no amount one tap away is offered as given, and not by an amount it does not have', () => {
+    const library = { ...LIBRARY, 'medications/test-fluid': { medications: { test_fluid: { label: 'Test fluid', class: 'test_fluid_class', unit: 'mL', bag: { presets: [], step: 11, strength: 'fixture strength' } } } } };
+    const stands = standing(using('medications/test-fluid'), scenario, library);
+    expect(stands.errors).toEqual([]);
+    expect(choices(stands.file!, scenario).map((c) => c.label)).toEqual(['Test fluid is given', 'help is called']);
+    expect(stands.view!.fluids).toEqual([{ id: 'test_fluid', label: 'Test fluid', unit: 'mL', presets: [], step: 11, strength: 'fixture strength' }]);
+  });
+
+  it('something counted one at a time is offered as given, and that choice is one the case accepts', () => {
+    // A FIXTURE: a made-up medication that is counted, with made-up words for what one of it is.
+    const library = {
+      ...LIBRARY,
+      'medications/test-counted': {
+        label: 'Fixture',
+        note: MADE_UP,
+        medications: { test_counted: { label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: { presets: [], step: 7, strength: 'fixture words' } } },
+      },
+    };
+    // The catalogue lists it like any medication, and it fits.
+    const row = catalog(library, scenario).find((i) => i.id === 'medications/test-counted')!;
+    expect(row).toEqual({ id: 'medications/test-counted', kind: 'medications', kindLabel: 'Medications and fluids', label: 'Fixture', note: MADE_UP, brings: [{ part: 'Medications', what: ['Fixture'] }], uses: [] });
+    const stands = standing(using('medications/test-counted'), scenario, library);
+    expect(stands.errors).toEqual([]);
+    expect(stands.view!.counted).toEqual([{ id: 'test_counted', label: 'Fixture', unit: 'mg', presets: [], step: 7, strength: 'fixture words' }]);
+    expect([stands.view!.drugs, stands.view!.fluids]).toEqual([[], []]);
+    const offered = choices(stands.file!, scenario);
+    expect(offered.map((c) => c.label)).toEqual(['Fixture is given', 'help is called']);
+    for (const choice of offered) {
+      expect(standing(withAction(using('medications/test-counted'), 'verify-iv', choice.criterion), scenario, library).errors, choice.label).toEqual([]);
+    }
+    // An amount of it is said in its own unit.
+    expect(describe({ total: 'test_counted', unit: 'mg', gte: 7, lte: 14 }, stands.file!, scenario)).toBe('Fixture: between 7 and 14 mg in all');
+    // A bolus of it is refused where it is written, in words an author can act on.
+    expect(standing(withAction(using('medications/test-counted'), 'verify-iv', { fluid: 'test_counted', atLeastMl: 1 }), scenario, library).errors).toEqual([
+      'actions.verify-iv: "test_counted" is counted in mg, not given by volume: name it with "give", "giveClass" or "total"',
+    ]);
+  });
+
   it('none for what the case lacks', () => {
     expect(choices(whole(blank), scenario).map((c) => c.label)).toEqual(['help is called']);
     const steps = choices(whole(using('steps/test-steps')), scenario);
@@ -405,6 +478,121 @@ group('dropping items in and taking them out', () => {
     const stands = standing(draft, scenario, LIBRARY, { kinds: [MADE_UP_KIND] });
     expect(stands.errors).toEqual([]);
     expect(stands.view!.findings).toEqual([{ id: 'test_gauge', label: 'Test gauge' }]);
+  });
+});
+
+group('putting things on the tray’s shelves', () => {
+  // A FIXTURE: shelf names made up for the test, which say nothing of what is on them.
+  const start = using('problems/test-problem', 'machine/test-machine');
+  const shelve = (draft: Draft, itemId: string, shelfId: string | undefined, label?: string, library = LIBRARY) =>
+    withShelved(draft, standing(draft, scenario, library).file!, itemId, shelfId, label);
+
+  it('makes a shelf for the first thing put on it, named as asked, and adds to it after that', () => {
+    const one = shelve(start, 'test_pressor', 'fixture_one', 'Fixture shelf one');
+    expect(one.shelves).toEqual([{ id: 'fixture_one', label: 'Fixture shelf one', items: ['test_pressor'] }]);
+    expect(start.shelves).toBeUndefined();
+    // A control goes on a shelf as a medication does. The name is the shelf's: a second one is not taken.
+    const two = shelve(one, 'test_dial', 'fixture_one', 'Another name');
+    expect(two.shelves).toEqual([{ id: 'fixture_one', label: 'Fixture shelf one', items: ['test_pressor', 'test_dial'] }]);
+    const stands = standing(two, scenario, LIBRARY);
+    expect(stands.errors).toEqual([]);
+    expect(stands.view!.shelves).toStrictEqual([{ label: 'Fixture shelf one', items: ['test_pressor', 'test_dial'] }]);
+    // The fluid is on no shelf, and the case still stands: a station draws it under its last tab.
+    expect(stands.view!.fluids.map((f) => f.id)).toEqual(['test_fluid']);
+    // With no name given a new shelf is named by its id, cut to what a tab holds.
+    expect(shelve(start, 'test_pressor', 'a_shelf_id_longer_than_a_tab_holds').shelves).toEqual([
+      { id: 'a_shelf_id_longer_than_a_tab_holds', label: 'a_shelf_id_longer_than_a', items: ['test_pressor'] },
+    ]);
+  });
+
+  it('moves a thing from the shelf it was on, since it goes on one, and lets an emptied shelf go', () => {
+    const one = shelve(shelve(start, 'test_pressor', 'fixture_one', 'Fixture shelf one'), 'test_fluid', 'fixture_one');
+    const moved = shelve(one, 'test_fluid', 'fixture_two', 'Fixture shelf two');
+    // A new shelf goes last, and the one the thing left stays where it was.
+    expect(moved.shelves).toEqual([
+      { id: 'fixture_one', label: 'Fixture shelf one', items: ['test_pressor'] },
+      { id: 'fixture_two', label: 'Fixture shelf two', items: ['test_fluid'] },
+    ]);
+    expect(standing(moved, scenario, LIBRARY).errors).toEqual([]);
+    const emptied = shelve(moved, 'test_pressor', 'fixture_two');
+    expect(emptied.shelves).toEqual([{ id: 'fixture_two', label: 'Fixture shelf two', items: ['test_fluid', 'test_pressor'] }]);
+    // Taken off with no shelf named, it is on none.
+    expect(shelve(emptied, 'test_fluid', undefined).shelves).toEqual([{ id: 'fixture_two', label: 'Fixture shelf two', items: ['test_pressor'] }]);
+    expect(shelve(shelve(emptied, 'test_fluid', undefined), 'test_pressor', undefined).shelves).toEqual([]);
+  });
+
+  it('keeps the shelves in the order they stand in: a change to one does not move its tab, or any other', () => {
+    let draft = start;
+    for (const [item, shelf] of [['test_pressor', 'fixture_one'], ['test_fluid', 'fixture_two'], ['test_dial', 'fixture_three']]) draft = shelve(draft, item, shelf);
+    const order = (of: Draft) => (of.shelves as { id: string }[]).map((shelf) => shelf.id);
+    expect(order(draft)).toEqual(['fixture_one', 'fixture_two', 'fixture_three']);
+    // Something more on the first, and something moved from the last to the middle one.
+    expect(order(shelve(draft, 'test_cuff', 'fixture_one'))).toEqual(['fixture_one', 'fixture_two', 'fixture_three']);
+    const moved = shelve(shelve(draft, 'test_cuff', 'fixture_three'), 'test_dial', 'fixture_two');
+    expect(moved.shelves).toEqual([
+      { id: 'fixture_one', label: 'fixture_one', items: ['test_pressor'] },
+      { id: 'fixture_two', label: 'fixture_two', items: ['test_fluid', 'test_dial'] },
+      { id: 'fixture_three', label: 'fixture_three', items: ['test_cuff'] },
+    ]);
+    expect(standing(moved, scenario, LIBRARY).view!.shelves!.map((shelf) => shelf.label)).toEqual(['fixture_one', 'fixture_two', 'fixture_three']);
+  });
+
+  it('changes nothing when the thing is already there, or was on no shelf to be taken off', () => {
+    const one = shelve(start, 'test_pressor', 'fixture_one', 'Fixture shelf one');
+    expect(shelve(one, 'test_pressor', 'fixture_one')).toBe(one);
+    expect(shelve(one, 'test_fluid', undefined)).toBe(one);
+    expect(shelve(start, 'test_pressor', undefined)).toBe(start);
+  });
+
+  it('writes a shelf a library item brought into the case with the change, and the case’s own then stands where the item’s stood', () => {
+    const library = {
+      ...LIBRARY,
+      'shelves/fixture': {
+        label: 'Fixture shelves',
+        shelves: [
+          { id: 'fixture_one', label: 'Fixture shelf one', items: ['test_pressor'], note: MADE_UP },
+          { id: 'fixture_two', label: 'Fixture shelf two', items: ['test_fluid'] },
+        ],
+      },
+    };
+    const brought = withItem(start, 'shelves/fixture');
+    expect(brought.shelves).toBeUndefined();
+    expect(standing(brought, scenario, library).view!.shelves!.map((shelf) => shelf.items)).toEqual([['test_pressor'], ['test_fluid']]);
+    const added = shelve(brought, 'test_dial', 'fixture_two', undefined, library);
+    expect(added.shelves).toEqual([{ id: 'fixture_two', label: 'Fixture shelf two', items: ['test_fluid', 'test_dial'] }]);
+    expect(standing(added, scenario, library).view!.shelves).toStrictEqual([
+      { label: 'Fixture shelf one', items: ['test_pressor'] },
+      { label: 'Fixture shelf two', items: ['test_fluid', 'test_dial'] },
+    ]);
+    // Moved between two of the item's shelves, both are written, each whole, note and all. The case
+    // wrote the second before the first, and the tabs stay in the item's order all the same.
+    const moved = shelve(added, 'test_dial', 'fixture_one', undefined, library);
+    expect(moved.shelves).toEqual([
+      { id: 'fixture_two', label: 'Fixture shelf two', items: ['test_fluid'] },
+      { id: 'fixture_one', label: 'Fixture shelf one', items: ['test_pressor', 'test_dial'], note: MADE_UP },
+    ]);
+    const stands = standing(moved, scenario, library);
+    expect(stands.errors).toEqual([]);
+    expect(stands.view!.shelves).toStrictEqual([
+      { label: 'Fixture shelf one', items: ['test_pressor', 'test_dial'] },
+      { label: 'Fixture shelf two', items: ['test_fluid'] },
+    ]);
+    // The item's shelf cannot be emptied from the case: its own stands again, and the case says what is wrong.
+    const emptied = shelve(brought, 'test_pressor', 'fixture_two', undefined, library);
+    expect(emptied.shelves).toEqual([{ id: 'fixture_two', label: 'Fixture shelf two', items: ['test_fluid', 'test_pressor'] }]);
+    expect(standing(emptied, scenario, library).errors).toEqual(['shelves.fixture_two: "test_pressor" is already on the shelf "fixture_one": a thing goes on one shelf']);
+  });
+
+  it('a shelf that names something the case does not have is refused where it is written', () => {
+    const draft = shelve(start, 'no_such_item', 'fixture_one', 'Fixture shelf one');
+    expect(standing(draft, scenario, LIBRARY).errors).toEqual(['shelves.fixture_one: "no_such_item" is not one of the case\'s medications or the machine\'s controls']);
+    // A draft whose shelves are not shelves is read as having none of its own: not a list (the
+    // record they were once written as, say), or a list of what is not a shelf.
+    const whole = standing(start, scenario, LIBRARY).file!;
+    const made = [{ id: 'fixture_one', label: 'Fixture shelf one', items: ['test_pressor'] }];
+    expect(withShelved({ ...start, shelves: 'junk' }, whole, 'test_pressor', 'fixture_one', 'Fixture shelf one').shelves).toEqual(made);
+    expect(withShelved({ ...start, shelves: { fixture_one: { label: 'Fixture', items: ['test_fluid'] } } }, whole, 'test_pressor', 'fixture_one', 'Fixture shelf one').shelves).toEqual(made);
+    expect(withShelved({ ...start, shelves: [null, 'junk'] }, whole, 'test_pressor', 'fixture_one', 'Fixture shelf one').shelves).toEqual([null, 'junk', ...made]);
   });
 });
 
@@ -600,5 +788,33 @@ group('a case written on the page', () => {
     expect(log.find((l) => l.label === event.label)?.t).toBe(40);
     // The scenario's own timed event still comes at its time.
     expect(log.find((l) => l.label === timed[0].label)?.t).toBe(timed[0].autoAtSec);
+  });
+
+  it('marks an action when something counted one at a time is given: the choice the page offers for it is live in a run', () => {
+    // A FIXTURE: a made-up medication that is counted. Its figures are arbitrary.
+    const library = { ...LIBRARY, 'medications/test-counted': { medications: { test_counted: { label: 'Fixture', class: 'fixture_counted_class', unit: 'mg', counted: { presets: [], step: 7 } } } } };
+    const action = scenario.expectedActions.find((a) => a.id === 'verify-iv')!;
+    const base = withItem(blank, 'medications/test-counted');
+    const offered = choices(standing(base, scenario, library).file!, scenario).find((c) => c.label === 'Fixture is given')!;
+    const draft = withAction(base, action.id, offered.criterion);
+    const compiled = compileCase(draft, scenario, { library });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    const loaded = loadCase(JSON.parse(JSON.stringify(compiled.case)));
+    if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+    const status = (learnerActs: ReturnType<ReturnType<typeof learner>>) =>
+      runSession({ pack: loaded.loaded.pack, learner: learnerActs, maxSec: 120 }).archive.snapshot.actions.find((a) => a.actionId === action.id)?.status;
+    // One of it, as its stepper sets: an amount of the fixture's, and nothing anyone should give.
+    expect(status(learner(at(20, { type: 'give', item: 'test_counted', amount: 7, unit: 'mg' }))())).toBe('done');
+    expect(status(learner()())).not.toBe('done');
+  });
+});
+
+group('the app’s own library, as an author browses it', () => {
+  const rows = catalog(BUILT_IN_LIBRARY, scenario);
+
+  it('has a row for every item, and none that does not fit the scenario it is bundled with', () => {
+    expect(rows.map((row) => row.id).sort()).toEqual(Object.keys(BUILT_IN_LIBRARY).sort());
+    expect(rows).toHaveLength(59);
+    expect(rows.filter((row) => row.unfit !== undefined).map((row) => [row.id, row.unfit])).toEqual([]);
   });
 });

@@ -6,7 +6,7 @@
  * events move the vitals, fired by the director's rules).
  */
 import { z } from 'zod';
-import type { DrivePatch, NumericVitals, Rhythm, Scenario, Vitals } from '../../engine';
+import type { CapnoShape, DrivePatch, EcgMorphology, NumericVitals, Rhythm, Scenario, Vitals } from '../../engine';
 import type { Scalar } from '../director';
 import { GIVE_UNITS, ROUTES, type GiveUnit, type LearnerAction, type Route } from '../protocol';
 
@@ -27,6 +27,11 @@ export const formularySchema = z.record(
       unit: z.enum(GIVE_UNITS),
       /** The route it is logged with when the learner names none. */
       route: z.enum(ROUTES).optional(),
+      /** It is counted one container at a time (a tablet, a vial, a unit
+       *  of blood). Read for one thing: the log writes one of something
+       *  counted in units as "1 unit". Left out for everything else, whose
+       *  log lines are as they were. */
+      counted: z.literal(true).optional(),
     })
     .strict(),
 );
@@ -47,11 +52,15 @@ export const measures = (unit: GiveUnit) => UNITS[unit].measures;
 export const toBase = (amount: number, unit: GiveUnit) => amount * UNITS[unit].inBase;
 
 /** An amount as the log writes it: in the item's own unit, with the route
- *  when there is one. `base` is in mg, mL or units. */
-export function formatAmount(label: string, unit: GiveUnit, base: number, route?: Route): string {
+ *  when there is one. `base` is in mg, mL or units. One of something
+ *  `counted` in units is written "1 unit"; anything else is written as it
+ *  always was ("1 units" included), so that a record made before a
+ *  medication could be counted replays to the same line. */
+export function formatAmount(label: string, unit: GiveUnit, base: number, route?: Route, counted?: boolean): string {
   const shown = Math.round((base / UNITS[unit].inBase) * 100) / 100;
   const by = route && route !== 'other' ? ` ${route === 'inhaled' ? 'inhaled' : route.toUpperCase()}` : '';
-  return `${label} ${shown} ${unit}${by}`;
+  const written = counted && unit === 'units' && shown === 1 ? 'unit' : unit;
+  return `${label} ${shown} ${written}${by}`;
 }
 
 /** A hand-given IV bolus as the log writes it. */
@@ -107,7 +116,8 @@ export interface Applied {
 
 /**
  * What a patient writes into the session on a step: the values it
- * computes, and, on the step it changes, the rhythm it shows.
+ * computes, and, on the step it changes any of them, the rhythm, the
+ * capnogram's shape and the ECG's shape it shows.
  */
 export interface Projection extends DrivePatch {
   /**
@@ -118,6 +128,29 @@ export interface Projection extends DrivePatch {
    * never fights either. Only the rhythm is set: no rate is implied.
    */
   rhythm?: Rhythm;
+  /**
+   * The shape of the capnogram from this step on, for a patient that has
+   * something to say about it (its airway has narrowed; it has eased).
+   * Given only on the step it changes, like the rhythm: left out, the
+   * shape stays whatever the scenario's events, the instructor and the
+   * session itself (a tube placed) last made it.
+   */
+  capnoShape?: CapnoShape;
+  /**
+   * The shape of the ECG's complexes from this step on, for a patient
+   * that has something to say about it (its ST segment has moved; it has
+   * come back). Given only on the step it changes, like the rhythm, and
+   * only the fields given change: left out, each stays whatever the
+   * scenario's events and the instructor last made it. Display only, as
+   * everywhere: no number, rhythm or alarm moves with it.
+   */
+  ecg?: EcgMorphology;
+  /**
+   * With `ecg`: the seconds over which the ST level moves to what is
+   * given. Left out, it is there at once. The other fields of the shape
+   * switch at once either way.
+   */
+  ecgOverSec?: number;
 }
 
 export interface Patient {

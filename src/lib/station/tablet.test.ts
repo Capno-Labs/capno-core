@@ -11,6 +11,7 @@ import {
   isFlowmeter,
   MAX_AMOUNT,
   reading,
+  NOTICES_KEPT,
   SETTLE_MS,
   setting,
   startingAmount,
@@ -19,7 +20,7 @@ import {
   strength,
   tidy,
 } from './tablet';
-import { MAX_ACTIONS_PER_MESSAGE, stationMessageSchema } from './wire';
+import { forStation, MAX_ACTIONS_PER_MESSAGE, stationMessageSchema } from './wire';
 
 /** A view as a controller sends one: made up for these tests, and parsed
  *  the way a station parses what arrives. */
@@ -32,6 +33,11 @@ const view = learnerViewSchema.parse({
     { id: 'drug_u', label: 'Drug U', unit: 'units', perMl: 1, presets: [1, 2], step: 1, color: '#ffffff' },
   ],
   fluids: [{ id: 'fluid_a', label: 'Fluid A', unit: 'mL', presets: [250, 500], step: 250 }],
+  // Counted one at a time and not drawn up or hung: made up, like the rest.
+  counted: [
+    { id: 'counted_a', label: 'Counted A', unit: 'mg', presets: [], step: 7, strength: 'fixture words' },
+    { id: 'counted_u', label: 'Counted U', unit: 'units', presets: [], step: 1 },
+  ],
   controls: [
     { id: 'flow', label: 'Gas flow', unit: 'L/min', min: 0, max: 15, step: 0.5, initial: 0, dot: '#1d9a52' },
     { id: 'agent', label: 'Agent', unit: '%', min: 0, max: 8, step: 0.1, initial: 2 },
@@ -46,6 +52,7 @@ const view = learnerViewSchema.parse({
 });
 const [drugA, drugB, inhaler, drugU] = view.drugs;
 const [fluidA] = view.fluids;
+const [countedA, countedU] = view.counted!;
 const [flow, agent, cuff] = view.controls;
 const [stepA] = view.steps;
 const [findingA] = view.findings;
@@ -216,6 +223,28 @@ describe('what each button sends', () => {
     expect(entry).toEqual(expect.objectContaining({ kind: 'fluid', key: 'fluid_a', text: 'Fluid A 500 mL' }));
   });
 
+  it('something counted one at a time: the item, the amount and its unit, with no route and no volume drawn', () => {
+    const { action, entry } = sentBy((m) => m.giveCounted(countedA, 14));
+    // Exactly this: a give like any other, and no key more.
+    expect(action).toEqual({ type: 'give', item: 'counted_a', amount: 14, unit: 'mg', utteranceId: 'station-one-1' });
+    expect(entry).toEqual(expect.objectContaining({ kind: 'drug', key: 'counted_a', text: 'Counted A 14 mg' }));
+    // One of what is counted in units is read as one unit, and two as two.
+    const one = sentBy((m) => m.giveCounted(countedU, 1));
+    expect(one.action).toEqual({ type: 'give', item: 'counted_u', amount: 1, unit: 'units', utteranceId: 'station-one-1' });
+    expect(one.entry.text).toBe('Counted U 1 unit');
+    expect(sentBy((m) => m.giveCounted(countedU, 2)).entry.text).toBe('Counted U 2 units');
+  });
+
+  it('something counted one at a time is counted from nothing, one of it a press', () => {
+    expect(startingAmount(countedA.presets)).toBeNull();
+    const one = stepAmount(null, countedA.step, 1);
+    expect(one).toBe(7);
+    expect(stepAmount(one, countedA.step, 1)).toBe(14);
+    // Never below one of them, and from nothing − leaves nothing.
+    expect(stepAmount(one, countedA.step, -1)).toBe(7);
+    expect(stepAmount(null, countedA.step, -1)).toBeNull();
+  });
+
   it('a step: that it was done', () => {
     const { action, entry } = sentBy((m) => m.perform(stepA));
     expect(action).toEqual({ type: 'perform', what: 'step_a', utteranceId: 'station-one-1' });
@@ -256,6 +285,7 @@ describe('what each button sends', () => {
     for (const amount of [null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY, MAX_AMOUNT + 1]) {
       expect(model.giveDrug(drugA, amount)).toBeNull();
       expect(model.giveFluid(fluidA, amount)).toBeNull();
+      expect(model.giveCounted(countedA, amount)).toBeNull();
     }
     expect(sent).toEqual([]);
     expect(model.entries).toEqual([]);
@@ -265,6 +295,7 @@ describe('what each button sends', () => {
     const { model, sent, run } = station();
     model.giveDrug(drugA, 50);
     model.giveFluid(fluidA, 250);
+    model.giveCounted(countedA, 7);
     model.perform(stepA);
     model.ask(findingA);
     model.say(recognise, recognise.topics[0]);
@@ -547,6 +578,69 @@ describe('what comes back to a station', () => {
       { atSec: 10, kind: 'told', text: 'Nothing to see.' },
       { atSec: 12, kind: 'told', text: 'Surgeon: Go ahead.' },
     ]);
+  });
+
+  it('an answer one of the cast gives, under that person’s name as the case writes it, the way a line they say is', () => {
+    const { model } = station();
+    // What a session says back, as the controller sorts it for a station:
+    // the session names a speaker by the case's id, the station is sent the name.
+    const names: Record<string, string> = { made_up_nurse: 'The made-up nurse' };
+    const outs = forStation(
+      [
+        { type: 'told', atSec: 30, say: 'Made-up answer.', speaker: 'made_up_nurse' },
+        { type: 'told', atSec: 31, say: 'Made-up answer from nobody.' },
+        { type: 'told', atSec: 32, say: 'Made-up answer.', speaker: 'not_in_the_cast' },
+      ],
+      (speaker) => names[speaker],
+    );
+    expect(outs).toEqual([
+      { type: 'told', atSec: 30, say: 'Made-up answer.', speaker: 'The made-up nurse' },
+      { type: 'told', atSec: 31, say: 'Made-up answer from nobody.' },
+      { type: 'told', atSec: 32, say: 'Made-up answer.' },
+    ]);
+    model.receive(outs);
+    expect(model.notices.map((n) => n.text)).toEqual(['The made-up nurse: Made-up answer.', 'Made-up answer from nobody.', 'Made-up answer.']);
+  });
+
+  it('keeps the whole conversation in the order it was said: a second answer does not replace the first, and nothing leaves it', () => {
+    const { model } = station();
+    expect(model.notices).toEqual([]);
+    // Three findings asked for in a row, as a learner in a hurry does.
+    model.receive([
+      { type: 'told', atSec: 396, say: 'Made-up finding one.' },
+      { type: 'told', atSec: 398, say: 'Made-up finding two.' },
+      { type: 'told', atSec: 400, say: 'Made-up finding three.' },
+    ]);
+    expect(model.notices.map((n) => n.text)).toEqual(['Made-up finding one.', 'Made-up finding two.', 'Made-up finding three.']);
+    // Each keeps its time, so a line that is no longer true is seen to be old.
+    expect(model.notices.map((n) => n.atSec)).toEqual([396, 398, 400]);
+    // A prompt and a refusal are lines like any other, of their own kind, where they came.
+    model.receive([
+      { type: 'cue', atSec: 410, tier: 2, say: 'Made-up prompt.' },
+      { type: 'refused', atSec: 412, reason: 'not now' },
+    ]);
+    expect(model.notices.map((n) => n.kind)).toEqual(['told', 'told', 'told', 'cue', 'refused']);
+    // Many more than the six a station once showed: all of them, oldest first.
+    model.receive(Array.from({ length: 40 }, (_, i) => ({ type: 'told' as const, atSec: 420 + i, say: `Made-up line ${i}.`, speaker: 'Made-up speaker' })));
+    expect(model.notices).toHaveLength(45);
+    expect(model.notices[0]!.text).toBe('Made-up finding one.');
+    expect(model.notices.at(-1)).toEqual({ atSec: 459, kind: 'told', text: 'Made-up speaker: Made-up line 39.' });
+    expect(model.notices.map((n) => n.atSec)).toEqual([...model.notices.map((n) => n.atSec)].sort((a, b) => a - b));
+  });
+
+  it('lets the oldest lines go only past a count no case comes near', () => {
+    const { model } = station();
+    expect(NOTICES_KEPT).toBeGreaterThanOrEqual(200);
+    model.receive(Array.from({ length: NOTICES_KEPT }, (_, i) => ({ type: 'told' as const, atSec: i, say: `Made-up line ${i}.` })));
+    expect(model.notices).toHaveLength(NOTICES_KEPT);
+    expect(model.notices[0]!.text).toBe('Made-up line 0.');
+    model.receive([
+      { type: 'told', atSec: NOTICES_KEPT, say: 'Made-up line: one more.' },
+      { type: 'refused', atSec: NOTICES_KEPT + 1, reason: 'made up, and another' },
+    ]);
+    expect(model.notices).toHaveLength(NOTICES_KEPT);
+    expect(model.notices[0]!.text).toBe('Made-up line 2.');
+    expect(model.notices.at(-1)!.text).toBe('Not done: made up, and another');
   });
 
   it('a prompt, when it has words', () => {

@@ -7,6 +7,10 @@
  *   NEXT_PUBLIC_ACCOUNT_PORTAL_URL   origin of the portal, e.g. https://start.example.org
  *   NEXT_PUBLIC_PASSWORD_RESET_URL   full URL of its "reset password" page
  *
+ * Where the portal is also a program's home page, a tab of the studio that
+ * the portal opened shows a way back to it (`programHomeUrl`,
+ * `openedFromPortal`). A tab opened any other way never does.
+ *
  * Both must be https (http only for localhost); anything else is ignored so
  * a typo can't turn an in-app link into a `javascript:` or relative URL.
  */
@@ -44,4 +48,31 @@ export function passwordResetUrl(
   raw: string | undefined = process.env.NEXT_PUBLIC_PASSWORD_RESET_URL,
 ): string | null {
   return safeUrl(raw)?.toString() ?? null;
+}
+
+/** The portal's first page, the way back for a tab it opened, or null when not configured. */
+export function programHomeUrl(
+  raw: string | undefined = process.env.NEXT_PUBLIC_ACCOUNT_PORTAL_URL,
+): string | null {
+  const origin = accountPortalOrigin(raw);
+  return origin ? `${origin}/` : null;
+}
+
+/**
+ * Whether a page was arrived at from the portal: the address of the page
+ * that led here (`document.referrer`, which a browser reduces to an origin
+ * between sites) is on the portal's exact origin. Anything else, an empty
+ * referrer included, is no.
+ */
+export function openedFromPortal(
+  referrer: string,
+  raw: string | undefined = process.env.NEXT_PUBLIC_ACCOUNT_PORTAL_URL,
+): boolean {
+  const origin = accountPortalOrigin(raw);
+  if (!origin || !referrer) return false;
+  try {
+    return new URL(referrer).origin === origin;
+  } catch {
+    return false;
+  }
 }

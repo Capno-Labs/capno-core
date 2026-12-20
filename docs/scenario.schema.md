@@ -523,9 +523,211 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
 ```
 
 - `use` names items of the app's library (`src/lib/rules/cases/library.json`):
-  medications with their syringe strengths and sizes, the anesthesia
-  machine, steps, findings, and a whole problem with its criteria. A case
-  can also define any of these itself, in the same shape.
+  medications with their syringe strengths and sizes, infusions, the
+  anesthesia machine, steps, findings, a whole problem with its criteria,
+  and the five shelves of a standard tray (below). A case can also define
+  any of these itself, in the same shape.
+- **The standard tray** is five shelves of library items, the same for
+  any case: `shelves/standard`, `shelves/emergency`, `shelves/other`,
+  `shelves/fluids` and `shelves/pumps`. Each brings its shelf and what is
+  on it, so a case gets the whole tray by using the five, in the order
+  their tabs should stand:
+
+  ```jsonc
+  "use": ["shelves/standard", "shelves/emergency", "shelves/other", "shelves/fluids", "shelves/pumps"]
+  ```
+
+  One shelf can be used without the others, and one drug without its
+  shelf (`medications/naloxone`, `pumps/propofol`). An item of the tray is
+  a name, a strength as supplied where a source gives one, a route where
+  one is written, a class and, for a syringe, a label colour (and, on
+  seven syringes, a marking). None has a rule or an effect: what
+  a drug does in a case is for that case's rules to say. None the tray
+  added has a dose one tap away either; only phenylephrine, ephedrine and
+  lactated Ringer's, which the tray shares with the bundled induction
+  case, keep the amounts that case offers. What is on each shelf, which
+  class each drug is in, and where each strength, size and range comes
+  from, is in curriculum.md ("Clinical sources for the standard tray").
+  Five things to know when a case's rules name what the tray brings:
+
+  - A rule names a medication or a control by its id in the library item,
+    which is the last part of the item's own id: `naloxone`,
+    `calcium_chloride`, `epinephrine_10` and `epinephrine_100`. An
+    infusion's id ends in `_infusion` (`propofol_infusion`), because a
+    shelf cannot hold an id that is both a medication and a control.
+  - What is counted in millilitres is a fluid to the rules: sodium
+    bicarbonate, the lipid emulsion bag, the oxytocin bag and the two
+    bags of fluid. A rule finds one with `fluid` or with `total` and
+    `"unit": "mL"`. `give` and `giveClass` do not match it.
+  - What is counted one at a time is a drug given to the rules:
+    dantrolene and hydrocortisone (by the vial, in mg), magnesium sulfate
+    (by the bag, in g), aspirin and misoprostol (by the tablet, in mg and
+    in mcg), and red cells, plasma and platelets (in units; their ids are
+    `red_cells`, `plasma` and `platelets`). A rule finds one with `give`,
+    `giveClass`, or `total` in a unit of its measure; `fluid` is refused
+    for it. A total is of one medication: a case that has the same drug
+    twice, as a syringe of its own and as the tray's vial, has two
+    totals. Dantrolene, hydrocortisone and magnesium sulfate were counted
+    in millilitres of the mixed solution when the tray was first
+    published. A rule written then that names one of them with `fluid`,
+    or with a `total`, `limit` or `respond` in mL, no longer compiles,
+    and the editor's **Rules** section says which: write the amount in
+    mg or g.
+  - `giveClass` matches every medication of that class the case has. With
+    the Emergency shelf in a case, `"giveClass": "vasopressor"` is met by
+    either epinephrine syringe and by vasopressin as well as by
+    phenylephrine and ephedrine. Name the drug with `give` where only one
+    should count.
+  - A case can restate a shelf the tray brought, by its `id` (`standard`,
+    `emergency`, `other`, `fluids`, `pumps`), to add a medication of its
+    own to it. A medication left on no shelf is drawn under a last tab
+    that is also named Other, so put it on a shelf.
+- `cast` names who else is in the room, each by an id and the name shown
+  beside what they say. A line the learners are told can be given to one
+  of them with `speaker`: a line the case says when something happens (an
+  event's `tell`), and a finding's answer (its `tell`, and each answer it
+  gives `instead`). The line is then written in the log and shown on the
+  learner station as that person's ("The circulating nurse: …"). With no
+  speaker an answer is logged as "Told: …" and shown as the line alone,
+  as before. Each answer names its own speaker: an `instead` does not take
+  the finding's. A speaker who is not in the cast is an error. The words
+  below are made up to show the shape, and say nothing clinical:
+
+  ```jsonc
+  "cast": { "nurse": "The circulating nurse" },
+  "findings": {
+    "ask_nurse": {
+      "label": "Ask the nurse",
+      "tell": "Example answer, made up for this page.",
+      "speaker": "nurse",
+      "instead": [{ "when": "low", "tell": "Another example answer.", "speaker": "nurse" }]
+    }
+  }
+  ```
+- `opening` is what the learners are told before the case starts: up to
+  twelve lines (each up to 400 characters, like any written words in a
+  case file), read in order, each with a `speaker` from the `cast` when
+  someone says it. A learner station draws it while it waits to start and
+  keeps it under **Opening** during the run; the start card of a solo run
+  and of the room screen draw it too. It is the one part of the rules that
+  is sent to a learner's screen as it is written, so write nothing in it
+  that is for faculty only. It is not the scenario's `scene` (top of this
+  page), which is what faculty read aloud and is shown on the faculty run
+  screen only. It is shown as written (`{patient.…}` is not read in it),
+  it is not written in the session's log, and a record replays the same
+  with it or without: a line that belongs in the log is an event's
+  `tell`. The words below are made up to show the shape, and say nothing
+  clinical:
+
+  ```jsonc
+  "cast": { "nurse": "The circulating nurse" },
+  "opening": [
+    { "tell": "Example opening line, made up for this page." },
+    { "tell": "Example line for someone in the room to say.", "speaker": "nurse" }
+  ]
+  ```
+- `shelves` lays the learner station's tray out in tabs: a list of
+  shelves, in the order their tabs are shown, each with an `id`, a `label`
+  (the tab's text, up to 24 characters) and its `items`. An item is the id
+  of one of the case's `medications`, or of one of its `machine` controls:
+  a control on a shelf is drawn in that shelf's tab and not with the
+  machine, which is how an infusion (a control, in this format) is put
+  beside the drugs. An item goes on one shelf; an item the case does not
+  have, and an item on two shelves, are errors. A medication on no shelf
+  is drawn under a last tab, **Other**, so a case that gains one shelf
+  still runs. At most eight shelves, with up to 32 items on each. With no
+  `shelves` the tray is one list, as it always was. A shelf says where a
+  thing is drawn and nothing else: no rule reads it, it is not written in
+  the session's log, and a record replays the same with it or without. A
+  learner's screen is sent each shelf's `label` and the ids of its
+  `items`, and neither the shelf's own `id` nor its `note`. Keep the names
+  short: the tabs take a second line when they do not fit on one (on a
+  tablet, about four names of one short word each), and a name of nothing
+  but spaces is refused. The names below are made up to show the shape:
+
+  ```jsonc
+  "shelves": [
+    { "id": "first", "label": "Example shelf", "items": ["phenylephrine", "ephedrine"] },
+    { "id": "second", "label": "Another example", "items": ["crystalloid", "cuff"] }
+  ]
+  ```
+
+  Shelves are a list, where `medications` and `machine` are written by
+  id, because the order of the tabs has to be the order written wherever
+  a scenario is kept. A store may sort the keys of an object, and none
+  reorders a list: a scenario saved to the cloud is kept in a PostgreSQL
+  `jsonb` column, which does not keep the order of an object's keys.
+  Shelves written by id (`"shelves": { "first": { … } }`) are refused.
+
+  A shelf's `id` is the case's own word for it (up to 64 characters). It
+  is what an error about what a shelf holds names it by (an error in how
+  one shelf is written names its place in the list, counted from 0), and
+  it is what lets a case change a shelf it was given. When a case is put together, the shelves of the
+  library items it `use`s come first, in the order used, then the case's
+  own; a shelf whose `id` is already there replaces the earlier one where
+  it stood. So a case can restate a shelf an item brought, with another
+  name or other things on it, and its tab does not move; a shelf with a
+  new `id` goes after the rest. The earlier shelf is replaced whole, its
+  `items` included. Within one list a shelf is written once: two of one
+  `id` in the same file are an error.
+- A medication is drawn up in a `syringe`, hung in a `bag`, or `counted`
+  one container at a time, and is in only one of the three. Each may
+  leave `presets`, the amounts one tap away, empty: the learner then sets
+  an amount with − and + alone, a `step` at a time. A bag may carry a
+  `strength`: up to 32 characters, sent to a learner's screen as written
+  and shown on its tile where "bag" is
+  otherwise read. Nothing computes from it: what is given from a bag is
+  still a volume, and `fluid` and `total` criteria count it as before. The
+  words below are made up to show the shape, and say nothing clinical:
+
+  ```jsonc
+  "bag": { "presets": [], "step": 10, "strength": "example strength" }
+  ```
+
+  What is given one container at a time is `counted`: a tablet, a vial as
+  it comes, a unit of blood, a premixed bag given whole. Its `unit` is a
+  mass (`mcg`, `mg`, `g`) or `units`, never a volume, and its `step` is
+  what one container holds in that unit, so one press of + is one of
+  them. An amount in `presets` is a whole number of steps. It may carry a
+  `strength`, as a bag may: up to 32 characters for what one container
+  is, sent to a learner's screen as written and shown on its tile.
+  Nothing computes from it. With none, the tile reads what one press
+  gives ("1 unit"). The tile has no colour band and the dose panel no
+  syringe, because there is no strength per millilitre to draw. To a
+  case's rules it is a drug given: `give`, `giveClass` and `total` (in
+  any unit of its measure) find it, and so do `limit` and `respond`.
+  `fluid` is refused for it, since a bolus of it cannot happen. A total
+  is of one medication: a case that has the same drug twice, under two
+  ids, has two totals. The session's log writes the amount in the
+  medication's unit, and one of something counted in `units` as
+  "1 unit". The words below are made up to show the shape, and say
+  nothing clinical:
+
+  ```jsonc
+  "counted": { "presets": [], "step": 5, "strength": "example words" }
+  ```
+
+  A syringe may carry a `marking`, which says how its label is drawn
+  besides its `color`. There are two: `"stripes"` draws diagonal white
+  stripes across the colour, which is how a drug that reverses or opposes
+  another is told from it at a glance, and `"bar"` draws the drug's name
+  in white on a black bar. Any other word is refused, and a bag takes
+  none. A marking is a drawing and nothing else: it is sent to a learner's
+  screen with the rest of the syringe, no rule reads it, it is not written
+  in the session's log, and a record replays the same with it or without.
+  No words are written on the colour itself, so a name reads the same
+  whatever colour a case picks. The colour below is made up to show the
+  shape:
+
+  ```jsonc
+  "syringe": { "perMl": 1, "presets": [], "step": 1, "color": "#123abc", "marking": "stripes" }
+  ```
+
+  A station page that was already open when the app was updated does not
+  know of shelves and draws the tray as one list. It does not know of a
+  marking either, and draws that label plain. It does not know of what
+  is counted one at a time, and shows none of it until it is reloaded. It
+  does not take a bag with no presets at all: reload it.
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Rules** section says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run

@@ -40,6 +40,8 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
   const [idx, setIdx] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  // Where each box round a step's anchor stood when the tour first met it.
+  const rest = useRef(new Map<Element, { top: number; left: number }>());
   const step = DEMO_TOUR_STEPS[idx];
   const last = idx === DEMO_TOUR_STEPS.length - 1;
 
@@ -56,7 +58,35 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
       setRect(null);
       return;
     }
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    // Showing the anchor may scroll a box inside the page: the run
+    // screen's left column, where the monitor and the vitals scroll as
+    // one. No later step is in that column, so nothing would scroll it
+    // back, and the monitor would stay out of sight after the tour. So
+    // when the step is left, each box round its anchor is sent back to
+    // where the tour first found it. The page itself is not one of them:
+    // the next step scrolls it to its own anchor.
+    const found = rest.current;
+    const around: Element[] = [];
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      around.push(p);
+      if (!found.has(p)) found.set(p, { top: p.scrollTop, left: p.scrollLeft });
+    }
+    // The boxes round the anchor that scroll, and have something to scroll.
+    const scrolling = around.filter(
+      (box) => box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY),
+    );
+    // An anchor taller than a box that scrolls it is shown from its top.
+    // Centred, the run screen's vitals would show their rhythm buttons
+    // where they scroll in one column with the monitor, and the sliders
+    // the step is about would be out of sight above them.
+    const height = el.getBoundingClientRect().height;
+    const fromTop = scrolling.some((box) => height > box.clientHeight + 1);
+    // Only the page glides. A box inside the page is moved at once, and
+    // put back at once when the step is left. When these were glides too,
+    // WebKit was seen to leave the box where the step had put it: when a
+    // step was left as soon as it was reached, and when the window was
+    // resized on the step.
+    el.scrollIntoView({ block: fromTop ? 'start' : 'center', behavior: scrolling.length ? 'instant' : 'smooth' });
     let raf = 0;
     const measure = () => {
       raf = 0;
@@ -77,6 +107,10 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
       if (raf) cancelAnimationFrame(raf);
       window.clearInterval(settle);
       window.clearTimeout(stop);
+      for (const box of around) {
+        const was = found.get(box);
+        if (was) box.scrollTo({ ...was, behavior: 'instant' });
+      }
     };
   }, [step]);
 

@@ -1,7 +1,7 @@
 {
   "medications/propofol": {
     "label": "Propofol",
-    "note": "10 mg/mL is the strength of propofol injectable emulsion (DIPRIVAN label). No dose is offered one tap away: the scenario gives its doses per kilogram. The stepper moves by one millilitre. The syringe is drawn as 20 mL, a volume the label supplies it in.",
+    "note": "10 mg/mL is the strength of propofol injectable emulsion (DIPRIVAN label). No dose is offered one tap away: the scenario gives its doses per kilogram. The stepper moves by one millilitre. The syringe is drawn as 20 mL, a volume the label supplies it in. Label: DIPRIVAN (propofol) injectable emulsion, Fresenius Kabi, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e3105799-a4b6-f3f4-e6e2-b2b29bbdb538.",
     "medications": {
       "propofol": {
         "label": "Propofol",
@@ -14,7 +14,7 @@
   },
   "medications/fentanyl": {
     "label": "Fentanyl",
-    "note": "50 mcg/mL is the strength of fentanyl citrate injection, USP. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by half a millilitre. The syringe is drawn as 5 mL, a volume the label supplies it in.",
+    "note": "50 mcg/mL is the strength of fentanyl citrate injection, USP. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by half a millilitre. The syringe is drawn as 5 mL, a volume the label supplies it in. Label: Fentanyl Citrate Injection, USP, Hikma, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ce5db1c2-feb1-4ad2-847a-d02e865bd47e.",
     "medications": {
       "fentanyl": {
         "label": "Fentanyl",
@@ -27,7 +27,7 @@
   },
   "medications/rocuronium": {
     "label": "Rocuronium",
-    "note": "10 mg/mL is the strength of rocuronium bromide injection. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by one millilitre. The syringe is drawn as 10 mL, a volume the label supplies it in.",
+    "note": "10 mg/mL is the strength of rocuronium bromide injection. The scenario has no event for it: it is recorded and changes nothing. The stepper moves by one millilitre. The syringe is drawn as 10 mL, a volume the label supplies it in. Label: Rocuronium Bromide Injection, Hikma, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d3a172a5-01ab-47d8-92ac-a8539b1d4dc4.",
     "medications": {
       "rocuronium": {
         "label": "Rocuronium",
@@ -40,7 +40,7 @@
   },
   "medications/phenylephrine": {
     "label": "Phenylephrine",
-    "note": "100 mcg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The dose offered is the scenario's 100 mcg. The stepper moves by half a millilitre. The syringe is drawn as 10 mL, a volume it is supplied ready to use in at this strength.",
+    "note": "100 mcg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The dose offered is the scenario's 100 mcg. The stepper moves by half a millilitre. The syringe is drawn as 10 mL, a volume it is supplied ready to use in at this strength. Label: IMMPHENTIV (phenylephrine hydrochloride) injection, Hikma, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e1a7ab4b-0afe-4463-a039-5be0323cf2f7.",
     "medications": {
       "phenylephrine": {
         "label": "Phenylephrine",
@@ -53,7 +53,7 @@
   },
   "medications/ephedrine": {
     "label": "Ephedrine",
-    "note": "5 mg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The doses offered are the two ends of the scenario's 5-10 mg. The stepper moves by one millilitre. The syringe is drawn as 10 mL, a volume it is supplied ready to use in at this strength.",
+    "note": "5 mg/mL is the syringe the scenario has prepared, and a strength the drug is supplied ready to use in. The doses offered are the two ends of the scenario's 5-10 mg. The stepper moves by one millilitre. The syringe is drawn as 10 mL, a volume it is supplied ready to use in at this strength. Label: EMERPHED (ephedrine sulfate) injection, Nexus, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e1323592-dc57-4c9d-b84d-442648a7b114.",
     "medications": {
       "ephedrine": {
         "label": "Ephedrine",
@@ -66,7 +66,7 @@
   },
   "medications/crystalloid": {
     "label": "Lactated Ringer's",
-    "note": "The volumes offered are the two ends of the scenario's 250-500 mL.",
+    "note": "The volumes offered are the two ends of the scenario's 250-500 mL. Label: Lactated Ringer's Injection, USP in VIAFLEX plastic container, Baxter, section 16, which lists 250, 500 and 1,000 mL containers; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=dad7735c-709b-40ea-ab7a-15577e24a966.",
     "medications": {
       "crystalloid": {
         "label": "Lactated Ringer's",
@@ -76,6 +76,610 @@
         "bag": { "presets": [250, 500], "step": 250 }
       }
     }
+  },
+  "medications/midazolam": {
+    "label": "Midazolam",
+    "note": "1 mg/mL is the strength of midazolam injection in its 2 mL single-dose prefilled syringe, 2 mg in 2 mL (Midazolam Injection, USP, Fresenius Kabi, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=1cc9ba6e-fa1b-405e-9de8-720c567b2a73). No dose is offered one tap away. The stepper moves by half a millilitre: the tray's own step, not a dose. The syringe is drawn as 2 mL, a volume the label supplies it in.",
+    "medications": {
+      "midazolam": {
+        "label": "Midazolam",
+        "class": "benzodiazepine",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 1, "presets": [], "step": 0.5, "sizeMl": 2, "color": "#ffa64d" }
+      }
+    }
+  },
+  "medications/lidocaine": {
+    "label": "Lidocaine 2%",
+    "note": "2% (20 mg/mL) is the strength of lidocaine hydrochloride injection in its 5 mL single-dose syringe, 100 mg in 5 mL (Lidocaine Hydrochloride Injection, USP, Hospira, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=ad1ef0a8-88db-4648-c098-d009eaeb4e5b). The name carries the 2% and the tile reads 20 mg/mL. No dose is offered one tap away. The stepper moves by half a millilitre: the tray's own step, not a dose. The syringe is drawn as 5 mL, a volume the label supplies it in.",
+    "medications": {
+      "lidocaine": {
+        "label": "Lidocaine 2%",
+        "class": "local-anesthetic",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 20, "presets": [], "step": 10, "sizeMl": 5, "color": "#b8b3a9" }
+      }
+    }
+  },
+  "medications/succinylcholine": {
+    "label": "Succinylcholine",
+    "note": "20 mg/mL is the strength of succinylcholine chloride injection in its 10 mL single-dose prefilled syringe, 200 mg in 10 mL (Succinylcholine Chloride Injection, USP, Baxter, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=30f58922-3c74-4813-ace0-fcd2024acd09), and the strength the bundled laryngospasm scenario prepares (\"succinylcholine 20 mg/mL\"). No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe is drawn as 10 mL, a volume the label supplies it in. Its name stands on a black bar, as the Association of Anaesthetists' syringe labelling review of 2022 draws this drug's label.",
+    "medications": {
+      "succinylcholine": {
+        "label": "Succinylcholine",
+        "class": "relaxant",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 20, "presets": [], "step": 20, "sizeMl": 10, "color": "#ff7466", "marking": "bar" }
+      }
+    }
+  },
+  "medications/epinephrine_10": {
+    "label": "Epinephrine 10 mcg/mL",
+    "note": "The weaker of the two epinephrine syringes the bundled scenarios prepare (\"epinephrine 10 mcg/mL and 100 mcg/mL dilutions\"). It is a dilution drawn up by hand, so its strength is the scenarios' own and no label is cited for it. No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe has no size, because no source says what volume the dilution is drawn up in. Its name stands on a black bar, as the Association of Anaesthetists' syringe labelling review of 2022 draws this drug's label.",
+    "medications": {
+      "epinephrine_10": {
+        "label": "Epinephrine 10 mcg/mL",
+        "class": "vasopressor",
+        "unit": "mcg",
+        "route": "iv",
+        "syringe": { "perMl": 10, "presets": [], "step": 10, "color": "#cfa9ea", "marking": "bar" }
+      }
+    }
+  },
+  "medications/epinephrine_100": {
+    "label": "Epinephrine 100 mcg/mL",
+    "note": "The stronger of the two epinephrine syringes the bundled scenarios prepare (\"epinephrine 10 mcg/mL and 100 mcg/mL dilutions\"). It is the strength of the 10 mL single-dose prefilled syringe, 1 mg in 10 mL, which its label writes as 0.1 mg/mL (Epinephrine Injection USP, 1 mg/10 mL, International Medication Systems, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f2b5f15b-8541-466a-a27a-ee57bc4aac67). That label says the solution must be diluted before it is given into a vein (section 11): the tray shows a syringe to give from because the scenarios do. No dose is offered one tap away. The stepper moves by half a millilitre: the tray's own step, not a dose. The syringe is drawn as 10 mL, a volume the label supplies it in. Its name stands on a black bar, as the Association of Anaesthetists' syringe labelling review of 2022 draws this drug's label.",
+    "medications": {
+      "epinephrine_100": {
+        "label": "Epinephrine 100 mcg/mL",
+        "class": "vasopressor",
+        "unit": "mcg",
+        "route": "iv",
+        "syringe": { "perMl": 100, "presets": [], "step": 50, "sizeMl": 10, "color": "#cfa9ea", "marking": "bar" }
+      }
+    }
+  },
+  "medications/vasopressin": {
+    "label": "Vasopressin",
+    "note": "The syringe the bundled anaphylaxis scenario has prepared (\"vasopressin 1 unit/mL\"). The label has the same strength as its dilution for infusion and as a premixed 50 mL vial, and doses it in units per minute, as an infusion (VASOSTRICT, Par, sections 2.1, 2.2 and 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=b1147beb-743e-4c62-8927-91192447f8b8): giving it from a syringe is the scenario's. No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe has no size, because the scenario does not say what volume it is drawn up in.",
+    "medications": {
+      "vasopressin": {
+        "label": "Vasopressin",
+        "class": "vasopressor",
+        "unit": "units",
+        "route": "iv",
+        "syringe": { "perMl": 1, "presets": [], "step": 1, "color": "#cfa9ea" }
+      }
+    }
+  },
+  "medications/atropine": {
+    "label": "Atropine",
+    "note": "The syringe the bundled bradycardia and laryngospasm scenarios have prepared (\"atropine 0.4 mg/mL\"), and a strength the drug is supplied in (Atropine Sulfate Injection, USP, Hikma, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=a66eecf9-2d8b-4e2d-8a05-d718dcbc3542). No dose is offered one tap away. The stepper moves by a quarter of a millilitre: the tray's own step, not a dose. The syringe has no size, because the scenarios do not say what volume it is drawn up in.",
+    "medications": {
+      "atropine": {
+        "label": "Atropine",
+        "class": "anticholinergic",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 0.4, "presets": [], "step": 0.1, "color": "#a3d977" }
+      }
+    }
+  },
+  "medications/glycopyrrolate": {
+    "label": "Glycopyrrolate",
+    "note": "0.2 mg/mL is the strength of glycopyrrolate injection in its 2 mL prefilled syringe, 0.4 mg in 2 mL (Glycopyrrolate Injection, USP, Fresenius Kabi, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=88d3e865-8dca-4c89-b6f7-a34c481f75b9). No dose is offered one tap away. The stepper moves by half a millilitre: the tray's own step, not a dose. The syringe is drawn as 2 mL, a volume the label supplies it in.",
+    "medications": {
+      "glycopyrrolate": {
+        "label": "Glycopyrrolate",
+        "class": "anticholinergic",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 0.2, "presets": [], "step": 0.1, "sizeMl": 2, "color": "#a3d977" }
+      }
+    }
+  },
+  "medications/calcium_chloride": {
+    "label": "Calcium chloride 10%",
+    "note": "10% (100 mg/mL) is the strength of calcium chloride injection in its 10 mL single-dose syringe, 1,000 mg in 10 mL (10% Calcium Chloride Injection, USP, Hospira, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=c4c65e48-85f8-4dcf-6281-06e40959cc79). The name carries the 10% and the tile reads 100 mg/mL. No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe is drawn as 10 mL, a volume the label supplies it in.",
+    "medications": {
+      "calcium_chloride": {
+        "label": "Calcium chloride 10%",
+        "class": "calcium",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 100, "presets": [], "step": 100, "sizeMl": 10, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/sodium_bicarbonate": {
+    "label": "Sodium bicarbonate 8.4%",
+    "note": "Counted in millilitres of the 8.4% solution, which its label writes as 50 mEq in 50 mL, 1 mEq/mL (Sodium Bicarbonate Injection USP, 8.4%, Hospira, vial label; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8664c7ce-707b-4c6c-9ce4-7160b5f877f8). The case format has no mEq to count in, so the tile reads the label's own words and the amount is a volume. No amount is offered one tap away. The stepper moves by 50 mL, one container: the tray's own step, not a dose. Being counted in millilitres, it is a fluid to a case's rules.",
+    "medications": {
+      "sodium_bicarbonate": {
+        "label": "Sodium bicarbonate 8.4%",
+        "class": "buffer",
+        "unit": "mL",
+        "route": "iv",
+        "bag": { "presets": [], "step": 50, "strength": "50 mEq/50 mL (1 mEq/mL)" }
+      }
+    }
+  },
+  "medications/amiodarone": {
+    "label": "Amiodarone",
+    "note": "50 mg/mL is the strength of amiodarone hydrochloride injection as its single-dose vial holds it, 150 mg in 3 mL (Amiodarone Hydrochloride Injection, USP, Fresenius Kabi, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d8d04647-8e25-4127-8ecf-360ce1991c2f). The vial's label says it must be diluted, and the label doses it as an infusion: the tray shows a syringe to give from because the bundled myocardial ischemia scenario gives it as one dose in ventricular fibrillation (\"amiodarone 300 mg\"). No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe is drawn as 3 mL, a volume the label supplies it in.",
+    "medications": {
+      "amiodarone": {
+        "label": "Amiodarone",
+        "class": "antiarrhythmic",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 50, "presets": [], "step": 50, "sizeMl": 3, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/esmolol": {
+    "label": "Esmolol",
+    "note": "10 mg/mL is the strength of esmolol hydrochloride injection in its 10 mL vial, 100 mg in 10 mL (BREVIBLOC, Baxter, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=595cc3d5-1306-4828-aefa-5595219ffd62). No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe is drawn as 10 mL, a volume the label supplies it in.",
+    "medications": {
+      "esmolol": {
+        "label": "Esmolol",
+        "class": "beta-blocker",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 10, "presets": [], "step": 10, "sizeMl": 10, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/dantrolene": {
+    "label": "Dantrolene",
+    "note": "A powder: each vial holds 20 mg and is mixed with 60 mL of sterile water (DANTRIUM Intravenous, Par, How supplied, and its directions for preparing a vial; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4df35098-8702-46be-ac67-30cfdf1aa570), as the bundled malignant hyperthermia scenario also says (\"each 20 mg vial mixed with 60 mL sterile water\"). The label prints no strength per millilitre, so none is shown: the tile reads what a vial is, and the amount is counted in milligrams, by the vial. No amount is offered one tap away. The stepper moves by 20 mg, one vial: the tray's own step, not a dose. Counted in milligrams, it is a drug given to a case's rules.",
+    "medications": {
+      "dantrolene": {
+        "label": "Dantrolene",
+        "class": "dantrolene",
+        "unit": "mg",
+        "route": "iv",
+        "counted": { "presets": [], "step": 20, "strength": "20 mg vial + 60 mL sterile water" }
+      }
+    }
+  },
+  "medications/lipid_emulsion": {
+    "label": "Lipid emulsion 20%",
+    "note": "20% lipid emulsion in a 500 mL bag, as the bundled local anesthetic toxicity scenario stages it (\"20% lipid emulsion 500 mL bags\") and as the label supplies it, 100 g in 500 mL (INTRALIPID 20%, Fresenius Kabi, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=61e025f1-a38e-4af2-9e18-13ea12977cf5). A volume given from the bag is counted in millilitres. No amount is offered one tap away. The stepper moves by 10 mL, a fiftieth of the bag: the tray's own step, not a dose.",
+    "medications": {
+      "lipid_emulsion": {
+        "label": "Lipid emulsion 20%",
+        "class": "lipid",
+        "unit": "mL",
+        "route": "iv",
+        "bag": { "presets": [], "step": 10, "strength": "500 mL bag" }
+      }
+    }
+  },
+  "medications/sugammadex": {
+    "label": "Sugammadex",
+    "note": "100 mg/mL is the strength of sugammadex injection in its 2 mL single-dose vial, 200 mg in 2 mL (BRIDION, Merck, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=5171d883-fe8f-482c-97ab-40b00975b64a). No dose is offered one tap away. The stepper moves by a tenth of a millilitre: the tray's own step, not a dose. The syringe is drawn as 2 mL, a volume the label supplies it in. Its label is striped, as the Association of Anaesthetists' syringe labelling review of 2022 draws a drug that reverses a muscle relaxant.",
+    "medications": {
+      "sugammadex": {
+        "label": "Sugammadex",
+        "class": "relaxant-reversal",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 100, "presets": [], "step": 10, "sizeMl": 2, "color": "#ff7466", "marking": "stripes" }
+      }
+    }
+  },
+  "medications/naloxone": {
+    "label": "Naloxone 0.4 mg/mL",
+    "note": "0.4 mg/mL is the strength of naloxone hydrochloride injection in its 1 mL single-dose vial (Naloxone Hydrochloride Injection, USP, Hospira, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8535cc84-ad4a-4d67-8480-fb5a2e3406f8). Its amount is counted in micrograms, so the tile reads the same strength as 400 mcg/mL, a change of unit and not another figure, and the name carries the label's own 0.4 mg/mL. No dose is offered one tap away. The stepper moves by a twentieth of a millilitre: the tray's own step, not a dose. The syringe is drawn as 1 mL, a volume the label supplies it in. Its label is striped, as the Association of Anaesthetists' syringe labelling review of 2022 draws an opioid antagonist.",
+    "medications": {
+      "naloxone": {
+        "label": "Naloxone 0.4 mg/mL",
+        "class": "opioid-antagonist",
+        "unit": "mcg",
+        "route": "iv",
+        "syringe": { "perMl": 400, "presets": [], "step": 20, "sizeMl": 1, "color": "#7cc0f2", "marking": "stripes" }
+      }
+    }
+  },
+  "medications/insulin_dextrose": {
+    "label": "Insulin with dextrose",
+    "note": "One item for the pair the bundled malignant hyperthermia scenario gives together (\"regular insulin 10 units with 50 mL of 50% dextrose\"). It is counted in units of insulin, and the tile reads the insulin's strength as supplied, 100 units/mL (HUMULIN R, Lilly, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=b519bd83-038c-4ec5-a231-a51ec5cc291f). That is the vial's strength and not the mixture's: the label gives insulin into a vein only as an infusion of 0.1 to 1 unit/mL (section 2.2), and giving it as one dose is the scenario's. The dextrose is the 50% injection, 25 g in 50 mL (Dextrose Injection, USP 50%, Hospira, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ed365da-4e62-4329-c1b9-c197ab4fb6e1). No dose is offered one tap away. The stepper moves by one unit: the tray's own step, not a dose. The syringe has no size, because the label supplies insulin in vials and no source says what an amount is drawn up in.",
+    "medications": {
+      "insulin_dextrose": {
+        "label": "Insulin with dextrose",
+        "class": "insulin",
+        "unit": "units",
+        "route": "iv",
+        "syringe": { "perMl": 100, "presets": [], "step": 1, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/magnesium_sulfate": {
+    "label": "Magnesium sulfate",
+    "note": "The premixed bag the bundled bronchospasm scenario stages (\"magnesium sulfate bag\"): 2 g in 50 mL, which its label also writes as 40 mg/mL (Magnesium Sulfate in Water for Injection, Hospira, bag label and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=22ca78b4-f5a3-4144-cf89-5f633acf1e6d). The tile reads the label's own words, and the amount is counted in grams, by the bag. No amount is offered one tap away. The stepper moves by 2 g, one bag: the tray's own step, not a dose. Counted in grams, it is a drug given to a case's rules.",
+    "medications": {
+      "magnesium_sulfate": {
+        "label": "Magnesium sulfate",
+        "class": "magnesium",
+        "unit": "g",
+        "route": "iv",
+        "counted": { "presets": [], "step": 2, "strength": "2 g/50 mL (40 mg/mL)" }
+      }
+    }
+  },
+  "medications/albuterol": {
+    "label": "Albuterol inhaler",
+    "note": "An inhaler, counted per puff: each puff delivers 90 mcg of albuterol base, which is 108 mcg of albuterol sulfate (VENTOLIN HFA, GlaxoSmithKline, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d92c5d6b-ff10-4087-36a2-1cfc464cb967). The bundled bronchospasm scenario stages it as an inhaler with an adapter for the breathing circuit (\"albuterol MDI with in-line circuit adapter\"). No amount is offered one tap away. The stepper moves by one puff: the tray's own step, not a dose.",
+    "medications": {
+      "albuterol": {
+        "label": "Albuterol inhaler",
+        "class": "beta-agonist",
+        "unit": "mcg",
+        "route": "inhaled",
+        "syringe": { "perMl": 90, "per": "puff", "presets": [], "step": 90, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/hydrocortisone": {
+    "label": "Hydrocortisone",
+    "note": "A powder vial: the 100 mg ACT-O-VIAL holds 100 mg in each 2 mL when mixed (SOLU-CORTEF, Pharmacia & Upjohn, Description and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=65eefd58-b166-4d71-ade6-45c8fdf86922). The bundled bronchospasm scenario stages a vial (\"hydrocortisone vial\"). The label prints no strength per millilitre, so none is shown: the tile reads what the label says a vial holds, and the amount is counted in milligrams, by the vial. No amount is offered one tap away. The stepper moves by 100 mg, one vial: the tray's own step, not a dose. Counted in milligrams, it is a drug given to a case's rules.",
+    "medications": {
+      "hydrocortisone": {
+        "label": "Hydrocortisone",
+        "class": "corticosteroid",
+        "unit": "mg",
+        "route": "iv",
+        "counted": { "presets": [], "step": 100, "strength": "100 mg in 2 mL when mixed" }
+      }
+    }
+  },
+  "medications/ketamine": {
+    "label": "Ketamine",
+    "note": "10 mg/mL is the strength of ketamine hydrochloride injection in its 10 mL single-dose prefilled syringe, 100 mg in 10 mL (Ketamine Hydrochloride Injection, USP, Baxter, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=549d6ed3-3c9b-4ea2-8aaf-f61d43e04602). No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe is drawn as 10 mL, a volume the label supplies it in.",
+    "medications": {
+      "ketamine": {
+        "label": "Ketamine",
+        "class": "induction",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 10, "presets": [], "step": 10, "sizeMl": 10, "color": "#ffe24a" }
+      }
+    }
+  },
+  "medications/ipratropium": {
+    "label": "Ipratropium inhaler",
+    "note": "An inhaler, counted per puff: each puff delivers 17 mcg of ipratropium bromide (ATROVENT HFA, Boehringer Ingelheim, section 3; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=170e98ef-5560-4068-be7d-e649068eb884). The bundled bronchospasm scenario stages it as an inhaler (\"ipratropium MDI\"). No amount is offered one tap away. The stepper moves by one puff: the tray's own step, not a dose.",
+    "medications": {
+      "ipratropium": {
+        "label": "Ipratropium inhaler",
+        "class": "inhaled-anticholinergic",
+        "unit": "mcg",
+        "route": "inhaled",
+        "syringe": { "perMl": 17, "per": "puff", "presets": [], "step": 17, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/diphenhydramine": {
+    "label": "Diphenhydramine",
+    "note": "50 mg/mL is the strength of diphenhydramine hydrochloride injection in its 1 mL prefilled syringe (Diphenhydramine Hydrochloride Injection, USP, Fresenius Kabi, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=6d1aa0e2-036d-4382-a458-fc0300dba7cb). No dose is offered one tap away. The stepper moves by a tenth of a millilitre: the tray's own step, not a dose. The syringe is drawn as 1 mL, a volume the label supplies it in.",
+    "medications": {
+      "diphenhydramine": {
+        "label": "Diphenhydramine",
+        "class": "antihistamine",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 50, "presets": [], "step": 5, "sizeMl": 1, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/tranexamic_acid": {
+    "label": "Tranexamic acid",
+    "note": "100 mg/mL is the strength of tranexamic acid injection in its 10 mL single-dose vial, 1,000 mg in 10 mL (CYKLOKAPRON, Pfizer, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=6e89a7d9-4da4-42aa-b7f8-c602c24eefe5): the vial the bundled hemorrhage scenario stages (\"tranexamic acid 1 g vial\"). The label is for use into a vein only. No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe is drawn as 10 mL, a volume the label supplies it in.",
+    "medications": {
+      "tranexamic_acid": {
+        "label": "Tranexamic acid",
+        "class": "antifibrinolytic",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 100, "presets": [], "step": 100, "sizeMl": 10, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/oxytocin": {
+    "label": "Oxytocin infusion",
+    "note": "An infusion bag, as the bundled hemorrhage scenario stages it (\"oxytocin infusion\"). No strength is shown. Neither label supplies a bag ready mixed, and neither gives one strength: for bleeding after delivery one adds 10 to 40 units to 1,000 mL (Oxytocin Injection, USP, Fresenius Kabi, Dosage and administration; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=c7fd585a-99b7-4309-b003-a6cbef05372c), and the other adds 10 to 40 units to the bottle already running, at most 40 units to 1,000 mL (PITOCIN, Par, Dosage and administration; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=969d5b35-0add-4c23-9605-6a5b6ab65c95). The scenario gives no strength either. They give no rate for bleeding after delivery either, so there is no dial: a volume is given from the bag, counted in millilitres. No amount is offered one tap away. The stepper moves by 250 mL, a quarter of the 1,000 mL both labels count their units against, as the other litre bags step: the tray's own step, not a dose. Being counted in millilitres, it is a fluid to a case's rules.",
+    "medications": {
+      "oxytocin": {
+        "label": "Oxytocin infusion",
+        "class": "oxytocic",
+        "unit": "mL",
+        "route": "iv",
+        "bag": { "presets": [], "step": 250 }
+      }
+    }
+  },
+  "medications/methylergonovine": {
+    "label": "Methylergonovine",
+    "note": "0.2 mg/mL is the strength of methylergonovine maleate injection in its 1 mL single-dose vial (Methylergonovine Maleate Injection, USP, American Regent, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=a9a3079e-b62b-4858-920e-d8f5cb38481e): the vial the bundled hemorrhage scenario stages (\"methylergonovine 0.2 mg vial\"). It is given into a muscle, as the label and the scenario have it. No dose is offered one tap away. The stepper moves by one millilitre, the whole vial: the tray's own step, not a dose. The syringe is drawn as 1 mL, a volume the label supplies it in.",
+    "medications": {
+      "methylergonovine": {
+        "label": "Methylergonovine",
+        "class": "ergot-alkaloid",
+        "unit": "mg",
+        "route": "im",
+        "syringe": { "perMl": 0.2, "presets": [], "step": 0.2, "sizeMl": 1, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/carboprost": {
+    "label": "Carboprost",
+    "note": "250 mcg/mL is the strength of carboprost tromethamine injection in its 1 mL ampoule (HEMABATE, Pharmacia & Upjohn, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=3d282998-ff0c-480a-bd80-155606ef0a65): the amount the bundled hemorrhage scenario stages (\"carboprost 250 mcg vial\"). It is given into a muscle, as the label and the scenario have it. No dose is offered one tap away. The stepper moves by one millilitre, the whole ampoule: the tray's own step, not a dose. The syringe is drawn as 1 mL, a volume the label supplies it in.",
+    "medications": {
+      "carboprost": {
+        "label": "Carboprost",
+        "class": "prostaglandin",
+        "unit": "mcg",
+        "route": "im",
+        "syringe": { "perMl": 250, "presets": [], "step": 250, "sizeMl": 1, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/ondansetron": {
+    "label": "Ondansetron",
+    "note": "2 mg/mL is the strength of ondansetron injection in its 2 mL prefilled syringe, 4 mg in 2 mL (Ondansetron Injection, USP, Fresenius Kabi, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d89017aa-b8c3-4fd2-8e68-44e2cfd6f290). No dose is offered one tap away. The stepper moves by half a millilitre: the tray's own step, not a dose. The syringe is drawn as 2 mL, a volume the label supplies it in.",
+    "medications": {
+      "ondansetron": {
+        "label": "Ondansetron",
+        "class": "antiemetic",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 2, "presets": [], "step": 1, "sizeMl": 2, "color": "#f4c08b" }
+      }
+    }
+  },
+  "medications/neostigmine": {
+    "label": "Neostigmine",
+    "note": "1 mg/mL is the strength of neostigmine methylsulfate injection in its 5 mL single-dose prefilled syringe, 5 mg in 5 mL (BLOXIVERZ, Exela, sections 3 and 16; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=d2f55643-2b0d-4ef9-a9d8-b7138b314372). No dose is offered one tap away. The stepper moves by half a millilitre: the tray's own step, not a dose. The syringe is drawn as 5 mL, a volume the label supplies it in. Its label is striped, as the Association of Anaesthetists' syringe labelling review of 2022 draws a drug that reverses a muscle relaxant.",
+    "medications": {
+      "neostigmine": {
+        "label": "Neostigmine",
+        "class": "relaxant-reversal",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 1, "presets": [], "step": 0.5, "sizeMl": 5, "color": "#ff7466", "marking": "stripes" }
+      }
+    }
+  },
+  "medications/flumazenil": {
+    "label": "Flumazenil",
+    "note": "0.1 mg/mL is the strength of flumazenil injection in its 10 mL multiple-dose vial (Flumazenil Injection, USP, Hikma, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=436f5616-9626-4b6a-9deb-2986444179d0). No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe is drawn as 10 mL, a volume the label supplies it in. Its label is striped, as the Association of Anaesthetists' syringe labelling review of 2022 draws a benzodiazepine antagonist.",
+    "medications": {
+      "flumazenil": {
+        "label": "Flumazenil",
+        "class": "benzodiazepine-antagonist",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 0.1, "presets": [], "step": 0.1, "sizeMl": 10, "color": "#ffa64d", "marking": "stripes" }
+      }
+    }
+  },
+  "medications/adenosine": {
+    "label": "Adenosine",
+    "note": "3 mg/mL is the strength of adenosine injection in its prefilled syringe, 12 mg in 4 mL (Adenosine Injection, USP, Fresenius Kabi, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=6785cf30-360f-409b-a4b2-fc910728f01f). No dose is offered one tap away. The stepper moves by one millilitre: the tray's own step, not a dose. The syringe is drawn as 4 mL, a volume the label supplies it in.",
+    "medications": {
+      "adenosine": {
+        "label": "Adenosine",
+        "class": "antiarrhythmic",
+        "unit": "mg",
+        "route": "iv",
+        "syringe": { "perMl": 3, "presets": [], "step": 3, "sizeMl": 4, "color": "#ffffff" }
+      }
+    }
+  },
+  "medications/saline": {
+    "label": "0.9% sodium chloride",
+    "note": "0.9% sodium chloride in a 1,000 mL bag, a size the label supplies it in (Sodium Chloride Injection, USP in VIAFLEX plastic container, Baxter, How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f55bd888-5e01-474d-871b-24654c070178). A volume given from the bag is counted in millilitres. No volume is offered one tap away. The stepper moves by 250 mL, a quarter of the bag, as the lactated Ringer's bag does: the tray's own step, not a dose.",
+    "medications": {
+      "saline": {
+        "label": "0.9% sodium chloride",
+        "class": "crystalloid",
+        "unit": "mL",
+        "route": "iv",
+        "bag": { "presets": [], "step": 250, "strength": "1,000 mL bag" }
+      }
+    }
+  },
+  "medications/aspirin": {
+    "label": "Aspirin",
+    "note": "A tablet, counted in milligrams: one press is one 325 mg tablet, the strength the bundled myocardial ischemia scenario stages (\"aspirin 325 mg\") and the strength its label gives a tablet (Aspirin 325 mg tablet, Allegiant Health, title and Active ingredient; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=88b54062-8b3d-4024-a957-62b3255184b9). The label is for taking by mouth. The case format has no such route, so its route is other and the log writes none. No amount is offered one tap away. The stepper moves by one tablet: the tray's own step, not a dose. Counted in milligrams, it is a drug given to a case's rules.",
+    "medications": {
+      "aspirin": {
+        "label": "Aspirin",
+        "class": "antiplatelet",
+        "unit": "mg",
+        "route": "other",
+        "counted": { "presets": [], "step": 325, "strength": "325 mg tablet" }
+      }
+    }
+  },
+  "medications/misoprostol": {
+    "label": "Misoprostol",
+    "note": "Tablets, as the bundled hemorrhage scenario stages them (\"misoprostol tablets\"), counted in micrograms: one press is one 200 mcg tablet, the larger of the two tablets its label lists, 100 mcg and 200 mcg (CYTOTEC, Pfizer, Description and How supplied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=4ab12da7-5731-4e06-bf1c-bc3f2e711f12). The label is for taking by mouth. The scenario leaves its route open (\"misoprostol 600-1000 mcg by route\") and the case format has no oral route, so its route is other and the log writes none. No amount is offered one tap away. The stepper moves by one tablet: the tray's own step, not a dose. Counted in micrograms, it is a drug given to a case's rules.",
+    "medications": {
+      "misoprostol": {
+        "label": "Misoprostol",
+        "class": "misoprostol",
+        "unit": "mcg",
+        "route": "other",
+        "counted": { "presets": [], "step": 200, "strength": "200 mcg tablet" }
+      }
+    }
+  },
+  "medications/red_cells": {
+    "label": "Red blood cells",
+    "note": "Red blood cells, counted in units, as the bundled hemorrhage scenario counts blood (\"cooler with labeled RBC/FFP/platelet units\"). No volume and no strength is shown: no source of a kind the tray takes gives one for a unit, so the tile reads what one press gives. No route is written: the scenario says how blood is run (\"through a warmer and rapid infuser\") without naming a route for it, so the log writes none. No amount is offered one tap away. The stepper moves by one unit: the tray's own step, not a dose. Counted in units, it is a drug given to a case's rules.",
+    "medications": {
+      "red_cells": {
+        "label": "Red blood cells",
+        "class": "blood-product",
+        "unit": "units",
+        "counted": { "presets": [], "step": 1 }
+      }
+    }
+  },
+  "medications/plasma": {
+    "label": "Plasma",
+    "note": "Plasma, counted in units, as the bundled hemorrhage scenario counts blood (\"cooler with labeled RBC/FFP/platelet units\"). No volume and no strength is shown: no source of a kind the tray takes gives one for a unit, so the tile reads what one press gives. No route is written: the scenario says how blood is run (\"through a warmer and rapid infuser\") without naming a route for it, so the log writes none. No amount is offered one tap away. The stepper moves by one unit: the tray's own step, not a dose. Counted in units, it is a drug given to a case's rules.",
+    "medications": {
+      "plasma": {
+        "label": "Plasma",
+        "class": "blood-product",
+        "unit": "units",
+        "counted": { "presets": [], "step": 1 }
+      }
+    }
+  },
+  "medications/platelets": {
+    "label": "Platelets",
+    "note": "Platelets, counted in units, as the bundled hemorrhage scenario counts blood (\"cooler with labeled RBC/FFP/platelet units\"). No volume and no strength is shown: no source of a kind the tray takes gives one for a unit, so the tile reads what one press gives. No route is written: the scenario says how blood is run (\"through a warmer and rapid infuser\") without naming a route for it, so the log writes none. No amount is offered one tap away. The stepper moves by one unit: the tray's own step, not a dose. Counted in units, it is a drug given to a case's rules.",
+    "medications": {
+      "platelets": {
+        "label": "Platelets",
+        "class": "blood-product",
+        "unit": "units",
+        "counted": { "presets": [], "step": 1 }
+      }
+    }
+  },
+  "pumps/norepinephrine": {
+    "label": "Norepinephrine infusion",
+    "note": "An infusion, in the label's own unit. The dial runs from off to 12 mcg/min, the top of the starting range the label states, 8 to 12 mcg per minute (LEVOPHED, Hospira, section 2.2; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=2c7dd2b0-cc10-4db6-bf56-6eb154ebeb10). The label gives no maximum, and the bundled scenarios give no rate. Where a dial stops is how far the control turns, not a recommended dose. The step of 1 mcg/min is the dial's own.",
+    "machine": {
+      "norepinephrine_infusion": { "label": "Norepinephrine infusion", "unit": "mcg/min", "min": 0, "max": 12, "step": 1, "initial": 0, "dot": "#cfa9ea" }
+    }
+  },
+  "pumps/epinephrine": {
+    "label": "Epinephrine infusion",
+    "note": "An infusion, in the unit the bundled scenarios give it in. The dial runs from off to 10 mcg/min, the top of the range the anaphylaxis and bradycardia scenarios state (\"epinephrine infusion (2-10 mcg/min)\"). The label doses the infusion by weight, which is another unit (Epinephrine Injection USP, 1 mg/10 mL, International Medication Systems, section 2; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=f2b5f15b-8541-466a-a27a-ee57bc4aac67), and docs/curriculum.md says where the guidelines the anaphylaxis scenario follows go higher than it does. Where a dial stops is how far the control turns, not a recommended dose. The step of 1 mcg/min is the dial's own.",
+    "machine": {
+      "epinephrine_infusion": { "label": "Epinephrine infusion", "unit": "mcg/min", "min": 0, "max": 10, "step": 1, "initial": 0, "dot": "#cfa9ea" }
+    }
+  },
+  "pumps/nitroglycerin": {
+    "label": "Nitroglycerin infusion",
+    "note": "An infusion, in the label's own unit, which is also the bundled myocardial ischemia scenario's (\"5-10 mcg/min\"). The dial runs from off to 640 mcg/min, the highest rate in the label's own table of rates (Nitroglycerin Injection, USP, American Regent, Dosage and administration, Table 1; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=8c52cdf6-87be-4719-b105-f08be096d462). That table is a chart of dilutions and flow rates and not a limit: the label gives no maximum. Where a dial stops is how far the control turns, not a recommended dose. The step of 5 mcg/min is the dial's own.",
+    "machine": {
+      "nitroglycerin_infusion": { "label": "Nitroglycerin infusion", "unit": "mcg/min", "min": 0, "max": 640, "step": 5, "initial": 0 }
+    }
+  },
+  "pumps/esmolol": {
+    "label": "Esmolol infusion",
+    "note": "An infusion, in the label's own unit. The dial runs from off to 300 mcg/kg/min, the highest rate the label states (BREVIBLOC, Baxter, section 2.2: 250 to 300 may be needed for hypertension, and more than 300 has not been studied; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=595cc3d5-1306-4828-aefa-5595219ffd62). The bundled myocardial ischemia scenario states the same top (\"50-300 mcg/kg/min\"). Where a dial stops is how far the control turns, not a recommended dose. The step of 50 mcg/kg/min is the dial's own.",
+    "machine": {
+      "esmolol_infusion": { "label": "Esmolol infusion", "unit": "mcg/kg/min", "min": 0, "max": 300, "step": 50, "initial": 0 }
+    }
+  },
+  "pumps/lipid": {
+    "label": "Lipid emulsion infusion",
+    "note": "An infusion of the 20% lipid emulsion, in the unit the bundled local anesthetic toxicity scenario gives it in. The dial runs from off to the one rate the scenario prints (\"0.25 mL/kg/min\"). The scenario also says to double the rate for hypotension that does not answer, and prints no doubled figure, so the dial stops at the printed one. The label is for nutrition and says nothing of local anesthetic toxicity, so it gives no rate for this use (INTRALIPID 20%, Fresenius Kabi, section 1; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=61e025f1-a38e-4af2-9e18-13ea12977cf5). Where a dial stops is how far the control turns, not a recommended dose. The dial has one step, the printed rate.",
+    "machine": {
+      "lipid_infusion": { "label": "Lipid emulsion infusion", "unit": "mL/kg/min", "min": 0, "max": 0.25, "step": 0.25, "initial": 0 }
+    }
+  },
+  "pumps/propofol": {
+    "label": "Propofol infusion",
+    "note": "An infusion, in the label's own unit. The dial runs from off to 200 mcg/kg/min, the highest rate the label states for keeping an adult anesthetized (DIPRIVAN, Fresenius Kabi, section 2.7: 100 to 200 mcg/kg/min; DailyMed https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=e3105799-a4b6-f3f4-e6e2-b2b29bbdb538). The label states a higher range for children, which this tray does not use: every bundled patient is an adult. The bundled scenarios give no rate. Where a dial stops is how far the control turns, not a recommended dose. The step of 25 mcg/kg/min is the dial's own.",
+    "machine": {
+      "propofol_infusion": { "label": "Propofol infusion", "unit": "mcg/kg/min", "min": 0, "max": 200, "step": 25, "initial": 0, "dot": "#ffe24a" }
+    }
+  },
+  "shelves/standard": {
+    "label": "Standard tray 1 of 5: Standard",
+    "note": "The first shelf of the standard tray. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "use": [
+      "medications/midazolam",
+      "medications/fentanyl",
+      "medications/propofol",
+      "medications/lidocaine",
+      "medications/rocuronium",
+      "medications/succinylcholine",
+      "medications/phenylephrine",
+      "medications/ephedrine"
+    ],
+    "shelves": [{ "id": "standard", "label": "Standard", "items": ["midazolam", "fentanyl", "propofol", "lidocaine", "rocuronium", "succinylcholine", "phenylephrine", "ephedrine"] }]
+  },
+  "shelves/emergency": {
+    "label": "Standard tray 2 of 5: Emergency",
+    "note": "The second shelf of the standard tray. Norepinephrine is on it as an infusion only, so it is a dial among the tiles. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "use": [
+      "medications/epinephrine_10",
+      "medications/epinephrine_100",
+      "pumps/norepinephrine",
+      "medications/vasopressin",
+      "medications/atropine",
+      "medications/glycopyrrolate",
+      "medications/calcium_chloride",
+      "medications/sodium_bicarbonate",
+      "medications/amiodarone",
+      "medications/esmolol",
+      "medications/dantrolene",
+      "medications/lipid_emulsion",
+      "medications/sugammadex",
+      "medications/naloxone",
+      "medications/insulin_dextrose",
+      "medications/magnesium_sulfate",
+      "medications/albuterol",
+      "medications/hydrocortisone"
+    ],
+    "shelves": [{ "id": "emergency", "label": "Emergency", "items": ["epinephrine_10", "epinephrine_100", "norepinephrine_infusion", "vasopressin", "atropine", "glycopyrrolate", "calcium_chloride", "sodium_bicarbonate", "amiodarone", "esmolol", "dantrolene", "lipid_emulsion", "sugammadex", "naloxone", "insulin_dextrose", "magnesium_sulfate", "albuterol", "hydrocortisone"] }]
+  },
+  "shelves/other": {
+    "label": "Standard tray 3 of 5: Other",
+    "note": "The third shelf of the standard tray. The last two on it, aspirin and misoprostol, are tablets, counted one at a time. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "use": [
+      "medications/ketamine",
+      "medications/ipratropium",
+      "medications/diphenhydramine",
+      "medications/tranexamic_acid",
+      "medications/oxytocin",
+      "medications/methylergonovine",
+      "medications/carboprost",
+      "medications/ondansetron",
+      "medications/neostigmine",
+      "medications/flumazenil",
+      "medications/adenosine",
+      "medications/aspirin",
+      "medications/misoprostol"
+    ],
+    "shelves": [{ "id": "other", "label": "Other", "items": ["ketamine", "ipratropium", "diphenhydramine", "tranexamic_acid", "oxytocin", "methylergonovine", "carboprost", "ondansetron", "neostigmine", "flumazenil", "adenosine", "aspirin", "misoprostol"] }]
+  },
+  "shelves/fluids": {
+    "label": "Standard tray 4 of 5: Fluids",
+    "note": "The fourth shelf of the standard tray: the two bags of fluid, and red cells, plasma and platelets, counted in units. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "use": [
+      "medications/crystalloid",
+      "medications/saline",
+      "medications/red_cells",
+      "medications/plasma",
+      "medications/platelets"
+    ],
+    "shelves": [{ "id": "fluids", "label": "Fluids", "items": ["crystalloid", "saline", "red_cells", "plasma", "platelets"] }]
+  },
+  "shelves/pumps": {
+    "label": "Standard tray 5 of 5: Pumps",
+    "note": "The fifth shelf of the standard tray: the infusions. An infusion is a control of the machine in this format, so each is a dial, drawn on this shelf and not with the machine. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "use": [
+      "pumps/epinephrine",
+      "pumps/nitroglycerin",
+      "pumps/esmolol",
+      "pumps/lipid",
+      "pumps/propofol"
+    ],
+    "shelves": [{ "id": "pumps", "label": "Pumps", "items": ["epinephrine_infusion", "nitroglycerin_infusion", "esmolol_infusion", "lipid_infusion", "propofol_infusion"] }]
   },
   "machine/anesthesia-machine": {
     "label": "Anesthesia machine",

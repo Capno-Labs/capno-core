@@ -1348,6 +1348,24 @@ export class SimulationEngine {
     }
   }
 
+  /**
+   * Take back the mark on an expected action and say so in the log, in a
+   * line of the same kind as the mark's own: the action's label, and that
+   * its mark was cleared with the mark it had. For a session that records
+   * what an instructor does. The faculty controller's own clearing tap is
+   * still `markAction(id, 'pending')`, which writes nothing, as it always
+   * has. Nothing happens for an action the scenario does not have, or one
+   * that is not marked.
+   */
+  clearActionMark(actionId: string): void {
+    const rec = this.actions.find((a) => a.actionId === actionId);
+    const def = this.scenario.expectedActions.find((a) => a.id === actionId);
+    if (!rec || !def || rec.status === 'pending') return;
+    this.addLog('action', def.label, `mark cleared (was ${rec.status})`);
+    rec.status = 'pending';
+    rec.markedAtSec = undefined;
+  }
+
   addNote(text: string): void {
     const trimmed = text.trim();
     if (!trimmed) return;

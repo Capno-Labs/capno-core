@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
+import { OpeningBlock } from '@/components/station/Opening';
 import { Station } from '@/components/station/Station';
 import { SafetyLine } from '@/components/station/StationNotice';
 import { tabStorage } from '@/components/station/useStation';
@@ -28,8 +29,10 @@ import { soloCoaching } from '@/lib/station/solo';
  *
  * It is a screen a learner looks at, so while the case runs it shows what
  * a student display and a learner station show and no more: not the
- * case's title, not a mark, not a score. It is not behind the faculty
- * gate: it is the learner's own page.
+ * case's title, not a mark, not a score. Before the start it shows the
+ * patient's line and, for a case that has one, the opening its learner
+ * station is sent. It is not behind the faculty gate: it is the learner's
+ * own page.
  */
 
 type Opened = { mode: SessionMode | undefined; device: string };
@@ -56,7 +59,7 @@ export default function SoloPage() {
 }
 
 function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionMode | undefined; device: string }) {
-  const { found, runAgain, engine, snapshot, sessionCode, stationSecret, rules, start, pause, endAndArchive } = useUnattendedRun(
+  const { found, runAgain, opening, engine, snapshot, sessionCode, stationSecret, rules, start, pause, endAndArchive } = useUnattendedRun(
     scenarioId,
     { alone: true, mode },
   );
@@ -87,6 +90,9 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
         <h1 className="text-2xl font-bold tracking-tight text-ink" data-testid="solo-patient">
           {who}
         </h1>
+        {/* The case's opening for learners, when it has one. Once the case
+            is running it is under the station's Opening button. */}
+        <OpeningBlock lines={opening} testId="solo-opening" />
         <p className="text-sm text-ink-2">
           You work this case on your own. The monitor and your station are on this one screen: give the drugs, turn the
           controls, report each step and say what you see. The case answers by its rules and ends at its own end.

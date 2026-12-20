@@ -21,7 +21,7 @@ no env vars the app is a fully working offline simulator.
    | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL — enables cross-device sync, sign-in, cloud storage |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key (safe client-side; RLS enforces access) |
    | `NEXT_PUBLIC_FACULTY_PIN` | Advisory faculty PIN for installations without accounts |
-   | `NEXT_PUBLIC_ACCOUNT_PORTAL_URL` | Optional. Origin of a hosted account portal you operate; the app then links to `<origin>/start` ("Get started") and `<origin>/invites` ("Invite faculty", "Manage team"). Unset = no such links |
+   | `NEXT_PUBLIC_ACCOUNT_PORTAL_URL` | Optional. Origin of a hosted account portal you operate; the app then links to `<origin>/start` ("Get started") and `<origin>/invites` ("Invite faculty", "Manage team"), and a tab of the studio that the portal opened shows "Program home" in its side menu, back to `<origin>/`. Unset = no such links |
    | `NEXT_PUBLIC_PASSWORD_RESET_URL` | Optional. Full URL of your password-reset page; shows "Forgot password?" on the Account page. Unset = no link |
 
 4. Deploy, then assign your production domain (e.g.
@@ -92,7 +92,10 @@ all work offline (localStorage).
 5. Redeploy. Faculty controller and student displays on **different
    devices** now sync through Supabase Realtime broadcast using the session
    code. The anon key is safe to expose client-side because RLS is enabled
-   on all tables.
+   on all tables. The same condition lets a learner station (`/station`)
+   run on a separate device; without Supabase it works in another window
+   of the controller's browser. A solo run (`/solo/…`) sends nothing over
+   the network either way.
 
 ### Faculty accounts
 

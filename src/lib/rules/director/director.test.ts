@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cue, SessionMode } from '../protocol';
-import { coaches, Director, type DirectorHost, type Facts } from './director';
+import { coaches, Director, namedFacts, type DirectorHost, type Facts } from './director';
 import { directorSchema, type DirectorSpec } from './schema';
 
 function setup(input: unknown, mode: SessionMode = 'guided') {
@@ -12,6 +12,8 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
   const cues: Cue[] = [];
   const logs: string[] = [];
   const events: string[] = [];
+  /** The events fired and the marks given, in the order the session was asked for them. */
+  const calls: string[] = [];
   let phase = 'a';
   let ended: string | null = null;
   const host: DirectorHost = {
@@ -20,9 +22,13 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
     markAction: (id, status, countedAtSec) => {
       marks.push([id, status]);
       counted.push([id, status, countedAtSec]);
+      calls.push(`mark:${id}:${status}`);
     },
     tell: (say) => void told.push(say),
-    fireEvent: (id) => void events.push(id),
+    fireEvent: (id) => {
+      events.push(id);
+      calls.push(`event:${id}`);
+    },
     log: (label) => void logs.push(label),
     cue: (cue) => void cues.push(cue),
     signal: () => undefined,
@@ -33,7 +39,7 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
   const run = (from: number, to: number, facts: Facts = {}, pendingSinceSec?: number) => {
     for (let t = from; t <= to; t++) director.evaluate(facts, t, pendingSinceSec);
   };
-  return { director, run, marks, counted, told, cues, logs, events, phase: () => phase, ended: () => ended };
+  return { director, run, marks, counted, told, cues, logs, events, calls, phase: () => phase, ended: () => ended };
 }
 
 describe('Director detectors', () => {
@@ -299,6 +305,55 @@ describe('Director rules, transitions, hints and endings', () => {
     const exam = setup(spec, 'exam');
     exam.run(0, 30, { v: 0 });
     expect(exam.cues).toEqual([]);
+  });
+
+  it('keeps a hint that is for one situation until it has waited in it, and starts the wait again when it comes back', () => {
+    const spec = {
+      detectors: [
+        {
+          actionId: 'x',
+          done: { fact: 'v', gt: 0 },
+          hints: [
+            { tier: 3, afterSec: 10, say: 'still in', when: { fact: 'in', eq: true } },
+            { tier: 3, afterSec: 10, say: 'now out', when: { fact: 'in', eq: false } },
+            { tier: 3, afterSec: 25, say: 'either way' },
+          ],
+        },
+      ],
+    };
+    const s = setup(spec, 'practice');
+    const said = () => s.cues.map((c) => c.say);
+    // In for 6 s, out for 7, in again: neither has waited 10 s in its own situation.
+    s.run(0, 5, { v: 0, in: true });
+    s.run(6, 12, { v: 0, in: false });
+    s.run(13, 22, { v: 0, in: true });
+    expect(said()).toEqual([]);
+    // In since 13: said at 23, not at 10 by the window's own clock.
+    s.run(23, 23, { v: 0, in: true });
+    expect(said()).toEqual(['still in']);
+    // A hint with no situation goes by how long the window has been open, as before.
+    s.run(24, 25, { v: 0, in: true });
+    expect(said()).toEqual(['still in', 'either way']);
+    // Out from 26: its hint at 36, and each is said once however often its situation returns.
+    s.run(26, 35, { v: 0, in: false });
+    expect(said()).toEqual(['still in', 'either way']);
+    s.run(36, 36, { v: 0, in: false });
+    s.run(37, 80, { v: 0, in: true });
+    expect(said()).toEqual(['still in', 'either way', 'now out']);
+    expect(s.cues.every((c) => c.actionId === 'x')).toBe(true);
+
+    // Never in its situation, never said; and an exam shows none of them.
+    const never = setup(spec, 'practice');
+    never.run(0, 80, { v: 0, in: true });
+    expect(never.cues.map((c) => c.say)).toEqual(['still in', 'either way']);
+    const exam = setup(spec, 'exam');
+    exam.run(0, 80, { v: 0, in: true });
+    expect(exam.cues).toEqual([]);
+
+    // The fact it reads is one of the rule set's facts, so a pack that cannot supply it is refused.
+    expect(namedFacts(directorSchema.parse(spec))).toEqual(['v', 'in']);
+    // A rule's own `coach` is said when the rule fires: it has `when` on the rule, not on the hint.
+    expect(() => directorSchema.parse({ rules: [{ id: 'r', when: { fact: 'v', gt: 0 }, do: [{ coach: { tier: 1, say: 'x', when: { fact: 'in', eq: true } } }] }] })).toThrow();
   });
 
   it('ends the session once and then stops evaluating', () => {
@@ -623,5 +678,331 @@ describe('whether how much a session coaches changes anything in a case', () => 
     expect(of({ detectors: [{ ...detector, hints: [{ tier: 1, afterSec: 5, say: 'Look again.' }] }] })).toBe(true);
     expect(of({ rules: [{ ...rule, modes: ['guided'] }] })).toBe(true);
     expect(of({ reactions: [{ ...reaction, modes: ['guided', 'practice'] }] })).toBe(true);
+  });
+});
+
+/**
+ * An instructor's mark on an expected action, and the mark taken back. The
+ * action names, the facts and the times are arbitrary test values.
+ */
+describe('Director under an instructor’s mark', () => {
+  /** A hint as a rule set writes one: how strong it is (1 a nudge, 3 a rescue), how long it waits, what it says. */
+  const hint = (tier: 1 | 2 | 3, afterSec: number, say: string, when?: object) => ({ tier, afterSec, say, ...(when ? { when } : {}) });
+  /** A window that opens on a fact, fires an event as it opens, hints, and is done by a fact. */
+  const windowed = {
+    actionId: 'x',
+    opens: { fact: 'low', eq: true },
+    openEventId: 'ev',
+    done: { fact: 'v', gt: 0 },
+    hints: [hint(1, 5, 'nudge')],
+  };
+  const credited = { actionId: 'never', opens: { fact: 'never', eq: true }, done: { action: 'b' }, ifNeverOpened: 'done' };
+
+  it('still silences the rules: no mark, no hint, no opening event, not among the open windows, not credited at the end', () => {
+    const story = (s: ReturnType<typeof setup>) => {
+      s.run(0, 1, { low: false, v: 0 });
+      s.run(2, 20, { low: true, v: 0 });
+      s.run(21, 25, { low: true, v: 1 });
+      s.director.finalize();
+    };
+    // With nobody marking, the rules do all of it.
+    const free = setup({ detectors: [windowed, credited] });
+    free.run(0, 3, { low: true, v: 0 });
+    expect(free.director.openWindows()).toEqual([{ actionId: 'x', sinceSec: 0 }]);
+    const plain = setup({ detectors: [windowed, credited] });
+    story(plain);
+    expect(plain.events).toEqual(['ev']);
+    expect(plain.cues.map((c) => c.say)).toEqual(['nudge']);
+    expect(plain.marks).toEqual([
+      ['x', 'done'],
+      ['never', 'done'],
+    ]);
+
+    const s = setup({ detectors: [windowed, credited] });
+    s.director.overrule('x', 'missed');
+    s.director.overrule('never', 'missed');
+    s.run(0, 1, { low: false, v: 0 });
+    s.run(2, 20, { low: true, v: 0 });
+    expect(s.director.openWindows()).toEqual([]);
+    s.run(21, 25, { low: true, v: 1 });
+    expect(s.director.openWindows()).toEqual([]);
+    s.director.finalize();
+    expect(s.marks).toEqual([]);
+    expect(s.cues).toEqual([]);
+    expect(s.events).toEqual([]);
+    expect(s.director.judged('x')).toBe(false);
+  });
+
+  it('is, to the session, as if its detector were not in the rule set: everything else goes on as it did', () => {
+    const others = {
+      transitions: [{ from: 'a', to: 'b', when: { action: 'go' } }],
+      rules: [{ id: 'r', once: false, when: { fact: 'v', gt: 0 }, do: [{ log: 'rose' }, { fireEvent: 'by-rule' }] }],
+      reactions: [{ id: 'x', on: { action: 'go' }, do: [{ tell: 'gone' }, { signal: 'went' }] }],
+      end: [{ outcome: 'time', when: { fact: 'elapsedSec', gte: 40 } }],
+    };
+    const other = { actionId: 'y', done: { action: 'go' }, hints: [hint(1, 3, 'for y')] };
+    const story = (s: ReturnType<typeof setup>) => {
+      for (let t = 0; t <= 45; t++) {
+        if (t === 12) s.director.observe({ type: 'go', atSec: t });
+        s.director.evaluate({ low: t > 4, v: t > 8 && t < 20 ? 1 : t > 30 ? 1 : 0, elapsedSec: t }, t);
+      }
+      s.director.finalize();
+      return { marks: s.marks, counted: s.counted, told: s.told, cues: s.cues, logs: s.logs, events: s.events, phase: s.phase(), ended: s.ended() };
+    };
+    const without = setup({ ...others, detectors: [other] });
+    const marked = setup({ ...others, detectors: [windowed, other, credited] });
+    marked.director.overrule('x', 'done');
+    marked.director.overrule('never', 'incorrect');
+    expect(story(marked)).toEqual(story(without));
+    expect(without.marks).toEqual([['y', 'done']]);
+    expect(without.ended()).toBe('time');
+  });
+
+  describe('handed back, an action the rules had not judged is judged as if the mark had never been there', () => {
+    it('something done by hand while the mark stood counts at the step it was done, not at the clearing', () => {
+      const timed = { detectors: [{ actionId: 'x', done: { action: 'set' }, onTimeSec: 10 }] };
+      const s = setup(timed);
+      s.run(0, 2);
+      s.director.overrule('x', 'missed');
+      s.run(3, 4);
+      // On time, at 5.
+      s.director.observe({ type: 'set', atSec: 5 });
+      s.run(5, 29);
+      expect(s.marks).toEqual([]);
+      s.director.handBack('x');
+      // Judged at the clearing it would read late: thirty seconds in.
+      expect(s.counted).toEqual([['x', 'done', 5]]);
+      s.run(30, 40);
+      expect(s.marks).toHaveLength(1);
+    });
+
+    it('a deadline that passed while the mark stood gives missed for something done after it', () => {
+      // The mistaken tap: a first step marked done by an instructor, the
+      // step that is its deadline taken, the first step done only then,
+      // and the mark taken back.
+      const spec = { detectors: [{ actionId: 'first', done: { action: 'set' }, deadline: { action: 'give' } }] };
+      const slip = setup(spec);
+      slip.run(0, 4);
+      slip.director.overrule('first', 'done');
+      slip.run(5, 19);
+      slip.director.observe({ type: 'give', atSec: 20 });
+      slip.run(20, 29);
+      slip.director.observe({ type: 'set', atSec: 30 });
+      slip.run(30, 39);
+      expect(slip.marks).toEqual([]);
+      slip.director.handBack('first');
+      expect(slip.counted).toEqual([['first', 'missed', 20]]);
+      slip.run(40, 60);
+      expect(slip.marks).toHaveLength(1);
+
+      // Without the slip the rules say the same, at the deadline.
+      const none = setup(spec);
+      none.run(0, 19);
+      none.director.observe({ type: 'give', atSec: 20 });
+      none.run(20, 29);
+      none.director.observe({ type: 'set', atSec: 30 });
+      none.run(30, 60);
+      expect(none.marks).toEqual([['first', 'missed']]);
+
+      // And done before the deadline, under the mark, is done.
+      const inTime = setup(spec);
+      inTime.director.overrule('first', 'missed');
+      inTime.run(0, 9);
+      inTime.director.observe({ type: 'set', atSec: 10 });
+      inTime.run(10, 19);
+      inTime.director.observe({ type: 'give', atSec: 20 });
+      inTime.run(20, 39);
+      inTime.director.handBack('first');
+      expect(inTime.counted).toEqual([['first', 'done', 10]]);
+    });
+
+    it('a time limit that ran out while the mark stood gives missed, and a window that should have opened then is open from then', () => {
+      const limited = setup({ detectors: [{ actionId: 'x', done: { fact: 'v', gt: 0 }, lateSec: 10 }] });
+      limited.director.overrule('x', 'done');
+      limited.run(0, 20, { v: 0 });
+      limited.run(21, 25, { v: 1 });
+      limited.director.handBack('x');
+      expect(limited.marks).toEqual([['x', 'missed']]);
+
+      const opened = setup({ detectors: [{ actionId: 'x', opens: { fact: 'low', eq: true }, done: { action: 'set' }, onTimeSec: 10 }] });
+      opened.director.overrule('x', 'missed');
+      opened.run(0, 4, { low: false });
+      opened.run(5, 29, { low: true });
+      opened.director.handBack('x');
+      expect(opened.director.openWindows()).toEqual([{ actionId: 'x', sinceSec: 5 }]);
+      // Done at 30, twenty-five seconds after the window opened: late.
+      opened.director.observe({ type: 'set', atSec: 30 });
+      opened.run(30, 30, { low: true });
+      expect(opened.marks).toEqual([['x', 'delayed']]);
+    });
+
+    it('a fact that must hold for a time is timed across the mark', () => {
+      const held = { detectors: [{ actionId: 'x', done: { fact: 'v', gt: 0, forSec: 10 } }] };
+      // Holding since 3: the mark comes and goes, and it is done at 13.
+      const through = setup(held);
+      through.run(0, 2, { v: 0 });
+      through.run(3, 5, { v: 1 });
+      through.director.overrule('x', 'missed');
+      through.run(6, 8, { v: 1 });
+      through.director.handBack('x');
+      through.run(9, 12, { v: 1 });
+      expect(through.marks).toEqual([]);
+      through.run(13, 13, { v: 1 });
+      expect(through.marks).toEqual([['x', 'done']]);
+
+      // It stopped holding while the mark stood: timed afresh from when it came back.
+      const broken = setup(held);
+      broken.run(0, 2, { v: 0 });
+      broken.run(3, 5, { v: 1 });
+      broken.director.overrule('x', 'missed');
+      broken.run(6, 7, { v: 0 });
+      broken.run(8, 8, { v: 1 });
+      broken.director.handBack('x');
+      broken.run(9, 17, { v: 1 });
+      expect(broken.marks).toEqual([]);
+      broken.run(18, 18, { v: 1 });
+      expect(broken.marks).toEqual([['x', 'done']]);
+    });
+
+    it('carries on where the rules had reached nothing', () => {
+      const s = setup({ detectors: [{ actionId: 'x', done: { action: 'set' } }] });
+      s.run(0, 2);
+      s.director.overrule('x', 'done');
+      s.run(3, 5);
+      s.director.handBack('x');
+      expect(s.marks).toEqual([]);
+      expect(s.director.judged('x')).toBe(false);
+      expect(s.director.openWindows()).toEqual([{ actionId: 'x', sinceSec: 0 }]);
+      s.director.observe({ type: 'set', atSec: 8 });
+      s.run(6, 8);
+      expect(s.counted).toEqual([['x', 'done', undefined]]);
+      expect(s.director.judged('x')).toBe(true);
+    });
+
+    it('is credited at the end like any other when its window never opened', () => {
+      const s = setup({ detectors: [credited] });
+      s.director.overrule('never', 'missed');
+      s.run(0, 10, { never: false });
+      s.director.handBack('never');
+      s.run(11, 20, { never: false });
+      s.director.finalize();
+      expect(s.marks).toEqual([['never', 'done']]);
+    });
+  });
+
+  it('hands over a verdict reached while the mark stood once, at the hand-back, and never one it handed over before', () => {
+    const spec = { detectors: [{ actionId: 'x', done: { fact: 'v', gt: 0 } }] };
+    const quiet = setup(spec);
+    quiet.run(0, 2, { v: 0 });
+    quiet.director.overrule('x', 'missed');
+    quiet.run(3, 9, { v: 1 });
+    expect(quiet.marks).toEqual([]);
+    // Reached, and not handed over: the action is still the rules' to mark.
+    expect(quiet.director.judged('x')).toBe(false);
+    quiet.director.handBack('x');
+    expect(quiet.counted).toEqual([['x', 'done', 3]]);
+    expect(quiet.director.judged('x')).toBe(true);
+    quiet.director.handBack('x');
+    quiet.run(10, 20, { v: 1 });
+    expect(quiet.marks).toHaveLength(1);
+
+    // The rules' own verdict first, then an instructor's mark over it.
+    const over = setup(spec);
+    over.run(0, 3, { v: 1 });
+    expect(over.marks).toEqual([['x', 'done']]);
+    expect(over.director.judged('x')).toBe(true);
+    over.director.overrule('x', 'missed');
+    over.run(4, 8, { v: 1 });
+    over.director.handBack('x');
+    over.run(9, 20, { v: 1 });
+    expect(over.marks).toEqual([['x', 'done']]);
+    expect(over.director.judged('x')).toBe(true);
+
+    // Taking back a mark that is not there does nothing.
+    const none = setup(spec);
+    none.run(0, 2, { v: 0 });
+    none.director.handBack('x');
+    none.director.handBack('no-such-action');
+    expect(none.marks).toEqual([]);
+    expect(none.director.judged('no-such-action')).toBe(false);
+  });
+
+  it('gives the moment something said counted from, when a verdict reached under the mark was for speech', () => {
+    const s = setup({ detectors: [{ actionId: 'x', done: { action: 'say' } }] });
+    s.director.overrule('x', 'missed');
+    s.run(0, 12, {}, 8);
+    s.director.observe({ type: 'say', atSec: 13, saidAtSec: 8 });
+    s.run(13, 20);
+    s.director.handBack('x');
+    expect(s.counted).toEqual([['x', 'done', 8]]);
+  });
+
+  it('does not say afterwards the hints that fell due while the mark stood; later ones are said', () => {
+    const spec = {
+      detectors: [
+        {
+          actionId: 'x',
+          done: { fact: 'v', gt: 0 },
+          hints: [hint(1, 5, 'early'), hint(2, 8, 'in its place', { fact: 'in', eq: true }), hint(3, 20, 'later')],
+        },
+      ],
+    };
+    const s = setup(spec);
+    s.run(0, 1, { v: 0, in: true });
+    s.director.overrule('x', 'missed');
+    s.run(2, 12, { v: 0, in: true });
+    s.director.handBack('x');
+    expect(s.cues).toEqual([]);
+    s.run(13, 19, { v: 0, in: true });
+    expect(s.cues).toEqual([]);
+    s.run(20, 30, { v: 0, in: true });
+    expect(s.cues.map((c) => c.say)).toEqual(['later']);
+  });
+
+  it('fires the opening event of a window that opened while the mark stood at the hand-back, once', () => {
+    const s = setup({ detectors: [windowed] });
+    s.run(0, 2, { low: false, v: 0 });
+    s.director.overrule('x', 'missed');
+    s.run(3, 4, { low: false, v: 0 });
+    s.run(5, 8, { low: true, v: 0 });
+    expect(s.events).toEqual([]);
+    s.director.handBack('x');
+    expect(s.events).toEqual(['ev']);
+    expect(s.director.openWindows()).toEqual([{ actionId: 'x', sinceSec: 5 }]);
+    s.director.handBack('x');
+    s.run(9, 30, { low: true, v: 0 });
+    expect(s.events).toEqual(['ev']);
+
+    // A window that had opened before the mark has fired its event already.
+    const before = setup({ detectors: [windowed] });
+    before.run(0, 3, { low: true, v: 0 });
+    before.director.overrule('x', 'missed');
+    before.run(4, 6, { low: true, v: 0 });
+    before.director.handBack('x');
+    expect(before.events).toEqual(['ev']);
+
+    // Opened and judged under the mark: the event, then the verdict.
+    const both = setup({ detectors: [windowed] });
+    both.director.overrule('x', 'missed');
+    both.run(0, 3, { low: true, v: 0 });
+    both.run(4, 6, { low: true, v: 1 });
+    both.director.handBack('x');
+    expect(both.events).toEqual(['ev']);
+    expect(both.counted).toEqual([['x', 'done', 4]]);
+    // In that order: what a record replays to holds the event's line
+    // before the mark's, and under Suggest the two offers in that order.
+    expect(both.calls).toEqual(['event:ev', 'mark:x:done']);
+  });
+
+  it('marked again after being taken back, it is silent again', () => {
+    const s = setup({ detectors: [{ actionId: 'x', done: { fact: 'v', gt: 0 } }] });
+    s.director.overrule('x', 'missed');
+    s.run(0, 3, { v: 0 });
+    s.director.handBack('x');
+    s.director.overrule('x', 'done');
+    s.run(4, 9, { v: 1 });
+    expect(s.marks).toEqual([]);
+    s.director.handBack('x');
+    expect(s.counted).toEqual([['x', 'done', 4]]);
   });
 });

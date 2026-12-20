@@ -69,7 +69,11 @@ permissions — the account page says so and everything stays device-local.
 4. Press **▶ Run** to open the controller for that scenario.
 
 The controller loads with the scenario at baseline, **not yet running** — you
-have time to connect the student display and brief the room.
+have time to connect the student display and brief the room. While a session
+is open on the controller it keeps the device's screen awake, as the student
+display does, so a tablet does not dim or lock in the middle of a case. Once
+the session has ended the device sleeps as it usually would. (A browser
+without the screen wake lock keeps its usual sleep behaviour throughout.)
 
 ## 3. Connecting the student display
 
@@ -153,13 +157,26 @@ Top-bar controls:
   and opens the debrief report.
 
 Keyboard: **Space** starts/pauses, **N** fires the next event, **/** jumps to
-the Flow filter. Keys are ignored while you're typing in any field or a
-confirmation dialog is open. N and / keep working after you click a button or
-drag a slider; Space pressed on a focused button presses that button.
+the Flow filter (on a case with a script it opens the event list first). Keys
+are ignored while you're typing in any field or a confirmation dialog is open.
+N and / keep working after you click a button or drag a slider; Space pressed
+on a focused button presses that button. A row of tabs is one stop for the Tab
+key: the left and right arrow keys move along it, and Home and End go to its
+ends.
 
 Orientation on the controller. On a laptop or desktop the controller fits the
 window: nothing scrolls off screen, and each of the three zones scrolls on its
-own. (On a short window or a smaller tablet the page scrolls instead.)
+own. (On a short window or a smaller tablet the page scrolls instead.) A large
+tablet, or a window that size, is fitted in two columns: the monitor with the
+vitals under it, and the Flow with the notes and the log under it. There the
+monitor and the vitals scroll together as one column, and the other column
+stays where it is. Scroll that column down for the vitals the monitor leaves
+no room for, and back up for the monitor: the further down the vitals you go,
+the less of the monitor is in view, and at the end of the column it is usually
+out of sight. The column stays where you leave it, so if you scrolled it down
+before pressing Start, scroll it back up to watch the monitor. A number's
+alarm setup (§5) opens over the middle of the monitor: if you select a number
+with only the foot of the monitor in view, scroll up to the setup.
 
 - **Flow panel** (left): the scenario's events in narrative order with their
   linked learner actions, and the first unfired event as the large **Next
@@ -169,7 +186,9 @@ own. (On a short window or a smaller tablet the page scrolls instead.)
   and flashing on every connected display until you switch it back.
 - **Notes, Log and Patient** (under the monitor): **Faculty notes** beside a
   card that switches between the live **Log** and the **Patient** background.
-  The patient opens first; the card turns to the log when you start.
+  The patient opens first; the card turns to the log when you start, or to
+  the tab you last chose during a run (the Patient tab aside). What you had
+  typed on a tab is still there when you come back to it.
 - **Vitals** (right): the sliders, then rhythm and CO₂ waveform, then the
   monitor setup (machine readings, agent, alarm limits, twitch monitor, V5
   lead) — see §5.
@@ -183,6 +202,20 @@ own. (On a short window or a smaller tablet the page scrolls instead.)
   the lab slot (the scenario's time budget, or its estimated run time when no
   budget is set) and turns to "+m:ss over" once you pass it. It is a display
   only — nothing fires or stops because of it.
+
+**What the controller remembers.** Three choices carry over to your next run
+in the same browser on the same device. The **ramp** on the Vitals panel is
+kept whenever you change it. **Critical only** and the tab under the monitor
+(Notes, Log or Results) are kept as you last set them after pressing Start: a
+case you have just opened is laid out for reading it through (every action
+shown, the patient open) until you press Start, and what you open or switch
+before then is not remembered. Neither is what you switch between **↺ Reset**
+and the next Start; Reset leaves Critical only and that tab as you had them.
+Two things are a look and not a choice, and are never remembered: the
+**Patient** tab, so the next run still turns to the notes and the log; and
+the "non-critical actions hidden — show them" link under the Flow, which
+shows them for the run in hand. Nothing about a case or a session is kept
+this way. Another browser or device starts from the usual layout.
 
 ### Running a case by its rules (optional)
 
@@ -208,9 +241,35 @@ on this device, travels in the session's JSON export, and goes to the
 institution archive where its database has the column for it (migration
 `0006`, see [DEPLOYMENT.md](DEPLOYMENT.md)). From it the session can be run
 again exactly. When this device's storage fills, the inputs of older
-sessions are let go along with their vitals history; the debriefs stay. Reset, skipping ahead, clearing a mark and letting learners set
-the alarms from their display are not available with rules on; the
-controller says so if you press one.
+sessions are let go along with their vitals history; the debriefs stay. Reset is not
+available with rules on; the controller says so if you press it. Skipping
+ahead and letting learners set the alarms from their display are not
+offered.
+
+Tap the status a row already has to clear it. If the mark was yours, the
+rules carry on with that action: they went on judging while your mark
+stood, and a verdict they reached meanwhile is applied now. If the mark
+was the rules', or the rules had judged the action before you marked it,
+the action is left unmarked and is yours for the rest of the run: mark it
+yourself, here or at the debrief. The controller says so in a line when
+you clear such a mark, and the log keeps the clearing ("mark cleared",
+with the mark it had). An action still unmarked at the end counts as
+missed. Missed and incorrect both earn nothing, so clearing an
+"incorrect" and leaving the action unmarked changes the word in the
+debrief and not the score. Clearing does not start the case or let a held
+clock run.
+
+**Return to start values** (the Vitals panel) takes the numbers, the
+rhythm and the machine readings back to where the case started, over the
+ramp you have chosen. The clock, the phase, the marks and what the
+learners have given and set stay. Changes still on their way from an
+event that you or the rules fired are dropped; with **Auto events** on,
+the scenario's timed events still come at their times, and so do the
+later changes of one that has already fired. The rules go on reading the
+numbers, may move the case on, and still answer what the learners do; an
+event they fire only once does not come again by itself, so to bring a
+problem back, fire its event yourself. It is not offered for a patient
+that computes its own numbers.
 
 **Coaching.** When a case's rules carry hints for learners, the panel
 also has **Coaching**: **Guided** (a learner station shows every hint as
@@ -228,8 +287,62 @@ rest dials; a setting counts once it has been still for a second), report
 each step, look things up in the chart, and say what they see ("The problem
 is", "It could be", "Reassessed"). The case marks and answers from that,
 by its rules. A press is held for two seconds with **Undo** before it
-counts. The station shows no vital signs, marks or score: the monitor is
-the student display's, and the marks are yours.
+counts. What the case says back (the answer to something looked up, a
+line from someone in the room, a press that came to nothing, a hint)
+stays on the station in the order it was said, each line with its time:
+the list scrolls, and the newest line is at its end. A learner who has
+scrolled back to read is not pulled away when a line arrives: **New line
+below** takes them to it. The station shows no vital signs, marks or
+score: the monitor is the student display's, and the marks are yours.
+
+A case can lay the tray out in **shelves**. The tray then has a row of
+tabs, one for each shelf, and a last tab, **Other**, for anything the
+case put on none. Every tab is on the screen: when the names do not fit
+on one line, the tabs take a second. An infusion a shelf lists is a dial
+in that shelf's tab, beside the drugs, instead of with the machine. A
+long shelf scrolls inside its tab, so the amount and **Give** stay in
+view. Nothing is picked until a learner taps a drug, and changing tab
+puts away what was picked: the drug being dosed is always one they can
+see. The cases that ship with the app have no shelves, and their tray is
+one list as before. For a case of your own the shelves are written in
+the case file (section 9, **Rules**) as `shelves`.
+
+The library has a **standard tray** a case of your own can use: five
+shelves, **Standard**, **Emergency**, **Other**, **Fluids** and
+**Pumps**, with drugs, two tablets, bags of fluid, blood and infusions
+on them. In the
+editor's **Rules**, under **From the library**, put in the five shelves
+in that order ("Standard tray 1 of 5" to "5 of 5"). A syringe's tile
+reads its strength: the one its label supplies it in, or the one a
+bundled scenario draws it up in. A bag's tile reads what its label says
+it holds, or the one word "bag". Some things are counted one at a time
+with − and +: a vial of dantrolene or of hydrocortisone, the bag of
+magnesium sulfate, a tablet of aspirin or of misoprostol, a unit of red
+blood cells, plasma or platelets. Each tile reads what one of them is
+("20 mg vial + 60 mL sterile water", "325 mg tablet", "1 unit"), and
+the amount is read and logged in micrograms, milligrams, grams or units. A shelf too long for the screen scrolls,
+and says "More below" across its foot until its end is in view. A
+syringe's label has the colour of its drug's class; a drug that reverses
+another (naloxone, sugammadex) has a striped label, and epinephrine and
+succinylcholine have their names on a black bar. Only phenylephrine,
+ephedrine and lactated Ringer's have an amount one tap away, the ones the
+bundled induction case offers; every other amount is set with − and +.
+Nothing on the tray does anything to the patient or earns a mark by
+itself: giving a drug is recorded, and what it does in your case is for
+your case's rules or for you. Where every strength comes from, and which
+class each drug is in, is in
+[curriculum.md](curriculum.md#clinical-sources-for-the-standard-tray).
+
+A case can come with an **opening**: a few lines for the learners to read
+before the start (where they are, what they are handed), each under the
+name of whoever says it. While the station waits to start it shows the
+opening above its panels; once the case is running, **Opening** by the
+station's clock opens it again. The start card of the room screen and of
+a solo run show it too. The cases that ship with the app have none. For
+a case of your own it is written in the case file (section 9, **Rules**)
+as `opening`, and it is sent to the learners' screen as written, so put
+nothing in it that is for you alone. What you read aloud yourself is the
+scenario's scene, which stays on your screen.
 
 With the cloud realtime backend configured (the same condition as a
 student display on another device, section 3), the station can be on any
@@ -299,7 +412,8 @@ Temp, and end-tidal agent — shown on the monitor under the agent's tag (SEV,
 ISO or DES); the inspired concentration follows it, and anesthetic depth is
 set by scenario events, not a slider). A slider commits when you release it, and
 the value changes over the selected **ramp** speed — **Instant / 3 s / 10 s**
-(default 3 s). A short ramp keeps the change readable on the monitor without
+(3 s until you choose another; your choice is remembered on this device). A
+short ramp keeps the change readable on the monitor without
 stalling a timed session; Instant is for corrections.
 
 **Rhythm** buttons switch the ECG: Sinus Rhythm, Sinus Bradycardia, Sinus
@@ -567,7 +681,8 @@ everything else — vigilance, communication, planning — is in **Also watch
 for** at the end of the list, grouped by phase. A group opens once the case
 has reached its phase (from the phase you've selected or the events you've
 fired), and you can open any group yourself. ● marks a critical action, and
-the **Critical only** toggle (which arms itself when the scenario starts)
+the **Critical only** toggle (which arms itself when the scenario starts,
+unless you switched it off with the toggle during your last run)
 trims the action rows to the critical ones with bigger, labelled tap targets.
 As the team works, tap a status on each action:
 
@@ -577,7 +692,9 @@ As the team works, tap a status on each action:
 - **— missed**
 
 A marked action folds to one line showing its status and time; tap the line
-to bring the buttons back, and tap the active status again to clear it. Marks
+to bring the buttons back, and tap the active status again to clear it (with
+a case's rules on, *Running a case by its rules* says what clearing does
+there). Marks
 are timestamped into the timeline. **Don't stress about perfect live marking** — every status can be
 amended on the session record afterwards, before you start the debrief.
 

@@ -22,10 +22,18 @@ npm test            # vitest: engine, scoring, schema + every scenario file
 npm run lint        # CI runs it too
 npm run typecheck   # tsc --noEmit
 npm run build       # production build must pass
+npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` job)
 ```
 
-Never commit with failing checks. For anything touching sync, the monitor,
-or the controller, also verify at runtime — the `verify` skill
+Never commit with failing checks. The browser tests (`e2e/`) run the
+flows a lab depends on: a display following the controller, the run
+screen's tabs, what it remembers and how its vitals are reached in a
+two-column window, the run screen with no shell
+around it, the run screen with a case's rules on (a mark cleared, the
+patient returned to its start values), a solo run,
+a learner station beside the room screen. A change to one of those
+screens adds to them or changes them in the same pull request. For
+anything they do not reach, also verify at runtime — the `verify` skill
 (`.claude/skills/verify/SKILL.md`) has the canonical browser smoke flow
 and Playwright selectors.
 
@@ -84,7 +92,7 @@ maintainer instead of working around it.
    tiles.
 
    A **learner station** (a touch screen the learners work the case on;
-   maintainer decision, 2026-12-07, binding from the change that adds one)
+   maintainer decision, 2026-12-07; in the app as `/station`)
    is the one other thing that may send. It sends *learner actions* from
    one closed list: give a drug, set a control, perform or report a step,
    ask, call for help. The reasons above bind it the same way. Each action
@@ -97,10 +105,26 @@ maintainer instead of working around it.
    sender's sequence number, and the controller acknowledges and
    de-duplicates by it: that is what keeps a press from being lost or
    doubled. A station is joined by a secret in its link, not by the
-   four-character code, because what it sends changes the session. It is
-   sent names, units and ranges only: never the rules, the marks or the
-   vitals. Adding to the list of learner actions is a maintainer decision,
-   like widening what a display may ask for.
+   four-character code, because what it sends changes the session. To
+   draw itself it is sent the patient's name, age and weight, the names,
+   units and ranges of what it offers, the strength of a bag or of
+   something counted one at a time (a tablet, a vial, a unit of blood)
+   where the case gives one (at most 32 characters, read on its tile), a
+   syringe's marking where the case gives one (one of two words, `stripes` or
+   `bar`: how its label is drawn besides its colour, read by no rule and
+   written in no log), the shelves its
+   tray is laid out in where the case names any (at most eight, each a
+   name of at most 24 characters and the ids of what is on it), and its
+   case's opening for learners (the case file's `opening`: at most twelve
+   lines of at most 400 characters, written to be read before the start,
+   each with the name of the cast member who says it when one does, sent
+   with the view exactly as written). It is also sent the session's clock
+   and whether it is running, an acknowledgement of each message it sent,
+   and what the case says back to learners: answers and lines with the
+   speaker's name, prompts, and why a press came to nothing. Nothing else:
+   never the rules, the marks or the vitals, and never the scenario's
+   `scene`, which is faculty's. Adding to the list of learner actions is a
+   maintainer decision, like widening what a display may ask for.
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.
@@ -144,9 +168,11 @@ test:
 - **No clawbacks:** anything already shipped in this repo stays free —
   scope is enforced by declining to add, never by removing.
 
-Where new curriculum ships is a maintainer placement decision — for
-anything beyond fixes to the bundled scenarios, open an issue before
-writing content. If a request sits on the boundary, ask the maintainer
+**No new bundled scenarios** (maintainer decision, 2026-12-09). The
+twelve in `src/scenarios/` stay, and fixes to them are welcome; they
+stand in for an institution's own cases, which are written in the case
+editor or imported. Do not add a scenario to `src/scenarios/`, or rules
+for a bundled one, unless the maintainer asks for it in the task. If a request sits on the boundary, ask the maintainer
 instead of guessing in either direction.
 
 ## Known traps
@@ -197,8 +223,40 @@ instead of guessing in either direction.
 - Housekeeping: caching changes require bumping `VERSION` in
   `public/sw.js`; the logo, app icons and share card are exports of the
   brand asset pack (`docs/brand.md`) — replace them from the pack, never
-  redraw or hand-edit them; vitest runs in Node, so tests must not touch
-  DOM.
+  redraw or hand-edit them; vitest runs in Node, so a `*.test.ts` must
+  not touch DOM: what needs a page is a browser test in `e2e/`
+  (`*.spec.ts`, Playwright), which is the only thing that directory
+  holds.
+- The faculty run screen is one part, `RunCockpit`
+  (`src/components/controller/RunCockpit.tsx`): the top bar, the zones,
+  their breakpoints and the fit to the window are laid out there. A host
+  loads a run into the controller store, draws the part, and hands it
+  its own pieces as plain nodes in named places; the studio's host is
+  the run page (`/faculty/run/[scenarioId]`), inside the shell, and the
+  shell's half of the fit (it clamps itself to the window and hides its
+  own top bar there) is in `AppShell.tsx` and `TopBar.tsx`. The part
+  does not need the shell: with none it frames itself as the page's
+  `<main>`, and must then be the only thing that takes room in the
+  window (`e2e/run-screen-alone.spec.ts`). A new piece of a host's goes
+  in a place, or in a new place: the part lays the places out, and a
+  host lays out only the inside of its own piece (a tall piece under
+  the bar caps its own height in a fitted window, as `PreStartPanel`
+  does).
+- The faculty run screen's panels stay mounted behind their tabs
+  (`src/components/ui/Tabs.tsx`): a hidden panel keeps its state, has no
+  size and takes no focus. A panel that measures the page, moves focus or
+  carries a `data-tour` anchor asks `useTabPanel()` first (`FlowPanel` does
+  all three). `src/lib/runScreenGuard.test.ts` follows the run page down
+  through what it really draws, and fails when an action of the controller
+  store is left with no control on the screen (a panel the page no longer
+  draws and a handler no button calls do not count), when a component in
+  `src/components/controller/` is no longer drawn, when `RunCockpit`
+  takes a place from its host and does not draw it once, or when the
+  monitor is drawn twice (a second `MonitorDisplay` is a second
+  heartbeat clock).
+  What the screen remembers between runs is one key,
+  `capno:run-layout:v1` (`src/components/controller/runLayout.ts`): how the
+  instructor likes the screen, never anything about a case.
 - Displays are sent a `DisplaySnapshot`, not the `SimSnapshot`: only the
   fields in `DISPLAY_FIELDS` (`src/lib/sync/displaySnapshot.ts`), which are
   what the monitor draws from. Notes, the log, rubric marks, fired events

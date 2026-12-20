@@ -98,7 +98,7 @@ describe('securityHeaders', () => {
     expect(header(list, 'Content-Security-Policy-Report-Only')).toBeUndefined();
   });
 
-  it('leaves fullscreen and the wake lock usable (student display, debrief)', () => {
+  it('leaves fullscreen and the wake lock usable (the controller, the displays, the debrief)', () => {
     const policy = header(securityHeaders(), 'Permissions-Policy') ?? '';
     expect(policy).not.toMatch(/fullscreen|screen-wake-lock/);
   });

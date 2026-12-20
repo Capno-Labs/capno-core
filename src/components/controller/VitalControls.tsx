@@ -37,6 +37,7 @@ import {
 } from '@/lib/engine/types';
 import { VITAL_META, blockDepth, BLOCK_DEPTH_LABELS, clampVital, roundVital } from '@/lib/engine/vitals';
 import { useControllerStore } from '@/lib/store/controllerStore';
+import { clampRampSec, loadRunLayout, MAX_RAMP_SEC, saveRunLayout } from '@/components/controller/runLayout';
 import { limitsText } from '@/components/monitor/readouts';
 
 // 'depth' is intentionally omitted: it drives no alarms, waveforms, or
@@ -60,8 +61,6 @@ const TRANSITIONS = [
   { label: '30 s', sec: 30 },
   { label: '1 min', sec: 60 },
 ];
-/** The longest ramp that can be typed, in seconds. */
-const MAX_RAMP_SEC = 1800;
 
 /** "over 30 s" / "at once", for the return-to-start control. */
 const rampWords = (sec: number) =>
@@ -253,8 +252,17 @@ export function VitalControls() {
   const setArtLine = useControllerStore((s) => s.setArtLine);
   const setV5Lead = useControllerStore((s) => s.setV5Lead);
   const returnToStart = useControllerStore((s) => s.returnToStart);
+  const returnsToStart = useControllerStore((s) => s.returnsToStart);
   const rulesOn = useControllerStore((s) => s.rules !== null);
-  const [overSec, setOverSec] = useState(3);
+  // The ramp is the instructor's own setting and is remembered on this
+  // device (runLayout.ts). It is read as the card mounts: the card is drawn
+  // only once a run has loaded in the browser, never by the server, so the
+  // stored value cannot disagree with a server render.
+  const [overSec, setRamp] = useState(() => loadRunLayout().rampSec);
+  const setOverSec = (sec: number) => {
+    setRamp(sec);
+    saveRunLayout({ rampSec: sec });
+  };
   /** The return-to-start button asks once before it acts. */
   const [confirmReturn, setConfirmReturn] = useState(false);
   if (!engine || !snapshot) return null;
@@ -352,8 +360,8 @@ export function VitalControls() {
               className="w-12 rounded-ctl bg-panel px-1 py-0.5 text-right font-mono text-xs text-ink"
               value={overSec}
               onChange={(e) => {
-                const sec = Math.round(Number(e.target.value));
-                if (Number.isFinite(sec)) setOverSec(Math.min(MAX_RAMP_SEC, Math.max(0, sec)));
+                const sec = Number(e.target.value);
+                if (Number.isFinite(sec)) setOverSec(clampRampSec(sec));
               }}
             />
             s
@@ -368,15 +376,26 @@ export function VitalControls() {
             ))}
           </div>
 
-        {/* The patient answers to the learners on a run with rules, so there
-            is no going back to the start there. */}
-        {!rulesOn && (
+        {/* Not offered for a patient that computes its own numbers: it has
+            no start values to go back to (the store's `returnsToStart`). On
+            a run with rules the question says what else the return does
+            there, and what the rules do afterwards. */}
+        {returnsToStart && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-ctl bg-panel-2 px-2 py-1.5" data-return-to-start>
             {confirmReturn ? (
               <>
                 <span className="min-w-0 flex-1 basis-40 text-xs text-ink-2">
                   Take every vital, the rhythm and the machine readings back to where the case started,{' '}
                   {rampWords(overSec)}?
+                  {rulesOn && (
+                    <span className="mt-1 block text-muted">
+                      Changes still on their way from an event that you or the rules fired are dropped; with Auto
+                      events on, timed events still come, and so do the later changes of one that has fired. The
+                      clock, the marks and what the learners have given and set stay. The rules go on reading the
+                      numbers and answering what the learners do; an event they fire only once does not come again
+                      by itself.
+                    </span>
+                  )}
                 </span>
                 <span className="flex shrink-0 gap-1">
                   <button
@@ -731,15 +750,19 @@ export function VitalControls() {
             Select a number on the monitor preview to set its high and low limit or switch its alarm
             off.
           </span>
-          <label className="flex basis-full cursor-pointer items-center gap-2 text-xs text-ink-2">
-            <input
-              type="checkbox"
-              className="accent-brand"
-              checked={snapshot.learnerAlarmSetup ?? false}
-              onChange={(e) => setLearnerAlarmSetup(e.target.checked)}
-            />
-            Learners can do the same on their display, and press Silence — each is logged as theirs
-          </label>
+          {/* Not on a run with rules: a display is not offered the alarm
+              setup there, so there is nothing to switch. */}
+          {!rulesOn && (
+            <label className="flex basis-full cursor-pointer items-center gap-2 text-xs text-ink-2">
+              <input
+                type="checkbox"
+                className="accent-brand"
+                checked={snapshot.learnerAlarmSetup ?? false}
+                onChange={(e) => setLearnerAlarmSetup(e.target.checked)}
+              />
+              Learners can do the same on their display, and press Silence — each is logged as theirs
+            </label>
+          )}
         </div>
 
         <div className="space-y-1.5">

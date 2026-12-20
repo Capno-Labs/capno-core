@@ -126,6 +126,8 @@ const CONTROLS: [
   [{ name: 'set_ecg', patch: { stMm: -2 }, overSec: 5 }, (e) => e.setEcg({ stMm: -2 }, 5), true],
   [{ name: 'set_pulseless', on: true }, (e) => e.setPulseless(true), true],
   [{ name: 'set_fico2', value: 3, overSec: 5 }, (e) => e.setFico2(3, 5), true],
+  // With a number moved first, so that there is somewhere to come back from.
+  [{ name: 'return_to_start', overSec: 3 }, (e) => e.returnToStart(3), true, ALARMING],
   [{ name: 'set_vent', patch: { peep: 8 }, overSec: 2 }, (e) => e.setVent({ peep: 8 }, 2), true],
   [{ name: 'set_fio2_held', held: true }, (e) => e.setFio2Held(true), true],
   [{ name: 'set_vent_shown', on: false }, (e) => e.setVentShown(false), true],
@@ -184,9 +186,13 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   endAndArchive: { host: 'a host ends the session and keeps the archive it is given' },
   teardown: { host: 'a host lets go of the session' },
   skipAhead: { host: 'not a control: it would move the clock without the patient and the rules' },
-  returnToStart: { host: 'not a control: the patient answers to what the learners do, and a held number is let go by `release_vital`' },
+  // Refused for a patient that writes to the monitor itself, where a held
+  // number is let go by `release_vital`.
+  returnToStart: { command: 'return_to_start' },
   triggerEvent: { action: 'fire_event' },
   setPhase: { action: 'set_phase' },
+  // One of the four marks. Clearing one (the store's `markAction` with
+  // "pending") is `clear_mark`.
   markAction: { action: 'mark_action' },
   setVital: { command: 'set_vital' },
   setRhythm: { command: 'set_rhythm' },
@@ -401,6 +407,236 @@ describe('carrying a control out', () => {
     const second = run.labels.indexOf('Second');
     expect(first).toBeGreaterThan(-1);
     expect(second).toBeGreaterThan(first + 1);
+  });
+});
+
+describe('taking the patient back to its start values', () => {
+  const back = (overSec?: number) => command({ name: 'return_to_start', ...(overSec === undefined ? {} : { overSec }) });
+  const RETURNED = 'Returned to start values';
+  /** An event with a change that comes later. Made up for the test, like `ADDED`. */
+  const STAGED = { label: 'Test staged event', category: 'other', effects: [{ vitals: { spo2: 93 } }, { vitals: { spo2: 88 }, afterSec: 20 }] };
+  const start = pack.scenario.baselineVitals;
+
+  it('parses with a time or without one', () => {
+    expect(instructorCommandSchema.safeParse({ name: 'return_to_start' }).success).toBe(true);
+    expect(instructorCommandSchema.safeParse({ name: 'return_to_start', overSec: 10 }).success).toBe(true);
+    expect(instructorCommandSchema.safeParse({ name: 'return_to_start', overSec: -1 }).success).toBe(false);
+    expect(learnerActionSchema.safeParse(back()).success).toBe(false);
+  });
+
+  it('puts the numbers and the rhythm back, and leaves the clock, the phase, the marks and what has fired', () => {
+    const run = play(
+      [
+        [2, 'instructor', command({ name: 'set_vital', key: 'sbp', value: 70 })],
+        [3, 'instructor', command({ name: 'set_rhythm', rhythm: 'sinus_brady' })],
+        [4, 'instructor', { type: 'fire_event', eventId: 'phenylephrine-effect' }],
+        [5, 'instructor', { type: 'set_phase', phaseId: 'maintenance' }],
+        [6, 'instructor', { type: 'mark_action', actionId: 'administer-vasopressor', status: 'done' }],
+        [8, 'learner', { type: 'drug', agent: 'phenylephrine', doseMg: 0.1 }],
+        [10, 'instructor', back(5), 'dr-test'],
+      ],
+      20,
+    );
+    expect(run.refused).toEqual([]);
+    const { vitals } = run.archive.snapshot;
+    for (const key of ['hr', 'sbp', 'dbp', 'spo2', 'etco2', 'rr'] as const) expect(vitals[key], key).toBeCloseTo(start[key], 5);
+    expect(vitals.rhythm).toBe(start.rhythm);
+    expect(run.archive.snapshot.elapsedSec).toBe(20);
+    expect(run.archive.snapshot.phaseId).toBe('maintenance');
+    expect(run.archive.snapshot.firedEventIds).toContain('phenylephrine-effect');
+    expect(run.archive.snapshot.actions.find((a) => a.actionId === 'administer-vasopressor')?.status).toBe('done');
+    // One line of its own, after the line that says an instructor did it.
+    expect(run.labels.filter((l) => l === RETURNED)).toHaveLength(1);
+    const at = run.labels.indexOf(RETURNED);
+    expect(run.labels[at - 1]).toBe(MARK);
+    expect(run.log[at]).toMatchObject({ kind: 'vital_change', detail: 'over 5s' });
+    expect(run.inputLog.at(-1)).toEqual({ step: 100, override: back(5), by: 'dr-test' });
+  });
+
+  it('drops a change still on its way from an event fired by hand', () => {
+    const fired: Move[] = [
+      [5, 'instructor', command({ name: 'add_event', event: STAGED })],
+      [6, 'instructor', { type: 'fire_event', eventId: 'adhoc-1' }],
+    ];
+    const left = play(fired, 40);
+    expect(left.archive.snapshot.vitals.spo2).toBe(88);
+    const returned = play([...fired, [10, 'instructor', back()]], 40);
+    expect(returned.archive.snapshot.vitals.spo2).toBe(start.spo2);
+    // The event has still fired: it does not come again by itself.
+    expect(returned.archive.snapshot.firedEventIds).toContain('adhoc-1');
+  });
+
+  it('leaves the scenario’s timed events to come at their times when Auto events are on', () => {
+    const timed = pack.scenario.events.find((e) => e.autoAtSec !== undefined)!;
+    const run = play(
+      [
+        [-1, 'instructor', command({ name: 'set_auto_events', on: true })],
+        [timed.autoAtSec! - 10, 'instructor', back()],
+      ],
+      timed.autoAtSec! + 5,
+    );
+    expect(run.refused).toEqual([]);
+    expect(run.archive.snapshot.firedEventIds).toContain(timed.id);
+    expect(run.labels.indexOf(timed.label)).toBeGreaterThan(run.labels.indexOf(RETURNED));
+  });
+
+  it('leaves the later change of a timed event the timeline has already fired, when Auto events are on', () => {
+    // The staged event above, on the scenario's own timeline.
+    const TIMED = { ...STAGED, id: 'test-timed', label: 'Test timed event', autoAtSec: 5 };
+    const timeline = load({ ...RAW, scenario: { ...RAW.scenario, events: [...RAW.scenario.events, TIMED] } });
+    const auto: Move = [-1, 'instructor', command({ name: 'set_auto_events', on: true })];
+    const left = play([auto], 40, timeline);
+    expect(left.archive.snapshot.vitals.spo2).toBe(88);
+    const returned = play([auto, [10, 'instructor', back()]], 40, timeline);
+    expect(returned.refused).toEqual([]);
+    expect(returned.labels.indexOf(RETURNED)).toBeGreaterThan(returned.labels.indexOf(TIMED.label));
+    // Fired by the timeline, its change still on its way is not dropped.
+    expect(returned.archive.snapshot.vitals.spo2).toBe(88);
+  });
+
+  it('is carried out at once before the start and while the clock is held, like any control', () => {
+    const before = play([[-1, 'instructor', back()]]);
+    expect(before.labels.indexOf(RETURNED)).toBeLessThan(before.labels.indexOf('Scenario started'));
+    expect(before.inputLog).toEqual([{ step: 0, override: back(), beforeStart: true }]);
+
+    const session = new BrainSession(pack, { sessionId: 'TEST', mode: 'exam' });
+    session.start();
+    session.override([command({ name: 'set_vital', key: 'spo2', value: 80 })]);
+    for (let i = 0; i < 50; i++) session.step(STEP_SEC);
+    session.override([{ type: 'pause' }]);
+    session.drain();
+    session.override([back(10)]);
+    expect(session.drain()).toEqual([expect.objectContaining({ type: 'snapshot' })]);
+    expect(session.snapshot().status).toBe('paused');
+    expect(session.snapshot().log.filter((l) => l.label === RETURNED).map((l) => l.detail)).toEqual(['over 10s']);
+    // Over the time asked, from when the clock runs again: held, the
+    // numbers wait where they were.
+    for (let i = 0; i < 20; i++) session.step(STEP_SEC);
+    expect(session.snapshot().vitals.spo2).toBe(80);
+    session.override([{ type: 'resume' }]);
+    for (let i = 0; i < 50; i++) session.step(STEP_SEC);
+    const partWay = session.snapshot().vitals.spo2;
+    expect(partWay).toBeGreaterThan(80);
+    expect(partWay).toBeLessThan(start.spo2);
+    for (let i = 0; i < 60; i++) session.step(STEP_SEC);
+    expect(session.snapshot().vitals.spo2).toBe(start.spo2);
+  });
+
+  /** Stand-ins for a patient with numbers of its own (not physiology). */
+  const kind = (id: string, ownedVitals: PatientKind['ownedVitals'], project: (sec: number) => ReturnType<Patient['project']>): PatientKind => ({
+    id,
+    ownedVitals,
+    usesFormulary: false,
+    parseSpec: (raw) => ({ ok: true, spec: raw }),
+    create: (): Patient => {
+      let sec = 0;
+      return {
+        apply: () => ({}),
+        step: (dt) => void (sec += dt),
+        project: () => project(sec),
+        facts: () => ({}),
+        traceSample: () => ({}),
+        glotticExposure: () => 0,
+      };
+    },
+  });
+  const { formulary: _none, ...rest } = RAW;
+
+  it('is offered for the scripted patient, which writes nothing to the monitor', () => {
+    const session = new BrainSession(pack, { sessionId: 'TEST', mode: 'exam' });
+    expect(session.returnsToStart).toBe(true);
+    session.start();
+    for (let i = 0; i < 50; i++) session.step(STEP_SEC);
+    expect(session.returnsToStart).toBe(true);
+  });
+
+  it('is refused, with nothing written, for a patient that computes a number', () => {
+    const owning = kind('owning', ['sbp'], () => ({ vitals: { sbp: 120 } }));
+    const model = load({ ...rest, patient: 'owning' }, [owning]);
+    expect(new BrainSession(model, { sessionId: 'TEST', mode: 'exam' }).returnsToStart).toBe(false);
+    const run = play([[-1, 'instructor', back()], [5, 'instructor', back(3)]], 20, model);
+    expect(run.refused.map((o) => o.type === 'override_refused' && o.reason)).toEqual([
+      'the owning patient runs its own numbers, so it has no start values to go back to',
+      'the owning patient runs its own numbers, so it has no start values to go back to',
+    ]);
+    expect(run.labels).not.toContain(MARK);
+    expect(run.labels).not.toContain(RETURNED);
+
+    // Declaring a number is enough: refused before that patient has written anything.
+    const slow = kind('slow', ['sbp'], (sec) => (sec < 10 ? {} : { vitals: { sbp: 120 } }));
+    const later = load({ ...rest, patient: 'slow' }, [slow]);
+    expect(new BrainSession(later, { sessionId: 'TEST', mode: 'exam' }).returnsToStart).toBe(false);
+    const early = play([[2, 'instructor', back()]], 5, later);
+    expect(early.refused).toEqual([expect.objectContaining({ reason: expect.stringMatching(/^the slow patient runs its own numbers/) })]);
+    expect(early.labels).not.toContain(RETURNED);
+  });
+
+  it('is refused for a patient that declares no number and writes one all the same', () => {
+    const undeclared = kind('undeclared', [], () => ({ vent: { pip: 20 } }));
+    const model = load({ ...rest, patient: 'undeclared' }, [undeclared]);
+    expect(new BrainSession(model, { sessionId: 'TEST', mode: 'exam' }).returnsToStart).toBe(false);
+    const run = play([[5, 'instructor', back()]], 20, model);
+    expect(run.refused).toEqual([expect.objectContaining({ reason: expect.stringMatching(/^the undeclared patient runs its own numbers/) })]);
+    expect(run.labels).not.toContain(MARK);
+  });
+
+  it('is refused from the first step on which a patient writes anything, and for the rest of the session', () => {
+    // Nothing for ten seconds, then one shape on one step, then nothing again.
+    const once = kind('once', [], (sec) => (Math.round(sec / STEP_SEC) === 100 ? { capnoShape: 'normal' } : {}));
+    const model = load({ ...rest, patient: 'once' }, [once]);
+    const session = new BrainSession(model, { sessionId: 'TEST', mode: 'exam' });
+    const refused: string[] = [];
+    const until = (sec: number) => {
+      while (session.stepCount < Math.round(sec / STEP_SEC)) session.step(STEP_SEC);
+      for (const out of session.drain()) if (out.type === 'override_refused') refused.push(out.reason);
+    };
+    session.start();
+    until(5);
+    expect(session.returnsToStart).toBe(true);
+    session.override([back()]);
+    until(9);
+    expect(refused).toEqual([]);
+    expect(session.snapshot().log.filter((l) => l.label === RETURNED)).toHaveLength(1);
+    until(12);
+    expect(session.returnsToStart).toBe(false);
+    session.override([back()]);
+    until(30);
+    expect(session.returnsToStart).toBe(false);
+    session.override([back()]);
+    until(31);
+    expect(refused).toEqual(Array(2).fill('the once patient runs its own numbers, so it has no start values to go back to'));
+    expect(session.snapshot().log.filter((l) => l.label === RETURNED)).toHaveLength(1);
+  });
+
+  it('a session with returns to the start values in it runs again exactly from its inputs', () => {
+    const script: Move[] = [
+      [-1, 'instructor', command({ name: 'set_auto_events', on: true })],
+      [3, 'instructor', command({ name: 'add_event', event: STAGED })],
+      [4, 'instructor', { type: 'fire_event', eventId: 'adhoc-1' }],
+      [5, 'instructor', { type: 'fire_event', eventId: 'phenylephrine-effect' }],
+      // While a ramp is running, over a time of its own.
+      [12, 'instructor', back(10), 'dr-test'],
+      [16, 'instructor', command({ name: 'set_vital', key: 'hr', value: 100, overSec: 3 })],
+      [20, 'instructor', { type: 'pause' }],
+      [22, 'instructor', back()],
+      [25, 'instructor', { type: 'resume' }],
+      [30, 'learner', { type: 'drug', agent: 'phenylephrine', doseMg: 0.1 }],
+    ];
+    const run = play(script, 45);
+    expect(run.labels.filter((l) => l === RETURNED)).toHaveLength(2);
+    expect(run.archive.snapshot.vitals.hr).toBe(start.hr);
+    const again = replaySession({ pack, inputLog: run.inputLog, totalSteps: run.steps });
+    expect(JSON.stringify(again.archive)).toBe(JSON.stringify(run.archive));
+    expect(again.inputLog).toEqual(run.inputLog);
+    const uneven = replaySession({
+      pack,
+      inputLog: run.inputLog,
+      totalSteps: run.steps,
+      hostDt: (call) => (call % 3 === 0 ? STEP_SEC : STEP_SEC / 2),
+    });
+    expect(JSON.stringify(uneven.archive)).toBe(JSON.stringify(run.archive));
+    const valid = validateArchivedSession(JSON.parse(JSON.stringify(run.archive)));
+    expect(valid.ok, valid.ok ? '' : valid.errors.join('; ')).toBe(true);
   });
 });
 

@@ -8,7 +8,8 @@ import type { StationOut } from './wire';
  * What a learner station does with a press, apart from drawing it. No
  * React and no browser API in here: the clock and the timers are handed in.
  *
- * A drug, a fluid, a step, something called out or a call for help is held
+ * A drug, a fluid, something counted one at a time (a tablet, a vial, a
+ * unit of blood), a step, something called out or a call for help is held
  * for a moment before it is sent, with an Undo. The session is told at once
  * that something is coming (the protocol's `utterance`, open), so when the
  * action follows it counts from the press and no window closes on the
@@ -33,6 +34,8 @@ export const MAX_AMOUNT = 100000;
 
 export type Drug = LearnerView['drugs'][number];
 export type Fluid = LearnerView['fluids'][number];
+/** Something counted one container at a time: a tablet, a vial, a unit of blood. */
+export type Counted = NonNullable<LearnerView['counted']>[number];
 export type Control = LearnerView['controls'][number];
 export type StatementGroup = LearnerView['statements'][number];
 /** A step, a finding or a topic: an id from the case's lists and its name. */
@@ -56,12 +59,25 @@ export interface Entry {
   reason?: string;
 }
 
-/** A finding, a line from the case, or a prompt, newest last. */
+/**
+ * One line of the conversation: a finding or a line from the case, a press
+ * that came to nothing, or a prompt. Each keeps its time, so a line that
+ * is no longer true is seen to be old.
+ */
 export interface Notice {
   atSec: number;
   kind: 'told' | 'refused' | 'cue';
   text: string;
 }
+
+/**
+ * The most lines of the conversation a station keeps. A station keeps
+ * everything it was told, in the order it was said, for a learner to read
+ * back: a case says a few dozen lines. This is far above that, and is
+ * there so that a station left open on a case that says a line every few
+ * seconds does not grow without end. Past it the oldest lines are let go.
+ */
+export const NOTICES_KEPT = 500;
 
 /** What a held press becomes. */
 type PressAction = Extract<LearnerAction, { type: 'give' | 'perform' | 'ask' | 'state' | 'call_help' }>;
@@ -117,7 +133,7 @@ export function setting(control: Pick<Control, 'unit'>, value: number): string {
 export const isFlowmeter = (control: Pick<Control, 'unit'>): boolean => control.unit === 'L/min';
 
 /**
- * The amount a syringe or a bag opens on: nothing. The learner chooses the
+ * The amount a syringe, a bag or something counted opens on: nothing. The learner chooses the
  * amount, from the ones the case offers one tap away or on the stepper. An
  * amount already chosen for them would be a dose suggested in an exercise
  * that marks the dose.
@@ -180,6 +196,7 @@ interface Dial {
 
 export class StationTablet {
   readonly entries: Entry[] = [];
+  /** The conversation: what the station was told, oldest first. */
   readonly notices: Notice[] = [];
   private readonly held = new Map<string, Held>();
   private readonly dials = new Map<string, Dial>();
@@ -234,6 +251,18 @@ export class StationTablet {
     if (!givable(amount)) return null;
     const text = `${fluid.label} ${counted(amount, fluid.unit)}`;
     return this.press('fluid', fluid.id, text, { type: 'give', item: fluid.id, amount: tidy(amount), unit: fluid.unit });
+  }
+
+  /**
+   * Give an amount of something counted one container at a time. It is a
+   * `give` like any other, in the item's own unit and with no route: the
+   * session writes the route the case gives it, where it gives one. To
+   * the record strip it is a drug given.
+   */
+  giveCounted(item: Counted, amount: number | null): string | null {
+    if (!givable(amount)) return null;
+    const text = `${item.label} ${counted(amount, item.unit)}`;
+    return this.press('drug', item.id, text, { type: 'give', item: item.id, amount: tidy(amount), unit: item.unit });
   }
 
   /** Report one step of the case as done. */
@@ -399,6 +428,7 @@ export class StationTablet {
         this.notices.push({ atSec: out.atSec, kind: 'refused', text: `Not done: ${out.reason}` });
       }
     }
+    if (this.notices.length > NOTICES_KEPT) this.notices.splice(0, this.notices.length - NOTICES_KEPT);
     this.deps.changed();
   }
 
