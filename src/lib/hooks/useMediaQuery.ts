@@ -9,7 +9,7 @@ import { useCallback, useSyncExternalStore } from 'react';
  * offers, say); what is only laid out differently is the stylesheet's.
  */
 export function useMediaQuery(query: string): boolean {
-  const subscribe = useCallback(
+  const watch = useCallback(
     (changed: () => void) => {
       const list = window.matchMedia(query);
       list.addEventListener('change', changed);
@@ -18,7 +18,7 @@ export function useMediaQuery(query: string): boolean {
     [query],
   );
   return useSyncExternalStore(
-    subscribe,
+    watch,
     () => window.matchMedia(query).matches,
     () => false,
   );
