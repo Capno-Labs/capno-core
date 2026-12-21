@@ -292,12 +292,13 @@ function Fold({
  * two labels, whatever the fonts, so the button keeps its size: a press
  * never moves it or wraps it onto another line, and the same spot under
  * the finger presses it again. The other label is drawn unseen behind it
- * (a pseudo-element, so it is neither read out nor part of the text).
+ * (a pseudo-element, so it is neither read out nor part of the text), and
+ * neither wraps: squeezed, the button would grow a line and narrow.
  */
 function SwapLabel({ on, onLabel, offLabel }: { on: boolean; onLabel: string; offLabel: string }) {
   return (
     <span
-      className="grid after:invisible after:col-start-1 after:row-start-1 after:content-[attr(data-other)]"
+      className="grid whitespace-nowrap after:invisible after:col-start-1 after:row-start-1 after:content-[attr(data-other)]"
       data-other={on ? offLabel : onLabel}
     >
       <span className="col-start-1 row-start-1">{on ? onLabel : offLabel}</span>
@@ -955,12 +956,10 @@ export function VitalControls() {
                     </>
                   )}
                 </span>
-                <span className="flex shrink-0 gap-1.5">
-                  {tof && (
-                    <button className="btn-secondary btn-sm" onClick={measureTof}>
-                      Stimulate now
-                    </button>
-                  )}
+                {/* Attach / Remove keeps the top; Stimulate now, once there
+                    is a monitor to stimulate, goes under it and not beside
+                    it, which on a narrow row would squeeze it. */}
+                <span className="flex flex-col items-end gap-1.5">
                   <button
                     className="btn-secondary btn-sm"
                     onClick={() => setTofAttached(!tof)}
@@ -968,6 +967,11 @@ export function VitalControls() {
                   >
                     <SwapLabel on={!!tof} onLabel="Remove twitch monitor" offLabel="Attach twitch monitor" />
                   </button>
+                  {tof && (
+                    <button className="btn-secondary btn-sm" onClick={measureTof}>
+                      Stimulate now
+                    </button>
+                  )}
                 </span>
               </div>
               {tof && (

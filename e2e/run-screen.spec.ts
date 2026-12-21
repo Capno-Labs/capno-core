@@ -616,11 +616,14 @@ test('after the sliders the vitals fold, each group saying what it is set to; th
   ]);
 });
 
-test('on a phone, the buttons that say the opposite once pressed stay under the finger', async ({ page }) => {
+for (const size of [
+  { width: 375, height: 812 },
+  { width: 320, height: 640 },
+]) test(`on a phone ${size.width} wide, the buttons that say the opposite once pressed stay under the finger`, async ({ page }) => {
   // The narrowest the Controls are drawn: a phone held upright, where a
   // row's words take most of its width and a longer label would wrap the
-  // button onto a line of its own.
-  await page.setViewportSize({ width: 375, height: 812 });
+  // button onto a line of its own, or squeeze it beside another button.
+  await page.setViewportSize(size);
   await page.goto('/faculty/run/anaphylaxis');
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
   for (const running of [false, true]) {
