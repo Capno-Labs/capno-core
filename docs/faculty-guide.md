@@ -201,11 +201,16 @@ On a wide screen (1440 px or more) the Controls are a column of their own on
 the right, so the sliders stay in view whatever tab is open, and the row has
 one tab fewer. A tab you leave keeps what you had typed or opened on it.
 
-On a laptop or desktop, and on a large tablet, the controller fits the
-window: nothing scrolls off screen, the monitor stays where it is, and the
-open tab (and the Controls' column) scrolls on its own. On a short window or
-a smaller tablet the page scrolls instead; held upright, a tablet shows the
-monitor, then the panel, down one column.
+In any window at least 1024 px wide and 640 px tall (a laptop, a desktop,
+an iPad on its side) the controller fits the window: nothing scrolls off
+screen, the monitor stays where it is, and the open tab (and the
+Controls' column) scrolls on its own. The live monitor is scaled down to
+the height it has, as one picture, so the whole of it stays in view
+however many rows it has (an arterial line, V5, machine readings and a
+twitch monitor each add one); every reading is there, smaller. It is not
+made smaller than 60%: past that, its column scrolls. In a smaller window
+the page scrolls instead; held upright, a tablet shows the monitor, then
+the panel, down one column.
 
 - **Live monitor (what students see)**: an exact preview of the student
   display, with a **pause all alarms** toggle that stops alarm sound and

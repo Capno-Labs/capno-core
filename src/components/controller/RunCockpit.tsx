@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { FitMonitor } from '@/components/controller/FitMonitor';
 import { FlowRail } from '@/components/controller/FlowRail';
 import { NoteBox } from '@/components/controller/NotesPanel';
 import { PatientDetails } from '@/components/controller/PatientCard';
@@ -351,18 +352,21 @@ export function RunCockpit({
           narrow window) they are one column: the monitor, then the panel.
           From `lg` they are two columns, the monitor on the left and at
           least 520px wide: narrower, its tiles under the traces go two to a
-          row instead of three, and a monitor with the machine readings on
-          it no longer fits a window 900px tall. At `desk`
+          row instead of three, a monitor with the machine readings on it
+          is a row taller, and it has to be scaled further to fit. At `desk`
           the Controls come out of the panel's tabs into a third column of
           their own, so the sliders stay beside whatever tab is open; the
           panel's zone dissolves there (`desk:contents`) so that its tabs
           and the Controls are both columns of the grid.
 
-          Fitted (the `fit` variants), the grid takes the height left under
-          the bar, and each column scrolls on its own and keeps its scroll
-          to itself: the monitor's column (only when the monitor is taller
-          than the window allows: an arterial line, V5, machine readings and
-          a twitch monitor each add a row), the open tab, and the Controls.
+          Fitted (the `fit` variants: a window 1024 px wide and 640 px tall
+          or more), the grid takes the height left under the bar, and each
+          column scrolls on its own and keeps its scroll to itself: the
+          open tab, the Controls, and the monitor's column. The monitor
+          preview scales itself to that column (`FitMonitor`), so the whole
+          monitor stays in view with every row on it (an arterial line, V5,
+          machine readings and a twitch monitor each add one); only past
+          its least scale does its column scroll.
           The bar never moves, and the page does not scroll. The 1px padding
           keeps the cards' rings from being clipped by the box that scrolls.
 
@@ -373,6 +377,7 @@ export function RunCockpit({
         <div
           className="min-w-0 space-y-3 fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px"
           data-run-zone="monitor"
+          data-fit-column
         >
           {/* The frame keeps the monitor's natural height (no explicit
               height: the alarm-setup overlay and the monitor's own h-full
@@ -390,11 +395,13 @@ export function RunCockpit({
                 {snapshot.alarmsSilenced ? 'alarms paused' : 'pause all alarms'}
               </button>
             </div>
-            <MonitorDisplay
-              snapshot={snapshot}
-              compact
-              alarmSetup={{ stepLimit: stepAlarmLimit, setOff: setAlarmOff, silence: acknowledgeAlarms }}
-            />
+            <FitMonitor>
+              <MonitorDisplay
+                snapshot={snapshot}
+                compact
+                alarmSetup={{ stepLimit: stepAlarmLimit, setOff: setAlarmOff, silence: acknowledgeAlarms }}
+              />
+            </FitMonitor>
           </div>
           <NoteBox />
         </div>

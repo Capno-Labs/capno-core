@@ -192,12 +192,13 @@ test('with no shell around it, the run screen frames itself and draws each of a 
   const [monitor1, flow1] = await Promise.all((['monitor', 'flow'] as const).map((zone) => zoneBox(page, zone)));
   expect(flow1.top, 'the panel under the monitor').toBeGreaterThan(monitor1.top + monitor1.height);
 
-  // A window without the room: the page scrolls, and the bar stays at the
-  // top of the window. Inside the shell it sits under the shell's own bar,
-  // whose height the shell says; with no shell that height is none.
-  await page.setViewportSize({ width: 1024, height: 700 });
+  // A window without the room (under 640 px tall): the page scrolls, and
+  // the bar stays at the top of the window. Inside the shell it sits under
+  // the shell's own bar, whose height the shell says; with no shell that
+  // height is none.
+  await page.setViewportSize({ width: 1024, height: 600 });
   at = await measure(page);
-  expect(at.page, 'the page scrolls').toBeGreaterThan(700 + 400);
+  expect(at.page, 'the page scrolls').toBeGreaterThan(600 + 400);
   await page.evaluate(() => window.scrollTo(0, 400));
   await expect.poll(async () => (await measure(page)).barTop).toBe(0);
   expect(await fitsAcross(page)).toBe(true);

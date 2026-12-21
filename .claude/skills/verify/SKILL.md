@@ -86,12 +86,15 @@ The canonical smoke flow:
    tabs, `getByRole('tablist', { name: 'Run screen' })`: `Run`, `Controls`
    (below 1440 px wide only), `Learners` (a run that takes a learner
    station), `Patient`, `Record`, `Set up` (where there is something to
-   set). Below 1024 px the panel is under the monitor. At ≥1440×700 (or
-   ≥1024×900) the controller fits the window: the page does not scroll
+   set). Below 1024 px the panel is under the monitor. At ≥1024×640 the
+   controller fits the window: the page does not scroll
    (`document.documentElement.scrollHeight <= innerHeight`), and each
-   column scrolls on its own (the monitor's only when the monitor is taller
-   than the window allows; the open tab; the Controls' column). Smaller
-   windows scroll the page. The zones are
+   column scrolls on its own (the open tab; the Controls' column; the
+   monitor's only when the monitor would need to be smaller than 60%).
+   The monitor preview is scaled to its column there (`FitMonitor`);
+   `[data-monitor-scale]` holds the scale (1.00 when drawn at its own size),
+   and a box measured on it is the scaled one. Smaller windows scroll the
+   page. The zones are
    `[data-run-zone="monitor|panel|flow|controls"]` (`flow` is what the Run
    tab holds; `panel` is `display: contents` at 1440 px and wider) and the
    session clock is `[data-run-clock]`: use these, not class names, to find

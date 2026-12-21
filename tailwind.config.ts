@@ -184,17 +184,19 @@ const config: Config = {
     // Viewport-fit cockpit (the live controller only). When the window has
     // room, the run page stops scrolling and each column scrolls on its
     // own, so the monitor preview never leaves the screen. `fit3` is the
-    // three-column `desk` layout, `fit2` the two-column layout (it needs
-    // more height: the monitor is narrower there, and a monitor with every
-    // row on it is tall; see RunCockpit.tsx); `fit` is either. Anything
-    // smaller — short windows, 10–11" iPads, phones — and print keep
-    // ordinary page scroll.
+    // three-column `desk` layout, `fit2` the two-column layout; `fit` is
+    // either (FitMonitor.tsx's FITTED_WINDOW says the same in a script).
+    // Anything smaller — windows under 640 px tall or 1024 px wide, a
+    // tablet held upright, phones — and print keep ordinary page scroll.
     // These sort BEFORE the screen variants: to override `md:`/`desk:` on
     // the same element, stack them (`desk:fit3:self-stretch`).
     plugin(({ addVariant }) => {
-      const three = 'screen and (min-width: 1440px) and (min-height: 700px)';
+      const three = 'screen and (min-width: 1440px) and (min-height: 640px)';
+      // Both need the window 640 px tall: the monitor preview scales itself
+      // to the height its column has (FitMonitor.tsx), so a tablet on its
+      // side and a laptop fit as well as a desktop.
       const two =
-        'screen and (min-width: 1024px) and (max-width: 1439.98px) and (min-height: 900px)';
+        'screen and (min-width: 1024px) and (max-width: 1439.98px) and (min-height: 640px)';
       addVariant('fit', `@media ${three}, ${two}`);
       addVariant('fit2', `@media ${two}`);
       addVariant('fit3', `@media ${three}`);
