@@ -52,6 +52,13 @@ const keptRunSchema = z
      *  learners, by its own count. Absent until the instructor has entered
      *  one, and in a run kept before they could. */
     padSeen: z.number().int().positive().optional(),
+    /** The word its results are tagged with on the displays, so that a
+     *  reload does not announce again what learners have read. Absent in a
+     *  run kept before results were tagged: it comes back with a new one. */
+    displayTag: z
+      .string()
+      .regex(/^[0-9a-f]{8}$/)
+      .optional(),
   })
   .strict();
 

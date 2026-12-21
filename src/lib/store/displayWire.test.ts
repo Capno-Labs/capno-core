@@ -169,6 +169,48 @@ describe('what the faculty controller sends to displays', () => {
   });
 });
 
+describe('the results a display is sent', () => {
+  const withResults = () => BUILT_IN_SCENARIOS.find((x) => x.id === 'anaphylaxis')!;
+  const sentIds = () => ((lastSnapshotSent().results ?? []) as { releaseId: string }[]).map((r) => r.releaseId);
+
+  it('tags each release with a word of the attempt, and keeps the engine’s ids at home', () => {
+    const s = withResults();
+    const store = useControllerStore.getState();
+    store.loadScenario(s);
+    store.start();
+    store.releaseResult(s.results![0].id);
+    store.releaseResult(s.results![0].id);
+    vi.advanceTimersByTime(600);
+    const [first, second] = sentIds();
+    expect(first).toMatch(/^[0-9a-f]{8}\.r1$/);
+    expect(second.split('.')[0]).toBe(first.split('.')[0]);
+    expect(useControllerStore.getState().snapshot?.results?.map((r) => r.releaseId)).toEqual(['r1', 'r2']);
+    // A withdrawal still names the engine's release.
+    store.retractResult('r1');
+    vi.advanceTimersByTime(600);
+    expect(sentIds()).toEqual([second]);
+  });
+
+  it('gives the next attempt on the same code a word of its own', () => {
+    const s = withResults();
+    const store = useControllerStore.getState();
+    store.loadScenario(s);
+    const code = useControllerStore.getState().sessionCode;
+    store.start();
+    store.releaseResult(s.results![0].id);
+    vi.advanceTimersByTime(600);
+    const before = sentIds()[0];
+    store.reset();
+    expect(useControllerStore.getState().sessionCode).toBe(code);
+    useControllerStore.getState().start();
+    useControllerStore.getState().releaseResult(s.results![0].id);
+    vi.advanceTimersByTime(600);
+    const after = sentIds()[0];
+    expect(after.endsWith('.r1') && before.endsWith('.r1')).toBe(true);
+    expect(after).not.toBe(before);
+  });
+});
+
 describe('what a student display keeps', () => {
   // A full snapshot, as a controller tab that has not picked up this change
   // (or anyone else on the channel) would send it.

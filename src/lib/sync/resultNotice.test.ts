@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resultKey, seenAfter } from './resultNotice';
+import { attemptTag, forDisplays, resultKey, seenAfter } from './resultNotice';
 
 const result = (releaseId: string, atSec: number, label: string) => ({ releaseId, atSec, label });
 const unseen = (seen: ReadonlySet<string>, results: ReturnType<typeof result>[]) =>
@@ -51,5 +51,34 @@ describe('the results a student display has shown', () => {
     const left = [result('r2', 50, 'Panel B')];
     seen = seenAfter(seen, left, false);
     expect(unseen(seen, left)).toEqual([]);
+  });
+});
+
+describe('the results as the controller sends them', () => {
+  const released = (releaseId: string, atSec: number, label: string) => ({ releaseId, atSec, label, items: [] });
+
+  it('prefixes each release id with the attempt’s tag, and leaves the snapshot it was given alone', () => {
+    const snapshot = { results: [released('r1', 0, 'Panel A')] };
+    const sent = forDisplays(snapshot, 'abcd1234');
+    expect(sent.results?.map((r) => r.releaseId)).toEqual(['abcd1234.r1']);
+    expect(snapshot.results[0].releaseId).toBe('r1');
+    const none = { results: [] };
+    expect(forDisplays(none, 'abcd1234')).toBe(none);
+  });
+
+  it('makes a new word each time', () => {
+    const tags = new Set(Array.from({ length: 50 }, attemptTag));
+    expect([...tags].every((t) => /^[0-9a-f]{8}$/.test(t))).toBe(true);
+    expect(tags.size).toBe(50);
+  });
+
+  it('lets a display that missed the empty list announce the next attempt’s result, same name, same second', () => {
+    const first = forDisplays({ results: [released('r1', 0, 'Panel A')] }, attemptTag()).results!;
+    const read = seenAfter(new Set(), first, true);
+    const next = forDisplays({ results: [released('r1', 0, 'Panel A')] }, attemptTag()).results!;
+    const kept = seenAfter(read, next, false);
+    expect(unseen(kept, next)).toEqual(['Panel A']);
+    // The same attempt sent again (a reconnect) stays quiet.
+    expect(unseen(kept, first)).toEqual([]);
   });
 });

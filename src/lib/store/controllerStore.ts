@@ -30,6 +30,7 @@ import '../cloud/sessionCloud'; // registers the session push handler
 import { getVersionHistory } from '../scenarios/customStore';
 import { createSyncChannels, type SyncChannel, type TransportHealth } from '../sync';
 import { applyMonitorRequest, createRequestGate } from '../sync/monitorRequest';
+import { attemptTag, forDisplays } from '../sync/resultNotice';
 import type { LearnerView } from '../rules/case/view';
 import type { Facts } from '../rules/director';
 import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, SessionMode, Suggestion } from '../rules/protocol';
@@ -348,6 +349,10 @@ let lastTold = '';
 /** A control has been sent that the session carries out on its next step. */
 let dirty = false;
 
+/** The attempt's word for its results on the displays (`forDisplays`):
+ *  new with each attempt, the same for a run brought back after a reload. */
+let displayTag = '';
+
 /** The half second of session time a snapshot stands in, and its status. */
 const moment = (snapshot: SimSnapshot) => `${snapshot.status}:${Math.floor(snapshot.elapsedSec / (TICK_MS / 1000))}`;
 
@@ -363,7 +368,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       });
       // A display is not offered the alarm setup on a run with rules: what
       // it asked for would have to be recorded as the learner's.
-      channel?.send({ type: 'snapshot', snapshot: { ...snapshot, learnerAlarmSetup: false } });
+      channel?.send({ type: 'snapshot', snapshot: forDisplays({ ...snapshot, learnerAlarmSetup: false }, displayTag) });
       lastPublishMs = Date.now();
       lastTold = moment(snapshot);
       dirty = false;
@@ -375,7 +380,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     set({ snapshot });
     // The channel sends displays the monitor fields only, whatever is passed
     // here — see createSyncChannels and sync/displaySnapshot.ts.
-    channel?.send({ type: 'snapshot', snapshot });
+    channel?.send({ type: 'snapshot', snapshot: forDisplays(snapshot, displayTag) });
   };
 
   const withEngine = (fn: (engine: SimulationEngine) => void) => {
@@ -421,6 +426,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...place,
       stationSeen: Object.fromEntries(stationSeen),
       ...(padSeen > 0 ? { padSeen } : {}),
+      displayTag,
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
@@ -598,6 +604,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         const kept = rules.resume;
         const sessionId = kept?.sessionId ?? freshSessionId;
         const sessionCode = kept?.sessionCode ?? freshSessionCode;
+        displayTag = kept?.displayTag ?? attemptTag();
         const session = new RulesRun(
           rules.pack,
           sessionId,
@@ -672,6 +679,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       }
       const sessionId = freshSessionId;
       const sessionCode = freshSessionCode;
+      displayTag = attemptTag();
       const engine = new SimulationEngine(scenario, sessionId, carried);
       channel = createSyncChannels(sessionCode);
       const freshRequest = createRequestGate();

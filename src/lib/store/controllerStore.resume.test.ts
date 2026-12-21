@@ -120,6 +120,20 @@ afterEach(() => {
 });
 
 describe('a run with rules, after the controller’s page is reloaded', () => {
+  it('tags its results on the displays with the word it had, and a new run with a new one', () => {
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'suggest' });
+    store().start();
+    pass(1);
+    const tag = readKeptRun()?.displayTag;
+    expect(tag).toMatch(/^[0-9a-f]{8}$/);
+    expect(reload()).toBe(true);
+    pass(1);
+    expect(readKeptRun()?.displayTag).toBe(tag);
+    store().loadScenario(scenario, undefined, { ...shipped, level: 'suggest' });
+    pass(1);
+    expect(readKeptRun()?.displayTag).not.toBe(tag);
+  });
+
   it('comes back as the same session, where it stood', () => {
     store().loadScenario(scenario, undefined, { ...shipped, level: 'suggest' });
     const { sessionId, sessionCode, stationSecret } = store();
