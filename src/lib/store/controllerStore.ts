@@ -140,6 +140,16 @@ interface ControllerState {
   /** The run's learner stations are kept to this machine: one on another
    *  device cannot join, whatever is configured. */
   stationsHere: boolean;
+  /**
+   * Where the instructor enters what the learners did, on a run that takes
+   * stations: a station's end of a line that never leaves this page (null
+   * on any other run). What is sent on it goes into the session as the
+   * learners' own actions, judged like a station's, and is written in the
+   * record as entered by the instructor (`voice`: heard or seen, and
+   * entered). It is told what a station is told. Nothing of it goes over
+   * the stations' line, so no station can send as the instructor.
+   */
+  learnerPad: () => LineEnd<StationMessage, HostMessage> | null;
   /** The run's monitor is told to this machine's displays only: a display
    *  on another device hears nothing, whatever is configured. */
   displaysHere: boolean;
@@ -288,6 +298,25 @@ let run: RulesRun | null = null;
 let stationLine: LineEnd<HostMessage, StationMessage> | null = null;
 /** The last message taken from each station, by its own count. */
 const stationSeen = new Map<string, number>();
+/** What listens at the instructor's pad (see `learnerPad`). */
+const padHandlers = new Set<(message: HostMessage) => void>();
+/** The last message taken from the pad, by its own count. */
+let padSeen = 0;
+/**
+ * Tell the instructor's pad something. It hears it after the call that
+ * caused it has returned, as a station hears its line: a station's sender
+ * is not written to be answered in the middle of sending.
+ */
+function toPad(message: HostMessage): void {
+  if (padHandlers.size === 0) return;
+  queueMicrotask(() => {
+    for (const handler of padHandlers) handler(message);
+  });
+}
+/** The pad's name as a sender: the prefix of what it numbers. A
+ *  station's refusals are matched by that prefix, so a station's own name
+ *  is never this. */
+export const PAD_DEVICE = 'instructor';
 /**
  * Marks taken back while the clock runs and not carried out yet, by
  * action: the session time each was sent at. Such a clearing waits for
@@ -364,7 +393,13 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     if (!stationLine || !run) return;
     const cast = run.pack.cast ?? {};
     const shown = forStation(outs, (speaker) => listed(cast, speaker)?.label);
-    if (shown.length > 0) stationLine.send({ t: 'out', outs: shown });
+    if (shown.length > 0) toStations({ t: 'out', outs: shown });
+  };
+
+  /** Tell the stations, and the instructor's pad, the same thing. */
+  const toStations = (message: HostMessage) => {
+    stationLine?.send(message);
+    toPad(message);
   };
 
   /** Keep where the run stands, in this tab, for a reload of the page. */
@@ -385,6 +420,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(displaysHere ? { displaysHere: true as const } : {}),
       ...place,
       stationSeen: Object.fromEntries(stationSeen),
+      ...(padSeen > 0 ? { padSeen } : {}),
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
@@ -398,7 +434,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     const now = `${run.state}:${Math.floor(run.elapsedSec)}`;
     if (!force && now === lastStationTick) return;
     lastStationTick = now;
-    stationLine.send({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
+    toStations({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
   };
 
   /**
@@ -417,6 +453,24 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     if (message.seq <= (stationSeen.get(message.device) ?? 0)) return;
     stationSeen.set(message.device, message.seq);
     if (run.post(message.actions, message.device) > 0) dirty = true;
+  };
+
+  /**
+   * One message from the instructor's pad: as from a station, except that
+   * what it hears back stays at the pad, and its actions are the
+   * instructor's entry of what the learners did.
+   */
+  const fromPad = (message: StationMessage) => {
+    if (!stationLine || !run) return;
+    if (message.t === 'hello') {
+      if (run.view) toPad({ t: 'view', view: run.view });
+      toPad({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
+      return;
+    }
+    toPad({ t: 'ack', device: message.device, seq: message.seq });
+    if (message.seq <= padSeen) return;
+    padSeen = message.seq;
+    if (run.post(message.actions, run.instructor, 'voice') > 0) dirty = true;
   };
 
   /** Send the session what the instructor did. */
@@ -495,6 +549,26 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     resumed: false,
     returnsToStart: true,
 
+    learnerPad: () => {
+      if (!stationLine || !run) return null;
+      const mine = new Set<(message: HostMessage) => void>();
+      return {
+        send: (message) => fromPad(message),
+        onMessage: (handler) => {
+          mine.add(handler);
+          padHandlers.add(handler);
+          return () => {
+            mine.delete(handler);
+            padHandlers.delete(handler);
+          };
+        },
+        close: () => {
+          for (const handler of mine) padHandlers.delete(handler);
+          mine.clear();
+        },
+      };
+    },
+
     loadScenario: (scenario, code, rules) => {
       get().teardown();
       // The sessionId (archive key) is always fresh; a passed code reuses the
@@ -526,6 +600,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         );
         run = session;
         if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
+        padSeen = kept?.padSeen ?? 0;
         // A run brought back tells its monitor where it did: a reload does
         // not open a run to other devices, or close it to them.
         const displaysHere = kept ? kept.displaysHere === true : rules.displaysHere === true;
@@ -808,6 +883,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         stationLine = null;
       }
       stationSeen.clear();
+      padSeen = 0;
       clearing.clear();
       lastStationTick = '';
       keptInputs = -1;

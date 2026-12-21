@@ -367,6 +367,21 @@ anyone with the link can enter actions into this run, so give it to the
 learners' screen only. Choosing a rules level again before the start makes
 a new key, and the old link stops working.
 
+**Entering for the learners: the Learners tab.** On a run that takes a
+learner station, the run screen's right rail has a third tab beside
+**Vitals** and **Set up**: **Learners**. It is the same tray, machine,
+steps and checks the station has, for you to enter what the learners do
+when they have no station, or say it aloud instead of pressing it ("100
+of phenylephrine"), or do it with their hands. What you enter there counts
+as theirs: the rules judge it and the patient answers exactly as they
+would a press at a station, with the same two seconds and **Undo** before
+it counts, and what the case says back is shown there too. In the record
+it stands as the learners' action, entered by you (an action said aloud or
+seen done, not pressed), so a debrief can tell the two apart. It works
+beside a station, not instead of one: the learners' station carries on
+as before, and nothing you enter is shown on it except what the case says
+back. It needs no network and no second window.
+
 **If the controller's page is reloaded.** A run with rules on comes back
 where it stood: the same session code, the same station link, the same
 marks and events, with a line over the case flow saying so and a note in the
@@ -411,8 +426,9 @@ saved in your browser opens only in your browser, and the panel says
 which it is. When the case's rules carry hints, the link coaches at the
 level chosen under **Coaching**.
 
-Without a station the rules have almost nothing to act on: you still fire
-every event and mark every action by hand, and the one thing the case does
+Without a station, and with nothing entered under **Learners**, the rules
+have almost nothing to act on: you still fire every event and mark every
+action by hand, and the one thing the case does
 by itself is end at its own length (15 minutes for this scenario; a chip
 to accept under **Suggest**).
 Every number in the rules comes from the scenario or a published source:
