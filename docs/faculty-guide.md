@@ -202,7 +202,8 @@ with only the foot of the monitor in view, scroll up to the setup.
   typed on a tab is still there when you come back to it.
 - **Vitals** (right): the sliders, then rhythm and CO₂ waveform, then the
   monitor setup (machine readings, agent, alarm limits, twitch monitor, V5
-  lead) — see §5.
+  lead). Everything after the sliders is folded into groups, each showing
+  what it is set to — see §5.
 - **Phase of care**: the command bar lists the scenario's phases with
   the current one highlighted. Press **Next phase →** (or any phase, to jump
   or step back) when the case moves on — phases never advance on their own.
@@ -214,9 +215,10 @@ with only the foot of the monitor in view, scroll up to the setup.
   budget is set) and turns to "+m:ss over" once you pass it. It is a display
   only — nothing fires or stops because of it.
 
-**What the controller remembers.** Three choices carry over to your next run
+**What the controller remembers.** Four choices carry over to your next run
 in the same browser on the same device. The **ramp** on the Vitals panel is
-kept whenever you change it. **Critical only** and the tab under the monitor
+kept whenever you change it, and so is which of its **folded groups** you
+keep open (before the start too). **Critical only** and the tab under the monitor
 (Notes, Log or Results) are kept as you last set them after pressing Start: a
 case you have just opened is laid out for reading it through (every action
 shown, the patient open) until you press Start, and what you open or switch
@@ -444,6 +446,21 @@ the value changes over the selected **ramp** speed — **Instant / 3 s / 10 s**
 (3 s until you choose another; your choice is remembered on this device). A
 short ramp keeps the change readable on the monitor without
 stalling a timed session; Instant is for corrections.
+
+Under the sliders stay the cuff line (**Cycle NIBP now**, **Place
+A-line**) and, on a case with start values, **Return to start values**.
+Everything after them is folded into seven groups: **Rhythm** (with pulse
+and PVC frequency), **ECG complex**, **CO₂ waveform**, **Machine and agent**,
+**Alarm limits**, **Twitch monitor** and **ECG leads**. Folded, a group
+shows what it is set to in one line — "Sinus Tachycardia", "ST II −1.5 mm ·
+T inverted", "count 2 at 4:10" — so the card reads the patient's state at a
+glance and is short enough to keep the sliders in view. Press a group's
+line to open or close it. The groups you keep open stay open in your next
+run on this device; they all start folded.
+
+In the **Rhythm** group the rhythms this case itself uses (the one it
+starts in, then each one its events change to) come first, under **In this
+case**; every other rhythm follows under **Other rhythms**.
 
 **Rhythm** buttons switch the ECG: Sinus Rhythm, Sinus Bradycardia, Sinus
 Tachycardia, Sinus with PVCs, Sinus with PACs, Atrial Fibrillation, Atrial
