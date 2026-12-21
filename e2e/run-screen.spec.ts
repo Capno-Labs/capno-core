@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { expect, fitsDown, inReach, openGroup, scrollAtRest, showControls, test, wheelOverTheControls, zoneBox } from './fixtures';
 
 /**
@@ -362,6 +362,42 @@ test('the faculty run screen asks to keep the screen awake', async ({ page }) =>
 });
 
 /**
+ * Presses a button whose label says the opposite once pressed, then
+ * presses again at the very point of the first press (where a finger
+ * would still be), and says what was found: each press does what the
+ * label said, and the button keeps its place and its size on both axes.
+ * `labels` is what it reads before the first press and after it.
+ *
+ * With `within`, its place is taken within that box and not the window:
+ * where the page scrolls, a row the press adds to the monitor above moves
+ * the whole card down, and what is held here is that the button does not
+ * move in its card.
+ */
+async function pressTwiceInPlace(page: Page, button: Locator, labels: [string, string], within?: Locator) {
+  const place = async () => {
+    const box = (await button.boundingBox())!;
+    const origin = within ? (await within.boundingBox())! : { x: 0, y: 0 };
+    return { box: { x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height }, origin };
+  };
+  const centre = async () => {
+    const { box, origin } = await place();
+    return { x: origin.x + box.x + box.width / 2, y: origin.y + box.y + box.height / 2 };
+  };
+  await expect(button).toHaveText(labels[0]);
+  expect(await inReach(button), `${labels[0]} can be seen and pressed`).toBe(true);
+  const before = (await place()).box;
+  const first = await centre();
+  await page.mouse.click(first.x, first.y);
+  await expect(button).toHaveText(labels[1]);
+  expect((await place()).box, `${labels[1]} is where ${labels[0]} was, the same size`).toEqual(before);
+  // The same point, as the finger has it: in the window, or in its card where the card moved.
+  const again = within ? await centre() : first;
+  await page.mouse.click(again.x, again.y);
+  await expect(button).toHaveText(labels[0]);
+  expect((await place()).box, `and so is ${labels[0]} again`).toEqual(before);
+}
+
+/**
  * A window that fits: 1024 px wide or more and tall enough (900 px up to
  * 1439 px wide, 700 px from there). The page does not scroll there, and
  * each column scrolls on its own: the monitor's, the open tab, and from
@@ -399,20 +435,16 @@ test.describe('in a window that fits', () => {
   }
 
   /**
-   * Presses the last control where the wheel left it: it does what it
-   * says, and the row it adds to the monitor (a V5 trace) does not move it,
-   * because the monitor is in another column. A second press puts the
-   * monitor back.
+   * Presses the last control where the wheel left it, twice, both times at
+   * the point the first press was made: it does what it says each time, and
+   * neither the row it adds to the monitor (a V5 trace, in another column)
+   * nor its own longer label moves it or changes its size.
    */
   async function pressTheLastControl(page: Page) {
     const last = lastControl(page);
-    expect(await inReach(last)).toBe(true);
-    const at = (await last.boundingBox())!.y;
-    await last.click();
-    await expect(last).toHaveText('Remove V5 lead');
-    expect((await last.boundingBox())!.y, 'the control is where it was pressed').toBeCloseTo(at, 0);
-    await last.click();
-    await expect(last).toHaveText('Add V5 lead');
+    const summary = page.locator('[data-run-zone="controls"] [data-group="leads"] [data-group-summary]');
+    await pressTwiceInPlace(page, last, ['Add V5 lead', 'Remove V5 lead']);
+    await expect(summary).toHaveText('II only');
   }
 
   for (const size of [
@@ -582,4 +614,30 @@ test('after the sliders the vitals fold, each group saying what it is set to; th
     'Ventricular Tachycardia',
     'Asystole',
   ]);
+});
+
+test('on a phone, the buttons that say the opposite once pressed stay under the finger', async ({ page }) => {
+  // The narrowest the Controls are drawn: a phone held upright, where a
+  // row's words take most of its width and a longer label would wrap the
+  // button onto a line of its own.
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto('/faculty/run/anaphylaxis');
+  await expect(page.locator('[data-tour="start"]')).toBeVisible();
+  for (const running of [false, true]) {
+    if (running) {
+      await page.locator('[data-tour="start"]').click();
+      await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+    }
+    for (const [group, labels] of [
+      ['leads', ['Add V5 lead', 'Remove V5 lead']],
+      ['twitch', ['Attach twitch monitor', 'Remove twitch monitor']],
+      ['machine', ['Show machine readings', 'Hide machine readings']],
+    ] as const) {
+      await openGroup(page, group);
+      const card = page.locator(`[data-run-zone="controls"] [data-group="${group}"]`);
+      const button = card.getByRole('button', { name: new RegExp(`^(${labels[0]}|${labels[1]})$`) });
+      await button.scrollIntoViewIfNeeded();
+      await pressTwiceInPlace(page, button, [...labels], card);
+    }
+  }
 });
