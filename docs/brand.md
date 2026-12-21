@@ -56,7 +56,7 @@ In the app the logo is drawn inline so CSS can colour it:
   cobalt in the light one); `tone="white"` is for the blue poster surfaces.
 
 The product name in the sidebar is the lettering followed by the word
-"Studio" in type. The debrief report prints the symbol in black.
+"Core" in type. The debrief report prints the symbol in black.
 
 ## Color tokens
 

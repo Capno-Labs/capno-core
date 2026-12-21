@@ -27,9 +27,9 @@ const siteUrl = process.env.NEXT_PUBLIC_SITE_URL;
 // the title and description say what opening it gets you. (The product
 // pitch lives on the marketing site; two results with the same title are
 // indistinguishable.)
-const TITLE = 'CAPNO Studio — simulator workspace';
+const TITLE = 'CAPNO Core — simulator workspace';
 const DESCRIPTION =
-  'The CAPNO Studio app: open the case library, drive the simulated patient monitor from the faculty controller, join a session as a student display, or review a debrief. Simulation only — not for clinical use.';
+  'The CAPNO Core app: open the case library, drive the simulated patient monitor from the faculty controller, join a session as a student display, or review a debrief. Simulation only — not for clinical use.';
 
 export const metadata: Metadata = {
   // With a known origin, every page names itself as canonical ('./'
@@ -38,12 +38,12 @@ export const metadata: Metadata = {
   ...(siteUrl ? { metadataBase: new URL(siteUrl), alternates: { canonical: './' } } : {}),
   title: {
     default: TITLE,
-    template: '%s · CAPNO Studio',
+    template: '%s · CAPNO Core',
   },
   description: DESCRIPTION,
   openGraph: {
     type: 'website',
-    siteName: 'CAPNO Studio',
+    siteName: 'CAPNO Core',
     title: TITLE,
     description: DESCRIPTION,
     images: ['/og.png'],
@@ -56,7 +56,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'CAPNO Studio',
+    title: 'CAPNO Core',
   },
   // From the brand asset pack (docs/brand.md). The SVG favicon adapts to the
   // browser's light or dark theme; the .ico covers browsers without SVG

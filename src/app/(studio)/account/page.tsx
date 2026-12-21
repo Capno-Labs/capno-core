@@ -255,7 +255,7 @@ export default function AccountPage() {
             <p className="text-center text-sm text-muted">
               {signUpUrl ? (
                 <>
-                  New to CAPNO Studio?{' '}
+                  New to CAPNO Core?{' '}
                   <a className="link" href={signUpUrl}>
                     Get started →
                   </a>

@@ -1,4 +1,4 @@
-# CAPNO Studio
+# CAPNO Core
 
 > Open-source anesthesia simulation lab that runs in a browser: a
 > faculty-controlled patient monitor, scenario engine, and structured

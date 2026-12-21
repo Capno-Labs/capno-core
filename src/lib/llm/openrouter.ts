@@ -27,7 +27,7 @@ export function createOpenRouterProvider(settings: LlmSettings): LlmProvider {
         headers: {
           Authorization: `Bearer ${settings.apiKey}`,
           'Content-Type': 'application/json',
-          'X-Title': 'CAPNO Studio',
+          'X-Title': 'CAPNO Core',
         },
         body: JSON.stringify({
           model: settings.model,

@@ -110,7 +110,7 @@ export function DebriefReport({
       <header className="border-b border-line pb-4">
         <p className="flex items-center gap-2 text-xs uppercase tracking-widest text-faint">
           <CapnoSymbol className="h-4 w-4 shrink-0" />
-          CAPNO Studio debrief report · simulation only — not a clinical record
+          CAPNO Core debrief report · simulation only — not a clinical record
         </p>
         <h1 className="mt-1 text-2xl font-bold">{scenario.title}</h1>
         <p className="mt-1 text-sm text-muted">

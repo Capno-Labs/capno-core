@@ -1,6 +1,6 @@
 {
-  "name": "CAPNO Studio",
-  "short_name": "CAPNO Studio",
+  "name": "CAPNO Core",
+  "short_name": "CAPNO Core",
   "description": "Faculty-controlled anesthesia simulation: patient monitor, scenario engine, and structured debriefing.",
   "id": "/",
   "start_url": "/",
