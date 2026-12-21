@@ -8,7 +8,8 @@ import { expect, test } from './fixtures';
  * the same values. It is still announced as new. Within one attempt, a
  * display that loses and regains delivery announces nothing again.
  *
- * The gap is made on the display's own channel: messages are dropped as
+ * Each attempt sends its result before its start, so both at 0:00. The gap is
+ * made on the display's own channel: messages are dropped as
  * they arrive. Everything shown comes from the faculty screen.
  */
 type TestWindow = Window & { skipUpdates?: boolean; receivedValue?: string; droppedEmpty?: boolean; dropped?: boolean };
@@ -67,11 +68,11 @@ for (const value of ['changed', 'the same'] as const) {
         await expect(page.getByRole('list', { name: 'Sent results' })).toContainText('Panel A');
         await display.bringToFront();
       };
-      // Start and pause at once, so both attempts send at 0:00.
+      // Both attempts send before the start, so both at 0:00 whatever the
+      // machine's speed (a start and a pause can straddle a second).
       const begin = async () => {
         await page.bringToFront();
-        await start.click();
-        await page.getByRole('button', { name: '⏸ Pause' }).click();
+        await expect(start).toBeVisible();
         await expect(page.locator('[data-run-clock]')).toHaveText('0:00');
       };
 
@@ -93,9 +94,12 @@ for (const value of ['changed', 'the same'] as const) {
       await expect(notice).toHaveCount(0);
       await expect(badge).toHaveCount(0);
 
-      // The display stops hearing, and the next attempt starts on the same code.
-      await setState({ skipUpdates: true, droppedEmpty: false, receivedValue: undefined });
+      // The attempt goes on; the display stops hearing; the next attempt
+      // begins on the same code.
       await page.bringToFront();
+      await start.click();
+      await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+      await setState({ skipUpdates: true, droppedEmpty: false, receivedValue: undefined });
       if (path === 'Reset') {
         await page.locator('summary[aria-label="More session controls"]').click();
         await page.getByRole('menuitem', { name: '↺ Reset' }).click();
