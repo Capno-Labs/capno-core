@@ -11,7 +11,7 @@ import { DEMO_HREF } from '@/lib/onboarding';
  * Workflow-oriented home. The poster is the faculty fast path (run a case)
  * with the student display — the second role in the room — beside it; the
  * getting-started checklist shows until it is done or hidden; review and
- * authoring are secondary. Plain-language actions throughout — CAPNO Studio
+ * authoring are secondary. Plain-language actions throughout — CAPNO Core
  * is the only branded name.
  */
 
@@ -43,7 +43,7 @@ export default function HomePage() {
   return (
     <div className="space-y-6">
       <Poster
-        label="CAPNO Studio / Faculty workspace"
+        label="CAPNO Core / Faculty workspace"
         titleLines={[...DISPLAY_COPY.home]}
         promise="Pick a reviewed case and drive the simulated monitor — vitals, events, and learner assessment from one controller. Everything works offline on this device."
         actions={

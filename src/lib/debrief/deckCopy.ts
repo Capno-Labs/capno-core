@@ -26,7 +26,7 @@ export const DECK_PHASES: readonly { id: DeckPhaseId; label: string }[] = [
 
 export const DECK_COPY = {
   /** Invariant 8: the safety text stays on the debrief. */
-  disclaimer: 'CAPNO Studio debrief · simulation only — not for clinical use, not a clinical record',
+  disclaimer: 'CAPNO Core debrief · simulation only — not for clinical use, not a clinical record',
   attribution: 'Structure adapted from PEARLS (Eppich & Cheng, Simul Healthc 2015).',
 
   scene: {

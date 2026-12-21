@@ -21,7 +21,7 @@ export function TopBar() {
       }`}
     >
       <div className="flex min-w-0 items-center gap-3">
-        <Link href="/" aria-label="CAPNO Studio home" className="md:hidden">
+        <Link href="/" aria-label="CAPNO Core home" className="md:hidden">
           <BrandMark size="sm" />
         </Link>
         <div className="min-w-0 truncate font-mono text-[11px] uppercase tracking-[0.14em] text-faint">

@@ -62,7 +62,7 @@ export function createGatewayProvider(): LlmProvider | null {
         headers: {
           Authorization: `Bearer ${token}`,
           'Content-Type': 'application/json',
-          'X-Title': 'CAPNO Studio',
+          'X-Title': 'CAPNO Core',
         },
         body: JSON.stringify({
           model,
