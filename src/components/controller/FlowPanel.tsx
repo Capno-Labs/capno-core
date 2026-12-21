@@ -87,8 +87,8 @@ function Chevron({ open }: { open: boolean }) {
  * In the viewport-fit cockpit the header and legend stay put and the list
  * between them scrolls; otherwise the panel is as tall as its content.
  *
- * On a case with a script or a rating scale the panel sits behind a tab of
- * the left rail and stays mounted while another tab is open. Hidden, it
+ * It is in the run screen's Run tab (on a case with a script, behind a
+ * tab of its own there) and stays mounted while another tab is open. Hidden, it
  * keeps everything it held and does not scroll; back on screen, it takes up
  * its place in the list again and catches up with what fired meanwhile.
  */

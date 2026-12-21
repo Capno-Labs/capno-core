@@ -10,8 +10,9 @@ const config: Config = {
   content: ['./src/**/*.{ts,tsx}'],
   theme: {
     extend: {
-      // Three-zone controller cockpit. 1440 keeps iPad Pro 12.9" landscape
-      // (1366 CSS px) on the two-column layout — `xl` would cramp it.
+      // The run screen's three columns (monitor, panel, Controls). 1440
+      // keeps iPad Pro 12.9" landscape (1366 CSS px) on the two-column
+      // layout — `xl` would cramp it.
       screens: {
         desk: '1440px',
       },
@@ -181,13 +182,13 @@ const config: Config = {
   },
   plugins: [
     // Viewport-fit cockpit (the live controller only). When the window has
-    // room, the run page stops scrolling and each zone scrolls on its own, so
-    // the monitor preview and the next event never leave the screen. `fit3`
-    // is the three-zone `desk` layout, `fit2` the two-column layout (it needs
-    // more height: the monitor and the vitals share a column. That column
-    // scrolls as one, so there the monitor preview can be scrolled out of
-    // sight: see RunCockpit.tsx); `fit` is either. Anything smaller — short
-    // windows, 10–11" iPads, phones — and print keep ordinary page scroll.
+    // room, the run page stops scrolling and each column scrolls on its
+    // own, so the monitor preview never leaves the screen. `fit3` is the
+    // three-column `desk` layout, `fit2` the two-column layout (it needs
+    // more height: the monitor is narrower there, and a monitor with every
+    // row on it is tall; see RunCockpit.tsx); `fit` is either. Anything
+    // smaller — short windows, 10–11" iPads, phones — and print keep
+    // ordinary page scroll.
     // These sort BEFORE the screen variants: to override `md:`/`desk:` on
     // the same element, stack them (`desk:fit3:self-stretch`).
     plugin(({ addVariant }) => {

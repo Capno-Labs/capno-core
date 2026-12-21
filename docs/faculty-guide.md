@@ -98,7 +98,7 @@ Tips and pitfalls:
   a key — browsers will not play audio before that. The speaker button cycles
   full → low → off, and the choice is remembered on that device.
 - **Optional patient pre-brief.** Tick **Show the patient pre-brief until
-  Start** in the **Set up** tab (beside Vitals, open until you start) and displays show the patient until
+  Start** in the **Set up** tab (open until you start) and displays show the patient until
   you start: name, age, weight, ASA class, allergies, history, medications,
   airway exam and plan — never the scenario title, objectives or events. The
   monitor takes over the moment you start. It is **off by default**, because
@@ -121,8 +121,8 @@ Tips and pitfalls:
   one pulse tone. While a Vent / airway screen is open anywhere in the session,
   Vitals screens hide their machine-reading tiles; the **Vent tiles** button on
   a Vitals screen overrides that (shown / hidden / auto).
-- **Results (blood gases, labs).** The dock under your monitor preview has a
-  **Results** tab beside Log and Patient. Cases can come with prepared results
+- **Results (blood gases, labs).** The run screen's **Patient** tab has
+  them under the patient's chart. Cases can come with prepared results
   (the MH case has its blood gas): **Send** puts one on the student display's
   Extras screen, timed now, and **Send again** is a repeat draw. **Type a
   result…** sends one you write during the session (a name, then rows of
@@ -137,11 +137,11 @@ Tips and pitfalls:
 ## 4. Running the session
 
 The top bar keeps what is used all the time: the code, Start/Pause, a menu
-(**⋯**) and End. What is set once per run is in the **Set up** tab beside
-**Vitals** in the right rail: connecting the display (the code, **Copy join
+(**⋯**) and End. What is set once per run is in the panel's **Set up**
+tab: connecting the display (the code, **Copy join
 link**, **Open display ↗**), the pre-brief, the case's rules and the learner
 station, the solo-run link, and what this run is set to. Set up is the tab
-that is open before you start; from Start on, Vitals is, and Set up stays
+that is open before you start; from Start on, Run is, and Set up stays
 one tap away (the station's link and the display's join link stay there for
 the whole run).
 
@@ -175,35 +175,41 @@ on a focused button presses that button. A row of tabs is one stop for the Tab
 key: the left and right arrow keys move along it, and Home and End go to its
 ends.
 
-Orientation on the controller. On a laptop or desktop the controller fits the
-window: nothing scrolls off screen, and each of the three zones scrolls on its
-own. (On a short window or a smaller tablet the page scrolls instead.) A large
-tablet, or a window that size, is fitted in two columns: the monitor with the
-vitals under it, and the Flow with the notes and the log under it. There the
-monitor and the vitals scroll together as one column, and the other column
-stays where it is. Scroll that column down for the vitals the monitor leaves
-no room for, and back up for the monitor: the further down the vitals you go,
-the less of the monitor is in view, and at the end of the column it is usually
-out of sight. The column stays where you leave it, so if you scrolled it down
-before pressing Start, scroll it back up to watch the monitor. A number's
-alarm setup (§5) opens over the middle of the monitor: if you select a number
-with only the foot of the monitor in view, scroll up to the setup.
+**The screen.** The live monitor is on the left, with a box under it for a
+faculty note (type an observation and press **Add**). Beside it is one
+panel with one row of tabs, the same at every size:
 
-- **Flow panel** (left): the scenario's events in narrative order with their
-  linked learner actions, and the first unfired event as the large **Next
-  up** card. This is the case's driving surface — see §6.
-- **Live monitor (what students see)** (centre): an exact preview of the
-  student display, with a **pause all alarms** toggle that stops alarm sound
-  and flashing on every connected display until you switch it back.
-- **Notes, Log and Patient** (under the monitor): **Faculty notes** beside a
-  card that switches between the live **Log** and the **Patient** background.
-  The patient opens first; the card turns to the log when you start, or to
-  the tab you last chose during a run (the Patient tab aside). What you had
-  typed on a tab is still there when you come back to it.
-- **Vitals** (right): the sliders, then rhythm and CO₂ waveform, then the
-  monitor setup (machine readings, agent, alarm limits, twitch monitor, V5
-  lead). Everything after the sliders is folded into groups, each showing
-  what it is set to — see §5.
+- **Run**: the case's flow. On a case with a script it opens on the script
+  (the run sheet, phase by phase), with **All events** one tap away;
+  otherwise it is the Flow panel: the scenario's events in narrative order
+  with their linked learner actions, and the first unfired event as the
+  large **Next up** card. This is the case's driving surface — see §6.
+- **Controls**: the sliders, then rhythm and CO₂ waveform, then the monitor
+  setup (machine readings, agent, alarm limits, twitch monitor, V5 lead).
+  Everything after the sliders is folded into groups, each showing what it
+  is set to — see §5.
+- **Learners**, on a run that takes a learner station: what you enter for
+  the learners (see *Running a case by its rules*).
+- **Patient**: the patient's background (the chart), and the **Results** to
+  send to the displays.
+- **Record**: the **Log** (everything as it happens, newest first), the
+  **Notes** you have written, and the case's **Rating scale** when it has
+  one.
+- **Set up**: as above.
+
+On a wide screen (1440 px or more) the Controls are a column of their own on
+the right, so the sliders stay in view whatever tab is open, and the row has
+one tab fewer. A tab you leave keeps what you had typed or opened on it.
+
+On a laptop or desktop, and on a large tablet, the controller fits the
+window: nothing scrolls off screen, the monitor stays where it is, and the
+open tab (and the Controls' column) scrolls on its own. On a short window or
+a smaller tablet the page scrolls instead; held upright, a tablet shows the
+monitor, then the panel, down one column.
+
+- **Live monitor (what students see)**: an exact preview of the student
+  display, with a **pause all alarms** toggle that stops alarm sound and
+  flashing on every connected display until you switch it back.
 - **Phase of care**: the command bar lists the scenario's phases with
   the current one highlighted. Press **Next phase →** (or any phase, to jump
   or step back) when the case moves on — phases never advance on their own.
@@ -215,20 +221,19 @@ with only the foot of the monitor in view, scroll up to the setup.
   budget is set) and turns to "+m:ss over" once you pass it. It is a display
   only — nothing fires or stops because of it.
 
-**What the controller remembers.** Four choices carry over to your next run
-in the same browser on the same device. The **ramp** on the Vitals panel is
-kept whenever you change it, and so is which of its **folded groups** you
-keep open (before the start too). **Critical only** and the tab under the monitor
-(Notes, Log or Results) are kept as you last set them after pressing Start: a
-case you have just opened is laid out for reading it through (every action
-shown, the patient open) until you press Start, and what you open or switch
-before then is not remembered. Neither is what you switch between **↺ Reset**
-and the next Start; Reset leaves Critical only and that tab as you had them.
-Two things are a look and not a choice, and are never remembered: the
-**Patient** tab, so the next run still turns to the notes and the log; and
-the "non-critical actions hidden — show them" link under the Flow, which
-shows them for the run in hand. Nothing about a case or a session is kept
-this way. Another browser or device starts from the usual layout.
+**What the controller remembers.** Three choices carry over to your next
+run in the same browser on the same device. The **ramp** on the Controls is
+kept whenever you change it, and so is which of their **folded groups** you
+keep open (before the start too). **Critical only** is kept as you last set
+it with its own toggle after pressing Start: a case you have just opened is
+laid out for reading it through (every action shown) until you press Start,
+and what you switch before then is not remembered. Neither is what you
+switch between **↺ Reset** and the next Start; Reset leaves Critical only as
+you had it. The "non-critical actions hidden — show them" link under the
+Flow is a look and not a choice, and shows them for the run in hand only.
+Which tab of the panel is open is not kept either: Set up opens before the
+start, and Run from it. Nothing about a case or a session is kept this way.
+Another browser or device starts from the usual layout.
 
 ### Running a case by its rules (optional)
 
@@ -274,7 +279,7 @@ missed. Missed and incorrect both earn nothing, so clearing an
 debrief and not the score. Clearing does not start the case or let a held
 clock run.
 
-**Return to start values** (the Vitals panel) takes the numbers, the
+**Return to start values** (on the Controls) takes the numbers, the
 rhythm and the machine readings back to where the case started, over the
 ramp you have chosen. The clock, the phase, the marks and what the
 learners have given and set stay. Changes still on their way from an
@@ -370,8 +375,8 @@ learners' screen only. Choosing a rules level again before the start makes
 a new key, and the old link stops working.
 
 **Entering for the learners: the Learners tab.** On a run that takes a
-learner station, the run screen's right rail has a third tab beside
-**Vitals** and **Set up**: **Learners**. It is the same tray, machine,
+learner station, the run screen's panel has one more tab: **Learners**.
+It is the same tray, machine,
 steps and checks the station has, for you to enter what the learners do
 when they have no station, or say it aloud instead of pressing it ("100
 of phenylephrine"), or do it with their hands. What you enter there counts
@@ -438,7 +443,8 @@ see [curriculum.md](curriculum.md#clinical-sources-for-a-scenarios-rules).
 
 ## 5. Driving vitals
 
-The **Vitals** panel has a slider per parameter (HR, SBP/DBP, SpO₂, EtCO₂, RR,
+The **Controls** (a tab of the panel, or a column of their own on a wide
+screen) have a slider per parameter (HR, SBP/DBP, SpO₂, EtCO₂, RR,
 Temp, and end-tidal agent — shown on the monitor under the agent's tag (SEV,
 ISO or DES); the inspired concentration follows it, and anesthetic depth is
 set by scenario events, not a slider). A slider commits when you release it, and
@@ -744,9 +750,11 @@ there). Marks
 are timestamped into the timeline. **Don't stress about perfect live marking** — every status can be
 amended on the session record afterwards, before you start the debrief.
 
-**Faculty notes** (under the monitor): type an observation and press **Add** —
-it's timestamped and appears in the debrief report. The **Log** beside it
-shows everything as it happens, newest first.
+**Faculty notes** (the box under the monitor): type an observation and press
+**Add** — it's timestamped and appears in the debrief report. The notes you
+have written are in the **Record** tab, beside the **Log**, which shows
+everything as it happens, newest first. On a case with a rating scale, the
+scale is there too: fill it in during the run or finish it at the debrief.
 
 ## 8. Ending the session and debriefing
 

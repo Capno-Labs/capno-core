@@ -1,4 +1,4 @@
-import { expect, test, tileNumber } from './fixtures';
+import { expect, showControls, test, tileNumber } from './fixtures';
 
 const SAFETY = 'Simulation only — not for clinical use';
 
@@ -31,6 +31,7 @@ test('a student display follows the faculty controller, and the run ends in a re
 
   // Faculty move the heart rate; the display's monitor follows. The tile
   // counts drawn beats, so it reads within a few beats of the target.
+  await showControls(page);
   await page.getByRole('radio', { name: 'Instant' }).click();
   const typed = page.getByLabel('HR typed target');
   await typed.fill('124');

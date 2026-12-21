@@ -49,7 +49,8 @@ describe('the one tab stop of a row', () => {
   });
 
   it('is the first tab when the chosen one is not in the row', () => {
-    // The dock's wide layout has no Notes tab: the row must still be reachable.
+    // A row can lose the chosen tab (the run screen's Controls leave its
+    // row on a wide window): the row must still be reachable.
     expect(tabStop(['log', 'results', 'patient'], 'notes')).toBe('log');
   });
 });

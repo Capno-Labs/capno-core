@@ -54,7 +54,7 @@ export async function fitsDown(page: Page): Promise<boolean> {
 }
 
 /** A zone of the faculty run screen (`data-run-zone`). */
-export type RunZone = 'monitor' | 'vitals' | 'flow' | 'dock';
+export type RunZone = 'monitor' | 'flow' | 'controls';
 
 /** Where a zone of the run screen is in the window. */
 export const zoneBox = (page: Page, zone: RunZone) =>
@@ -99,7 +99,7 @@ const seenOf = (page: Page, zone: RunZone) =>
   });
 
 /**
- * Waits until nothing on the way up from the run screen's vitals has
+ * Waits until nothing on the way up from the run screen's controls has
  * scrolled for a few frames. A wheel's scroll is animated, and so is a
  * scroll the page asks for smoothly.
  */
@@ -109,7 +109,7 @@ export const scrollAtRest = (page: Page) =>
       new Promise<void>((settled) => {
         const scrolled = () => {
           let sum = 0;
-          for (let box = document.querySelector('[data-run-zone="vitals"]'); box; box = box.parentElement) sum += box.scrollTop;
+          for (let box = document.querySelector('[data-run-zone="controls"]'); box; box = box.parentElement) sum += box.scrollTop;
           return sum;
         };
         let was = scrolled();
@@ -127,19 +127,17 @@ export const scrollAtRest = (page: Page) =>
   );
 
 /**
- * Turns a mouse wheel over the run screen's vitals, a little at a time,
- * until `there` says to stop (or eighty turns have come to nothing). The
- * pointer is on the vitals wherever any of them can be seen, and until
- * then on the monitor over them. It is a wheel turned for real: what
- * scrolls is the browser's choice, as it is for a person.
+ * Turns a mouse wheel over the run screen's controls, a little at a time,
+ * until `there` says to stop (or eighty turns have come to nothing). It is
+ * a wheel turned for real: what scrolls is the browser's choice, as it is
+ * for a person. The controls have to be showing (`showControls`).
  *
  * Playwright's WebKit takes no wheel while it stands in for a tablet, so
  * a test that calls this runs with `isMobile: false`.
  */
-export async function wheelOverTheVitals(page: Page, there: () => Promise<boolean>) {
+export async function wheelOverTheControls(page: Page, there: () => Promise<boolean>) {
   for (let turn = 0; turn < 80 && !(await there()); turn++) {
-    const vitals = await seenOf(page, 'vitals');
-    const on = vitals.height >= 2 ? vitals : await seenOf(page, 'monitor');
+    const on = await seenOf(page, 'controls');
     // Near the right edge, clear of the sliders, and not far from the top of what can be seen.
     await page.mouse.move(on.right - 4, on.top + Math.min(on.height / 2, 24));
     await page.mouse.wheel(0, 80);
@@ -165,12 +163,29 @@ export async function tileNumber(page: Page, label: string): Promise<number> {
 }
 
 /**
+ * Shows the run screen's Controls: their tab, where they are a tab (up to
+ * 1440 px wide); from there they are a column of their own, always shown.
+ */
+export async function showControls(page: Page) {
+  const tab = page.getByRole('tab', { name: 'Controls', exact: true });
+  const controls = page.locator('[data-run-zone="controls"]');
+  await expect(page.locator('[data-run-clock]')).toBeVisible();
+  // A tap in the first moments of a page that is still loading can be
+  // lost on a busy machine; it is tapped again until the Controls show.
+  await expect(async () => {
+    if (await tab.count()) await tab.click();
+    await expect(controls).toBeVisible({ timeout: 1000 });
+  }).toPass();
+}
+
+/**
  * Opens one of the vitals card's folded groups (`rhythm`, `ecg`, `capno`,
- * `machine`, `alarms`, `twitch`, `leads`) where it is closed. The Vitals
- * tab has to be the one showing.
+ * `machine`, `alarms`, `twitch`, `leads`) where it is closed, showing the
+ * Controls first.
  */
 export async function openGroup(page: Page, group: string) {
-  const toggle = page.locator(`[data-run-zone="vitals"] [data-group="${group}"] > button`);
+  await showControls(page);
+  const toggle = page.locator(`[data-run-zone="controls"] [data-group="${group}"] > button`);
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }

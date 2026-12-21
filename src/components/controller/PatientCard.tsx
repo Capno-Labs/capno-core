@@ -4,12 +4,12 @@ import type { Patient } from '@/lib/engine/types';
 import { airwaySummary, hasAllergy, patientHeadline } from '@/lib/patient';
 
 /**
- * Patient background for quick faculty reference, shown in the run dock's
- * Log | Patient card. Always open: the dock's tab is the disclosure.
+ * Patient background for quick faculty reference, in the run screen's
+ * Patient tab. Always open: the tab is the disclosure.
  */
 export function PatientDetails({ patient }: { patient: Patient }) {
   return (
-    <div className="space-y-2 overflow-y-auto fit:min-h-0 fit:flex-1 fit:overscroll-contain">
+    <div className="space-y-2">
       <h3 className="text-sm font-bold text-ink">{patientHeadline(patient)}</h3>
       <dl className="grid gap-2 text-sm sm:grid-cols-2">
         <div>

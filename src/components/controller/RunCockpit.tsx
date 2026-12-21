@@ -1,20 +1,24 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { FlowRail } from '@/components/controller/FlowRail';
+import { NoteBox } from '@/components/controller/NotesPanel';
+import { PatientDetails } from '@/components/controller/PatientCard';
 import { PhaseStepper } from '@/components/controller/PhaseStepper';
+import { ResultsList } from '@/components/controller/ResultsPanel';
 import { RulesLevel, RulesSuggestions } from '@/components/controller/RulesPanel';
-import { RunDock } from '@/components/controller/RunDock';
+import { RunRecord } from '@/components/controller/RunRecord';
 import { SessionControls } from '@/components/controller/SessionControls';
 import { VitalControls } from '@/components/controller/VitalControls';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
 import { Station } from '@/components/station/Station';
 import { Icon } from '@/components/ui/Icon';
-import { Tabs } from '@/components/ui/Tabs';
+import { releaseHiddenFocus, TabList, TabPanel, tabPanelId, type TabItem } from '@/components/ui/Tabs';
 import { nextUnfiredEvent, sessionPace } from '@/lib/engine/flow';
 import { formatClock } from '@/lib/format';
 import { useBeforeUnload } from '@/lib/hooks/useBeforeUnload';
 import { useKeyboardShortcuts } from '@/lib/hooks/useKeyboardShortcuts';
+import { useMediaQuery } from '@/lib/hooks/useMediaQuery';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
 import { PAD_DEVICE, useControllerStore } from '@/lib/store/controllerStore';
 
@@ -32,12 +36,11 @@ export interface RunCockpitProps {
   /** The end of the top bar's second line, after the phases. */
   barEnd?: ReactNode;
   /**
-   * The host's piece of the Set up tab, the tab beside the vitals that is
-   * open before the start and one tap away after it: connecting the
-   * displays and the station, what the run is set to. On a run with a
-   * case's rules on, how much they do stands at the top of that tab
-   * whether or not the host gives a piece. With neither, there is no Set
-   * up tab and the vitals stand alone.
+   * The host's piece of the Set up tab, the panel's tab that is open
+   * before the start and one tap away after it: connecting the displays
+   * and the station, what the run is set to. On a run with a case's rules
+   * on, how much they do stands at the top of that tab whether or not the
+   * host gives a piece. With neither, there is no Set up tab.
    */
   setup?: ReactNode;
   /**
@@ -50,12 +53,18 @@ export interface RunCockpitProps {
    */
   underBar?: ReactNode;
   /**
-   * A panel of the host's own over the vitals, at the top of their rail.
-   * If it is to have a name for a screen reader it gives itself one, and
-   * when it draws nothing it leaves no gap.
+   * A panel of the host's own at the top of the Patient tab, over the
+   * chart and the results: what the host knows of the patient that the
+   * screen does not. If it is to have a name for a screen reader it gives
+   * itself one, and when it draws nothing it leaves no gap.
+   */
+  patient?: ReactNode;
+  /**
+   * A panel of the host's own over the vital controls, at the top of the
+   * Controls. Named and drawn as `patient` is.
    */
   overVitals?: ReactNode;
-  /** One more panel, under the vitals. */
+  /** One more panel, under the vital controls. */
   underVitals?: ReactNode;
   /**
    * True where the host already gives the screen its width, its margins
@@ -83,6 +92,15 @@ const FRAMED = 'space-y-3 fit:flex fit:min-h-0 fit:flex-1 fit:flex-col';
  */
 const ALONE = 'mx-auto w-full max-w-[1760px] space-y-3 px-4 pb-6 md:px-7 fit:flex fit:h-dvh fit:flex-col fit:pb-3';
 
+/** The panel's tabs, in their order. */
+type PanelTab = 'run' | 'controls' | 'learners' | 'patient' | 'record' | 'setup';
+
+/** Where the Controls leave the tabs for a column of their own: the `desk` breakpoint. */
+const WIDE = '(min-width: 1440px)';
+
+/** A tab whose content scrolls as one, in a fitted window. */
+const SCROLLS = 'fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px';
+
 /**
  * The run screen: the faculty controller for a live session, on whatever is
  * loaded in the controller store. A host loads the run and draws this; the
@@ -99,30 +117,38 @@ const ALONE = 'mx-auto w-full max-w-[1760px] space-y-3 px-4 pb-6 md:px-7 fit:fle
  * tailwind.config.ts.
  *
  * A command bar (title, clock, session controls, phase stepper) sits over
- * the cockpit. Up to `desk` the cockpit is two columns (monitor preview +
- * physiology on the left, case flow + the notes/log/patient dock on the
- * right — iPad landscape keeps this layout); at `desk` it becomes a
- * three-zone cockpit: case-flow rail, monitor with the dock beneath, and a
- * physiology rail. Below `lg` (iPad portrait) everything collapses to a
- * single monitor-first stack.
+ * the monitor and one panel beside it. Under the monitor is a box for a
+ * faculty note. The panel has one set of tabs, the same at every width:
+ *  - **Run**: the case's flow (its script, or its events) and, on a run
+ *    with rules that only suggest, what they suggest;
+ *  - **Controls**: the vital controls, with the host's panels over and
+ *    under them;
+ *  - **Learners**, on a run that takes learner stations: the instructor's
+ *    own pad, for what the learners were seen or heard to do;
+ *  - **Patient**: the host's panel, the chart, and results to send;
+ *  - **Record**: the log, the notes taken, the rating scale;
+ *  - **Set up**, where there is something to set: how much the rules do,
+ *    and the host's piece. It is open before the start (and again after a
+ *    Reset); Run is open from the start. Which tab is open is not kept for
+ *    the next run.
+ * On a wide window (`desk`) the Controls are a column of their own beside
+ * the panel, and the panel's other tabs are as before.
  *
  * When the window has room (the `fit` variants in tailwind.config.ts) the
- * cockpit fills the height it is given and each zone scrolls on its own, so
- * the monitor and the next event stay on screen; otherwise the page scrolls
- * and the command bar sticks. One layout is different: in the two-column
- * fit the monitor and the vitals share the left column and scroll together
- * as one, so there the monitor can be scrolled out of sight (see the grid
- * below).
+ * screen fills the height it is given and each column scrolls on its own,
+ * so the monitor stays on screen; otherwise the page scrolls and the
+ * command bar sticks.
  *
  * It does not need the studio's shell. Inside the shell (`framed`) it
  * takes the shell's width and height, and its bar sticks under the shell's
  * (`--topbar-h`). With no shell it frames itself, as the page's `<main>`,
  * and its bar sticks at the top of the window.
  *
- * The four zones carry `data-run-zone` (monitor, vitals, flow, dock), the
- * clock `data-run-clock` and the screen `data-run-screen`: fixed markers
- * for the browser tests, which a zone keeps wherever it is moved to. The
- * tour's `data-tour` anchors are separate.
+ * The zones carry `data-run-zone` (monitor, panel, flow for what the Run
+ * tab holds, controls), the clock `data-run-clock` and the screen
+ * `data-run-screen`: fixed markers for the browser tests, which a zone
+ * keeps wherever it is moved to. The tour's `data-tour` anchors are
+ * separate.
  *
  * The screen keeps itself awake while a session is loaded, warns before a
  * live one is closed, and takes two keys: Space and N.
@@ -133,6 +159,7 @@ export function RunCockpit({
   barEnd,
   setup,
   underBar,
+  patient,
   overVitals,
   underVitals,
   framed = false,
@@ -153,14 +180,26 @@ export function RunCockpit({
     learnerPad,
   } = useControllerStore();
 
-  // The right rail's tabs: Set up is open before the start and Vitals
-  // from the start on (and Set up again after a Reset, which is a new
-  // start). Between those the instructor chooses. A run that takes
-  // learner stations has a third, Learners, where the instructor enters
-  // what the learners did.
+  // The panel's tab: Set up is open before the start (where there is
+  // one) and Run from the start on, and Set up again after a Reset, which
+  // is a new start. Between those the instructor chooses. On a wide window
+  // the Controls are not a tab: if they were the tab open, Run is.
   const idle = snapshot?.status === 'idle';
-  const [railTab, setRailTab] = useState<'vitals' | 'learners' | 'setup'>(idle ? 'setup' : 'vitals');
-  useEffect(() => setRailTab(idle ? 'setup' : 'vitals'), [idle]);
+  const hasSetup = setup != null || rules !== null;
+  const opening: PanelTab = idle && hasSetup ? 'setup' : 'run';
+  // Turned in the same render as the start (or the Reset) that turns it,
+  // so that no tap in between is undone a moment later.
+  const [chosen, setChosen] = useState<{ opening: PanelTab; tab: PanelTab }>({ opening, tab: opening });
+  if (chosen.opening !== opening) setChosen({ opening, tab: opening });
+  const tab = chosen.opening === opening ? chosen.tab : opening;
+  const setTab = (next: PanelTab) => setChosen({ opening, tab: next });
+  const wide = useMediaQuery(WIDE);
+  const shown: PanelTab = wide && tab === 'controls' ? 'run' : tab;
+  const panels = useId();
+  // The Controls are hidden by width and tab together, and not by a
+  // `TabPanel`: the focus is taken back here from them once they are gone.
+  const controls = useRef<HTMLDivElement | null>(null);
+  useEffect(() => releaseHiddenFocus(controls.current), [shown, wide]);
 
   useBeforeUnload(snapshot?.status === 'running' || snapshot?.status === 'paused');
   // The controller is often a tablet on a stand: its screen stays awake
@@ -217,16 +256,23 @@ export function RunCockpit({
   // line. It is a new pad for each run.
   const takesLearners = stationSecret !== null;
 
-  // The vitals rail: the host's panel over the vital controls, the
-  // controls, and the host's panel under them. Drawn alone, or as the
-  // Vitals tab beside Set up.
-  const vitals = (
-    <>
-      {overVitals}
-      <VitalControls />
-      {underVitals}
-    </>
-  );
+  const tabs: TabItem<PanelTab>[] = [
+    { id: 'run', label: 'Run' },
+    ...(wide ? [] : [{ id: 'controls' as const, label: 'Controls' }]),
+    ...(takesLearners ? [{ id: 'learners' as const, label: 'Learners' }] : []),
+    { id: 'patient', label: 'Patient' },
+    { id: 'record', label: 'Record' },
+    ...(hasSetup ? [{ id: 'setup' as const, label: 'Set up' }] : []),
+  ];
+  // What each of the panel's tabs hands its panel. A panel stays mounted
+  // while another tab is open.
+  const panel = (id: Exclude<PanelTab, 'controls'>) => ({
+    panels,
+    id,
+    label: tabs.find((t) => t.id === id)?.label ?? id,
+    active: shown === id,
+    onShow: () => setTab(id),
+  });
 
   // In a host's frame the screen is a box of the frame's `<main>`. Alone
   // it is the page's main part itself, so the page has that landmark and
@@ -242,7 +288,7 @@ export function RunCockpit({
           sticks under the shell's top bar, whose height the shell gives as
           `--topbar-h`; with no shell that is the top of the window. */}
       <div className="sticky top-[var(--topbar-h,0px)] z-20 -mx-4 space-y-2 border-b border-line bg-surface px-4 py-2 md:-mx-7 md:px-7 fit:static fit:shrink-0">
-        {/* One row at the three-zone width: a long title truncates rather
+        {/* One row at the three-column width: a long title truncates rather
             than pushing the controls onto a second line (every line here
             is height the monitor and dock lose). */}
         <header className="flex flex-wrap items-center justify-between gap-3 fit3:flex-nowrap">
@@ -301,176 +347,137 @@ export function RunCockpit({
 
       {underBar}
 
-      {/* Cockpit grid. Below `desk` this is the proven two-column layout
-          (iPad landscape stays two columns — see tailwind.config.ts); at
-          `desk` the wrappers dissolve (display: contents) into the
-          three-zone cockpit: case-flow rail | monitor + dock | physiology
-          rail. Every zone needs min-w-0 so waveforms and truncated text can
-          shrink inside grid tracks.
+      {/* The monitor beside one panel. Below `lg` (a tablet held upright, a
+          narrow window) they are one column: the monitor, then the panel.
+          From `lg` they are two columns, the monitor on the left and at
+          least 520px wide: narrower, its tiles under the traces go two to a
+          row instead of three, and a monitor with the machine readings on
+          it no longer fits a window 900px tall. At `desk`
+          the Controls come out of the panel's tabs into a third column of
+          their own, so the sliders stay beside whatever tab is open; the
+          panel's zone dissolves there (`desk:contents`) so that its tabs
+          and the Controls are both columns of the grid.
 
-          Row 2 is flexible at `desk` so the rails (which span both rows)
-          stretch it rather than row 1 — otherwise a gap opens between the
-          monitor and the dock.
-
-          Viewport fit: the grid takes the height left under the command
-          bar. At `fit3` row 1 is the monitor's own height and row 2 (the
-          dock) takes the rest; the rails span both and scroll. At `fit2`
-          the right column is a flex stack (the dock keeps a fixed height
-          there, so the Flow gets the room), and the left column scrolls
-          as one: the monitor, then the vitals, each at its own height.
-          Where both fit the column, nothing scrolls. The right column and
-          the bar do not move, and the page stays fitted.
-
-          Why the left column scrolls as one at `fit2`. If the vitals took
-          what the monitor leaves of the column and scrolled inside that,
-          they would often have a strip or nothing: in the studio a run
-          with a case's rules on (the machine readings on the monitor, the
-          rules' band over the grid) would leave them 47px in a window
-          1366 by 950, and the band under the bar before the start would
-          leave them nothing. The page does not scroll at `fit2`, so they
-          could not be reached at all. What it costs is in a tall window,
-          where the monitor would leave the vitals room: the monitor does
-          not stay put over them there, and goes up out of sight as the
-          column is scrolled.
-
-          The grid's own overflow is a safety valve for a monitor taller
-          than the window allows (an arterial line, V5, machine readings
-          and a twitch monitor each add a row). At `fit3` the grid is a
-          size container and the rails are pinned at its visible height
-          (100cqh, sticky), so only the centre column moves when that
-          happens — the Flow and the vitals stay put. At `fit2` the
-          monitor is in the left column, which takes that scroll itself.
+          Fitted (the `fit` variants), the grid takes the height left under
+          the bar, and each column scrolls on its own and keeps its scroll
+          to itself: the monitor's column (only when the monitor is taller
+          than the window allows: an arterial line, V5, machine readings and
+          a twitch monitor each add a row), the open tab, and the Controls.
+          The bar never moves, and the page does not scroll. The 1px padding
+          keeps the cards' rings from being clipped by the box that scrolls.
 
           The `fit*` variants sort before the screen variants, so a fit
           utility that must override `md:`/`desk:` on the same element is
           written stacked (`desk:fit3:…`). */}
-      <div className="grid gap-3 lg:grid-cols-2 desk:grid-cols-[minmax(340px,0.8fr)_minmax(0,1.6fr)_minmax(340px,0.8fr)] desk:grid-rows-[auto_1fr] fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit2:grid-rows-[minmax(0,1fr)] fit3:[container-type:size] desk:fit3:grid-rows-[auto_minmax(108px,1fr)]">
-        {/* lg left column: preview + physiology controls.
-
-            Below `lg` (a tablet held upright, a narrow window) there is
-            one column, and both column wrappers dissolve into the grid
-            (`max-lg:contents`) so that the four panes can be put in
-            working order: the monitor, then the rail that runs the case
-            (script, events, assessment), then the vitals, then the dock.
-            In DOM order the case rail would come after the whole vitals
-            rail, more than two screens down.
-
-            At `fit2` it is the box that scrolls, with the monitor and the
-            vitals in it, and it keeps that scroll to itself. A scroll box
-            clips what it holds at its own edge, and the monitor's ring is
-            drawn a pixel outside the monitor, so the column is a pixel
-            wider on each side (a negative margin) and padded back by as
-            much: nothing in it changes size. That keeps the ring on the
-            right, towards the other column. On the left the grid clips
-            the ring at its own edge, as it did before the column was a
-            scroll box. */}
-        <div className="min-w-0 max-lg:contents lg:space-y-3 desk:space-y-0 desk:contents fit2:-mx-px fit2:overflow-y-auto fit2:overscroll-contain fit2:px-px">
+      <div className="grid gap-3 lg:grid-cols-[minmax(520px,1.1fr)_minmax(0,1fr)] desk:grid-cols-[minmax(0,1.25fr)_minmax(380px,1fr)_minmax(340px,0.8fr)] fit:min-h-0 fit:flex-1 fit:grid-rows-[minmax(0,1fr)]">
+        <div
+          className="min-w-0 space-y-3 fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px"
+          data-run-zone="monitor"
+        >
           {/* The frame keeps the monitor's natural height (no explicit
               height: the alarm-setup overlay and the monitor's own h-full
               size against it). */}
-          <div
-            className="min-w-0 max-lg:order-1 desk:col-start-2 desk:row-start-1"
-            data-run-zone="monitor"
-          >
-            <div className="overflow-hidden rounded-xl ring-1 ring-line">
-              <div className="flex items-center justify-between bg-panel px-3 py-1.5">
-                <span className="text-xs font-semibold uppercase tracking-wider text-faint">
-                  Live monitor (what students see)
-                </span>
-                <button
-                  className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink"
-                  onClick={() => setAlarmsSilenced(!snapshot.alarmsSilenced)}
-                >
-                  <Icon name={snapshot.alarmsSilenced ? 'bell-off' : 'bell'} size={13} />
-                  {snapshot.alarmsSilenced ? 'alarms paused' : 'pause all alarms'}
-                </button>
-              </div>
-              <MonitorDisplay
-                snapshot={snapshot}
-                compact
-                alarmSetup={{ stepLimit: stepAlarmLimit, setOff: setAlarmOff, silence: acknowledgeAlarms }}
-              />
+          <div className="overflow-hidden rounded-xl ring-1 ring-line">
+            <div className="flex items-center justify-between bg-panel px-3 py-1.5">
+              <span className="text-xs font-semibold uppercase tracking-wider text-faint">
+                Live monitor (what students see)
+              </span>
+              <button
+                className="inline-flex items-center gap-1 text-xs text-muted hover:text-ink"
+                onClick={() => setAlarmsSilenced(!snapshot.alarmsSilenced)}
+              >
+                <Icon name={snapshot.alarmsSilenced ? 'bell-off' : 'bell'} size={13} />
+                {snapshot.alarmsSilenced ? 'alarms paused' : 'pause all alarms'}
+              </button>
             </div>
+            <MonitorDisplay
+              snapshot={snapshot}
+              compact
+              alarmSetup={{ stepLimit: stepAlarmLimit, setOff: setAlarmOff, silence: acknowledgeAlarms }}
+            />
           </div>
-          {/* Physiology rail: the host's own panel over the vitals when it
-              has one, the vitals, then the host's panel under them. At
-              `fit3` it is a scroll box of its own and keeps its scroll to
-              itself. At `fit2` it is as tall as what it holds, and the
-              column round it is what scrolls. The 1px padding keeps the
-              cards' rings from being clipped by whichever box that is. */}
-          <div
-            className="min-w-0 space-y-3 max-lg:order-3 desk:col-start-3 desk:row-start-1 desk:row-span-2 desk:self-start fit:p-px fit3:sticky fit3:top-0 fit3:h-[100cqh] fit3:overflow-y-auto fit3:overscroll-contain"
-            data-tour={setup || rules ? undefined : 'vitals'}
-            data-run-zone="vitals"
-          >
-            {setup || rules || takesLearners ? (
-              <Tabs
-                label="Right rail"
-                tabs={[
-                  {
-                    id: 'vitals' as const,
-                    label: 'Vitals',
-                    // The tour's anchor is inside the tab, so its step on
-                    // the vitals shows this tab when Set up is open.
-                    panel: (
-                      <div className="space-y-3" data-tour="vitals">
-                        {vitals}
-                      </div>
-                    ),
-                  },
-                  ...(takesLearners
-                    ? [
-                        {
-                          id: 'learners' as const,
-                          label: 'Learners',
-                          panel: (
-                            <div className="overflow-hidden rounded-xl ring-1 ring-line" data-run-learners>
-                              <Station key={sessionId} code={sessionId} secret="" device={PAD_DEVICE} pad={learnerPad} />
-                            </div>
-                          ),
-                        },
-                      ]
-                    : []),
-                  {
-                    id: 'setup' as const,
-                    label: 'Set up',
-                    panel: (
-                      <div className="space-y-3" data-run-setup>
-                        <RulesLevel />
-                        {setup}
-                      </div>
-                    ),
-                  },
-                ]}
-                value={railTab}
-                onChange={setRailTab}
-                listClassName="flex"
-              />
-            ) : (
-              vitals
-            )}
-          </div>
+          <NoteBox />
         </div>
 
-        {/* lg right column: case flow (events + linked actions), then the
-            notes/log/patient dock (which sits under the monitor at desk). */}
-        <div className="min-w-0 max-lg:contents lg:space-y-3 desk:space-y-0 desk:contents fit2:flex fit2:min-h-0 fit2:flex-col">
+        <div className="flex min-w-0 flex-col gap-2 fit:min-h-0 desk:contents" data-run-zone="panel">
           <div
-            className="min-w-0 max-lg:order-2 desk:col-start-1 desk:row-start-1 desk:row-span-2 desk:self-start fit2:min-h-0 fit2:flex-1 fit3:sticky fit3:top-0 fit3:h-[100cqh]"
-            data-run-zone="flow"
+            className={`flex min-w-0 flex-col gap-2 fit:min-h-0 desk:col-start-2 desk:row-start-1 ${
+              shown === 'controls' ? '' : 'fit:flex-1'
+            }`}
           >
-            <div className="flex flex-col gap-3 fit:h-full fit:min-h-0">
-              <RulesSuggestions />
-              <div className="fit:min-h-0 fit:flex-1">
-                <FlowRail />
+            <TabList
+              label="Run screen"
+              tabs={tabs}
+              value={shown}
+              onChange={setTab}
+              panels={panels}
+              // Six tabs fit one line on a panel 360px wide (a window 1024
+              // wide, a run that takes learner stations): each name on one
+              // line, a little less room around it.
+              className="flex shrink-0 [&>[role=tab]]:whitespace-nowrap [&>[role=tab]]:px-1.5"
+            />
+            <TabPanel {...panel('run')} className="flex flex-col fit:min-h-0 fit:flex-1">
+              <div className="flex flex-col gap-3 fit:h-full fit:min-h-0" data-run-zone="flow">
+                <RulesSuggestions />
+                <div className="fit:min-h-0 fit:flex-1">
+                  <FlowRail />
+                </div>
               </div>
-            </div>
+            </TabPanel>
+            {takesLearners && (
+              <TabPanel {...panel('learners')} className={SCROLLS}>
+                <div className="overflow-hidden rounded-xl ring-1 ring-line" data-run-learners>
+                  <Station key={sessionId} code={sessionId} secret="" device={PAD_DEVICE} pad={learnerPad} />
+                </div>
+              </TabPanel>
+            )}
+            <TabPanel {...panel('patient')} className={`space-y-3 ${SCROLLS}`}>
+              <div data-run-patient className="space-y-3">
+                {patient}
+                <section className="card space-y-2" aria-label="Chart">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-muted">Chart</h2>
+                  <PatientDetails patient={engine.scenario.patient} />
+                </section>
+                <section className="card space-y-2" aria-label="Results">
+                  <h2 className="text-sm font-bold uppercase tracking-wider text-muted">Results</h2>
+                  <ResultsList />
+                </section>
+              </div>
+            </TabPanel>
+            <TabPanel {...panel('record')} className="flex flex-col fit:min-h-0 fit:flex-1">
+              <RunRecord />
+            </TabPanel>
+            {hasSetup && (
+              <TabPanel {...panel('setup')} className={`space-y-3 ${SCROLLS}`}>
+                <div className="space-y-3" data-run-setup>
+                  <RulesLevel />
+                  {setup}
+                </div>
+              </TabPanel>
+            )}
           </div>
+          {/* The Controls: a tab of the panel up to `desk`, a column of
+              their own from there. One box either way, so nothing in it is
+              drawn twice or loses what it holds when the window is
+              widened. Which of the two it is, is the stylesheet's: shown
+              by the `desk` breakpoint, or by its tab below it. */}
           <div
-            className="min-w-0 max-lg:order-4 desk:col-start-2 desk:row-start-2 desk:self-start fit2:h-56 fit2:shrink-0 fit3:min-h-0 desk:fit3:self-stretch"
-            data-run-zone="dock"
+            ref={controls}
+            id={tabPanelId(panels, 'controls')}
+            role={wide ? 'region' : 'tabpanel'}
+            aria-label="Controls"
+            // For what reads the page and not its styles (the tour finds a
+            // hidden tab's panel by it). From `desk` the stylesheet shows
+            // the column whatever this says, as it must before the page
+            // knows the window's width.
+            hidden={!wide && shown !== 'controls'}
+            className={`${shown === 'controls' ? 'block' : 'hidden'} desk:col-start-3 desk:row-start-1 desk:block ${SCROLLS} fit:flex-1`}
           >
-            <RunDock />
+            <div className="space-y-3" data-tour="vitals" data-run-zone="controls">
+              {overVitals}
+              <VitalControls />
+              {underVitals}
+            </div>
           </div>
         </div>
       </div>
