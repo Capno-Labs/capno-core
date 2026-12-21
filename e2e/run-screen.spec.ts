@@ -374,11 +374,20 @@ test('the faculty run screen asks to keep the screen awake', async ({ page }) =>
  * move in its own row.
  */
 async function pressTwiceInPlace(page: Page, button: Locator, labels: [string, string], within?: Locator) {
-  const place = async () => {
-    const box = (await button.boundingBox())!;
-    const origin = within ? (await within.boundingBox())! : { x: 0, y: 0 };
-    return { box: { x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height }, origin };
-  };
+  // Both boxes are read in one go, in the same frame: on a running case
+  // the monitor above can change height between two reads (a reading's
+  // "ago" grows a digit and wraps), and where the page scrolls that moves
+  // everything under it.
+  const around = within ? await within.elementHandle() : null;
+  const place = () =>
+    button.evaluate((el, box) => {
+      const at = el.getBoundingClientRect();
+      const origin = box ? box.getBoundingClientRect() : { x: 0, y: 0 };
+      return {
+        box: { x: at.x - origin.x, y: at.y - origin.y, width: at.width, height: at.height },
+        origin: { x: origin.x, y: origin.y },
+      };
+    }, around);
   const centre = async () => {
     const { box, origin } = await place();
     return { x: origin.x + box.x + box.width / 2, y: origin.y + box.y + box.height / 2 };
