@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type {
   AlarmProfile,
   AnestheticAgent,
@@ -37,7 +37,15 @@ import {
 } from '@/lib/engine/types';
 import { VITAL_META, blockDepth, BLOCK_DEPTH_LABELS, clampVital, roundVital } from '@/lib/engine/vitals';
 import { useControllerStore } from '@/lib/store/controllerStore';
-import { clampRampSec, loadRunLayout, MAX_RAMP_SEC, saveRunLayout } from '@/components/controller/runLayout';
+import {
+  clampRampSec,
+  loadRunLayout,
+  MAX_RAMP_SEC,
+  saveRunLayout,
+  toggleControlGroup,
+  type ControlGroup,
+} from '@/components/controller/runLayout';
+import { caseRhythms, rhythmsInOrder } from '@/components/controller/caseRhythms';
 import { limitsText } from '@/components/monitor/readouts';
 
 // 'depth' is intentionally omitted: it drives no alarms, waveforms, or
@@ -229,6 +237,58 @@ function NumberStepper({
   );
 }
 
+/**
+ * One folded group of the card. Its line says what the group is set to, so
+ * a glance reads the patient's state without opening it; a press opens or
+ * closes it. Closed, its controls are not drawn.
+ */
+function Fold({
+  group,
+  title,
+  summary,
+  open,
+  onToggle,
+  children,
+}: {
+  group: ControlGroup;
+  title: string;
+  summary: string;
+  open: boolean;
+  onToggle: (group: ControlGroup) => void;
+  children: ReactNode;
+}) {
+  const id = `vitals-group-${group}`;
+  return (
+    // Outlined, not filled: the controls inside keep the filled look they
+    // have everywhere else on the card.
+    <div className="rounded-ctl ring-1 ring-line" data-group={group}>
+      <button
+        type="button"
+        className="flex w-full items-center gap-2 rounded-ctl px-2 py-1.5 text-left hover:bg-panel-2"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => onToggle(group)}
+      >
+        <span className="w-28 shrink-0 text-xs font-semibold text-ink-2">{title}</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted" data-group-summary>
+          {summary}
+        </span>
+        <span aria-hidden className="shrink-0 text-xs text-faint">
+          {open ? '▾' : '▸'}
+        </span>
+      </button>
+      {open && (
+        <div id={id} className="space-y-2 px-2 pb-2 pt-1">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** "0:42", for a reading's time. */
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+
 /** Manual vital sign control: sliders + rhythm selector + transition speed. */
 export function VitalControls() {
   const engine = useControllerStore((s) => s.engine);
@@ -265,7 +325,20 @@ export function VitalControls() {
   };
   /** The return-to-start button asks once before it acts. */
   const [confirmReturn, setConfirmReturn] = useState(false);
+  // Which groups are open: read as the card mounts, like the ramp.
+  const [openGroups, setOpenGroups] = useState<ControlGroup[]>(() => loadRunLayout().openControls);
+  const isOpen = (group: ControlGroup) => openGroups.includes(group);
+  const toggle = (group: ControlGroup) => {
+    const next = toggleControlGroup(openGroups, group);
+    setOpenGroups(next);
+    saveRunLayout({ openControls: next });
+  };
+  // The case's own rhythms, offered first. Read on each draw: an event
+  // added during the run may name one, and reading a case is a walk over
+  // about a hundred small objects (well under a tenth of a millisecond).
+  const own = engine ? caseRhythms(engine.getEffectiveScenario()) : [];
   if (!engine || !snapshot) return null;
+  const { others } = rhythmsInOrder(own);
 
   const ecg = { ...NORMAL_ECG, ...snapshot.vitals.ecg };
   // ST stepper for one lead: half-millimetre steps, following the selected ramp.
@@ -322,6 +395,60 @@ export function VitalControls() {
     `rounded-ctl px-2 py-1 text-xs font-semibold ${
       active ? 'bg-vital-ecg/20 text-vital-ecg ring-1 ring-vital-ecg' : 'bg-panel-2 text-muted hover:bg-panel-3'
     }`;
+  const rhythm = snapshot.vitals.rhythm;
+  const rhythmChip = (r: Rhythm) => (
+    <button
+      key={r}
+      onClick={() => setRhythm(r)}
+      aria-pressed={rhythm === r}
+      className={`rounded-ctl px-2 py-1 text-xs font-semibold ${
+        rhythm === r ? 'bg-vital-ecg/20 text-vital-ecg ring-1 ring-vital-ecg' : 'bg-panel-2 text-muted hover:bg-panel-3'
+      }`}
+    >
+      {RHYTHM_LABELS[r]}
+    </button>
+  );
+
+  // What each folded group is set to, in a line.
+  const rhythmSummary = [
+    RHYTHM_LABELS[rhythm],
+    rhythm === 'pvc' ? PVC_FREQUENCY_LABELS[snapshot.vitals.pvcFrequency ?? 'occasional'].toLowerCase() : null,
+    rhythmPerfuses(rhythm) && snapshot.vitals.pulseless ? 'no pulse' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const stII = engine.getStTarget('II');
+  const stV5 = engine.getStTarget('V5');
+  const ecgSummary =
+    [
+      stII !== 0 ? `ST II ${formatStMm(stII)} mm` : null,
+      snapshot.v5Lead && stV5 !== 0 ? `ST V5 ${formatStMm(stV5)} mm` : null,
+      ecg.tWave !== NORMAL_ECG.tWave ? `T ${T_WAVE_LABELS[ecg.tWave].toLowerCase()}` : null,
+      ecg.qrs !== NORMAL_ECG.qrs ? `QRS ${QRS_WIDTH_LABELS[ecg.qrs].toLowerCase()}` : null,
+      ecg.qt !== NORMAL_ECG.qt ? `QT ${QT_INTERVAL_LABELS[ecg.qt].toLowerCase()}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ') || 'Normal';
+  const capnoSummary = [
+    CAPNO_SHAPE_LABELS[snapshot.vitals.capnoShape ?? 'normal'],
+    fico2Target > 0 ? `inspired CO₂ ${fico2Target} mmHg` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const machineSummary = [
+    machineShown ? (fio2Held ? 'Readings shown · FiO₂ held' : 'Readings shown') : 'No readings',
+    snapshot.gas ? `${AGENT_TAGS[agent]} MAC ${snapshot.gas.mac.toFixed(1)}` : AGENT_TAGS[agent],
+  ].join(' · ');
+  const alarmSummary = [
+    ALARM_PROFILE_LABELS[alarmProfile],
+    hrLimits ? `HR ${limitsText(hrLimits)}` : null,
+    sbpLimits ? `SBP ${limitsText(sbpLimits)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const twitchSummary = tof
+    ? `${tof.ratio !== null ? `${tof.ratio}%` : tof.ptc !== null ? `count 0, PTC ${tof.ptc}` : `count ${tof.count}`} at ${clock(tof.atSec)}`
+    : 'Not attached';
 
   return (
     <section className="card space-y-3">
@@ -465,406 +592,423 @@ export function VitalControls() {
           </div>
         )}
 
-        {/* Rhythm and the capnogram shape are the live controls after the
-            sliders, so they sit above the monitor-setup strips (machine
-            readings, agent, alarm limits, twitch monitor, V5 lead). */}
-        <div>
-          <span className="label">Rhythm</span>
-          <div className="flex flex-wrap gap-1">
-            {(Object.keys(RHYTHM_LABELS) as Rhythm[]).map((r) => (
-              <button
-                key={r}
-                onClick={() => setRhythm(r)}
-                className={`rounded-ctl px-2 py-1 text-xs font-semibold ${
-                  snapshot.vitals.rhythm === r
-                    ? 'bg-vital-ecg/20 text-vital-ecg ring-1 ring-vital-ecg'
-                    : 'bg-panel-2 text-muted hover:bg-panel-3'
-                }`}
-              >
-                {RHYTHM_LABELS[r]}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <span className="label">Pulse</span>
-          {rhythmPerfuses(snapshot.vitals.rhythm) ? (
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Pulse">
-              <button
-                onClick={() => setPulseless(false)}
-                className={ecgChip(!snapshot.vitals.pulseless)}
-                aria-pressed={!snapshot.vitals.pulseless}
-              >
-                Present
-              </button>
-              <button
-                onClick={() => setPulseless(true)}
-                className={
-                  snapshot.vitals.pulseless
-                    ? 'rounded-ctl bg-red-soft px-2 py-1 text-xs font-semibold text-red ring-1 ring-red'
-                    : 'rounded-ctl bg-panel-2 px-2 py-1 text-xs font-semibold text-muted hover:bg-panel-3'
-                }
-                aria-pressed={Boolean(snapshot.vitals.pulseless)}
-                title="Keep this rhythm on the ECG but take the pulse away: PEA, or pulseless VT. The pleth and arterial trace go flat, SpO₂ loses its reading and the cuff fails. Set the pressures yourself."
-              >
-                Absent (PEA / pulseless VT)
-              </button>
-              {snapshot.vitals.pulseless && (
+        {/* Everything after the sliders folds, each group showing what it
+            is set to, so the card is the sliders and a few lines. Which
+            groups are open is the instructor's and is remembered on this
+            device (runLayout.ts). Rhythm and the capnogram come first: they
+            are the live controls after the sliders; the monitor's setup
+            (machine readings, agent, alarm limits, twitch monitor, V5 lead)
+            follows. */}
+        <div className="space-y-1.5" data-vitals-groups>
+          <Fold group="rhythm" title="Rhythm" summary={rhythmSummary} open={isOpen('rhythm')} onToggle={toggle}>
+            <div className="space-y-1.5">
+              {own.length > 0 && (
+                <div>
+                  <span className="label">In this case</span>
+                  <div className="flex flex-wrap gap-1" data-rhythms="case">
+                    {own.map(rhythmChip)}
+                  </div>
+                </div>
+              )}
+              <div>
+                {own.length > 0 && <span className="label">Other rhythms</span>}
+                <div className="flex flex-wrap gap-1" data-rhythms="others">
+                  {others.map(rhythmChip)}
+                </div>
+              </div>
+            </div>
+            <div>
+              <span className="label">Pulse</span>
+              {rhythmPerfuses(snapshot.vitals.rhythm) ? (
+                <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Pulse">
+                  <button
+                    onClick={() => setPulseless(false)}
+                    className={ecgChip(!snapshot.vitals.pulseless)}
+                    aria-pressed={!snapshot.vitals.pulseless}
+                  >
+                    Present
+                  </button>
+                  <button
+                    onClick={() => setPulseless(true)}
+                    className={
+                      snapshot.vitals.pulseless
+                        ? 'rounded-ctl bg-red-soft px-2 py-1 text-xs font-semibold text-red ring-1 ring-red'
+                        : 'rounded-ctl bg-panel-2 px-2 py-1 text-xs font-semibold text-muted hover:bg-panel-3'
+                    }
+                    aria-pressed={Boolean(snapshot.vitals.pulseless)}
+                    title="Keep this rhythm on the ECG but take the pulse away: PEA, or pulseless VT. The pleth and arterial trace go flat, SpO₂ loses its reading and the cuff fails. Set the pressures yourself."
+                  >
+                    Absent (PEA / pulseless VT)
+                  </button>
+                  {snapshot.vitals.pulseless && (
+                    <span className="text-xs text-faint">
+                      stays absent when you change rhythm — switch back to Present for return of circulation
+                    </span>
+                  )}
+                </div>
+              ) : (
                 <span className="text-xs text-faint">
-                  stays absent when you change rhythm — switch back to Present for return of circulation
+                  None — this rhythm never has a pulse
+                  {snapshot.vitals.pulseless ? ' (and Pulse is set to Absent for the next rhythm)' : ''}.
                 </span>
               )}
             </div>
-          ) : (
-            <span className="text-xs text-faint">
-              None — this rhythm never has a pulse
-              {snapshot.vitals.pulseless ? ' (and Pulse is set to Absent for the next rhythm)' : ''}.
-            </span>
-          )}
-        </div>
 
-        {snapshot.vitals.rhythm === 'pvc' && (
-          <div>
-            <span className="label">PVC frequency</span>
-            <div className="flex flex-wrap gap-1">
-              {(Object.keys(PVC_FREQUENCY_LABELS) as PvcFrequency[]).map((f) => (
-                <button
-                  key={f}
-                  onClick={() => setPvcFrequency(f)}
-                  className={`rounded-ctl px-2 py-1 text-xs font-semibold ${
-                    (snapshot.vitals.pvcFrequency ?? 'occasional') === f
-                      ? 'bg-vital-ecg/20 text-vital-ecg ring-1 ring-vital-ecg'
-                      : 'bg-panel-2 text-muted hover:bg-panel-3'
-                  }`}
-                >
-                  {PVC_FREQUENCY_LABELS[f]}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-1.5">
-          <span className="label">
-            ECG complex
-            {!ecgMorphologyApplies(snapshot.vitals.rhythm) && (
-              <span className="ml-1 font-normal normal-case text-faint">
-                — not drawn in this rhythm
-              </span>
+            {snapshot.vitals.rhythm === 'pvc' && (
+              <div>
+                <span className="label">PVC frequency</span>
+                <div className="flex flex-wrap gap-1">
+                  {(Object.keys(PVC_FREQUENCY_LABELS) as PvcFrequency[]).map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => setPvcFrequency(f)}
+                      className={`rounded-ctl px-2 py-1 text-xs font-semibold ${
+                        (snapshot.vitals.pvcFrequency ?? 'occasional') === f
+                          ? 'bg-vital-ecg/20 text-vital-ecg ring-1 ring-vital-ecg'
+                          : 'bg-panel-2 text-muted hover:bg-panel-3'
+                      }`}
+                    >
+                      {PVC_FREQUENCY_LABELS[f]}
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
-          </span>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            {stStepper('II')}
-            {snapshot.v5Lead && stStepper('V5')}
-            <span className="flex items-center gap-1" role="group" aria-label="T wave">
-              <span className="text-xs font-semibold text-ink-2">T</span>
-              {(Object.keys(T_WAVE_LABELS) as TWave[]).map((t) => (
-                <button key={t} onClick={() => setEcg({ tWave: t })} className={ecgChip(ecg.tWave === t)}>
-                  {T_WAVE_LABELS[t]}
-                </button>
-              ))}
-            </span>
-            <span className="flex items-center gap-1" role="group" aria-label="QRS width">
-              <span className="text-xs font-semibold text-ink-2">QRS</span>
-              {(Object.keys(QRS_WIDTH_LABELS) as QrsWidth[]).map((q) => (
-                <button key={q} onClick={() => setEcg({ qrs: q })} className={ecgChip(ecg.qrs === q)}>
-                  {QRS_WIDTH_LABELS[q]}
-                </button>
-              ))}
-            </span>
-            <span className="flex items-center gap-1" role="group" aria-label="QT interval">
-              <span className="text-xs font-semibold text-ink-2">QT</span>
-              {(Object.keys(QT_INTERVAL_LABELS) as QtInterval[]).map((q) => (
-                <button key={q} onClick={() => setEcg({ qt: q })} className={ecgChip(ecg.qt === q)}>
-                  {QT_INTERVAL_LABELS[q]}
-                </button>
-              ))}
-            </span>
-          </div>
-        </div>
 
-        <div>
-          <span className="label">CO₂ waveform</span>
-          <div className="flex flex-wrap gap-1">
-            {(Object.keys(CAPNO_SHAPE_LABELS) as CapnoShape[]).map((s) => (
-              <button
-                key={s}
-                onClick={() => setCapnoShape(s)}
-                className={`rounded-ctl px-2 py-1 text-xs font-semibold ${
-                  (snapshot.vitals.capnoShape ?? 'normal') === s
-                    ? 'bg-vital-etco2/20 text-vital-etco2 ring-1 ring-vital-etco2'
-                    : 'bg-panel-2 text-muted hover:bg-panel-3'
-                }`}
-              >
-                {CAPNO_SHAPE_LABELS[s]}
-              </button>
-            ))}
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <span className="text-xs font-semibold text-ink-2">Inspired CO₂</span>
-            <button
-              className="btn-secondary btn-sm"
-              onClick={() => setFico2(Math.max(0, fico2Target - 1), overSec)}
-              disabled={fico2Target <= 0}
-              aria-label="Lower the inspired CO2 by 1 mmHg"
-            >
-              −
-            </button>
-            <span
-              className={`w-20 text-center font-mono text-sm tabular-nums ${fico2Target > 0 ? 'text-vital-etco2' : 'text-ink'}`}
-              title="Inspired CO₂ — the capnogram's baseline. Above zero is rebreathing: exhausted absorbent or a stuck valve. Changes over the selected ramp."
-            >
-              {fico2Target} mmHg
-            </span>
-            <button
-              className="btn-secondary btn-sm"
-              onClick={() => setFico2(Math.min(FICO2_MAX, fico2Target + 1), overSec)}
-              disabled={fico2Target >= FICO2_MAX}
-              aria-label="Raise the inspired CO2 by 1 mmHg"
-            >
-              +
-            </button>
-            {fico2Target > 0 && (
-              <button className="btn-ghost btn-sm" onClick={() => setFico2(0, overSec)}>
-                zero
-              </button>
-            )}
-            {(snapshot.vitals.capnoShape ?? 'normal') === 'esophageal' && (
-              <span className="text-xs text-faint">
-                esophageal: the EtCO₂ reading starts under 10 and is gone by the seventh breath, whatever the slider says
-              </span>
-            )}
-          </div>
-        </div>
+          </Fold>
 
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
-            <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
-              {machineShown ? (
-                <>
-                  <span className="font-semibold text-ink-2">Machine readings on the monitor</span> —
-                  airway pressure, tidal volume, fresh gas flows and inspired oxygen. They read what
-                  you set; inspired oxygen follows the O₂ and air flows.
-                </>
-              ) : (
-                <>
-                  <span className="font-semibold text-ink-2">No machine readings</span> — add airway
-                  pressure, tidal volume and inspired oxygen tiles to the monitor.
-                </>
+          <Fold group="ecg" title="ECG complex" summary={ecgSummary} open={isOpen('ecg')} onToggle={toggle}>
+            <div className="space-y-1.5">
+              {!ecgMorphologyApplies(snapshot.vitals.rhythm) && (
+                <span className="block text-xs text-faint">Not drawn in this rhythm.</span>
               )}
-            </span>
-            <button
-              className="btn-secondary btn-sm shrink-0"
-              onClick={() => setVentShown(!machineShown)}
-              title="Show or hide the anesthesia-machine tiles on every display"
-            >
-              {machineShown ? 'Hide machine readings' : 'Show machine readings'}
-            </button>
-          </div>
-          {machineShown && (
-            <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-              {VENT_KEYS.filter((key) => key !== 'fio2' || fio2Held).map((key) => (
-                <NumberStepper
-                  key={key}
-                  label={VENT_META[key].label}
-                  unit={VENT_META[key].unit}
-                  min={VENT_META[key].min}
-                  max={VENT_META[key].max}
-                  step={VENT_META[key].step}
-                  value={engine.getVentTarget(key)}
-                  onCommit={(value) => setVent({ [key]: value }, overSec)}
-                />
-              ))}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                {stStepper('II')}
+                {snapshot.v5Lead && stStepper('V5')}
+                <span className="flex items-center gap-1" role="group" aria-label="T wave">
+                  <span className="text-xs font-semibold text-ink-2">T</span>
+                  {(Object.keys(T_WAVE_LABELS) as TWave[]).map((t) => (
+                    <button key={t} onClick={() => setEcg({ tWave: t })} className={ecgChip(ecg.tWave === t)}>
+                      {T_WAVE_LABELS[t]}
+                    </button>
+                  ))}
+                </span>
+                <span className="flex items-center gap-1" role="group" aria-label="QRS width">
+                  <span className="text-xs font-semibold text-ink-2">QRS</span>
+                  {(Object.keys(QRS_WIDTH_LABELS) as QrsWidth[]).map((q) => (
+                    <button key={q} onClick={() => setEcg({ qrs: q })} className={ecgChip(ecg.qrs === q)}>
+                      {QRS_WIDTH_LABELS[q]}
+                    </button>
+                  ))}
+                </span>
+                <span className="flex items-center gap-1" role="group" aria-label="QT interval">
+                  <span className="text-xs font-semibold text-ink-2">QT</span>
+                  {(Object.keys(QT_INTERVAL_LABELS) as QtInterval[]).map((q) => (
+                    <button key={q} onClick={() => setEcg({ qt: q })} className={ecgChip(ecg.qt === q)}>
+                      {QT_INTERVAL_LABELS[q]}
+                    </button>
+                  ))}
+                </span>
+              </div>
             </div>
-          )}
-          {machineShown && (
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-xs text-muted">
-              <span className="min-w-0 flex-1 basis-44">
-                {fio2Held ? (
+
+          </Fold>
+
+          <Fold group="capno" title="CO₂ waveform" summary={capnoSummary} open={isOpen('capno')} onToggle={toggle}>
+            <div>
+              <div className="flex flex-wrap gap-1">
+                {(Object.keys(CAPNO_SHAPE_LABELS) as CapnoShape[]).map((s) => (
+                  <button
+                    key={s}
+                    onClick={() => setCapnoShape(s)}
+                    className={`rounded-ctl px-2 py-1 text-xs font-semibold ${
+                      (snapshot.vitals.capnoShape ?? 'normal') === s
+                        ? 'bg-vital-etco2/20 text-vital-etco2 ring-1 ring-vital-etco2'
+                        : 'bg-panel-2 text-muted hover:bg-panel-3'
+                    }`}
+                  >
+                    {CAPNO_SHAPE_LABELS[s]}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                <span className="text-xs font-semibold text-ink-2">Inspired CO₂</span>
+                <button
+                  className="btn-secondary btn-sm"
+                  onClick={() => setFico2(Math.max(0, fico2Target - 1), overSec)}
+                  disabled={fico2Target <= 0}
+                  aria-label="Lower the inspired CO2 by 1 mmHg"
+                >
+                  −
+                </button>
+                <span
+                  className={`w-20 text-center font-mono text-sm tabular-nums ${fico2Target > 0 ? 'text-vital-etco2' : 'text-ink'}`}
+                  title="Inspired CO₂ — the capnogram's baseline. Above zero is rebreathing: exhausted absorbent or a stuck valve. Changes over the selected ramp."
+                >
+                  {fico2Target} mmHg
+                </span>
+                <button
+                  className="btn-secondary btn-sm"
+                  onClick={() => setFico2(Math.min(FICO2_MAX, fico2Target + 1), overSec)}
+                  disabled={fico2Target >= FICO2_MAX}
+                  aria-label="Raise the inspired CO2 by 1 mmHg"
+                >
+                  +
+                </button>
+                {fico2Target > 0 && (
+                  <button className="btn-ghost btn-sm" onClick={() => setFico2(0, overSec)}>
+                    zero
+                  </button>
+                )}
+                {(snapshot.vitals.capnoShape ?? 'normal') === 'esophageal' && (
+                  <span className="text-xs text-faint">
+                    esophageal: the EtCO₂ reading starts under 10 and is gone by the seventh breath, whatever the slider says
+                  </span>
+                )}
+              </div>
+            </div>
+
+          </Fold>
+
+          <Fold group="machine" title="Machine and agent" summary={machineSummary} open={isOpen('machine')} onToggle={toggle}>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
+                <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
+                  {machineShown ? (
+                    <>
+                      <span className="font-semibold text-ink-2">Machine readings on the monitor</span> —
+                      airway pressure, tidal volume, fresh gas flows and inspired oxygen. They read what
+                      you set; inspired oxygen follows the O₂ and air flows.
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-ink-2">No machine readings</span> — add airway
+                      pressure, tidal volume and inspired oxygen tiles to the monitor.
+                    </>
+                  )}
+                </span>
+                <button
+                  className="btn-secondary btn-sm shrink-0"
+                  onClick={() => setVentShown(!machineShown)}
+                  title="Show or hide the anesthesia machine tiles on every display"
+                >
+                  {machineShown ? 'Hide machine readings' : 'Show machine readings'}
+                </button>
+              </div>
+              {machineShown && (
+                <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+                  {VENT_KEYS.filter((key) => key !== 'fio2' || fio2Held).map((key) => (
+                    <NumberStepper
+                      key={key}
+                      label={VENT_META[key].label}
+                      unit={VENT_META[key].unit}
+                      min={VENT_META[key].min}
+                      max={VENT_META[key].max}
+                      step={VENT_META[key].step}
+                      value={engine.getVentTarget(key)}
+                      onCommit={(value) => setVent({ [key]: value }, overSec)}
+                    />
+                  ))}
+                </div>
+              )}
+              {machineShown && (
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 text-xs text-muted">
+                  <span className="min-w-0 flex-1 basis-44">
+                    {fio2Held ? (
+                      <>
+                        <span className="font-semibold text-ink-2">FiO₂ held</span> — it reads what you set,
+                        whatever the flowmeters deliver (a supply fault).
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-ink-2">
+                          FiO₂ {snapshot.vitals.vent?.fio2 ?? Math.round(engine.getVentTarget('fio2'))}%
+                        </span>{' '}
+                        — heading for {engine.getVentTarget('fio2')}% from the flowmeters; faster at higher
+                        flow.
+                      </>
+                    )}
+                  </span>
+                  <button
+                    className="btn-secondary btn-sm shrink-0"
+                    onClick={() => setFio2Held(!fio2Held)}
+                    title={
+                      fio2Held
+                        ? 'Let inspired oxygen follow the O₂ and air flows again'
+                        : 'Set inspired oxygen yourself, whatever the flowmeters deliver — for a supply fault'
+                    }
+                  >
+                    {fio2Held ? 'Follow the flowmeters' : 'Hold FiO₂'}
+                  </button>
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Volatile agent">
+                <span className="w-12 text-xs font-semibold text-ink-2">Agent</span>
+                {(Object.keys(AGENT_LABELS) as AnestheticAgent[]).map((a) => (
+                  <button
+                    key={a}
+                    onClick={() => setAgent(a)}
+                    className={ecgChip(agent === a)}
+                    title={AGENT_LABELS[a]}
+                  >
+                    {AGENT_TAGS[a]}
+                  </button>
+                ))}
+                {snapshot.gas && (
+                  <span className="ml-1 text-xs text-faint" title="End-tidal concentration as a multiple of this patient's age-adjusted MAC">
+                    MAC {snapshot.gas.mac.toFixed(1)} at Et {snapshot.vitals.agentEt.toFixed(1)}%
+                  </span>
+                )}
+              </div>
+            </div>
+
+          </Fold>
+
+          <Fold group="alarms" title="Alarm limits" summary={alarmSummary} open={isOpen('alarms')} onToggle={toggle}>
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Alarm limits">
+              <span className="w-12 text-xs font-semibold text-ink-2">Alarms</span>
+              {(Object.keys(ALARM_PROFILE_LABELS) as AlarmProfile[]).map((p) => (
+                <button
+                  key={p}
+                  onClick={() => setAlarmProfile(p)}
+                  className={ecgChip(alarmProfile === p)}
+                  title={`Use the ${ALARM_PROFILE_LABELS[p].toLowerCase()} alarm limits on every display`}
+                >
+                  {ALARM_PROFILE_LABELS[p]}
+                </button>
+              ))}
+              {hrLimits && sbpLimits && (
+                <span className="ml-1 text-xs text-faint" title="The warning limits now in force">
+                  HR {limitsText(hrLimits)} · SBP {limitsText(sbpLimits)}
+                </span>
+              )}
+              <span className="basis-full text-xs text-faint">
+                Select a number on the monitor preview to set its high and low limit or switch its alarm
+                off.
+              </span>
+              {/* Not on a run with rules: a display is not offered the alarm
+                  setup there, so there is nothing to switch. */}
+              {!rulesOn && (
+                <label className="flex basis-full cursor-pointer items-center gap-2 text-xs text-ink-2">
+                  <input
+                    type="checkbox"
+                    className="accent-brand"
+                    checked={snapshot.learnerAlarmSetup ?? false}
+                    onChange={(e) => setLearnerAlarmSetup(e.target.checked)}
+                  />
+                  Learners can do the same on their display, and press Silence — each is logged as theirs
+                </label>
+              )}
+            </div>
+
+          </Fold>
+
+          <Fold group="twitch" title="Twitch monitor" summary={twitchSummary} open={isOpen('twitch')} onToggle={toggle}>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
+                <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
+                  {tof ? (
+                    <>
+                      <span className="font-semibold text-ink-2">Twitch monitor last read</span>{' '}
+                      <span className="font-mono text-ink">
+                        {tof.ratio !== null
+                          ? `${tof.ratio}%`
+                          : tof.ptc !== null
+                            ? `count 0, PTC ${tof.ptc}`
+                            : `count ${tof.count}`}
+                      </span>{' '}
+                      ({BLOCK_DEPTH_LABELS[blockDepth(tof)]}) at {Math.floor(tof.atSec / 60)}:
+                      {String(tof.atSec % 60).padStart(2, '0')} — you set the block; the monitor shows it
+                      when it next stimulates.
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-semibold text-ink-2">No twitch monitor</span> — add a
+                      train-of-four tile to the monitor.
+                    </>
+                  )}
+                </span>
+                <span className="flex shrink-0 gap-1.5">
+                  {tof && (
+                    <button className="btn-secondary btn-sm" onClick={measureTof}>
+                      Stimulate now
+                    </button>
+                  )}
+                  <button
+                    className="btn-secondary btn-sm"
+                    onClick={() => setTofAttached(!tof)}
+                    title="Attach or remove the twitch monitor on every display"
+                  >
+                    {tof ? 'Remove twitch monitor' : 'Attach twitch monitor'}
+                  </button>
+                </span>
+              </div>
+              {tof && (
+                <div className="flex flex-wrap gap-x-3 gap-y-1.5">
+                  <NumberStepper
+                    label="Count"
+                    unit={NMB_META.tofCount.unit}
+                    min={NMB_META.tofCount.min}
+                    max={NMB_META.tofCount.max}
+                    step={NMB_META.tofCount.step}
+                    value={tofCountTarget}
+                    onCommit={(value) => setNmb({ tofCount: Math.round(value) }, overSec)}
+                  />
+                  {/* The ratio compares the fourth twitch with the first, and the
+                      post-tetanic count is taken when there are none: each control
+                      appears only where its reading exists. */}
+                  {tofCountTarget === 4 && (
+                    <NumberStepper
+                      label="Ratio"
+                      unit={NMB_META.tofRatio.unit}
+                      min={NMB_META.tofRatio.min}
+                      max={NMB_META.tofRatio.max}
+                      step={NMB_META.tofRatio.step}
+                      value={engine.getNmbTarget('tofRatio')}
+                      onCommit={(value) => setNmb({ tofRatio: value }, overSec)}
+                    />
+                  )}
+                  {tofCountTarget === 0 && (
+                    <NumberStepper
+                      label="PTC"
+                      unit={NMB_META.ptc.unit}
+                      min={NMB_META.ptc.min}
+                      max={NMB_META.ptc.max}
+                      step={NMB_META.ptc.step}
+                      value={engine.getNmbTarget('ptc')}
+                      onCommit={(value) => setNmb({ ptc: Math.round(value) }, overSec)}
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+
+          </Fold>
+
+          <Fold group="leads" title="ECG leads" summary={snapshot.v5Lead ? 'II and V5' : 'II only'} open={isOpen('leads')} onToggle={toggle}>
+            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
+              <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
+                {snapshot.v5Lead ? (
                   <>
-                    <span className="font-semibold text-ink-2">FiO₂ held</span> — it reads what you set,
-                    whatever the flowmeters deliver (a supply fault).
+                    <span className="font-semibold text-vital-ecg">Leads II and V5</span> — the monitor
+                    shows both, each with its own ST level.
                   </>
                 ) : (
                   <>
-                    <span className="font-semibold text-ink-2">
-                      FiO₂ {snapshot.vitals.vent?.fio2 ?? Math.round(engine.getVentTarget('fio2'))}%
-                    </span>{' '}
-                    — heading for {engine.getVentTarget('fio2')}% from the flowmeters; faster at higher
-                    flow.
+                    <span className="font-semibold text-ink-2">Lead II only</span> — add V5, the lead
+                    that shows most intraoperative ischemia.
                   </>
                 )}
               </span>
               <button
                 className="btn-secondary btn-sm shrink-0"
-                onClick={() => setFio2Held(!fio2Held)}
-                title={
-                  fio2Held
-                    ? 'Let inspired oxygen follow the O₂ and air flows again'
-                    : 'Set inspired oxygen yourself, whatever the flowmeters deliver — for a supply fault'
-                }
+                onClick={() => setV5Lead(!snapshot.v5Lead)}
+                title="Show or hide a V5 ECG trace under lead II on every display"
               >
-                {fio2Held ? 'Follow the flowmeters' : 'Hold FiO₂'}
+                {snapshot.v5Lead ? 'Remove V5 lead' : 'Add V5 lead'}
               </button>
             </div>
-          )}
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Volatile agent">
-            <span className="w-12 text-xs font-semibold text-ink-2">Agent</span>
-            {(Object.keys(AGENT_LABELS) as AnestheticAgent[]).map((a) => (
-              <button
-                key={a}
-                onClick={() => setAgent(a)}
-                className={ecgChip(agent === a)}
-                title={AGENT_LABELS[a]}
-              >
-                {AGENT_TAGS[a]}
-              </button>
-            ))}
-            {snapshot.gas && (
-              <span className="ml-1 text-xs text-faint" title="End-tidal concentration as a multiple of this patient's age-adjusted MAC">
-                MAC {snapshot.gas.mac.toFixed(1)} at Et {snapshot.vitals.agentEt.toFixed(1)}%
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Alarm limits">
-          <span className="w-12 text-xs font-semibold text-ink-2">Alarms</span>
-          {(Object.keys(ALARM_PROFILE_LABELS) as AlarmProfile[]).map((p) => (
-            <button
-              key={p}
-              onClick={() => setAlarmProfile(p)}
-              className={ecgChip(alarmProfile === p)}
-              title={`Use the ${ALARM_PROFILE_LABELS[p].toLowerCase()} alarm limits on every display`}
-            >
-              {ALARM_PROFILE_LABELS[p]}
-            </button>
-          ))}
-          {hrLimits && sbpLimits && (
-            <span className="ml-1 text-xs text-faint" title="The warning limits now in force">
-              HR {limitsText(hrLimits)} · SBP {limitsText(sbpLimits)}
-            </span>
-          )}
-          <span className="basis-full text-xs text-faint">
-            Select a number on the monitor preview to set its high and low limit or switch its alarm
-            off.
-          </span>
-          {/* Not on a run with rules: a display is not offered the alarm
-              setup there, so there is nothing to switch. */}
-          {!rulesOn && (
-            <label className="flex basis-full cursor-pointer items-center gap-2 text-xs text-ink-2">
-              <input
-                type="checkbox"
-                className="accent-brand"
-                checked={snapshot.learnerAlarmSetup ?? false}
-                onChange={(e) => setLearnerAlarmSetup(e.target.checked)}
-              />
-              Learners can do the same on their display, and press Silence — each is logged as theirs
-            </label>
-          )}
-        </div>
-
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
-            <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
-              {tof ? (
-                <>
-                  <span className="font-semibold text-ink-2">Twitch monitor last read</span>{' '}
-                  <span className="font-mono text-ink">
-                    {tof.ratio !== null
-                      ? `${tof.ratio}%`
-                      : tof.ptc !== null
-                        ? `count 0, PTC ${tof.ptc}`
-                        : `count ${tof.count}`}
-                  </span>{' '}
-                  ({BLOCK_DEPTH_LABELS[blockDepth(tof)]}) at {Math.floor(tof.atSec / 60)}:
-                  {String(tof.atSec % 60).padStart(2, '0')} — you set the block; the monitor shows it
-                  when it next stimulates.
-                </>
-              ) : (
-                <>
-                  <span className="font-semibold text-ink-2">No twitch monitor</span> — add a
-                  train-of-four tile to the monitor.
-                </>
-              )}
-            </span>
-            <span className="flex shrink-0 gap-1.5">
-              {tof && (
-                <button className="btn-secondary btn-sm" onClick={measureTof}>
-                  Stimulate now
-                </button>
-              )}
-              <button
-                className="btn-secondary btn-sm"
-                onClick={() => setTofAttached(!tof)}
-                title="Attach or remove the twitch monitor on every display"
-              >
-                {tof ? 'Remove twitch monitor' : 'Attach twitch monitor'}
-              </button>
-            </span>
-          </div>
-          {tof && (
-            <div className="flex flex-wrap gap-x-3 gap-y-1.5">
-              <NumberStepper
-                label="Count"
-                unit={NMB_META.tofCount.unit}
-                min={NMB_META.tofCount.min}
-                max={NMB_META.tofCount.max}
-                step={NMB_META.tofCount.step}
-                value={tofCountTarget}
-                onCommit={(value) => setNmb({ tofCount: Math.round(value) }, overSec)}
-              />
-              {/* The ratio compares the fourth twitch with the first, and the
-                  post-tetanic count is taken when there are none: each control
-                  appears only where its reading exists. */}
-              {tofCountTarget === 4 && (
-                <NumberStepper
-                  label="Ratio"
-                  unit={NMB_META.tofRatio.unit}
-                  min={NMB_META.tofRatio.min}
-                  max={NMB_META.tofRatio.max}
-                  step={NMB_META.tofRatio.step}
-                  value={engine.getNmbTarget('tofRatio')}
-                  onCommit={(value) => setNmb({ tofRatio: value }, overSec)}
-                />
-              )}
-              {tofCountTarget === 0 && (
-                <NumberStepper
-                  label="PTC"
-                  unit={NMB_META.ptc.unit}
-                  min={NMB_META.ptc.min}
-                  max={NMB_META.ptc.max}
-                  step={NMB_META.ptc.step}
-                  value={engine.getNmbTarget('ptc')}
-                  onCommit={(value) => setNmb({ ptc: Math.round(value) }, overSec)}
-                />
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
-          <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
-            {snapshot.v5Lead ? (
-              <>
-                <span className="font-semibold text-vital-ecg">Leads II and V5</span> — the monitor
-                shows both, each with its own ST level.
-              </>
-            ) : (
-              <>
-                <span className="font-semibold text-ink-2">Lead II only</span> — add V5, the lead
-                that shows most intraoperative ischemia.
-              </>
-            )}
-          </span>
-          <button
-            className="btn-secondary btn-sm shrink-0"
-            onClick={() => setV5Lead(!snapshot.v5Lead)}
-            title="Show or hide a V5 ECG trace under lead II on every display"
-          >
-            {snapshot.v5Lead ? 'Remove V5 lead' : 'Add V5 lead'}
-          </button>
+          </Fold>
         </div>
       </div>
     </section>

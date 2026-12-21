@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clampRampSec,
   criticalOnlyAtStart,
+  CONTROL_GROUPS,
   DEFAULT_RUN_LAYOUT,
   dockAtStart,
   dockTabToKeep,
@@ -10,6 +11,7 @@ import {
   MAX_RAMP_SEC,
   parseRunLayout,
   readRunLayout,
+  toggleControlGroup,
   RUN_LAYOUT_KEY,
   writeRunLayout,
 } from './runLayout';
@@ -28,8 +30,8 @@ const stored = (value: unknown) => storage({ [RUN_LAYOUT_KEY]: JSON.stringify(va
 
 describe('the run screen layout that is remembered', () => {
   it('starts from the screen as it has always opened', () => {
-    expect(readRunLayout(storage())).toEqual({ rampSec: 3, criticalOnly: null, dockTab: null });
-    expect(DEFAULT_RUN_LAYOUT).toEqual({ rampSec: 3, criticalOnly: null, dockTab: null });
+    expect(readRunLayout(storage())).toEqual({ rampSec: 3, criticalOnly: null, dockTab: null, openControls: [] });
+    expect(DEFAULT_RUN_LAYOUT).toEqual({ rampSec: 3, criticalOnly: null, dockTab: null, openControls: [] });
   });
 
   it('is kept under a versioned key of its own', () => {
@@ -38,16 +40,16 @@ describe('the run screen layout that is remembered', () => {
 
   it('reads back what was written', () => {
     const s = storage();
-    writeRunLayout({ rampSec: 30, criticalOnly: false, dockTab: 'results' }, s);
-    expect(readRunLayout(s)).toEqual({ rampSec: 30, criticalOnly: false, dockTab: 'results' });
+    writeRunLayout({ rampSec: 30, criticalOnly: false, dockTab: 'results', openControls: [] }, s);
+    expect(readRunLayout(s)).toEqual({ rampSec: 30, criticalOnly: false, dockTab: 'results', openControls: [] });
   });
 
   it('changes one thing and keeps the rest', () => {
     const s = storage();
     writeRunLayout({ rampSec: 10 }, s);
     writeRunLayout({ dockTab: 'log' }, s);
-    expect(writeRunLayout({ criticalOnly: true }, s)).toEqual({ rampSec: 10, criticalOnly: true, dockTab: 'log' });
-    expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: true, dockTab: 'log' });
+    expect(writeRunLayout({ criticalOnly: true }, s)).toEqual({ rampSec: 10, criticalOnly: true, dockTab: 'log', openControls: [] });
+    expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: true, dockTab: 'log', openControls: [] });
   });
 
   it('hands back a copy, never the defaults themselves', () => {
@@ -69,17 +71,19 @@ describe('the run screen layout that is remembered', () => {
         rampSec: 3,
         criticalOnly: false,
         dockTab: 'results',
+        openControls: [],
       });
-      expect(readRunLayout(stored({ rampSec: 60, criticalOnly: 'yes', dockTab: 'vitals' }))).toEqual({
+      expect(readRunLayout(stored({ rampSec: 60, criticalOnly: 'yes', dockTab: 'vitals', openControls: 'rhythm' }))).toEqual({
         rampSec: 60,
         criticalOnly: null,
         dockTab: null,
+        openControls: [],
       });
     });
 
     it('takes a missing field as its default', () => {
       expect(readRunLayout(stored({}))).toEqual(DEFAULT_RUN_LAYOUT);
-      expect(readRunLayout(stored({ dockTab: 'notes' }))).toEqual({ rampSec: 3, criticalOnly: null, dockTab: 'notes' });
+      expect(readRunLayout(stored({ dockTab: 'notes' }))).toEqual({ rampSec: 3, criticalOnly: null, dockTab: 'notes', openControls: [] });
     });
 
     it('refuses a ramp that could not have been chosen', () => {
@@ -92,9 +96,9 @@ describe('the run screen layout that is remembered', () => {
 
     it('drops anything else that was stored beside it', () => {
       const s = stored({ rampSec: 10, title: 'a case', vitals: { hr: 40 } });
-      expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null });
+      expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null, openControls: [] });
       writeRunLayout({ dockTab: 'log' }, s);
-      expect(JSON.parse(s.data.get(RUN_LAYOUT_KEY)!)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: 'log' });
+      expect(JSON.parse(s.data.get(RUN_LAYOUT_KEY)!)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: 'log', openControls: [] });
     });
 
     it('never stores a value that does not fit', () => {
@@ -103,12 +107,26 @@ describe('the run screen layout that is remembered', () => {
       expect(readRunLayout(s)).toEqual(DEFAULT_RUN_LAYOUT);
     });
 
+    it('keeps the open groups it knows, in the card’s order and once each, and drops the rest', () => {
+      expect(readRunLayout(stored({ openControls: ['leads', 'rhythm', 'pulse', 7, 'rhythm', null] })).openControls).toEqual([
+        'rhythm',
+        'leads',
+      ]);
+      expect(readRunLayout(stored({ rampSec: 10, openControls: { rhythm: true } }))).toEqual({
+        rampSec: 10,
+        criticalOnly: null,
+        dockTab: null,
+        openControls: [],
+      });
+    });
+
     it('never has the Patient tab as the one remembered', () => {
       // Read back, it would stop the dock turning to the notes and the log.
       expect(readRunLayout(stored({ rampSec: 10, dockTab: 'patient' }))).toEqual({
         rampSec: 10,
         criticalOnly: null,
         dockTab: null,
+        openControls: [],
       });
       const s = storage();
       writeRunLayout({ dockTab: 'log' }, s);
@@ -120,6 +138,35 @@ describe('the run screen layout that is remembered', () => {
   it('gives the defaults where there is no storage to read', () => {
     // Node has no browser storage (or an empty one): the screen still opens.
     expect(loadRunLayout()).toEqual(DEFAULT_RUN_LAYOUT);
+  });
+});
+
+describe('the vitals card’s folded groups', () => {
+  it('are all folded until the instructor opens one', () => {
+    expect(DEFAULT_RUN_LAYOUT.openControls).toEqual([]);
+  });
+
+  it('open and close one at a time, in the card’s order, and are kept as they are left', () => {
+    const s = storage();
+    let open = toggleControlGroup([], 'twitch');
+    open = toggleControlGroup(open, 'rhythm');
+    expect(open).toEqual(['rhythm', 'twitch']);
+    writeRunLayout({ openControls: open }, s);
+    expect(readRunLayout(s).openControls).toEqual(['rhythm', 'twitch']);
+    open = toggleControlGroup(open, 'twitch');
+    expect(open).toEqual(['rhythm']);
+    expect(writeRunLayout({ openControls: open }, s)).toEqual({ ...DEFAULT_RUN_LAYOUT, openControls: ['rhythm'] });
+  });
+
+  it('name every group the card folds, never the sliders', () => {
+    expect(CONTROL_GROUPS).toEqual(['rhythm', 'ecg', 'capno', 'machine', 'alarms', 'twitch', 'leads']);
+  });
+
+  it('hand back a copy, never the defaults’ own list', () => {
+    const layout = readRunLayout(storage());
+    layout.openControls.push('rhythm');
+    expect(DEFAULT_RUN_LAYOUT.openControls).toEqual([]);
+    expect(readRunLayout(storage()).openControls).toEqual([]);
   });
 });
 

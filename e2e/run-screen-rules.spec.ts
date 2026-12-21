@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, openGroup, test } from './fixtures';
 
 /**
  * The faculty run screen on a run with a case's rules on, with a learner
@@ -29,10 +29,14 @@ const sessionMenu = (page: Page) => page.locator('summary[aria-label="More sessi
 test('on a run with rules, a mark is cleared, the patient goes back to its start values, and what is off is not offered', async ({ context, page }) => {
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
-  // Run by hand, the Vitals card offers learners the alarm setup and the return.
+  // Run by hand, the Vitals card offers learners the alarm setup (in its
+  // Alarm limits group) and the return.
+  await tab(page, 'Vitals').click();
+  await openGroup(page, 'alarms');
   const learnerAlarms = page.getByLabel(/Learners can do the same on their display/);
   await expect(learnerAlarms).toHaveCount(1);
   await expect(page.locator('[data-return-to-start]')).toHaveCount(1);
+  await tab(page, 'Set up').click();
   const beforeStart = page.locator('[data-run-setup]');
   await expect(beforeStart).toContainText('Learners can silence alarms, set limits and switch alarms off on their display.');
 

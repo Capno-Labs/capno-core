@@ -163,3 +163,14 @@ export async function tileNumber(page: Page, label: string): Promise<number> {
   const text = await tile.locator('[data-tile-value]').first().innerText();
   return /^\d+$/.test(text.trim()) ? Number(text) : Number.NaN;
 }
+
+/**
+ * Opens one of the vitals card's folded groups (`rhythm`, `ecg`, `capno`,
+ * `machine`, `alarms`, `twitch`, `leads`) where it is closed. The Vitals
+ * tab has to be the one showing.
+ */
+export async function openGroup(page: Page, group: string) {
+  const toggle = page.locator(`[data-run-zone="vitals"] [data-group="${group}"] > button`);
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+}
