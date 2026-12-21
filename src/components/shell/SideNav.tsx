@@ -51,7 +51,7 @@ export function SideNav({ rail }: { rail: boolean }) {
     <div className="flex h-full flex-col gap-1 p-3">
       <Link
         href="/"
-        aria-label="CAPNO Studio home"
+        aria-label="CAPNO Core home"
         className={`mb-4 flex items-center gap-2.5 px-2 py-1 ${
           rail ? 'justify-center px-0' : 'justify-center px-0 lg:justify-start lg:px-2'
         }`}
@@ -59,10 +59,10 @@ export function SideNav({ rail }: { rail: boolean }) {
         <BrandMark />
         <span className={`min-w-0 leading-tight ${labelClass(rail)}`}>
           {/* The name is the logo's own lettering, then the product word in
-              type; the link's label carries "CAPNO Studio" for readers. */}
+              type; the link's label carries "CAPNO Core" for readers. */}
           <span className="flex items-center gap-1.5 text-sm font-semibold tracking-tight text-ink">
             <CapnoWordmark className="h-[13px] w-auto shrink-0 text-logo" />
-            Studio
+            Core
           </span>
           <span className="block font-mono text-[9px] font-semibold uppercase tracking-[0.14em] text-faint">
             Faculty workspace

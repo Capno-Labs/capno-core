@@ -23,7 +23,7 @@ export default function GlobalError({
         }}
       >
         <div>
-          <h1 style={{ fontSize: '1.25rem', fontWeight: 700 }}>CAPNO Studio failed to load</h1>
+          <h1 style={{ fontSize: '1.25rem', fontWeight: 700 }}>CAPNO Core failed to load</h1>
           <p style={{ marginTop: '0.5rem', color: '#b8c5d8', fontSize: '0.875rem' }}>
             {error.message || 'An unexpected error occurred.'}
           </p>

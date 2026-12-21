@@ -8,7 +8,9 @@ prefer extending the existing patterns (zustand stores, adapter
 interfaces, zod at the boundaries) over inventing new ones.
 
 **Naming.** Company: Capno Labs LLC. Brand: CAPNO. The app is **CAPNO
-Studio** — the only branded name; its parts use plain descriptive names
+Core** — the only branded name for this app (it was called CAPNO Studio
+until 2026-12-20; that name is no longer this app's, so don't use it
+here); its parts use plain descriptive names
 (the student monitor, the case library and editor, the debrief). Don't
 reintroduce module brand names — the old "CAPNO Rounds/Cases/Debrief" are
 retired. All-caps CAPNO only in the product name, plain "Capno" in prose.
