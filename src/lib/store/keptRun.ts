@@ -48,6 +48,10 @@ const keptRunSchema = z
     stationMessages: z.number().int().min(0),
     /** The last message taken from each station, by its own count. */
     stationSeen: z.record(z.string().min(1).max(64), z.number().int().positive()),
+    /** The last message taken from what the instructor entered for the
+     *  learners, by its own count. Absent until the instructor has entered
+     *  one, and in a run kept before they could. */
+    padSeen: z.number().int().positive().optional(),
   })
   .strict();
 

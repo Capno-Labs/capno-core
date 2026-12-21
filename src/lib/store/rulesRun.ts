@@ -6,6 +6,7 @@ import {
   type BrainOut,
   type FacultyAction,
   type InputLogEntry,
+  type InputSource,
   type RulesLevel,
   type SessionMode,
   type Suggestion,
@@ -227,15 +228,25 @@ export class RulesRun {
   }
 
   /**
-   * Hand the session what a learner did at a station. Untrusted: the
-   * session parses each action and drops one that does not fit. Nothing
-   * counts before the case starts or after it ends, or past the run's
-   * bound. Returns how many actions the session took.
+   * Hand the session what a learner did. Untrusted: the session parses each
+   * action and drops one that does not fit. Nothing counts before the case
+   * starts or after it ends, or past the run's bound. Returns how many
+   * actions the session took.
+   *
+   * `by` is who sent it and `via` how: a learner station's press is
+   * `touch`, by the station's name; what an instructor enters for the
+   * learners, having heard or seen them do it, is `voice`, by the
+   * instructor. Both are kept in the input log and decide nothing.
    */
-  post(actions: readonly unknown[], device: string): number {
+  post(actions: readonly unknown[], by: string, via: InputSource = 'touch'): number {
     if (!this.started || this.archive || this.stationMessages >= MAX_STATION_MESSAGES) return 0;
     this.stationMessages += 1;
-    return this.session.post(actions, { via: 'touch', by: device });
+    return this.session.post(actions, { via, by });
+  }
+
+  /** Who the instructor's inputs are written as. */
+  get instructor(): string {
+    return this.by;
   }
 
   /** Hand the session what the instructor did. Returns what it said back. */

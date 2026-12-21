@@ -165,8 +165,9 @@ export function scopeLift(action: LaryngoscopyAction): number {
 }
 
 /**
- * How an input reached the session: tracked hands, a recogniser listening, a
- * touch screen, or instrumented equipment. Kept in the input log beside the
+ * How an input reached the session: tracked hands, said aloud (heard by a
+ * recogniser, or by an instructor who entered it for the learners), a touch
+ * screen, or instrumented equipment. Kept in the input log beside the
  * action; it changes nothing about how the action is judged.
  */
 export const INPUT_SOURCES = ['body', 'voice', 'touch', 'hardware'] as const;

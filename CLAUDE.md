@@ -127,6 +127,14 @@ maintainer instead of working around it.
    never the rules, the marks or the vitals, and never the scenario's
    `scene`, which is faculty's. Adding to the list of learner actions is a
    maintainer decision, like widening what a display may ask for.
+
+   The run screen's **Learners** tab is not a station on the line. It is
+   the instructor's own pad in the controller's page (`learnerPad` in
+   the controller store): the same station part, joined to the session
+   directly, so what faculty enter of what the learners did goes in as
+   learner actions (`via: 'voice'`, `by` the instructor) and is judged as
+   a station's press would be. It never sends on the stations' line, and
+   a station that takes its name is still a station (`touch`).
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.
