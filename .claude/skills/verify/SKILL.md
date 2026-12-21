@@ -39,7 +39,10 @@ The canonical smoke flow:
    are `getByLabel('<label> typed target')` (labels from VITAL_META, e.g.
    `HR`, `Et Agent`). Ramp preset buttons: `Instant`, `3 s`, `10 s`
    (`role="radio"`, `aria-checked`).
-4. Everything on the Vitals card after the sliders, the cuff line and the
+4. The sliders and the rest are the Controls, `[data-run-zone="controls"]`:
+   a tab of the panel below 1440 px wide (choose `Controls` first;
+   `showControls` in `e2e/fixtures.ts`), a column of their own from there.
+   Everything on them after the sliders, the cuff line and the
    return is in folded groups, `[data-group="rhythm|ecg|capno|machine|alarms|twitch|leads"]`:
    press the group's own button (`> button`, `aria-expanded`) to open it
    (`openGroup` in `e2e/fixtures.ts`); `[data-group-summary]` is the line
@@ -78,52 +81,50 @@ The canonical smoke flow:
    anywhere except a text field or an open dialog (no need to blur a button
    first). The list itself is `[data-flow-list]`; it is a scroll box of its
    own only where the controller fits the window (step 8).
-8. Layout: at ≥1440×700 (or ≥1024×900) the controller fits the window — the
-   page does not scroll (`document.documentElement.scrollHeight <=
-   innerHeight`) and the Flow list, the vitals rail and the Notes/Log lists
-   scroll on their own. One exception, in the two-column fit (1024 to 1439
-   px wide): the vitals have no scroll box of their own there. Their box is
-   as tall as what it holds, and the box that scrolls is the left column,
-   the parent of the monitor's zone, with the monitor and the vitals in it.
-   Where both fit the column, nothing scrolls. Smaller windows scroll the
-   page as before. The four
-   zones are `[data-run-zone="monitor|vitals|flow|dock"]` and the session
-   clock is `[data-run-clock]`: use these, not class names, to find or
-   measure a zone. The screen itself is `[data-run-screen]`
+8. Layout: the monitor on the left (`[data-run-zone="monitor"]`, with the
+   note box `[data-note-box]` under it) beside one panel with one row of
+   tabs, `getByRole('tablist', { name: 'Run screen' })`: `Run`, `Controls`
+   (below 1440 px wide only), `Learners` (a run that takes a learner
+   station), `Patient`, `Record`, `Set up` (where there is something to
+   set). Below 1024 px the panel is under the monitor. At ≥1440×700 (or
+   ≥1024×900) the controller fits the window: the page does not scroll
+   (`document.documentElement.scrollHeight <= innerHeight`), and each
+   column scrolls on its own (the monitor's only when the monitor is taller
+   than the window allows; the open tab; the Controls' column). Smaller
+   windows scroll the page. The zones are
+   `[data-run-zone="monitor|panel|flow|controls"]` (`flow` is what the Run
+   tab holds; `panel` is `display: contents` at 1440 px and wider) and the
+   session clock is `[data-run-clock]`: use these, not class names, to find
+   or measure a zone. The screen itself is `[data-run-screen]`
    (`RunCockpit`). A monitor's root is `[data-monitor]`; the run page holds
    exactly one.
-9. Tabs: the dock's are `getByRole('tab', { name: 'Log' | 'Results' |
-   'Patient' })`, with `Notes` as a fourth below 1440 px wide. On a case
-   with a script or a rating scale the left rail has `Script`, `All events`
-   and `Assess` the same way (the twelve bundled cases have neither, so
-   their rail is the Flow alone). `aria-selected` says which is chosen; the
-   arrow keys, Home and End move along a row. **Every panel stays in the
-   page**: `[data-tab-panel="<id>"]` is `hidden` while another tab is
-   chosen, and keeps its state. So a selector can match a card in a hidden
-   panel: choose the tab first, or scope to the visible panel.
-   The right rail has two tabs, `Vitals` and `Set up`: Set up is chosen
-   before the start (connect the display, the pre-brief, the case's rules
-   and the station's link, the solo link, what the run is set to; on a run
-   with rules, `[data-testid="rules-panel"]` at its top) and Vitals from
-   the start on, so choose `Vitals` before touching a slider before the
-   start. The bar's menu `summary[aria-label="More session controls"]`
-   holds the copy buttons, `Auto events: on|off`, `+1 min`/`+5 min` and
-   `↺ Reset` → `Confirm reset`, each a `menuitem`.
-   `[data-tour="flow"]` is only ever on the rail's visible panel. Two
-   things about the dock: Notes is not a `data-tab-panel` (below 1440 px it
-   is hidden by its tab, at 1440 px and wider it is always shown), and the
-   dock has two rows of tabs, one per width, so
-   `[data-tab="log|results|patient"]` there is on the page twice. Find a
-   dock tab by role (which leaves out the hidden row) or add `:visible`.
+9. Tabs: `aria-selected` says which is chosen; the arrow keys, Home and End
+   move along a row. **Every panel stays in the page**:
+   `[data-tab-panel="<id>"]` is `hidden` while another tab is chosen, and
+   keeps its state (the Controls' box is hidden by its tab and the width
+   together, and is not a `data-tab-panel`). So a selector can match a
+   card in a hidden panel: choose the tab first, or scope to the visible
+   panel. Set up is chosen before the start (connect the display, the
+   pre-brief, the case's rules and the station's link, the solo link, what
+   the run is set to; on a run with rules, `[data-testid="rules-panel"]` at
+   its top) and Run from the start on. On a case with a script the Run tab
+   has `Script` and `All events`, a row of its own (the twelve bundled
+   cases have no script, so their Run tab is the Flow alone).
+   `[data-tour="flow"]` is only ever on the Run tab's visible view.
+   `Patient` holds the chart and the results (`Type a result…`); `Record`
+   (`[data-run-record]`) has `Log`, `Notes` and, on a case with one,
+   `Rating scale`. The bar's menu `summary[aria-label="More session
+   controls"]` holds the copy buttons, `Auto events: on|off`,
+   `+1 min`/`+5 min` and `↺ Reset` → `Confirm reset`, each a `menuitem`.
 10. Remembered between runs (`capno:run-layout:v1` in localStorage,
-   `src/components/controller/runLayout.ts`): the ramp; `Critical only` as
-   last set with its own button once the case has started; the dock tab
-   (Notes, Log or Results, never Patient) last chosen once the case has
-   started. Nothing pressed while the session is idle is stored: not before
-   the first Start, and not between Reset and the next. A new browser
-   context starts from the defaults (3 s, Critical only on at the first
-   start, notes and log at the first start). Clear that key, or use a new
-   context, when a check depends on the defaults.
+   `src/components/controller/runLayout.ts`): the ramp; the open groups
+   (`openControls`); `Critical only` as last set with its own button once
+   the case has started. Nothing else, and not the panel's tab. Critical
+   only pressed while the session is idle is not stored: not before the
+   first Start, and not between Reset and the next. A new browser context
+   starts from the defaults (3 s, every group folded, Critical only on at
+   the first start). Clear that key, or use a new context, when a check
+   depends on the defaults.
 
 ## Run-sheet import flow
 

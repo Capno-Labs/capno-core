@@ -16,16 +16,15 @@ const KIND_COLORS: Record<LogEntry['kind'], string> = {
 };
 
 /**
- * Live chronological event log (newest first). Rendered inside the run
- * dock's Log | Patient card; capped in height when the page scrolls, filling
- * the card in the viewport-fit cockpit.
+ * Live chronological event log (newest first), in the run screen's Record
+ * tab. The tab gives it its height and its scroll.
  */
 export function LogList() {
   const snapshot = useControllerStore((s) => s.snapshot);
   if (!snapshot) return null;
 
   return (
-    <ul className="max-h-56 space-y-0.5 overflow-y-auto font-mono text-xs fit:max-h-none fit:min-h-0 fit:flex-1 fit:overscroll-contain">
+    <ul className="space-y-0.5 font-mono text-xs" aria-label="Log">
       {[...snapshot.log].reverse().map((entry, i) => (
         <li key={`${entry.t}-${i}`} className="flex gap-2">
           <span className="shrink-0 tabular-nums text-faint">{formatClock(entry.t)}</span>

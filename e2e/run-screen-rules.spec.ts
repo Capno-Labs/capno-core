@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, openGroup, test } from './fixtures';
+import { expect, openGroup, showControls, test } from './fixtures';
 
 /**
  * The faculty run screen on a run with a case's rules on, with a learner
@@ -29,9 +29,8 @@ const sessionMenu = (page: Page) => page.locator('summary[aria-label="More sessi
 test('on a run with rules, a mark is cleared, the patient goes back to its start values, and what is off is not offered', async ({ context, page }) => {
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
-  // Run by hand, the Vitals card offers learners the alarm setup (in its
+  // Run by hand, the Controls offer learners the alarm setup (in the
   // Alarm limits group) and the return.
-  await tab(page, 'Vitals').click();
   await openGroup(page, 'alarms');
   const learnerAlarms = page.getByLabel(/Learners can do the same on their display/);
   await expect(learnerAlarms).toHaveCount(1);
@@ -58,13 +57,13 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
 
   await page.bringToFront();
   await page.locator('[data-tour="start"]').click();
-  // From the start the Vitals tab is open; the rules' level is one tap away, in Set up.
+  // From the start the Run tab is open; the rules' level is one tap away, in Set up.
   await expect(page.getByTestId('rules-panel')).toBeHidden();
   await page.getByRole('tab', { name: 'Set up', exact: true }).click();
   await expect(page.getByTestId('rules-panel')).toBeVisible();
   // The learner station's link stays there after the start.
   await expect(page.getByTestId('station-link')).toBeVisible();
-  await page.getByRole('tab', { name: 'Vitals', exact: true }).click();
+  await tab(page, 'Run').click();
 
   // What stays off on such a run is not drawn: no skipping ahead even with
   // Auto events on, and no alarm setup for learners.
@@ -109,9 +108,10 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
   await expect(marked(page, verifyIv)).toHaveCount(0);
   // A line says the action is now the instructor's, and the log has the clearing.
   await expect(page.getByText(overruled(verifyIv))).toBeVisible();
-  await tab(page, 'Log').click();
-  const log = page.locator('[data-run-zone="dock"]');
+  await tab(page, 'Record').click();
+  const log = page.locator('[data-run-record]');
   await expect(log.getByText('mark cleared (was done)')).toBeVisible();
+  await tab(page, 'Run').click();
   // Nothing of it reaches the learners: the step still reads as recorded.
   await expect(reported).toContainText('Recorded at');
 
@@ -122,8 +122,10 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
   await marked(page, preoxygenate).click();
   await markButton(page, preoxygenate, 'Missed').click();
   await expect(markButton(page, preoxygenate, 'Missed')).toHaveAttribute('aria-pressed', 'false');
-  await expect(log.getByText('mark cleared (was missed)')).toBeVisible();
   await expect(page.getByText(overruled(preoxygenate))).toHaveCount(0);
+  await tab(page, 'Record').click();
+  await expect(log.getByText('mark cleared (was missed)')).toBeVisible();
+  await tab(page, 'Run').click();
   await station.bringToFront();
   await station.locator('[data-step="preox"]').click();
   await expect(station.locator('[data-step="preox"]')).toContainText('Recorded at');
@@ -134,6 +136,7 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
 
   // A number moved, and the patient taken back to its start values. The
   // question says what else that does on a run with rules.
+  await showControls(page);
   await page.getByRole('radio', { name: 'Instant' }).click();
   const typed = page.getByLabel('HR typed target');
   await typed.fill(String(scenario.baselineVitals.hr + 40));
@@ -148,8 +151,9 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
     'The rules go on reading the numbers and answering what the learners do; an event they fire only once does not come again by itself.',
   );
   await back.getByRole('button', { name: 'Return', exact: true }).click();
-  await expect(log.getByText('Returned to start values')).toBeVisible();
   await expect(typed).toHaveValue(String(scenario.baselineVitals.hr));
+  await tab(page, 'Record').click();
+  await expect(log.getByText('Returned to start values')).toBeVisible();
   // The learners are told nothing by it, and the clock was not put back.
   await expect(said.locator('li')).toHaveCount(1);
   await expect(page.locator('[data-run-clock]')).not.toHaveText('0:00');

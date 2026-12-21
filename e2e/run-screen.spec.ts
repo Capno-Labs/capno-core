@@ -1,16 +1,19 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
-import { expect, fitsDown, inReach, openGroup, scrollAtRest, scrollBack, test, wheelOverTheVitals, zoneBox } from './fixtures';
+import type { Locator, Page } from '@playwright/test';
+import { expect, fitsDown, inReach, openGroup, scrollAtRest, showControls, test, wheelOverTheControls, zoneBox } from './fixtures';
 
 /**
- * The faculty run screen's tabs, what the screen remembers, and how its
- * vitals are reached in a two-column window that fits.
+ * The faculty run screen's panel and its tabs, what the screen remembers,
+ * and how its controls are reached in a window that fits.
  *
- * A panel behind a tab is hidden, not taken off the page, so it keeps what
- * it held; and three choices are kept for the next run on the same device
- * (`src/components/controller/runLayout.ts`). Each test has a browser of
- * its own, so nothing is remembered from one test to the next.
+ * The screen is the monitor beside one panel with one row of tabs (Run,
+ * Controls, Patient, Record, Set up); from 1440 px wide the Controls are a
+ * column of their own. A panel behind a tab is hidden, not taken off the
+ * page, so it keeps what it held; and three choices are kept for the next
+ * run on the same device (`src/components/controller/runLayout.ts`). Each
+ * test has a browser of its own, so nothing is remembered from one test to
+ * the next.
  */
 const CASE = 'laryngospasm-lma';
 /** The bundled case that comes with rules: with them on, the monitor shows the machine readings too. */
@@ -27,8 +30,8 @@ const storedLayout = (page: Page) =>
   page.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? 'null') as unknown, LAYOUT_KEY);
 
 /**
- * The bundled case with a scene to read aloud, which is what gives the left
- * rail its Script tab. The scene is the case's own summary, and the case is
+ * The bundled case with a scene to read aloud, which is what gives the Run
+ * tab its Script view. The scene is the case's own summary, and the case is
  * saved the way the editor saves one (`src/lib/scenarios/customStore.ts`).
  */
 async function withScript(page: Page) {
@@ -47,62 +50,78 @@ async function withScript(page: Page) {
   }, saved);
 }
 
-test('the dock keeps a draft behind its tab, and its tabs take the arrow keys', async ({ page }) => {
+
+test('the panel keeps a draft behind its tabs, and its tabs take the arrow keys', async ({ page }) => {
   await page.goto('/faculty/run/quick-start');
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
 
   // The fixed markers: each zone and the clock are on the page once, and
   // so is the monitor (a second one would be a second heartbeat clock).
-  for (const zone of ['monitor', 'vitals', 'flow', 'dock']) {
+  for (const zone of ['monitor', 'panel', 'flow', 'controls']) {
     await expect(page.locator(`[data-run-zone="${zone}"]`)).toHaveCount(1);
-    await expect(page.locator(`[data-run-zone="${zone}"]`)).toBeVisible();
   }
+  await expect(page.locator('[data-run-zone="monitor"]')).toBeVisible();
   await expect(page.locator('[data-run-clock]')).toHaveCount(1);
   await expect(page.locator('[data-run-clock]')).toHaveText('0:00');
   await expect(page.locator('[data-monitor]')).toHaveCount(1);
   await expect(page.locator('[data-run-zone="monitor"] [data-monitor]')).toBeVisible();
-  // The dock has two rows of tabs over the same panes, one per width, and
-  // only one is shown: a tab is found by its role, which leaves out the
-  // hidden row, or by its marker among the tabs that can be seen.
-  await expect(page.locator('[data-run-zone="dock"] [data-tab="log"]')).toHaveCount(2);
-  await expect(page.locator('[data-run-zone="dock"] [data-tab="log"]:visible')).toHaveCount(1);
+  // Under the monitor, the box for a note.
+  await expect(page.locator('[data-run-zone="monitor"] [data-note-box]')).toBeVisible();
+  // One row of tabs. The Controls are one of them up to 1440 px wide, and
+  // a column of their own from there.
+  const wide = (page.viewportSize()?.width ?? 0) >= 1440;
+  await expect(page.getByRole('tablist', { name: 'Run screen' }).getByRole('tab')).toHaveText(
+    wide ? ['Run', 'Patient', 'Record', 'Set up'] : ['Run', 'Controls', 'Patient', 'Record', 'Set up'],
+  );
+  if (wide) await expect(page.locator('[data-run-zone="controls"]')).toBeVisible();
 
-  // The patient opens first. A result is half typed on the Results tab.
-  await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
-  await tab(page, 'Results').click();
+  // Set up opens first. A result is half typed on the Patient tab.
+  await expect(tab(page, 'Set up')).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'Patient').click();
   await page.getByRole('button', { name: 'Type a result…' }).click();
   await page.getByLabel('Result name').fill('A draft');
 
   // The row of tabs is one stop for the Tab key: the chosen tab takes it.
-  await expect(tab(page, 'Results')).toHaveAttribute('tabindex', '0');
-  await expect(tab(page, 'Log')).toHaveAttribute('tabindex', '-1');
-  await expect(tab(page, 'Patient')).toHaveAttribute('tabindex', '-1');
+  await expect(tab(page, 'Patient')).toHaveAttribute('tabindex', '0');
+  await expect(tab(page, 'Record')).toHaveAttribute('tabindex', '-1');
+  await expect(tab(page, 'Run')).toHaveAttribute('tabindex', '-1');
 
-  // Left goes to the log and shows it; the draft is hidden, not gone.
-  await tab(page, 'Results').focus();
-  await page.keyboard.press('ArrowLeft');
-  await expect(tab(page, 'Log')).toBeFocused();
-  await expect(tab(page, 'Log')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByLabel('Result name')).toBeHidden();
-
+  // Right goes to the record and shows it; the draft is hidden, not gone.
+  await tab(page, 'Patient').focus();
   await page.keyboard.press('ArrowRight');
-  await expect(tab(page, 'Results')).toBeFocused();
+  await expect(tab(page, 'Record')).toBeFocused();
+  await expect(tab(page, 'Record')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Result name')).toBeHidden();
+  await expect(page.locator('[data-run-record]')).toBeVisible();
+
+  await page.keyboard.press('ArrowLeft');
+  await expect(tab(page, 'Patient')).toBeFocused();
   await expect(page.getByLabel('Result name')).toHaveValue('A draft');
 
-  // End is the last tab, Home the first, whichever layout the window has.
+  // End is the last tab, Home the first.
   await page.keyboard.press('End');
-  await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
-  await page.keyboard.press('ArrowRight');
-  await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'false');
+  await expect(tab(page, 'Set up')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Home');
+  await expect(tab(page, 'Run')).toHaveAttribute('aria-selected', 'true');
+
+  // A note written under the monitor is in the record.
+  await page.getByLabel('New note').fill('Called for help early');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await tab(page, 'Record').click();
+  await page.locator('[data-run-record]').getByRole('tab', { name: 'Notes', exact: true }).click();
+  await expect(page.getByRole('list', { name: 'Faculty notes' })).toContainText('Called for help early');
+  // And the box says it was taken.
+  await expect(page.locator('[data-last-note]')).toContainText('Called for help early');
 });
 
-test('the left rail keeps what a hidden tab held, and / brings the event list back', async ({ page }) => {
+test('the Run tab keeps what a hidden view held, and / brings the event list back from any tab', async ({ page }) => {
   await withScript(page);
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
 
-  // A case with a script opens on it. The tour's anchor is on the one panel
-  // that is on screen, though all of them are on the page.
+  // A case with a script opens on it. The tour's anchor is on the one view
+  // that is on screen, though both of them are on the page.
+  await tab(page, 'Run').click();
   await expect(tab(page, 'Script')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('[data-run-zone="flow"] [data-tab="script"]')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('[data-run-zone="flow"] [data-tab]')).toHaveCount(2);
@@ -120,8 +139,12 @@ test('the left rail keeps what a hidden tab held, and / brings the event list ba
   await expect(page.locator('[data-tour="flow"]')).toHaveCount(1);
   await expect(page.locator('[data-tour="flow"]')).toBeVisible();
 
-  // "/" from the script shows the event list first, then takes the filter.
+  // "/" from another tab of the panel shows the Run tab and the event list
+  // first, then takes the filter.
+  await tab(page, 'Record').click();
+  await expect(filter).toBeHidden();
   await page.keyboard.press('/');
+  await expect(tab(page, 'Run')).toHaveAttribute('aria-selected', 'true');
   await expect(tab(page, 'All events')).toHaveAttribute('aria-selected', 'true');
   await expect(filter).toBeFocused();
   await expect(filter).toHaveValue(word);
@@ -147,8 +170,8 @@ test('the event list keeps its place behind a tab, and catches up with what fire
   await withScript(page);
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
-  await tab(page, 'All events').click();
   await page.locator('[data-tour="start"]').click();
+  await tab(page, 'All events').click();
   await expect(page.getByRole('button', { name: 'Show all', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   const list = page.locator('[data-flow-list]');
@@ -201,60 +224,58 @@ test('the event list keeps its place behind a tab, and catches up with what fire
   expect(at.bottom, 'the list had to move to show it').toBeGreaterThan(40 + at.height);
 });
 
-test('the ramp, Critical only and the dock tab are remembered for the next run', async ({ page }) => {
+test('the ramp, Critical only and the open groups are remembered for the next run; the panel’s tab is not', async ({ page }) => {
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
   const critical = page.getByRole('button', { name: 'Critical only' });
   const showAll = page.getByRole('button', { name: 'Show all', exact: true });
   const showThem = page.getByRole('button', { name: /non-critical actions? hidden/ });
 
-  // A browser that has stored nothing opens as the screen always has (the
-  // vitals one tap away before the start, beside Set up).
-  await tab(page, 'Vitals').click();
+  // A browser that has stored nothing opens as the screen always has: Set
+  // up open before the start, the ramp at 3 s.
+  await expect(tab(page, 'Set up')).toHaveAttribute('aria-selected', 'true');
+  await showControls(page);
   await expect(page.getByRole('radio', { name: '3 s' })).toHaveAttribute('aria-checked', 'true');
-  await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
   expect(await storedLayout(page)).toBeNull();
 
-  // The ramp is kept as soon as it is chosen. What is opened before the
-  // start, while the case is being read through, is not.
+  // The ramp is kept as soon as it is chosen. Critical only pressed before
+  // the start, while the case is being read through, is not.
   await page.getByRole('radio', { name: '10 s' }).click();
-  await tab(page, 'Results').click();
+  await tab(page, 'Run').click();
   await critical.click();
   await critical.click();
-  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null, openControls: [] });
+  await tab(page, 'Record').click();
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, openControls: [] });
 
-  // The first run: Critical only comes on by itself, and the dock turns
-  // from what was open to the notes and the log.
+  // The first run: the panel turns to Run, and Critical only comes on by itself.
   await page.locator('[data-tour="start"]').click();
+  await expect(tab(page, 'Run')).toHaveAttribute('aria-selected', 'true');
   await expect(showAll).toHaveAttribute('aria-pressed', 'false');
   await expect(critical).toHaveAttribute('aria-pressed', 'true');
-  await expect(tab(page, 'Results')).toHaveAttribute('aria-selected', 'false');
 
-  // Two things done during a run that are looks, not choices: the link
-  // under the list that shows the hidden actions, and the Patient tab.
+  // The link under the list that shows the hidden actions is a look, not a choice.
   await showThem.click();
   await expect(critical).toHaveAttribute('aria-pressed', 'false');
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, openControls: [] });
+
+  // Set with its own button: the instructor's, and kept. A tab chosen is not.
+  await critical.click();
+  await critical.click();
   await tab(page, 'Patient').click();
-  await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
-  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null, openControls: [] });
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, openControls: [] });
 
-  // Set with its own button, and a working tab chosen: both are the
-  // instructor's and are kept.
-  await critical.click();
-  await critical.click();
-  await tab(page, 'Results').click();
-  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results', openControls: [] });
-
-  // After Reset the case has not started again: what is pressed is not kept.
+  // After Reset the case has not started again: Set up is open, and what
+  // is pressed is not kept.
   await page.locator('summary[aria-label="More session controls"]').click();
   await page.getByRole('menuitem', { name: '↺ Reset' }).click();
   await page.getByRole('menuitem', { name: 'Confirm reset' }).click();
   await expect(page.locator('[data-run-clock]')).toHaveText('0:00');
   await expect(page.locator('[data-tour="start"]')).toHaveText(/Start/);
+  await expect(tab(page, 'Set up')).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'Run').click();
   await critical.click();
   await expect(critical).toHaveAttribute('aria-pressed', 'true');
-  await tab(page, 'Log').click();
-  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results', openControls: [] });
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, openControls: [] });
 
   await page.locator('[data-tour="start"]').click();
   await page.getByRole('button', { name: '■ End session' }).click();
@@ -265,56 +286,55 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   // with the ramp as it was left.
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
-  await tab(page, 'Vitals').click();
+  await expect(tab(page, 'Set up')).toHaveAttribute('aria-selected', 'true');
+  await showControls(page);
   await expect(page.getByRole('radio', { name: '10 s' })).toHaveAttribute('aria-checked', 'true');
-  await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'Run').click();
   await expect(critical).toHaveAttribute('aria-pressed', 'false');
   await expect(showAll).toHaveAttribute('aria-pressed', 'true');
 
-  // At the start the dock turns to the tab chosen last time, and Critical
-  // only stays off. (Show all folds in the same step, so once it has, the
-  // Flow has made up its mind.)
+  // At the start Critical only stays off. (Show all folds in the same step,
+  // so once it has, the Flow has made up its mind.)
   await page.locator('[data-tour="start"]').click();
-  await expect(tab(page, 'Results')).toHaveAttribute('aria-selected', 'true');
   await expect(showAll).toHaveAttribute('aria-pressed', 'false');
   await expect(critical).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('below the wide layout, a dock pane that is hidden gives up the focus', async ({ page }) => {
-  // Narrower than the layout that shows the notes beside the log: the dock
-  // shows one pane at a time, and Notes is a tab like the other three.
+test('a panel that is hidden gives up the focus', async ({ page }) => {
+  // Below 1440 px wide, where the Controls are a tab like the others.
   await page.setViewportSize({ width: 1180, height: 820 });
-  await page.goto('/faculty/run/quick-start');
+  // A case with no script, so that the Run tab opens on its event list.
+  await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
 
-  await tab(page, 'Notes').click();
-  const note = page.getByLabel('New note');
-  await note.fill('A draft');
-  await expect(note).toBeFocused();
-
-  // A tap on a tab does not move the focus in every browser (an iPad's
-  // leaves it in the field), so the tab is chosen here without a pointer.
-  await tab(page, 'Log').dispatchEvent('click');
-  await expect(tab(page, 'Log')).toHaveAttribute('aria-selected', 'true');
-  await expect(note).toBeHidden();
-  await expect(note).not.toBeFocused();
-
-  // With the focus given up the shortcuts work: Space starts the case. At
-  // the start the dock turns to the notes, and the draft is still there.
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
-  await expect(note).toBeVisible();
-  await expect(note).toHaveValue('A draft');
-
-  // The same the other way: a result half typed, then the Notes tab.
-  await tab(page, 'Results').click();
+  await tab(page, 'Patient').click();
   await page.getByRole('button', { name: 'Type a result…' }).click();
   const result = page.getByLabel('Result name');
   await result.fill('Half typed');
   await expect(result).toBeFocused();
-  await tab(page, 'Notes').dispatchEvent('click');
+
+  // A tap on a tab does not move the focus in every browser (an iPad's
+  // leaves it in the field), so the tab is chosen here without a pointer.
+  await tab(page, 'Controls').dispatchEvent('click');
+  await expect(tab(page, 'Controls')).toHaveAttribute('aria-selected', 'true');
   await expect(result).toBeHidden();
   await expect(result).not.toBeFocused();
+
+  // With the focus given up the shortcuts work: Space starts the case, and
+  // the draft is still there behind its tab.
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+  await tab(page, 'Patient').click();
+  await expect(result).toHaveValue('Half typed');
+
+  // The same for a view inside a tab: the event list's filter, then another tab.
+  await tab(page, 'Run').click();
+  const filter = page.getByLabel('Filter events and actions');
+  await filter.fill('a');
+  await expect(filter).toBeFocused();
+  await tab(page, 'Record').dispatchEvent('click');
+  await expect(filter).toBeHidden();
+  await expect(filter).not.toBeFocused();
   await page.keyboard.press('Space');
   await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeHidden();
 });
@@ -342,299 +362,195 @@ test('the faculty run screen asks to keep the screen awake', async ({ page }) =>
 });
 
 /**
- * A two-column window that fits (1024 to 1439 px wide and 900 px tall or
- * more: a large tablet). The page does not scroll there, and the left
- * column scrolls as one: the monitor, then the vitals, each at its own
- * height (`RunCockpit.tsx`). Whatever of the vitals the monitor leaves no
- * room for is reached by scrolling that column.
+ * Presses a button whose label says the opposite once pressed, then
+ * presses again at the very point of the first press (where a finger
+ * would still be), and says what was found: each press does what the
+ * label said, and the button keeps its place and its size on both axes.
+ * `labels` is what it reads before the first press and after it.
+ *
+ * With `within`, its place is taken within that box and not the window:
+ * where the page scrolls, a row the press adds to the monitor above moves
+ * the whole card down, and what is held here is that the button does not
+ * move in its card.
  */
-test.describe('in a two-column window that fits', () => {
+async function pressTwiceInPlace(page: Page, button: Locator, labels: [string, string], within?: Locator) {
+  const place = async () => {
+    const box = (await button.boundingBox())!;
+    const origin = within ? (await within.boundingBox())! : { x: 0, y: 0 };
+    return { box: { x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height }, origin };
+  };
+  const centre = async () => {
+    const { box, origin } = await place();
+    return { x: origin.x + box.x + box.width / 2, y: origin.y + box.y + box.height / 2 };
+  };
+  await expect(button).toHaveText(labels[0]);
+  expect(await inReach(button), `${labels[0]} can be seen and pressed`).toBe(true);
+  const before = (await place()).box;
+  const first = await centre();
+  await page.mouse.click(first.x, first.y);
+  await expect(button).toHaveText(labels[1]);
+  expect((await place()).box, `${labels[1]} is where ${labels[0]} was, the same size`).toEqual(before);
+  // The same point, as the finger has it: in the window, or in its card where the card moved.
+  const again = within ? await centre() : first;
+  await page.mouse.click(again.x, again.y);
+  await expect(button).toHaveText(labels[0]);
+  expect((await place()).box, `and so is ${labels[0]} again`).toEqual(before);
+}
+
+/**
+ * A window that fits: 1024 px wide or more and tall enough (900 px up to
+ * 1439 px wide, 700 px from there). The page does not scroll there, and
+ * each column scrolls on its own: the monitor's, the open tab, and from
+ * 1440 px the Controls (`RunCockpit.tsx`). Whatever of the Controls the
+ * window leaves no room for is reached by scrolling them, and the monitor
+ * stays where it is.
+ */
+test.describe('in a window that fits', () => {
   // The wheel is turned for real, and Playwright's WebKit takes no wheel
   // while it stands in for a tablet: here it is a window of that engine.
   test.use({ isMobile: false });
 
   const startButton = (page: Page) => page.locator('[data-tour="start"]');
-  const sliders = (page: Page) => page.locator('[data-run-zone="vitals"] input[type="range"]');
+  const sliders = (page: Page) => page.locator('[data-run-zone="controls"] input[type="range"]');
   /** The last control of the vitals, once its group (ECG leads) is open: it
    *  adds a second ECG lead, and then takes it away. */
-  const lastControl = (page: Page) => page.locator('[data-run-zone="vitals"] [data-tour="vitals"] button').last();
+  const lastControl = (page: Page) => page.locator('[data-run-zone="controls"] [data-group="leads"] button').last();
 
   /**
-   * Turns the wheel over the vitals until their last control is in reach,
-   * and says what was found on the way: the page never scrolls, and the
-   * Flow and the dock stay where they were.
+   * Turns the wheel over the Controls until their last control is in
+   * reach, and says what was found on the way: the page never scrolls, and
+   * the monitor stays where it was.
    */
   async function wheelToTheLastControl(page: Page) {
     expect(await fitsDown(page), 'the page is no taller than the window').toBe(true);
-    const flow = await zoneBox(page, 'flow');
-    const dock = await zoneBox(page, 'dock');
     await openGroup(page, 'leads');
+    const monitor = await zoneBox(page, 'monitor');
     const last = lastControl(page);
     await expect(last).toHaveText('Add V5 lead');
 
-    await wheelOverTheVitals(page, () => inReach(last));
+    await wheelOverTheControls(page, () => inReach(last));
     await expect.poll(() => inReach(last), 'the wheel brings the last control into the window').toBe(true);
-    expect(await zoneBox(page, 'flow'), 'the Flow has not moved').toEqual(flow);
-    expect(await zoneBox(page, 'dock'), 'the dock has not moved').toEqual(dock);
+    expect(await zoneBox(page, 'monitor'), 'the monitor has not moved').toEqual(monitor);
     expect(await fitsDown(page), 'the page is still no taller than the window').toBe(true);
   }
 
-  /** Presses the last control where the wheel left it: it does what it says. A second press puts the monitor back. */
+  /**
+   * Presses the last control where the wheel left it, twice, both times at
+   * the point the first press was made: it does what it says each time, and
+   * neither the row it adds to the monitor (a V5 trace, in another column)
+   * nor its own longer label moves it or changes its size.
+   */
   async function pressTheLastControl(page: Page) {
     const last = lastControl(page);
-    expect(await inReach(last)).toBe(true);
-    await last.click();
-    await expect(last).toHaveText('Remove V5 lead');
-    await last.click();
-    await expect(last).toHaveText('Add V5 lead');
+    const summary = page.locator('[data-run-zone="controls"] [data-group="leads"] [data-group-summary]');
+    await pressTwiceInPlace(page, last, ['Add V5 lead', 'Remove V5 lead']);
+    await expect(summary).toHaveText('II only');
   }
 
   for (const size of [
     { width: 1366, height: 950 },
     { width: 1024, height: 900 },
+    { width: 1440, height: 900 },
+    { width: 1920, height: 1080 },
   ]) {
-    test(`with a case’s rules on, a wheel over the vitals reaches their last control at ${size.width} by ${size.height}`, async ({ page }) => {
+    test(`with a case’s rules on, a wheel over the Controls reaches their last control at ${size.width} by ${size.height}`, async ({ page }) => {
       await page.setViewportSize(size);
       await page.goto(`/faculty/run/${CASE_WITH_RULES}`);
       await expect(startButton(page)).toBeVisible();
       await page.locator('[data-rules="automatic"]').click();
       await expect(page.getByTestId('rules-panel')).toBeVisible();
 
-      // Before the start the Set up tab is open over the vitals; with the
-      // Vitals tab chosen, the machine readings on the monitor leave the
-      // vitals little of the column.
-      await tab(page, 'Vitals').click();
       await wheelToTheLastControl(page);
       await pressTheLastControl(page);
 
-      // Running, the monitor with the machine readings on it still leaves
-      // the vitals a strip of the column or none.
-      await scrollBack(page);
+      // Running, the monitor shows the machine readings too, and is still
+      // whole where it was.
       await startButton(page).click();
       await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
       await expect(
         page.locator('[data-run-zone="monitor"]').getByRole('button', { name: 'Paw alarm setup' }),
         'the monitor shows the machine readings',
       ).toBeVisible();
+      expect(await inReach(page.locator('[data-run-zone="monitor"] [data-monitor]')), 'the monitor is whole').toBe(true);
+      await showControls(page);
       await wheelToTheLastControl(page);
-      // The left column is what scrolled: the monitor went up with the vitals.
-      expect((await zoneBox(page, 'monitor')).top, 'the monitor scrolled with the vitals').toBeLessThan(0);
       await pressTheLastControl(page);
     });
   }
 
-  test('in a tall window the monitor and the vitals scroll as one column too', async ({ page }) => {
-    // The same case run by hand, in a window tall enough for the monitor
-    // to leave the vitals room once the case is running.
-    await page.setViewportSize({ width: 1280, height: 1300 });
-    await page.goto(`/faculty/run/${CASE_WITH_RULES}`);
-    await expect(startButton(page)).toBeVisible();
-    await expect(sliders(page)).toHaveCount(8);
-    await tab(page, 'Vitals').click();
-
-    // Before the start the band under the bar takes that room. The column
-    // scrolls, and the vitals are seen in the whole of it: when the wheel
-    // brings the last slider into the window, the first is still in it.
-    await wheelOverTheVitals(page, () => inReach(sliders(page).last()));
-    await expect.poll(() => inReach(sliders(page).last()), 'the wheel brings the last slider into the window').toBe(true);
-    expect(await inReach(sliders(page).first()), 'with the first slider still in it').toBe(true);
-    await wheelToTheLastControl(page);
-    await pressTheLastControl(page);
-
-    // Running, with nothing scrolled, the monitor is whole and all eight
-    // sliders are in the window under it.
-    await scrollBack(page);
-    await startButton(page).click();
-    await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
-    const monitor = page.locator('[data-run-zone="monitor"]');
-    expect(await inReach(monitor), 'the monitor is whole').toBe(true);
-    for (const slider of await sliders(page).all()) {
-      expect(await inReach(slider), 'every slider is in the window').toBe(true);
-    }
-
-    // The rest is reached as in any window of this kind. The column is
-    // what scrolls, so the monitor goes up as the vitals do: it does not
-    // stay put over them.
-    const atRest = await zoneBox(page, 'monitor');
-    await wheelToTheLastControl(page);
-    expect((await zoneBox(page, 'monitor')).top, 'the monitor went up with the vitals').toBeLessThan(atRest.top);
-    await pressTheLastControl(page);
-  });
-
-  test('the vitals have no scroll box of their own at any height: the left column is the one that scrolls', async ({ page }) => {
-    // One layout for every window of this kind, so that nothing a press
-    // adds to the monitor, and no change in the window's height, can
-    // change which box scrolls. Heights from the shortest that fits to a
-    // large tablet held upright.
-    const heights = [900, 950, 1024, 1200, 1366];
-    const boxes = () =>
-      page.locator('[data-run-zone="vitals"]').evaluate((vitals) => {
-        const ofTheVitals = getComputedStyle(vitals);
-        // The column is the box the monitor's zone and the vitals are in.
-        const ofTheColumn = getComputedStyle(vitals.parentElement!);
-        return {
-          vitals: ofTheVitals.overflowY,
-          column: ofTheColumn.overflowY,
-          // A scroll past the column's end stays in the column.
-          pastTheEnd: ofTheColumn.overscrollBehaviorY,
-        };
-      });
-    await page.setViewportSize({ width: 1366, height: heights[0] });
+  test('each column keeps its scroll to itself, and the monitor stays whole at every height', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto(`/faculty/run/${CASE}`);
     await expect(startButton(page)).toBeVisible();
-    for (const running of [false, true]) {
-      if (running) {
-        await startButton(page).click();
-        await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
-      }
-      for (const height of heights) {
-        await page.setViewportSize({ width: 1366, height });
-        expect(await boxes(), `at 1366 by ${height}, ${running ? 'running' : 'before the start'}`).toEqual({
-          vitals: 'visible',
-          column: 'auto',
-          pastTheEnd: 'contain',
-        });
-        expect(await fitsDown(page), 'the page is no taller than the window').toBe(true);
-      }
+    await startButton(page).click();
+    await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+    await showControls(page);
+    for (const size of [
+      { width: 1366, height: 900 },
+      { width: 1366, height: 1024 },
+      { width: 1024, height: 1366 },
+      { width: 1440, height: 900 },
+      { width: 1920, height: 1080 },
+    ]) {
+      await page.setViewportSize(size);
+      const where = `at ${size.width} by ${size.height}`;
+      expect(await fitsDown(page), `the page is no taller than the window ${where}`).toBe(size.width < 1024 ? false : true);
+      if (size.width < 1024) continue;
+      expect(await inReach(page.locator('[data-run-zone="monitor"] [data-monitor]')), `the monitor is whole ${where}`).toBe(true);
+      // The Controls scroll in a box of their own, which keeps a scroll past its end.
+      const box = await page.locator('[data-run-zone="controls"]').evaluate((el) => {
+        const style = getComputedStyle(el.parentElement!);
+        return { scrolls: style.overflowY, pastTheEnd: style.overscrollBehaviorY };
+      });
+      expect(box, `the Controls' own scroll ${where}`).toEqual({ scrolls: 'auto', pastTheEnd: 'contain' });
     }
-
-    // It is this kind of window only. In three zones (1440 px wide or
-    // more) the vitals are a rail beside the monitor: a scroll box of
-    // their own that keeps its scroll to itself, pinned at the top of the
-    // grid.
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const rail = await page.locator('[data-run-zone="vitals"]').evaluate((vitals) => {
-      const style = getComputedStyle(vitals);
-      return { scrolls: style.overflowY, pastTheEnd: style.overscrollBehaviorY, position: style.position };
-    });
-    expect(rail, 'in three zones the vitals keep their own scroll').toEqual({
-      scrolls: 'auto',
-      pastTheEnd: 'contain',
-      position: 'sticky',
-    });
   });
 
-  for (const size of [
-    { width: 1366, height: 1024 },
-    { width: 1280, height: 1300 },
-    { width: 1024, height: 1366 },
-  ]) {
-    test(`a control that adds a row to the monitor moves no further than that row at ${size.width} by ${size.height}`, async ({ page }) => {
-      // A large tablet on its side (1366 by 1024, full screen), a tall
-      // window, and the same tablet held upright. The control is in the
-      // column that scrolls, under the monitor, and the row it adds to the
-      // monitor is over it. The control stays within the height of a row
-      // of where it was pressed: a press never sends it a screen away.
-      await page.setViewportSize(size);
-      await page.goto('/faculty/run/anaphylaxis');
-      await startButton(page).click();
-      await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
-      await openGroup(page, 'leads');
-      const last = lastControl(page);
-      await expect(last).toHaveText('Add V5 lead');
-      await wheelOverTheVitals(page, () => inReach(last));
-      await expect.poll(() => inReach(last), 'the wheel brings the control into the window').toBe(true);
-
-      const top = async () => (await last.boundingBox())!.y;
-      // The row this control adds, a V5 trace, is under 100px.
-      const ROW = 100;
-      let pressed = await top();
-      await last.click();
-      await expect(last).toHaveText('Remove V5 lead');
-      expect(Math.abs((await top()) - pressed), 'with the row added, the control is where it was, give or take the row').toBeLessThanOrEqual(ROW);
-
-      // And the other way. (The row may have pushed the control under the
-      // foot of the column: the wheel brings it back.)
-      await wheelOverTheVitals(page, () => inReach(last));
-      await expect.poll(() => inReach(last)).toBe(true);
-      pressed = await top();
-      await last.click();
-      await expect(last).toHaveText('Add V5 lead');
-      expect(Math.abs((await top()) - pressed), 'and with the row taken away').toBeLessThanOrEqual(ROW);
-    });
-  }
-
-  test('the tour’s step on the vitals gives the monitor back when it is left', async ({ page }) => {
-    // The tour brings each step's anchor into sight. In this layout the
-    // vitals are brought into sight by scrolling the left column, and no
-    // later step is in that column: the step itself has to put it back.
+  test('the tour never moves the monitor', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 950 });
     await page.goto(`/faculty/run/${CASE}?demo=1`);
     // This browser has seen the tour (`fixtures.ts`), so it is asked for.
-    // Its button is in the bar while the tour is closed, and the bar is a
-    // row taller for it: the monitor's place is measured both ways.
     const restart = page.getByRole('button', { name: '↻ Restart tour' });
     await expect(restart).toBeVisible();
-    const withTheTourClosed = await zoneBox(page, 'monitor');
     await restart.click();
     const card = page.getByRole('dialog', { name: /^Demo tour/ });
     await expect(card).toBeVisible();
-    const toTheStep = async (title: string) => {
-      while (!(await card.getAttribute('aria-label'))!.endsWith(title)) {
-        await card.getByRole('button', { name: 'Next →' }).click();
-      }
-    };
-    // With the tour open, before any step has scrolled anything.
     const monitor = await zoneBox(page, 'monitor');
 
-    // First through the step in a hurry: on to it from the step before,
-    // and off it again one frame later. That once left the column at the
-    // vitals in WebKit. It comes first because it was seen to do so on a
-    // column that no step had scrolled yet, and not after one had.
-    await toTheStep('Pace the case from the Flow panel');
-    await page.evaluate(async () => {
-      const next = () =>
-        [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"][aria-label^="Demo tour"] button')].find(
-          (button) => button.textContent === 'Next →',
-        )!;
-      next().click();
-      await new Promise((frame) => requestAnimationFrame(frame));
-      next().click();
-    });
-    await expect(card).toHaveAttribute('aria-label', /Mark learner actions/);
-    // A column that the step went on scrolling after it was left would
-    // only now be on its way. It is given a second to show, and then the
-    // monitor has to be where it was.
-    await page.waitForTimeout(1000);
-    await scrollAtRest(page);
-    expect(await zoneBox(page, 'monitor'), 'a step left as soon as it is reached gives the monitor back').toEqual(monitor);
-
-    // Then at an ordinary pace. Back on the step, the left column has
-    // scrolled: the monitor has gone up, and the vitals are shown from
-    // their top, where the sliders the step is about are. All eight can
-    // be seen and pressed.
-    await card.getByRole('button', { name: '← Back' }).click();
-    await expect(card).toHaveAttribute('aria-label', /Drive the physiology/);
-    await expect.poll(async () => (await zoneBox(page, 'monitor')).top, 'the step scrolls the left column').toBeLessThan(monitor.top - 100);
-    await scrollAtRest(page);
-    await expect(sliders(page)).toHaveCount(8);
-    expect(await inReach(sliders(page).first()), 'the step shows the first slider').toBe(true);
-    expect(await inReach(sliders(page).last()), 'and the last').toBe(true);
-
-    // On to the next step: the monitor is back where it was.
-    await card.getByRole('button', { name: 'Next →' }).click();
-    await expect.poll(() => zoneBox(page, 'monitor'), 'the next step gives the monitor back').toEqual(monitor);
-
-    // Back to the step, and the tour closed from there: the same.
-    await card.getByRole('button', { name: '← Back' }).click();
-    await expect.poll(async () => (await zoneBox(page, 'monitor')).top).toBeLessThan(monitor.top - 100);
-    await card.getByRole('button', { name: 'Skip tour' }).click();
-    await expect(card).toHaveCount(0);
-    await expect.poll(() => zoneBox(page, 'monitor'), 'closing the tour gives the monitor back').toEqual(withTheTourClosed);
-    expect(await fitsDown(page), 'the page is still no taller than the window').toBe(true);
+    // Every step, at an ordinary pace: the step on the vitals shows the
+    // Controls' tab and the sliders; the monitor stays where it is.
+    for (;;) {
+      await scrollAtRest(page);
+      expect(await zoneBox(page, 'monitor'), `the monitor at “${await card.getAttribute('aria-label')}”`).toEqual(monitor);
+      const at = (await card.getAttribute('aria-label')) ?? '';
+      // The steps on the Flow open the Run tab, from Set up before the start
+      // and from the Controls after the step on the vitals.
+      if (/Pace the case|Mark learner actions/.test(at)) {
+        await expect(tab(page, 'Run')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('[data-tour="flow"]')).toBeVisible();
+      }
+      if (/Drive the physiology/.test(at)) {
+        await expect(tab(page, 'Controls')).toHaveAttribute('aria-selected', 'true');
+        await expect(sliders(page)).toHaveCount(8);
+        expect(await inReach(sliders(page).first()), 'the step shows the first slider').toBe(true);
+      }
+      const next = card.getByRole('button', { name: 'Next →' });
+      if (!(await next.count())) break;
+      await next.click();
+    }
   });
 });
 
 test('the Set up tab is open before the start and one tap away after it; the bar keeps only what is used all the time', async ({ page }) => {
   await page.goto(`/faculty/run/${CASE}`);
   const setup = page.locator('[data-run-setup]');
-  const vitals = page.locator('[data-run-zone="vitals"] [data-tab-panel="vitals"]');
+  const run = page.locator('[data-run-zone="flow"]');
   await expect(setup).toBeVisible();
-  await expect(vitals).toBeHidden();
+  await expect(run).toBeHidden();
   // Connecting the display is there, with the code the bar shows.
   const code = (await page.locator('[data-session-code]').first().innerText()).trim();
   await expect(page.locator('[data-tour="connect"]')).toContainText(code);
-  // No band stands between the bar and the zones any more.
+  // No band stands between the bar and the columns.
   await expect(page.getByText('Before you start')).toHaveCount(0);
   await expect(page.getByTestId('rules-panel')).toHaveCount(0);
   // The bar: Start, the menu, End; copying, Auto events and Reset are in the menu.
@@ -642,20 +558,20 @@ test('the Set up tab is open before the start and one tap away after it; the bar
   await expect(page.locator('summary[aria-label="More session controls"]')).toBeVisible();
 
   await page.locator('[data-tour="start"]').click();
-  await expect(vitals).toBeVisible();
+  await expect(run).toBeVisible();
   await expect(setup).toBeHidden();
   await tab(page, 'Set up').click();
   await expect(setup).toBeVisible();
   // What could be chosen only before the start is not offered now.
   await expect(page.getByText('Show the patient pre-brief until Start')).toHaveCount(0);
-  await tab(page, 'Vitals').click();
-  await expect(vitals).toBeVisible();
+  await tab(page, 'Run').click();
+  await expect(run).toBeVisible();
 });
 
 test('after the sliders the vitals fold, each group saying what it is set to; the case’s rhythms come first, and what is open is remembered', async ({ page }) => {
   await page.goto('/faculty/run/anaphylaxis');
-  await tab(page, 'Vitals').click();
-  const vitals = page.locator('[data-run-zone="vitals"] [data-tour="vitals"]');
+  await showControls(page);
+  const vitals = page.locator('[data-run-zone="controls"]');
   const group = (name: string) => vitals.locator(`[data-group="${name}"]`);
   const summary = (name: string) => group(name).locator('[data-group-summary]');
 
@@ -688,7 +604,7 @@ test('after the sliders the vitals fold, each group saying what it is set to; th
   // The next run on this device opens with the same groups open: Rhythm,
   // not the leads that were closed again.
   await page.goto('/faculty/run/last-nerve-block');
-  await tab(page, 'Vitals').click();
+  await showControls(page);
   await expect(group('rhythm').locator('> button')).toHaveAttribute('aria-expanded', 'true');
   await expect(group('leads').locator('> button')).toHaveAttribute('aria-expanded', 'false');
   // And this case's rhythms are its own.
@@ -698,4 +614,33 @@ test('after the sliders the vitals fold, each group saying what it is set to; th
     'Ventricular Tachycardia',
     'Asystole',
   ]);
+});
+
+for (const size of [
+  { width: 375, height: 812 },
+  { width: 320, height: 640 },
+]) test(`on a phone ${size.width} wide, the buttons that say the opposite once pressed stay under the finger`, async ({ page }) => {
+  // The narrowest the Controls are drawn: a phone held upright, where a
+  // row's words take most of its width and a longer label would wrap the
+  // button onto a line of its own, or squeeze it beside another button.
+  await page.setViewportSize(size);
+  await page.goto('/faculty/run/anaphylaxis');
+  await expect(page.locator('[data-tour="start"]')).toBeVisible();
+  for (const running of [false, true]) {
+    if (running) {
+      await page.locator('[data-tour="start"]').click();
+      await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+    }
+    for (const [group, labels] of [
+      ['leads', ['Add V5 lead', 'Remove V5 lead']],
+      ['twitch', ['Attach twitch monitor', 'Remove twitch monitor']],
+      ['machine', ['Show machine readings', 'Hide machine readings']],
+    ] as const) {
+      await openGroup(page, group);
+      const card = page.locator(`[data-run-zone="controls"] [data-group="${group}"]`);
+      const button = card.getByRole('button', { name: new RegExp(`^(${labels[0]}|${labels[1]})$`) });
+      await button.scrollIntoViewIfNeeded();
+      await pressTwiceInPlace(page, button, [...labels], card);
+    }
+  }
 });

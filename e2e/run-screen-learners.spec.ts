@@ -45,7 +45,10 @@ test('what the instructor enters under Learners is marked as the learners’ own
   const verifyIv = labelOf('verify-iv');
   await pad.locator('[data-step="verify_iv"]').click();
   await expect(pad.locator('[data-step="verify_iv"]')).toContainText('Recorded at');
+  await tab(page, 'Run').click();
+  await expect(marked(page, verifyIv)).toBeVisible();
   await expect(marked(page, verifyIv)).toContainText('Observed');
+  await tab(page, 'Learners').click();
 
   // A drug given, entered here: on the pad's record, with its Undo window.
   await pad.locator('[data-item="propofol"]').click();

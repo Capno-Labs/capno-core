@@ -4,8 +4,6 @@ import {
   criticalOnlyAtStart,
   CONTROL_GROUPS,
   DEFAULT_RUN_LAYOUT,
-  dockAtStart,
-  dockTabToKeep,
   keepsChoices,
   loadRunLayout,
   MAX_RAMP_SEC,
@@ -30,8 +28,8 @@ const stored = (value: unknown) => storage({ [RUN_LAYOUT_KEY]: JSON.stringify(va
 
 describe('the run screen layout that is remembered', () => {
   it('starts from the screen as it has always opened', () => {
-    expect(readRunLayout(storage())).toEqual({ rampSec: 3, criticalOnly: null, dockTab: null, openControls: [] });
-    expect(DEFAULT_RUN_LAYOUT).toEqual({ rampSec: 3, criticalOnly: null, dockTab: null, openControls: [] });
+    expect(readRunLayout(storage())).toEqual({ rampSec: 3, criticalOnly: null, openControls: [] });
+    expect(DEFAULT_RUN_LAYOUT).toEqual({ rampSec: 3, criticalOnly: null, openControls: [] });
   });
 
   it('is kept under a versioned key of its own', () => {
@@ -40,16 +38,16 @@ describe('the run screen layout that is remembered', () => {
 
   it('reads back what was written', () => {
     const s = storage();
-    writeRunLayout({ rampSec: 30, criticalOnly: false, dockTab: 'results', openControls: [] }, s);
-    expect(readRunLayout(s)).toEqual({ rampSec: 30, criticalOnly: false, dockTab: 'results', openControls: [] });
+    writeRunLayout({ rampSec: 30, criticalOnly: false, openControls: ['alarms'] }, s);
+    expect(readRunLayout(s)).toEqual({ rampSec: 30, criticalOnly: false, openControls: ['alarms'] });
   });
 
   it('changes one thing and keeps the rest', () => {
     const s = storage();
     writeRunLayout({ rampSec: 10 }, s);
-    writeRunLayout({ dockTab: 'log' }, s);
-    expect(writeRunLayout({ criticalOnly: true }, s)).toEqual({ rampSec: 10, criticalOnly: true, dockTab: 'log', openControls: [] });
-    expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: true, dockTab: 'log', openControls: [] });
+    writeRunLayout({ openControls: ['leads'] }, s);
+    expect(writeRunLayout({ criticalOnly: true }, s)).toEqual({ rampSec: 10, criticalOnly: true, openControls: ['leads'] });
+    expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: true, openControls: ['leads'] });
   });
 
   it('hands back a copy, never the defaults themselves', () => {
@@ -67,23 +65,21 @@ describe('the run screen layout that is remembered', () => {
     });
 
     it('falls back one field at a time, keeping the fields that fit', () => {
-      expect(readRunLayout(stored({ rampSec: 'fast', criticalOnly: false, dockTab: 'results' }))).toEqual({
+      expect(readRunLayout(stored({ rampSec: 'fast', criticalOnly: false, openControls: ['rhythm'] }))).toEqual({
         rampSec: 3,
         criticalOnly: false,
-        dockTab: 'results',
-        openControls: [],
+        openControls: ['rhythm'],
       });
-      expect(readRunLayout(stored({ rampSec: 60, criticalOnly: 'yes', dockTab: 'vitals', openControls: 'rhythm' }))).toEqual({
+      expect(readRunLayout(stored({ rampSec: 60, criticalOnly: 'yes', openControls: 'rhythm' }))).toEqual({
         rampSec: 60,
         criticalOnly: null,
-        dockTab: null,
         openControls: [],
       });
     });
 
     it('takes a missing field as its default', () => {
       expect(readRunLayout(stored({}))).toEqual(DEFAULT_RUN_LAYOUT);
-      expect(readRunLayout(stored({ dockTab: 'notes' }))).toEqual({ rampSec: 3, criticalOnly: null, dockTab: 'notes', openControls: [] });
+      expect(readRunLayout(stored({ criticalOnly: false }))).toEqual({ rampSec: 3, criticalOnly: false, openControls: [] });
     });
 
     it('refuses a ramp that could not have been chosen', () => {
@@ -96,14 +92,14 @@ describe('the run screen layout that is remembered', () => {
 
     it('drops anything else that was stored beside it', () => {
       const s = stored({ rampSec: 10, title: 'a case', vitals: { hr: 40 } });
-      expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null, openControls: [] });
-      writeRunLayout({ dockTab: 'log' }, s);
-      expect(JSON.parse(s.data.get(RUN_LAYOUT_KEY)!)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: 'log', openControls: [] });
+      expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: null, openControls: [] });
+      writeRunLayout({ criticalOnly: true }, s);
+      expect(JSON.parse(s.data.get(RUN_LAYOUT_KEY)!)).toEqual({ rampSec: 10, criticalOnly: true, openControls: [] });
     });
 
     it('never stores a value that does not fit', () => {
       const s = storage();
-      writeRunLayout({ rampSec: 99_999, dockTab: 'vitals' as never }, s);
+      writeRunLayout({ rampSec: 99_999, criticalOnly: 'yes' as never }, s);
       expect(readRunLayout(s)).toEqual(DEFAULT_RUN_LAYOUT);
     });
 
@@ -115,23 +111,17 @@ describe('the run screen layout that is remembered', () => {
       expect(readRunLayout(stored({ rampSec: 10, openControls: { rhythm: true } }))).toEqual({
         rampSec: 10,
         criticalOnly: null,
-        dockTab: null,
+       
         openControls: [],
       });
     });
 
-    it('never has the Patient tab as the one remembered', () => {
-      // Read back, it would stop the dock turning to the notes and the log.
-      expect(readRunLayout(stored({ rampSec: 10, dockTab: 'patient' }))).toEqual({
-        rampSec: 10,
-        criticalOnly: null,
-        dockTab: null,
-        openControls: [],
-      });
-      const s = storage();
-      writeRunLayout({ dockTab: 'log' }, s);
-      writeRunLayout({ dockTab: 'patient' as never }, s);
-      expect(readRunLayout(s).dockTab).toBeNull();
+    it('reads a layout kept while the screen had a dock, and drops the dock’s tab', () => {
+      // Until 2026-12-21 the screen kept the tab of a dock it no longer has.
+      const s = stored({ rampSec: 10, criticalOnly: false, dockTab: 'log', openControls: ['rhythm'] });
+      expect(readRunLayout(s)).toEqual({ rampSec: 10, criticalOnly: false, openControls: ['rhythm'] });
+      writeRunLayout({ rampSec: 20 }, s);
+      expect(JSON.parse(s.data.get(RUN_LAYOUT_KEY)!)).toEqual({ rampSec: 20, criticalOnly: false, openControls: ['rhythm'] });
     });
   });
 
@@ -197,19 +187,6 @@ describe('which choices are kept', () => {
     expect(keepsChoices('idle')).toBe(false);
   });
 
-  it('keeps a dock tab chosen once the case has started, except Patient', () => {
-    expect(dockTabToKeep('notes', 'running')).toBe('notes');
-    expect(dockTabToKeep('log', 'paused')).toBe('log');
-    expect(dockTabToKeep('results', 'running')).toBe('results');
-    expect(dockTabToKeep('patient', 'running')).toBeNull();
-    expect(dockTabToKeep('patient', 'paused')).toBeNull();
-  });
-
-  it('keeps no dock tab chosen while the session is idle', () => {
-    for (const tab of ['notes', 'log', 'results', 'patient'] as const) {
-      expect(dockTabToKeep(tab, 'idle')).toBeNull();
-    }
-  });
 });
 
 describe('when a case first runs', () => {
@@ -217,15 +194,5 @@ describe('when a case first runs', () => {
     expect(criticalOnlyAtStart(DEFAULT_RUN_LAYOUT)).toBe(true);
     expect(criticalOnlyAtStart({ ...DEFAULT_RUN_LAYOUT, criticalOnly: true })).toBe(true);
     expect(criticalOnlyAtStart({ ...DEFAULT_RUN_LAYOUT, criticalOnly: false })).toBe(false);
-  });
-
-  it('turns the dock to the notes and the log until a tab has been chosen', () => {
-    expect(dockAtStart(DEFAULT_RUN_LAYOUT)).toEqual({ showNotes: true, side: 'log' });
-    expect(dockAtStart({ ...DEFAULT_RUN_LAYOUT, dockTab: 'notes' })).toEqual({ showNotes: true, side: 'log' });
-  });
-
-  it('turns the dock to the tab chosen during an earlier run', () => {
-    expect(dockAtStart({ ...DEFAULT_RUN_LAYOUT, dockTab: 'log' })).toEqual({ showNotes: false, side: 'log' });
-    expect(dockAtStart({ ...DEFAULT_RUN_LAYOUT, dockTab: 'results' })).toEqual({ showNotes: false, side: 'results' });
   });
 });

@@ -286,6 +286,34 @@ function Fold({
   );
 }
 
+/**
+ * The label of a button that says the opposite once it is pressed ("Add V5
+ * lead", "Remove V5 lead"). It always takes the width of the longer of its
+ * two labels, whatever the fonts, so the button keeps its size: a press
+ * never moves it or wraps it onto another line, and the same spot under
+ * the finger presses it again. The other label is drawn unseen behind it
+ * (a pseudo-element, so it is neither read out nor part of the text), and
+ * neither wraps: squeezed, the button would grow a line and narrow.
+ */
+function SwapLabel({ on, onLabel, offLabel }: { on: boolean; onLabel: string; offLabel: string }) {
+  return (
+    <span
+      className="grid whitespace-nowrap after:invisible after:col-start-1 after:row-start-1 after:content-[attr(data-other)]"
+      data-other={on ? offLabel : onLabel}
+    >
+      <span className="col-start-1 row-start-1">{on ? onLabel : offLabel}</span>
+    </span>
+  );
+}
+
+/**
+ * A row of the card with words and a button that says the opposite once
+ * pressed. The button has a column of its own at the top right, so the
+ * words wrap beside it and never push it onto a line of its own: a press
+ * that changes the words' length does not move it.
+ */
+const TOGGLE_ROW = 'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 rounded-ctl bg-panel-2 px-2 py-1.5';
+
 /** "0:42", for a reading's time. */
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
@@ -772,7 +800,7 @@ export function VitalControls() {
 
           <Fold group="machine" title="Machine and agent" summary={machineSummary} open={isOpen('machine')} onToggle={toggle}>
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
+              <div className={TOGGLE_ROW}>
                 <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
                   {machineShown ? (
                     <>
@@ -792,7 +820,7 @@ export function VitalControls() {
                   onClick={() => setVentShown(!machineShown)}
                   title="Show or hide the anesthesia machine tiles on every display"
                 >
-                  {machineShown ? 'Hide machine readings' : 'Show machine readings'}
+                  <SwapLabel on={machineShown} onLabel="Hide machine readings" offLabel="Show machine readings" />
                 </button>
               </div>
               {machineShown && (
@@ -905,7 +933,7 @@ export function VitalControls() {
 
           <Fold group="twitch" title="Twitch monitor" summary={twitchSummary} open={isOpen('twitch')} onToggle={toggle}>
             <div className="space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
+              <div className={TOGGLE_ROW}>
                 <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
                   {tof ? (
                     <>
@@ -928,19 +956,22 @@ export function VitalControls() {
                     </>
                   )}
                 </span>
-                <span className="flex shrink-0 gap-1.5">
-                  {tof && (
-                    <button className="btn-secondary btn-sm" onClick={measureTof}>
-                      Stimulate now
-                    </button>
-                  )}
+                {/* Attach / Remove keeps the top; Stimulate now, once there
+                    is a monitor to stimulate, goes under it and not beside
+                    it, which on a narrow row would squeeze it. */}
+                <span className="flex flex-col items-end gap-1.5">
                   <button
                     className="btn-secondary btn-sm"
                     onClick={() => setTofAttached(!tof)}
                     title="Attach or remove the twitch monitor on every display"
                   >
-                    {tof ? 'Remove twitch monitor' : 'Attach twitch monitor'}
+                    <SwapLabel on={!!tof} onLabel="Remove twitch monitor" offLabel="Attach twitch monitor" />
                   </button>
+                  {tof && (
+                    <button className="btn-secondary btn-sm" onClick={measureTof}>
+                      Stimulate now
+                    </button>
+                  )}
                 </span>
               </div>
               {tof && (
@@ -986,7 +1017,7 @@ export function VitalControls() {
           </Fold>
 
           <Fold group="leads" title="ECG leads" summary={snapshot.v5Lead ? 'II and V5' : 'II only'} open={isOpen('leads')} onToggle={toggle}>
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-ctl bg-panel-2 px-2 py-1.5">
+            <div className={TOGGLE_ROW}>
               <span className="min-w-0 flex-1 basis-44 text-xs text-muted">
                 {snapshot.v5Lead ? (
                   <>
@@ -1005,7 +1036,7 @@ export function VitalControls() {
                 onClick={() => setV5Lead(!snapshot.v5Lead)}
                 title="Show or hide a V5 ECG trace under lead II on every display"
               >
-                {snapshot.v5Lead ? 'Remove V5 lead' : 'Add V5 lead'}
+                <SwapLabel on={!!snapshot.v5Lead} onLabel="Remove V5 lead" offLabel="Add V5 lead" />
               </button>
             </div>
           </Fold>

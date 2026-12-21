@@ -4,7 +4,6 @@ import { useRef, useState } from 'react';
 import { ACTION_LEGEND, ActionMarkRow } from '@/components/controller/ActionMarkRow';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
-import { useTabPanel } from '@/components/ui/Tabs';
 import { nextPhase } from '@/lib/engine/flow';
 import type { Cue, Phase, ScenarioEvent } from '@/lib/engine/types';
 import { describeEvent } from '@/lib/scenarios/progression';
@@ -42,9 +41,6 @@ export function ScriptPanel({
   onTick: (cueId: string) => void;
 }) {
   const { engine, snapshot, triggerEvent, markAction, setPhase } = useControllerStore();
-  // The rail keeps this panel mounted behind its tab; the tour's anchor is
-  // on whichever of the rail's panels is on screen.
-  const { active } = useTabPanel();
   // Phases opened to read ahead.
   const [peek, setPeek] = useState<Set<string>>(new Set());
   // The cast's briefs: open for the read-through, folded once the case runs.
@@ -231,7 +227,6 @@ export function ScriptPanel({
   return (
     <section
       className="card flex flex-col gap-2 fit:h-full fit:min-h-0"
-      data-tour={active ? 'flow' : undefined}
       data-script-panel
     >
       <h2 className="text-sm font-bold uppercase tracking-wider text-muted">

@@ -19,7 +19,8 @@ import type { RunCockpitProps } from '@/components/controller/RunCockpit';
  *
  * With `tall` the screen is drawn with more on it, as a host may have it:
  * the monitor shows the machine readings, which add a row to it, and the
- * two pieces in the vitals rail are panels with a height of their own.
+ * host's pieces in the Controls and the Patient tab are panels with a
+ * height of their own.
  */
 
 /** A marker for a place: it says where it was put. */
@@ -29,14 +30,16 @@ const panel = (place: string) => React.createElement('div', { 'data-place': plac
 
 // Every place there is. The type check fails here when the screen gains a
 // place, until it is given a marker (and the test is told its name).
-// `setup` is the one left out: given, it puts the vitals rail behind two
-// tabs, and a page drawn to a file cannot switch tabs. The Set up tab is
-// tested in the app itself (`run-screen.spec.ts`).
+// `setup` is the one left out: given, the Set up tab is the one open
+// before the start, over the Run tab, and a page drawn to a file cannot
+// switch tabs. The Set up tab is tested in the app itself
+// (`run-screen.spec.ts`).
 const places = (tall: boolean): Required<Omit<RunCockpitProps, 'framed' | 'setup'>> => ({
   eyebrow: mark('eyebrow'),
   beforeControls: mark('beforeControls'),
   barEnd: mark('barEnd'),
   underBar: mark('underBar'),
+  patient: tall ? panel('patient') : mark('patient'),
   overVitals: tall ? panel('overVitals') : mark('overVitals'),
   underVitals: tall ? panel('underVitals') : mark('underVitals'),
 });
