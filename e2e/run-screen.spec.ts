@@ -371,14 +371,23 @@ test('the faculty run screen asks to keep the screen awake', async ({ page }) =>
  * With `within`, its place is taken within that box and not the window:
  * where the page scrolls, a row the press adds to the monitor above moves
  * the whole card down, and what is held here is that the button does not
- * move in its card.
+ * move in its own row.
  */
 async function pressTwiceInPlace(page: Page, button: Locator, labels: [string, string], within?: Locator) {
-  const place = async () => {
-    const box = (await button.boundingBox())!;
-    const origin = within ? (await within.boundingBox())! : { x: 0, y: 0 };
-    return { box: { x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height }, origin };
-  };
+  // Both boxes are read in one go, in the same frame: on a running case
+  // the monitor above can change height between two reads (a reading's
+  // "ago" grows a digit and wraps), and where the page scrolls that moves
+  // everything under it.
+  const around = within ? await within.elementHandle() : null;
+  const place = () =>
+    button.evaluate((el, box) => {
+      const at = el.getBoundingClientRect();
+      const origin = box ? box.getBoundingClientRect() : { x: 0, y: 0 };
+      return {
+        box: { x: at.x - origin.x, y: at.y - origin.y, width: at.width, height: at.height },
+        origin: { x: origin.x, y: origin.y },
+      };
+    }, around);
   const centre = async () => {
     const { box, origin } = await place();
     return { x: origin.x + box.x + box.width / 2, y: origin.y + box.y + box.height / 2 };
@@ -398,12 +407,12 @@ async function pressTwiceInPlace(page: Page, button: Locator, labels: [string, s
 }
 
 /**
- * A window that fits: 1024 px wide or more and tall enough (900 px up to
- * 1439 px wide, 700 px from there). The page does not scroll there, and
- * each column scrolls on its own: the monitor's, the open tab, and from
- * 1440 px the Controls (`RunCockpit.tsx`). Whatever of the Controls the
- * window leaves no room for is reached by scrolling them, and the monitor
- * stays where it is.
+ * A window that fits: 1024 px wide and 640 px tall or more. The page does
+ * not scroll there, and each column scrolls on its own: the open tab, from
+ * 1440 px the Controls, and the monitor's (`RunCockpit.tsx`), where the
+ * monitor preview is scaled to fit (`FitMonitor.tsx`). Whatever of the
+ * Controls the window leaves no room for is reached by scrolling them, and
+ * the monitor stays where it is.
  */
 test.describe('in a window that fits', () => {
   // The wheel is turned for real, and Playwright's WebKit takes no wheel
@@ -475,6 +484,75 @@ test.describe('in a window that fits', () => {
       await showControls(page);
       await wheelToTheLastControl(page);
       await pressTheLastControl(page);
+    });
+  }
+
+  /** Puts every row the monitor can have on it: machine readings (the rules do), an arterial line, V5 and a twitch monitor. */
+  async function everyRowOn(page: Page) {
+    await page.goto(`/faculty/run/${CASE_WITH_RULES}`);
+    await expect(startButton(page)).toBeVisible();
+    await page.locator('[data-rules="automatic"]').click();
+    await startButton(page).click();
+    await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+    await showControls(page);
+    const controls = page.locator('[data-run-zone="controls"]');
+    await controls.getByRole('button', { name: 'Place A-line', exact: true }).click();
+    for (const [group, name] of [
+      ['leads', 'Add V5 lead'],
+      ['twitch', 'Attach twitch monitor'],
+    ] as const) {
+      await openGroup(page, group);
+      await controls.locator(`[data-group="${group}"]`).getByRole('button', { name, exact: true }).click();
+    }
+    const monitor = page.locator('[data-run-zone="monitor"]');
+    for (const tile of ['ART', 'ST V5', 'TOF', 'Paw']) {
+      await expect(monitor.getByRole('button', { name: `${tile} alarm setup` }).or(monitor.getByText(tile, { exact: true })).first()).toBeVisible();
+    }
+  }
+
+  // Tablets on their side (an iPad at 1024 by 768, iPad Air and Pro 11
+  // inch, iPad Pro 12.9 inch, and an iPad mini and an Air with Safari's
+  // bars taking some of the height) and two laptops.
+  for (const size of [
+    { width: 1024, height: 768 },
+    { width: 1133, height: 680 },
+    { width: 1180, height: 750 },
+    { width: 1180, height: 820 },
+    { width: 1194, height: 834 },
+    { width: 1366, height: 1024 },
+    { width: 1280, height: 720 },
+    { width: 1366, height: 768 },
+  ]) {
+    test(`with every row on the monitor, the whole monitor, the clock and the phase stay in view at ${size.width} by ${size.height}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await everyRowOn(page);
+      const monitor = page.locator('[data-run-zone="monitor"] [data-monitor]');
+      // The preview is scaled to its column, never below the least that reads.
+      const scale = Number(await page.locator('[data-monitor-scale]').getAttribute('data-monitor-scale'));
+      expect(scale, 'the preview is not scaled below 60%').toBeGreaterThanOrEqual(0.6);
+      expect(await fitsDown(page), 'the page is no taller than the window').toBe(true);
+      expect(await inReach(monitor), 'the whole monitor is in view').toBe(true);
+      // The bar: the clock, the phase, and the session's controls.
+      for (const what of [
+        page.locator('[data-run-clock]'),
+        page.getByRole('navigation', { name: 'Phase of care' }),
+        page.getByRole('button', { name: '⏸ Pause' }),
+        page.getByRole('button', { name: '■ End session' }),
+      ]) {
+        expect(await inReach(what), `${await what.first().innerText()} is in reach`).toBe(true);
+      }
+      // The last of the Controls is reached by the wheel, and the monitor stays where it is.
+      const at = await zoneBox(page, 'monitor');
+      const last = page.locator('[data-run-zone="controls"] [data-group="leads"] button').last();
+      await wheelOverTheControls(page, () => inReach(last));
+      await expect.poll(() => inReach(last)).toBe(true);
+      expect(await zoneBox(page, 'monitor'), 'the monitor has not moved').toEqual(at);
+      expect(await inReach(monitor), 'and is still whole').toBe(true);
+      // Paused and resumed from the bar.
+      await page.getByRole('button', { name: '⏸ Pause' }).click();
+      await expect(page.getByRole('button', { name: '▶ Resume' })).toBeVisible();
+      await page.getByRole('button', { name: '▶ Resume' }).click();
+      await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
     });
   }
 
@@ -639,8 +717,45 @@ for (const size of [
       await openGroup(page, group);
       const card = page.locator(`[data-run-zone="controls"] [data-group="${group}"]`);
       const button = card.getByRole('button', { name: new RegExp(`^(${labels[0]}|${labels[1]})$`) });
+      // Its own row: the words beside it change with the press, and it must not move in it.
+      const row = button.locator('xpath=ancestor::div[1]');
       await button.scrollIntoViewIfNeeded();
-      await pressTwiceInPlace(page, button, [...labels], card);
+      await pressTwiceInPlace(page, button, [...labels], row);
     }
   }
+});
+
+test('turned on its side and back, the screen keeps the drafts, the tab, one monitor and one clock', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.goto(`/faculty/run/${CASE}`);
+  await page.locator('[data-tour="start"]').click();
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+  await page.getByLabel('New note').fill('A half-written note');
+  await tab(page, 'Patient').click();
+  await page.getByRole('button', { name: 'Type a result…' }).click();
+  await page.getByLabel('Result name').fill('A half-typed result');
+  const clock = page.locator('[data-run-clock]');
+  const seconds = async () => {
+    const [m, s] = (await clock.innerText()).split(':').map(Number);
+    return m * 60 + s;
+  };
+  for (const size of [
+    { width: 820, height: 1180 },
+    { width: 1180, height: 820 },
+    { width: 1024, height: 768 },
+  ]) {
+    await page.setViewportSize(size);
+    const where = `at ${size.width} by ${size.height}`;
+    await expect(page.getByLabel('New note'), where).toHaveValue('A half-written note');
+    await expect(page.getByLabel('Result name'), where).toHaveValue('A half-typed result');
+    await expect(tab(page, 'Patient'), where).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('[data-monitor]'), where).toHaveCount(1);
+    await expect(page.locator('[data-run-clock]'), where).toHaveCount(1);
+  }
+  // One clock: it runs at the rate of time, not faster.
+  const from = await seconds();
+  await page.waitForTimeout(3000);
+  const ran = (await seconds()) - from;
+  expect(ran, 'three seconds of time run three seconds on the clock').toBeGreaterThanOrEqual(2);
+  expect(ran).toBeLessThanOrEqual(4);
 });

@@ -130,8 +130,15 @@ export function Waveform({
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
+    // The canvas's own size on the page, before any transform: the run
+    // screen draws its monitor preview scaled down to fit a short window,
+    // and a trace is drawn in the monitor's own units all the same (the
+    // same seconds across, the bitmap crisp under the scale). On a display
+    // with no transform it is the size on screen.
+    const box = () => ({ width: canvas.offsetWidth, height: canvas.offsetHeight });
+
     const resize = () => {
-      const rect = canvas.getBoundingClientRect();
+      const rect = box();
       canvas.width = Math.max(1, Math.round(rect.width * dpr));
       canvas.height = Math.max(1, Math.round(rect.height * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -222,7 +229,7 @@ export function Waveform({
       lastClockT = endT;
       if (dt <= 0) return;
 
-      const rect = canvas.getBoundingClientRect();
+      const rect = box();
       const w = rect.width;
       const h = rect.height;
       if (w < 4) return;
