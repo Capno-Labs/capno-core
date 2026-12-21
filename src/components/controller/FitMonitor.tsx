@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { FITTED_WINDOW, fittingScale } from '@/components/controller/fitScale';
+import { MonitorOverlayHost } from '@/components/monitor/overlayHost';
 import { useMediaQuery } from '@/lib/hooks/useMediaQuery';
 
 /**
@@ -26,6 +27,10 @@ export function FitMonitor({ children }: { children: ReactNode }) {
   const outer = useRef<HTMLDivElement | null>(null);
   const inner = useRef<HTMLDivElement | null>(null);
   const [fit, setFit] = useState({ scale: 1, natural: 0 });
+  // What opens over the monitor (its alarm setup) is drawn here, over the
+  // scaled picture and at full size, so that it is pressed with a finger
+  // at the size it was made for.
+  const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
 
   useLayoutEffect(() => {
     const frame = outer.current;
@@ -61,7 +66,7 @@ export function FitMonitor({ children }: { children: ReactNode }) {
   return (
     <div
       ref={outer}
-      className="overflow-hidden bg-monitor-bg"
+      className="relative overflow-hidden bg-monitor-bg"
       style={fit.scale < 1 ? { height: `${fit.natural * fit.scale}px` } : undefined}
       data-monitor-scale={fit.scale.toFixed(2)}
     >
@@ -69,8 +74,9 @@ export function FitMonitor({ children }: { children: ReactNode }) {
         ref={inner}
         style={fit.scale < 1 ? { transform: `scale(${fit.scale})`, transformOrigin: 'top center' } : undefined}
       >
-        {children}
+        <MonitorOverlayHost.Provider value={overlay}>{children}</MonitorOverlayHost.Provider>
       </div>
+      <div ref={setOverlay} className="pointer-events-none absolute inset-0 z-20 *:pointer-events-auto" data-monitor-overlay />
     </div>
   );
 }

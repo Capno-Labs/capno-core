@@ -292,8 +292,8 @@ export function RunCockpit({
         {/* One row at the three-column width: a long title truncates rather
             than pushing the controls onto a second line (every line here
             is height the monitor and dock lose). */}
-        <header className="flex flex-wrap items-center justify-between gap-3 fit3:flex-nowrap">
-          <div className="flex min-w-0 items-baseline gap-3 fit3:flex-1">
+        <header className="flex flex-wrap items-center justify-between gap-3 fit:flex-nowrap">
+          <div className="flex min-w-0 items-baseline gap-3 fit:flex-1">
             <div className="min-w-0">
               <div className="text-[10px] font-extrabold uppercase tracking-[0.11em] text-brand-strong">
                 {eyebrow}
@@ -333,7 +333,7 @@ export function RunCockpit({
               </span>
             )}
           </div>
-          <span className="flex flex-wrap items-center gap-2 fit3:shrink-0 fit3:flex-nowrap">
+          <span className="flex flex-wrap items-center gap-2 fit:shrink-0 fit:flex-nowrap">
             {beforeControls}
             <SessionControls />
           </span>
@@ -375,7 +375,7 @@ export function RunCockpit({
           written stacked (`desk:fit3:…`). */}
       <div className="grid gap-3 lg:grid-cols-[minmax(520px,1.1fr)_minmax(0,1fr)] desk:grid-cols-[minmax(0,1.25fr)_minmax(380px,1fr)_minmax(340px,0.8fr)] fit:min-h-0 fit:flex-1 fit:grid-rows-[minmax(0,1fr)]">
         <div
-          className="min-w-0 space-y-3 fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px"
+          className="min-w-0 space-y-3 fit:min-h-0 fit:space-y-2 fit:overflow-y-auto fit:overscroll-contain fit:p-px"
           data-run-zone="monitor"
           data-fit-column
         >
@@ -383,7 +383,7 @@ export function RunCockpit({
               height: the alarm-setup overlay and the monitor's own h-full
               size against it). */}
           <div className="overflow-hidden rounded-xl ring-1 ring-line">
-            <div className="flex items-center justify-between bg-panel px-3 py-1.5">
+            <div className="flex items-center justify-between bg-panel px-3 py-1.5 fit:py-1">
               <span className="text-xs font-semibold uppercase tracking-wider text-faint">
                 Live monitor (what students see)
               </span>
