@@ -264,7 +264,9 @@ function Fold({
     <div className="rounded-ctl ring-1 ring-line" data-group={group}>
       <button
         type="button"
-        className="flex w-full items-center gap-2 rounded-ctl px-2 py-1.5 text-left hover:bg-panel-2"
+        // A fixed height: what the line says (a value, a time, a sign) can
+        // never make it a pixel taller or shorter and move what is under it.
+        className="flex h-7 w-full items-center gap-2 rounded-ctl px-2 text-left hover:bg-panel-2"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => onToggle(group)}

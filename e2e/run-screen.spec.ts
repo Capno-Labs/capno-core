@@ -371,7 +371,7 @@ test('the faculty run screen asks to keep the screen awake', async ({ page }) =>
  * With `within`, its place is taken within that box and not the window:
  * where the page scrolls, a row the press adds to the monitor above moves
  * the whole card down, and what is held here is that the button does not
- * move in its card.
+ * move in its own row.
  */
 async function pressTwiceInPlace(page: Page, button: Locator, labels: [string, string], within?: Locator) {
   const place = async () => {
@@ -708,8 +708,10 @@ for (const size of [
       await openGroup(page, group);
       const card = page.locator(`[data-run-zone="controls"] [data-group="${group}"]`);
       const button = card.getByRole('button', { name: new RegExp(`^(${labels[0]}|${labels[1]})$`) });
+      // Its own row: the words beside it change with the press, and it must not move in it.
+      const row = button.locator('xpath=ancestor::div[1]');
       await button.scrollIntoViewIfNeeded();
-      await pressTwiceInPlace(page, button, [...labels], card);
+      await pressTwiceInPlace(page, button, [...labels], row);
     }
   }
 });
