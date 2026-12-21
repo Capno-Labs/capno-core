@@ -24,6 +24,7 @@ import {
 } from '@/lib/sync/displayPresence';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
 import { useStudentStore } from '@/lib/store/studentStore';
+import { resultKey, seenAfter } from '@/lib/sync/resultNotice';
 
 /**
  * Student display: join a session by code, then show the full-screen monitor.
@@ -69,18 +70,18 @@ function StudentContent() {
 
   // Results this window has shown on its Extras screen. The others are new:
   // a badge on the Extras tab, and a "New result" button on the other
-  // screens unless another window is already showing Extras.
+  // screens unless another window is already showing Extras. A result is
+  // known by more than its release id, and an emptied list is forgotten,
+  // so that a new attempt on the same code announces its own results
+  // (`src/lib/sync/resultNotice.ts`).
   const [seenResults, setSeenResults] = useState<ReadonlySet<string>>(() => new Set());
-  const results = snapshot?.results ?? [];
-  const resultKey = results.map((r) => r.releaseId).join(',');
+  const results = snapshot?.results;
+  // Run on each snapshot; with nothing new it hands back the same set, and
+  // nothing is drawn again.
   useEffect(() => {
-    if (view !== 'extras' || !resultKey) return;
-    setSeenResults((seen) => {
-      const ids = resultKey.split(',');
-      return ids.every((id) => seen.has(id)) ? seen : new Set([...seen, ...ids]);
-    });
-  }, [view, resultKey]);
-  const unseen = results.filter((r) => !seenResults.has(r.releaseId));
+    setSeenResults((seen) => seenAfter(seen, results ?? [], view === 'extras'));
+  }, [view, results]);
+  const unseen = (results ?? []).filter((r) => !seenResults.has(resultKey(r)));
   const newResultLabel = otherViews.includes('extras') ? undefined : unseen.at(-1)?.label;
 
   // Tell the session's other displays which screen this window shows.

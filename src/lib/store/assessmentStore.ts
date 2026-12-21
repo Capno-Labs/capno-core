@@ -86,6 +86,17 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
  * was kept for a reload is cleared: the archive has them now. An empty
  * record is still a record: the debrief fills it in.
  */
+/**
+ * Throw away the ratings made for a session that is being discarded (a
+ * Reset on a hand-run case): the learners named and every rating, here and
+ * in what this tab kept for a reload. Nothing of them reaches a record.
+ */
+export function discardAssessment(sessionId: string): void {
+  const state = useAssessmentStore.getState();
+  if (state.sessionId === sessionId) useAssessmentStore.setState({ record: emptyRecord() });
+  if (readKept(sessionId)) writeKept(null);
+}
+
 export function takeAssessment(sessionId: string): AssessmentRecord {
   const state = useAssessmentStore.getState();
   const record = state.sessionId === sessionId ? state.record : (readKept(sessionId) ?? emptyRecord());

@@ -403,7 +403,10 @@ export function RunCockpit({
               />
             </FitMonitor>
           </div>
-          <NoteBox />
+          {/* Keyed by the session, as the attempt's other pieces are: a Reset
+              starts a new one, and what was half written for the attempt it
+              discards goes with it. */}
+          <NoteBox key={sessionId} />
         </div>
 
         <div className="flex min-w-0 flex-col gap-2 fit:min-h-0 desk:contents" data-run-zone="panel">
@@ -432,7 +435,7 @@ export function RunCockpit({
                   is open, so that the tour finds it behind the Run tab and
                   opens that tab. */}
               <div className="flex flex-col fit:h-full fit:min-h-0" data-run-zone="flow" data-tour="flow">
-                <FlowRail />
+                <FlowRail key={sessionId} />
               </div>
             </TabPanel>
             {takesLearners && (
@@ -451,12 +454,12 @@ export function RunCockpit({
                 </section>
                 <section className="card space-y-2" aria-label="Results">
                   <h2 className="text-sm font-bold uppercase tracking-wider text-muted">Results</h2>
-                  <ResultsList />
+                  <ResultsList key={sessionId} />
                 </section>
               </div>
             </TabPanel>
             <TabPanel {...panel('record')} className="flex flex-col fit:min-h-0 fit:flex-1">
-              <RunRecord />
+              <RunRecord key={sessionId} />
             </TabPanel>
             {hasSetup && (
               <TabPanel {...panel('setup')} className={`space-y-3 ${SCROLLS}`}>

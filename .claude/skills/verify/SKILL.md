@@ -118,7 +118,7 @@ The canonical smoke flow:
    (`[data-run-record]`) has `Log`, `Notes` and, on a case with one,
    `Rating scale`. The bar's menu `summary[aria-label="More session
    controls"]` holds the copy buttons, `Auto events: on|off`,
-   `+1 min`/`+5 min` and `↺ Reset` → `Confirm reset`, each a `menuitem`.
+   `+1 min`/`+5 min` and `↺ Reset` → `Discard attempt and restart` (with `[data-reset-question]` saying what is lost), each a `menuitem`.
 10. Remembered between runs (`capno:run-layout:v1` in localStorage,
    `src/components/controller/runLayout.ts`): the ramp; the open groups
    (`openControls`); `Critical only` as last set with its own button once
