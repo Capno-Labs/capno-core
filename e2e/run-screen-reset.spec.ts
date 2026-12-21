@@ -192,3 +192,31 @@ test('within an attempt, a tab change or a pause still keeps the drafts', async 
   await page.getByRole('button', { name: '▶ Resume' }).click();
   await expect(page.getByLabel('New note')).toHaveValue('A half-written note');
 });
+
+test('a second learner, chosen and rated, stays chosen through a turn to portrait and back', async ({ page }) => {
+  // From an independent review of this step (2026-12-21): the learner being
+  // rated is the instructor's place in the scale, and a tablet turned in the
+  // hand must not lose it.
+  await page.setViewportSize({ width: 1133, height: 680 });
+  await page.goto(`/faculty/run/${CASE}`);
+  await page.locator('[data-tour="start"]').click();
+  await tab(page, 'Record').click();
+  await tab(page, 'Rating scale').click();
+  const names = page.getByPlaceholder('Names, separated by commas');
+  await names.fill('Student A, Student B');
+  await names.press('Enter');
+  const choice = page.getByRole('radio', { name: /Student B/ });
+  await choice.click();
+  await page.locator('[data-rating-level="met"]').click();
+  for (const [width, height] of [
+    [680, 1133],
+    [1133, 680],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const where = `at ${width} by ${height}`;
+    await expect(choice, where).toBeVisible();
+    await expect(choice, where).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('[data-rating-progress]'), where).toContainText('1 of 1 rated for Student B');
+    await expect(page.locator('[data-monitor]'), where).toHaveCount(1);
+  }
+});
