@@ -681,8 +681,6 @@ export function FlowPanel() {
   return (
     <section
       className="card flex flex-col gap-2 fit:h-full fit:min-h-0"
-      // The tour's anchor is on whichever of the rail's panels is on screen.
-      data-tour={active ? 'flow' : undefined}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="whitespace-nowrap text-sm font-bold uppercase tracking-wider text-muted">

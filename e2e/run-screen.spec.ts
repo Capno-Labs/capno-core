@@ -110,6 +110,8 @@ test('the panel keeps a draft behind its tabs, and its tabs take the arrow keys'
   await tab(page, 'Record').click();
   await page.locator('[data-run-record]').getByRole('tab', { name: 'Notes', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Faculty notes' })).toContainText('Called for help early');
+  // And the box says it was taken.
+  await expect(page.locator('[data-last-note]')).toContainText('Called for help early');
 });
 
 test('the Run tab keeps what a hidden view held, and / brings the event list back from any tab', async ({ page }) => {
@@ -488,7 +490,14 @@ test.describe('in a window that fits', () => {
     for (;;) {
       await scrollAtRest(page);
       expect(await zoneBox(page, 'monitor'), `the monitor at “${await card.getAttribute('aria-label')}”`).toEqual(monitor);
-      if (/Drive the physiology/.test((await card.getAttribute('aria-label')) ?? '')) {
+      const at = (await card.getAttribute('aria-label')) ?? '';
+      // The steps on the Flow open the Run tab, from Set up before the start
+      // and from the Controls after the step on the vitals.
+      if (/Pace the case|Mark learner actions/.test(at)) {
+        await expect(tab(page, 'Run')).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator('[data-tour="flow"]')).toBeVisible();
+      }
+      if (/Drive the physiology/.test(at)) {
         await expect(tab(page, 'Controls')).toHaveAttribute('aria-selected', 'true');
         await expect(sliders(page)).toHaveCount(8);
         expect(await inReach(sliders(page).first()), 'the step shows the first slider').toBe(true);

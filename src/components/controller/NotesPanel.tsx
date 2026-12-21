@@ -8,7 +8,9 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * The box for a faculty note, under the monitor on the run screen: one line
  * and Add, always in reach. A note is timestamped with the session clock
  * and goes into the debrief record. The draft is kept here, so it is still
- * there when the instructor looks away to a tab and back.
+ * there when the instructor looks away to a tab and back. The last note
+ * added is shown under the box, so it is plain that it was taken; the rest
+ * are in the Record tab.
  */
 export function NoteBox() {
   const { snapshot, addNote } = useControllerStore();
@@ -20,19 +22,27 @@ export function NoteBox() {
     addNote(text);
     setText('');
   };
+  const last = snapshot.notes.at(-1);
 
   return (
-    <form onSubmit={submit} className="flex gap-2" aria-label="Faculty note" data-note-box>
-      <input
-        className="input"
-        placeholder="Note for the debrief, e.g. asked for cricoid pressure without indication"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        aria-label="New note"
-      />
-      <button type="submit" className="btn-secondary shrink-0" disabled={!text.trim()}>
-        Add
-      </button>
+    <form onSubmit={submit} className="space-y-1" aria-label="Faculty note" data-note-box>
+      <div className="flex gap-2">
+        <input
+          className="input"
+          placeholder="Note for the debrief, e.g. asked for cricoid pressure without indication"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          aria-label="New note"
+        />
+        <button type="submit" className="btn-secondary shrink-0" disabled={!text.trim()}>
+          Add
+        </button>
+      </div>
+      {last && (
+        <p className="truncate text-xs text-muted" data-last-note title={last.text}>
+          Last note, at <span className="font-mono tabular-nums">{formatClock(last.t)}</span>: {last.text}
+        </p>
+      )}
     </form>
   );
 }

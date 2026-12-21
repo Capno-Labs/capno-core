@@ -405,6 +405,10 @@ export function RunCockpit({
               shown === 'controls' ? '' : 'fit:flex-1'
             }`}
           >
+            {/* What the rules suggest, while they only suggest, stands over
+                the tabs: an answer waits on the instructor whichever tab is
+                open. */}
+            <RulesSuggestions />
             <TabList
               label="Run screen"
               tabs={tabs}
@@ -417,11 +421,11 @@ export function RunCockpit({
               className="flex shrink-0 [&>[role=tab]]:whitespace-nowrap [&>[role=tab]]:px-1.5"
             />
             <TabPanel {...panel('run')} className="flex flex-col fit:min-h-0 fit:flex-1">
-              <div className="flex flex-col gap-3 fit:h-full fit:min-h-0" data-run-zone="flow">
-                <RulesSuggestions />
-                <div className="fit:min-h-0 fit:flex-1">
-                  <FlowRail />
-                </div>
+              {/* The tour's anchor for the Flow: on the page whichever tab
+                  is open, so that the tour finds it behind the Run tab and
+                  opens that tab. */}
+              <div className="flex flex-col fit:h-full fit:min-h-0" data-run-zone="flow" data-tour="flow">
+                <FlowRail />
               </div>
             </TabPanel>
             {takesLearners && (

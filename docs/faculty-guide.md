@@ -248,8 +248,8 @@ they do (and **Turn off**, before the start, turns them off again).
 
 - **Automatic**: the case fires events, marks actions and moves the phase
   by its rules. You can overrule any of it.
-- **Suggest**: each of those waits as a chip over the case flow, with
-  **Accept** and **Pass over**.
+- **Suggest**: each of those waits as a chip over the panel's tabs, with
+  **Accept** and **Pass over**, whichever tab is open.
 - **Manual** (on **The rules** in the Set up tab): the rules decide
   nothing.
 

@@ -167,15 +167,12 @@ export async function tileNumber(page: Page, label: string): Promise<number> {
  * 1440 px wide); from there they are a column of their own, always shown.
  */
 export async function showControls(page: Page) {
-  const tab = page.getByRole('tab', { name: 'Controls', exact: true });
-  const controls = page.locator('[data-run-zone="controls"]');
+  // The screen is drawn first: until then there is no row of tabs to look
+  // in, and a narrow window's Controls tab would be taken for absent.
   await expect(page.locator('[data-run-clock]')).toBeVisible();
-  // A tap in the first moments of a page that is still loading can be
-  // lost on a busy machine; it is tapped again until the Controls show.
-  await expect(async () => {
-    if (await tab.count()) await tab.click();
-    await expect(controls).toBeVisible({ timeout: 1000 });
-  }).toPass();
+  const tab = page.getByRole('tab', { name: 'Controls', exact: true });
+  if (await tab.count()) await tab.click();
+  await expect(page.locator('[data-run-zone="controls"]')).toBeVisible();
 }
 
 /**
