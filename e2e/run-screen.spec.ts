@@ -556,6 +556,76 @@ test.describe('in a window that fits', () => {
     });
   }
 
+  // The short windows, where the monitor is scaled near or to its floor.
+  for (const size of [
+    { width: 1133, height: 680 },
+    { width: 1024, height: 768 },
+    { width: 1180, height: 750 },
+    { width: 1280, height: 720 },
+  ]) {
+    test(`with every row on, a note is taken and confirmed with the whole monitor and its alarm strip in view, nothing scrolled, at ${size.width} by ${size.height}`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await everyRowOn(page);
+      await tab(page, 'Run').click();
+      const column = page.locator('[data-run-zone="monitor"]');
+      const monitor = column.locator('[data-monitor]');
+      const strip = monitor.getByText('No active alarms').or(monitor.getByRole('alert')).first();
+      const note = page.getByLabel('New note');
+      // Read where they are before anything scrolls them into view.
+      const allInView = async (when: string) => {
+        expect(await column.evaluate((el) => el.scrollTop), `${when}: nothing in the monitor's column is scrolled`).toBe(0);
+        expect(await inReach(monitor), `${when}: the whole monitor`).toBe(true);
+        expect(await inReach(strip), `${when}: its alarm strip`).toBe(true);
+        expect(await inReach(note), `${when}: the note box`).toBe(true);
+        expect(await inReach(page.getByRole('button', { name: 'Add', exact: true })), `${when}: Add`).toBe(true);
+      };
+      await allInView('before a note');
+      for (const [n, words] of [
+        [1, 'Called for help early'],
+        [2, 'Asked for the cuff to cycle'],
+      ] as const) {
+        await note.fill(words);
+        await page.getByRole('button', { name: 'Add', exact: true }).click();
+        // Taken once, and said so in the box itself, with the monitor still whole.
+        await expect(note).toHaveValue('');
+        await expect(note).toHaveAttribute('placeholder', new RegExp(`^Last note at \\d+:\\d\\d: ${words}$`));
+        await expect(page.locator('[data-last-note]')).toContainText(words);
+        await allInView(`after note ${n}`);
+      }
+      await tab(page, 'Record').click();
+      await page.locator('[data-run-record]').getByRole('tab', { name: 'Notes', exact: true }).click();
+      await expect(page.getByRole('list', { name: 'Faculty notes' }).getByRole('listitem')).toHaveCount(2);
+    });
+  }
+
+  test('the alarm setup opens at full size over a scaled monitor, and works', async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await everyRowOn(page);
+    const scale = Number(await page.locator('[data-monitor-scale]').getAttribute('data-monitor-scale'));
+    expect(scale, 'the preview is scaled here').toBeLessThan(1);
+    await page.locator('[data-run-zone="monitor"]').getByRole('button', { name: 'HR alarm setup' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Alarm setup' });
+    await expect(dialog).toBeVisible();
+    // Not inside the scaled picture: drawn at the size it was made for.
+    expect(await dialog.evaluate((el) => el.closest('[style*="scale("]') === null), 'outside the scale').toBe(true);
+    const raise = dialog.getByRole('button', { name: 'Raise HR high alarm limit' });
+    const box = (await raise.boundingBox())!;
+    const unscaled = await raise.evaluate((el) => ({ width: (el as HTMLElement).offsetWidth, height: (el as HTMLElement).offsetHeight }));
+    expect({ width: box.width, height: box.height }, 'its buttons at their own size').toEqual(unscaled);
+    expect(await inReach(raise), 'and in reach').toBe(true);
+    // Over the monitor, and it does what it says.
+    const over = (await page.locator('[data-run-zone="monitor"] [data-monitor]').boundingBox())!;
+    const at = (await dialog.boundingBox())!;
+    expect(at.y).toBeGreaterThanOrEqual(over.y - 1);
+    expect(at.y + at.height).toBeLessThanOrEqual(over.y + over.height + 1);
+    const limits = page.locator('[data-run-zone="monitor"]').getByRole('button', { name: 'HR alarm setup' });
+    const before = await limits.innerText();
+    await raise.click();
+    await expect(limits).not.toHaveText(before);
+    await dialog.getByRole('button', { name: 'Close alarm setup' }).click();
+    await expect(dialog).toHaveCount(0);
+  });
+
   test('each column keeps its scroll to itself, and the monitor stays whole at every height', async ({ page }) => {
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.goto(`/faculty/run/${CASE}`);

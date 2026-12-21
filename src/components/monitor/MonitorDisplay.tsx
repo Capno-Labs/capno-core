@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import type { AlarmParam } from '@/lib/engine/types';
 import type { DisplaySnapshot } from '@/lib/sync/displaySnapshot';
 import type { MonitorView } from '@/lib/sync/displayPresence';
@@ -17,6 +18,7 @@ import { AlarmSetup, type AlarmSetupActions } from './AlarmSetup';
 import { BeatClock } from './beatClock';
 import { ExtrasView } from './ExtrasView';
 import { MonitorAudio, useSoundLevel } from './MonitorAudio';
+import { useMonitorOverlayHost } from './overlayHost';
 import { unlockMonitorAudio, useMonitorAudioRunning } from './monitorAudioContext';
 import { nextSoundLevel, type SoundLevel, type SoundRole } from './soundPref';
 import { TofTile } from './TofTile';
@@ -89,6 +91,7 @@ export function MonitorDisplay({
   const sounds = view === 'vitals';
   // Which numeric's alarm setup is open (the vitals that tile alarms on).
   const [setupVitals, setSetupVitals] = useState<AlarmParam[] | null>(null);
+  const overlayHost = useMonitorOverlayHost();
   const setupFor = (...vitals: AlarmParam[]) => (alarmSetup ? () => setSetupVitals(vitals) : undefined);
   const v = snapshot.vitals;
   const frozen = snapshot.status !== 'running';
@@ -212,14 +215,21 @@ export function MonitorDisplay({
     // should hold one can count them.
     <div className="relative flex h-full flex-col gap-2 bg-monitor-bg p-2 md:p-3" data-monitor>
       {sounds && <MonitorAudio snapshot={snapshot} level={soundLevel} clock={clock} />}
-      {alarmSetup && setupVitals && (
-        <AlarmSetup
-          vitals={setupVitals}
-          snapshot={snapshot}
-          actions={alarmSetup}
-          onClose={() => setSetupVitals(null)}
-        />
-      )}
+      {alarmSetup &&
+        setupVitals &&
+        // Over the monitor; where the box it is drawn in hands it a place
+        // of its own (a scaled preview), there, at full size.
+        (() => {
+          const setup = (
+            <AlarmSetup
+              vitals={setupVitals}
+              snapshot={snapshot}
+              actions={alarmSetup}
+              onClose={() => setSetupVitals(null)}
+            />
+          );
+          return overlayHost ? createPortal(setup, overlayHost) : setup;
+        })()}
       {/* Header: alarms + sound + status + clock */}
       <div className="flex items-center justify-between gap-3">
         <AlarmBanner alarms={shownAlarms} silenced={snapshot.alarmsSilenced} />
