@@ -268,7 +268,7 @@ test('the ramp, Critical only and the open groups are remembered for the next ru
   // is pressed is not kept.
   await page.locator('summary[aria-label="More session controls"]').click();
   await page.getByRole('menuitem', { name: '↺ Reset' }).click();
-  await page.getByRole('menuitem', { name: 'Confirm reset' }).click();
+  await page.getByRole('menuitem', { name: 'Discard attempt and restart' }).click();
   await expect(page.locator('[data-run-clock]')).toHaveText('0:00');
   await expect(page.locator('[data-tour="start"]')).toHaveText(/Start/);
   await expect(tab(page, 'Set up')).toHaveAttribute('aria-selected', 'true');
