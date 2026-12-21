@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, fitsDown, inReach, scrollAtRest, scrollBack, test, wheelOverTheVitals, zoneBox } from './fixtures';
+import { expect, fitsDown, inReach, openGroup, scrollAtRest, scrollBack, test, wheelOverTheVitals, zoneBox } from './fixtures';
 
 /**
  * The faculty run screen's tabs, what the screen remembers, and how its
@@ -221,7 +221,7 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   await tab(page, 'Results').click();
   await critical.click();
   await critical.click();
-  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null });
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null, openControls: [] });
 
   // The first run: Critical only comes on by itself, and the dock turns
   // from what was open to the notes and the log.
@@ -236,14 +236,14 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   await expect(critical).toHaveAttribute('aria-pressed', 'false');
   await tab(page, 'Patient').click();
   await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
-  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null });
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: null, dockTab: null, openControls: [] });
 
   // Set with its own button, and a working tab chosen: both are the
   // instructor's and are kept.
   await critical.click();
   await critical.click();
   await tab(page, 'Results').click();
-  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results' });
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results', openControls: [] });
 
   // After Reset the case has not started again: what is pressed is not kept.
   await page.locator('summary[aria-label="More session controls"]').click();
@@ -254,7 +254,7 @@ test('the ramp, Critical only and the dock tab are remembered for the next run',
   await critical.click();
   await expect(critical).toHaveAttribute('aria-pressed', 'true');
   await tab(page, 'Log').click();
-  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results' });
+  expect(await storedLayout(page)).toEqual({ rampSec: 10, criticalOnly: false, dockTab: 'results', openControls: [] });
 
   await page.locator('[data-tour="start"]').click();
   await page.getByRole('button', { name: '■ End session' }).click();
@@ -355,7 +355,8 @@ test.describe('in a two-column window that fits', () => {
 
   const startButton = (page: Page) => page.locator('[data-tour="start"]');
   const sliders = (page: Page) => page.locator('[data-run-zone="vitals"] input[type="range"]');
-  /** The last control of the vitals: it adds a second ECG lead, and then takes it away. */
+  /** The last control of the vitals, once its group (ECG leads) is open: it
+   *  adds a second ECG lead, and then takes it away. */
   const lastControl = (page: Page) => page.locator('[data-run-zone="vitals"] [data-tour="vitals"] button').last();
 
   /**
@@ -367,6 +368,7 @@ test.describe('in a two-column window that fits', () => {
     expect(await fitsDown(page), 'the page is no taller than the window').toBe(true);
     const flow = await zoneBox(page, 'flow');
     const dock = await zoneBox(page, 'dock');
+    await openGroup(page, 'leads');
     const last = lastControl(page);
     await expect(last).toHaveText('Add V5 lead');
 
@@ -527,6 +529,7 @@ test.describe('in a two-column window that fits', () => {
       await page.goto('/faculty/run/anaphylaxis');
       await startButton(page).click();
       await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+      await openGroup(page, 'leads');
       const last = lastControl(page);
       await expect(last).toHaveText('Add V5 lead');
       await wheelOverTheVitals(page, () => inReach(last));
@@ -647,4 +650,52 @@ test('the Set up tab is open before the start and one tap away after it; the bar
   await expect(page.getByText('Show the patient pre-brief until Start')).toHaveCount(0);
   await tab(page, 'Vitals').click();
   await expect(vitals).toBeVisible();
+});
+
+test('after the sliders the vitals fold, each group saying what it is set to; the case’s rhythms come first, and what is open is remembered', async ({ page }) => {
+  await page.goto('/faculty/run/anaphylaxis');
+  await tab(page, 'Vitals').click();
+  const vitals = page.locator('[data-run-zone="vitals"] [data-tour="vitals"]');
+  const group = (name: string) => vitals.locator(`[data-group="${name}"]`);
+  const summary = (name: string) => group(name).locator('[data-group-summary]');
+
+  // The sliders are open; every group after them is folded and reads its value.
+  await expect(vitals.locator('input[type="range"]')).toHaveCount(8);
+  for (const name of ['rhythm', 'ecg', 'capno', 'machine', 'alarms', 'twitch', 'leads']) {
+    await expect(group(name).locator('> button'), name).toHaveAttribute('aria-expanded', 'false');
+  }
+  await expect(summary('rhythm')).toHaveText('Sinus Rhythm');
+  await expect(summary('ecg')).toHaveText('Normal');
+  await expect(summary('leads')).toHaveText('II only');
+  await expect(vitals.getByRole('button', { name: 'Atrial Fibrillation' })).toHaveCount(0);
+
+  // Open, the case's own rhythms come first, in the order the case names
+  // them; every other rhythm follows.
+  await openGroup(page, 'rhythm');
+  await expect(vitals.locator('[data-rhythms="case"] button')).toHaveText(['Sinus Rhythm', 'Sinus Tachycardia', 'PEA']);
+  await expect(vitals.locator('[data-rhythms="others"]').getByRole('button', { name: 'Atrial Fibrillation' })).toBeVisible();
+  await vitals.locator('[data-rhythms="case"]').getByRole('button', { name: 'Sinus Tachycardia' }).click();
+  await expect(summary('rhythm')).toHaveText('Sinus Tachycardia');
+
+  // A group's line follows what it is set to, folded or not.
+  await openGroup(page, 'leads');
+  await group('leads').getByRole('button', { name: 'Add V5 lead' }).click();
+  await expect(summary('leads')).toHaveText('II and V5');
+  await group('leads').locator('> button').click();
+  await expect(group('leads').getByRole('button', { name: 'Remove V5 lead' })).toHaveCount(0);
+  await expect(summary('leads')).toHaveText('II and V5');
+
+  // The next run on this device opens with the same groups open: Rhythm,
+  // not the leads that were closed again.
+  await page.goto('/faculty/run/last-nerve-block');
+  await tab(page, 'Vitals').click();
+  await expect(group('rhythm').locator('> button')).toHaveAttribute('aria-expanded', 'true');
+  await expect(group('leads').locator('> button')).toHaveAttribute('aria-expanded', 'false');
+  // And this case's rhythms are its own.
+  await expect(vitals.locator('[data-rhythms="case"] button')).toHaveText([
+    'Sinus Rhythm',
+    'Sinus Tachycardia',
+    'Ventricular Tachycardia',
+    'Asystole',
+  ]);
 });

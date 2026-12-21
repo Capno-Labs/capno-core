@@ -62,8 +62,9 @@ export const DEMO_TOUR_STEPS: readonly DemoTourStep[] = [
     title: 'Drive the physiology',
     body:
       'The Vitals tab, open from the start (Set up stays one tap away beside it): ' +
-      'sliders ramp vitals over the selected transition time, with rhythm and ' +
-      'CO₂ waveform controls below. Every change shows up on the student monitor.',
+      'sliders ramp vitals over the selected transition time. Below them, rhythm, ' +
+      'the CO₂ waveform and the monitor setup fold away, each showing what it is set to; ' +
+      'the groups you open stay open next time. Every change shows up on the student monitor.',
   },
   {
     id: 'mark-actions',

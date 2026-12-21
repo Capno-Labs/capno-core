@@ -39,19 +39,27 @@ The canonical smoke flow:
    are `getByLabel('<label> typed target')` (labels from VITAL_META, e.g.
    `HR`, `Et Agent`). Ramp preset buttons: `Instant`, `3 s`, `10 s`
    (`role="radio"`, `aria-checked`).
-4. Rhythm/CO₂ buttons are named by their RHYTHM_LABELS / CAPNO_SHAPE_LABELS
-   text (e.g. `Sinus with PVCs`).
+4. Everything on the Vitals card after the sliders, the cuff line and the
+   return is in folded groups, `[data-group="rhythm|ecg|capno|machine|alarms|twitch|leads"]`:
+   press the group's own button (`> button`, `aria-expanded`) to open it
+   (`openGroup` in `e2e/fixtures.ts`); `[data-group-summary]` is the line
+   it shows folded. Which groups are open is remembered (`openControls` in
+   `capno:run-layout:v1`). Rhythm/CO₂ buttons are named by their
+   RHYTHM_LABELS / CAPNO_SHAPE_LABELS text (e.g. `Sinus with PVCs`); the
+   case's own rhythms are in `[data-rhythms="case"]`, the rest in
+   `[data-rhythms="others"]`.
 6. Alarm setup: on the faculty preview, click the tile (`getByRole('button',
    { name: 'HR alarm setup' })`); the dialog (`Alarm setup`) has
    `Raise/Lower HR high alarm limit` buttons and an `HR alarms on — switch
    off` toggle. The tile's limits text, or 🔕, follows.
    The same works on a joined student display (same browser context) while
-   `Learners can do the same on their display` is ticked on the controller;
+   `Learners can do the same on their display` (in the `alarms` group) is
+   ticked on the controller;
    the log line then ends `on a student display`.
    `getByRole('button', { name: 'Silence alarms' })` is the monitor's Silence
    key (disabled with nothing alarming); a silenced alarm shows `✓` in the
    alarm bar. The faculty-only toggle above the preview is `pause all alarms`.
-5. Twitch monitor: click `Attach twitch monitor`; the steppers are
+5. Twitch monitor (in the `twitch` group): click `Attach twitch monitor`; the steppers are
    `getByLabel('Count target')`, `Ratio target` (only at count 4) and
    `PTC target` (only at count 0). The TOF tile changes at the next
    measurement — click `Stimulate now` rather than waiting 15 s.

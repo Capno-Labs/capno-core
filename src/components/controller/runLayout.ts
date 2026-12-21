@@ -5,8 +5,13 @@ import type { SimStatus } from '@/lib/engine/types';
  * What the faculty run screen remembers between runs, on this device: how
  * the instructor likes the screen, never anything about a case.
  *
- * Three things today:
+ * Four things today:
  *  - the **ramp** on the vitals card (how long a change takes to arrive);
+ *  - which of the vitals card's **folded groups** are open (rhythm, ECG
+ *    complex, and so on: `CONTROL_GROUPS`). The sliders are never folded.
+ *    Kept whenever one is opened or closed, before the start too: which
+ *    groups an instructor keeps open is how they like the card, not a
+ *    layout for reading a case through;
  *  - **Critical only** on the Flow, once the instructor has set it with its
  *    own button. Until then the Flow turns it on when a case first runs;
  *  - the **dock's tab** (notes, log or results), once the instructor has
@@ -24,8 +29,8 @@ import type { SimStatus } from '@/lib/engine/types';
  * tab the instructor works from: kept, it would stop the dock turning to
  * the notes and the log at the next start.
  *
- * What is chosen for one run only (the left rail's tab, which cards are
- * open) is not kept here.
+ * What is chosen for one run only (the left rail's tab, which of the
+ * Flow's cards are open) is not kept here.
  *
  * Framework-free; storage is injected so it tests in Node. Whatever is read
  * back is checked for shape, and anything that does not fit falls back to
@@ -47,6 +52,10 @@ export type DockSide = Exclude<DockTab, 'notes'>;
 export const KEPT_DOCK_TABS = ['notes', 'log', 'results'] as const;
 export type KeptDockTab = (typeof KEPT_DOCK_TABS)[number];
 
+/** The vitals card's groups that fold, in the order the card draws them. */
+export const CONTROL_GROUPS = ['rhythm', 'ecg', 'capno', 'machine', 'alarms', 'twitch', 'leads'] as const;
+export type ControlGroup = (typeof CONTROL_GROUPS)[number];
+
 export interface RunLayout {
   /** Seconds a change made on the vitals card takes to arrive. */
   rampSec: number;
@@ -56,26 +65,41 @@ export interface RunLayout {
   /** The dock tab the instructor last chose once a case had started; null
    *  until they have. */
   dockTab: KeptDockTab | null;
+  /** The vitals card's groups the instructor keeps open; none until they
+   *  open one. */
+  openControls: ControlGroup[];
 }
 
-export const DEFAULT_RUN_LAYOUT: RunLayout = { rampSec: 3, criticalOnly: null, dockTab: null };
+export const DEFAULT_RUN_LAYOUT: RunLayout = { rampSec: 3, criticalOnly: null, dockTab: null, openControls: [] };
 
 // Each field falls back by itself, so one bad value does not lose the rest.
 const layoutSchema = z.object({
   rampSec: z.number().int().min(0).max(MAX_RAMP_SEC).catch(DEFAULT_RUN_LAYOUT.rampSec),
   criticalOnly: z.boolean().nullable().catch(DEFAULT_RUN_LAYOUT.criticalOnly),
   dockTab: z.enum(KEPT_DOCK_TABS).nullable().catch(DEFAULT_RUN_LAYOUT.dockTab),
+  // A group this version does not know (one a later version adds, or a
+  // stray value) is dropped by itself, and the rest are kept, in the
+  // card's order and once each.
+  openControls: z
+    .array(z.unknown())
+    .transform((groups) => CONTROL_GROUPS.filter((g) => groups.includes(g)))
+    .catch([]),
 });
 
 /** The layout a stored string holds; the defaults for anything that is not one. */
 export function parseRunLayout(raw: string | null): RunLayout {
-  if (!raw) return { ...DEFAULT_RUN_LAYOUT };
+  if (!raw) return { ...DEFAULT_RUN_LAYOUT, openControls: [] };
   try {
     const parsed = layoutSchema.safeParse(JSON.parse(raw));
-    return parsed.success ? parsed.data : { ...DEFAULT_RUN_LAYOUT };
+    return parsed.success ? parsed.data : { ...DEFAULT_RUN_LAYOUT, openControls: [] };
   } catch {
-    return { ...DEFAULT_RUN_LAYOUT };
+    return { ...DEFAULT_RUN_LAYOUT, openControls: [] };
   }
+}
+
+/** The open groups with one group opened or closed. */
+export function toggleControlGroup(open: readonly ControlGroup[], group: ControlGroup): ControlGroup[] {
+  return CONTROL_GROUPS.filter((g) => (g === group ? !open.includes(g) : open.includes(g)));
 }
 
 type LayoutStorage = Pick<Storage, 'getItem' | 'setItem'>;
@@ -148,9 +172,9 @@ function browserStorage(): LayoutStorage | null {
 export function loadRunLayout(): RunLayout {
   try {
     const storage = browserStorage();
-    return storage ? readRunLayout(storage) : { ...DEFAULT_RUN_LAYOUT };
+    return storage ? readRunLayout(storage) : { ...DEFAULT_RUN_LAYOUT, openControls: [] };
   } catch {
-    return { ...DEFAULT_RUN_LAYOUT };
+    return { ...DEFAULT_RUN_LAYOUT, openControls: [] };
   }
 }
 
