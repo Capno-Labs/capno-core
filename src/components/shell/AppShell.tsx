@@ -12,7 +12,7 @@ import { TopBar } from './TopBar';
 /**
  * Faculty-workspace shell: persistent sidebar + sticky topbar around the
  * (studio) routes. On the live-session cockpit the sidebar collapses to an
- * icon rail so the three-zone controller keeps its width (iPad Pro 12.9"
+ * icon rail so the three-column controller keeps its width (iPad Pro 12.9"
  * landscape is 1366 CSS px — see the `desk` breakpoint note in
  * tailwind.config.ts), the content area widens for large displays, and —
  * when the window has room (the `fit` variants) — the shell is clamped to

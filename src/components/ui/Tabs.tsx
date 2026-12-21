@@ -154,11 +154,16 @@ export function releaseHiddenFocus(within: HTMLElement | null): void {
   if (focused.getClientRects().length === 0) focused.blur();
 }
 
-/** What a panel can know of itself. */
+/**
+ * What a panel can know of itself. A panel inside another tabs' panel (a
+ * row of tabs within a tab) answers for both: it is on screen only while
+ * its own tab and the one around it are both chosen, and `show` chooses
+ * both.
+ */
 export interface TabPanelState {
-  /** False while another tab is chosen and this panel is hidden. */
+  /** False while another tab is chosen, here or around it, and this panel is hidden. */
   active: boolean;
-  /** Choose this panel's tab, so the panel is on screen. */
+  /** Choose this panel's tab, and the tab of any panel around it, so the panel is on screen. */
   show: () => void;
 }
 
@@ -195,10 +200,17 @@ export function TabPanel({
   className?: string;
   children: ReactNode;
 }) {
+  const outer = useContext(PanelContext);
   const latest = useRef(onShow);
   latest.current = onShow;
-  const show = useCallback(() => latest.current?.(), []);
-  const state = useMemo(() => ({ active, show }), [active, show]);
+  const outerShow = useRef(outer.show);
+  outerShow.current = outer.show;
+  const show = useCallback(() => {
+    outerShow.current();
+    latest.current?.();
+  }, []);
+  const shown = active && outer.active;
+  const state = useMemo(() => ({ active: shown, show }), [shown, show]);
   const panel = useRef<HTMLDivElement | null>(null);
 
   // Focus does not stay behind in a panel that has just been hidden.

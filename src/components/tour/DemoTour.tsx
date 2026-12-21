@@ -50,9 +50,10 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
     onClose();
   }, [onClose]);
 
-  // An anchor behind a tab that is not chosen (the run screen's Vitals, while
-  // Set up is open before the start) is shown first: its tab is chosen, and
-  // the anchor is looked for again once it is on the page.
+  // An anchor behind a tab that is not chosen (the run screen's Controls,
+  // while Set up is open before the start; the Flow inside the Run tab) is
+  // shown first: its tab is chosen, and the anchor is looked for again once
+  // it is on the page (a tab inside a tab takes two turns).
   const [shown, setShown] = useState(0);
 
   // Find and track the step's anchor. Missing anchors (conditional controls,
@@ -69,13 +70,13 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
       const again = window.setTimeout(() => setShown((n) => n + 1), 60);
       return () => window.clearTimeout(again);
     }
-    // Showing the anchor may scroll a box inside the page: the run
-    // screen's left column, where the monitor and the vitals scroll as
-    // one. No later step is in that column, so nothing would scroll it
-    // back, and the monitor would stay out of sight after the tour. So
-    // when the step is left, each box round its anchor is sent back to
-    // where the tour first found it. The page itself is not one of them:
-    // the next step scrolls it to its own anchor.
+    // Showing the anchor may scroll a box inside the page: a column of
+    // the run screen, or its open tab. No later step need be in that box,
+    // so nothing would scroll it back, and the instructor would find it
+    // somewhere else after the tour. So when the step is left, each box
+    // round its anchor is sent back to where the tour first found it. The
+    // page itself is not one of them: the next step scrolls it to its own
+    // anchor.
     const found = rest.current;
     const around: Element[] = [];
     for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -87,9 +88,8 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
       (box) => box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY),
     );
     // An anchor taller than a box that scrolls it is shown from its top.
-    // Centred, the run screen's vitals would show their rhythm buttons
-    // where they scroll in one column with the monitor, and the sliders
-    // the step is about would be out of sight above them.
+    // Centred, the run screen's Controls would show their folded groups,
+    // and the sliders the step is about would be out of sight above them.
     const height = el.getBoundingClientRect().height;
     const fromTop = scrolling.some((box) => height > box.clientHeight + 1);
     // Only the page glides. A box inside the page is moved at once, and

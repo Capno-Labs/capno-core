@@ -1,25 +1,24 @@
 'use client';
 
 import { useState } from 'react';
-import { AssessmentRail } from '@/components/controller/AssessmentRail';
 import { FlowPanel } from '@/components/controller/FlowPanel';
 import { ScriptPanel } from '@/components/controller/ScriptPanel';
 import { Tabs } from '@/components/ui/Tabs';
 import { hasScript } from '@/lib/scenarios/script';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
-type View = 'script' | 'events' | 'assess';
+type View = 'script' | 'events';
 
 /**
- * The run screen's left rail. A case with a script opens on it (the run
- * sheet, phase by phase); a case with a rating scale has it one tap away;
- * the full event list is always there. A case with neither shows the event
- * list alone, as before.
+ * The case's flow, in the run screen's Run tab. A case with a script opens
+ * on it (the run sheet, phase by phase), with the full event list one tap
+ * away; a case with none shows the event list alone. (The rating scale is
+ * in the Record tab.)
  *
- * Every view stays mounted behind its tab, so a filter typed in the event
- * list, the cards opened there and a rating half made are still there on
- * the way back. Which tab is open belongs to the run and is not remembered
- * for the next one.
+ * Both views stay mounted behind their tabs, so a filter typed in the
+ * event list and the cards opened there are still there on the way back.
+ * Which one is open belongs to the run and is not remembered for the next
+ * one.
  */
 export function FlowRail() {
   const scenario = useControllerStore((s) => s.engine?.scenario);
@@ -39,22 +38,18 @@ export function FlowRail() {
   };
   if (!scenario) return null;
   const scripted = hasScript(scenario);
-  const assessed = scenario.assessment !== undefined;
-  if (!scripted && !assessed) return <FlowPanel />;
+  if (!scripted) return <FlowPanel />;
 
   const views = [
-    ...(scripted
-      ? [{ id: 'script' as const, label: 'Script', panel: <ScriptPanel ticked={ticked} onTick={tick} /> }]
-      : []),
-    { id: 'events' as const, label: scripted ? 'All events' : 'Events', panel: <FlowPanel /> },
-    ...(assessed ? [{ id: 'assess' as const, label: 'Assess', panel: <AssessmentRail /> }] : []),
+    { id: 'script' as const, label: 'Script', panel: <ScriptPanel ticked={ticked} onTick={tick} /> },
+    { id: 'events' as const, label: 'All events', panel: <FlowPanel /> },
   ];
-  const view: View = choice && views.some((v) => v.id === choice) ? choice : views[0].id;
+  const view: View = choice ?? 'script';
 
   return (
     <div className="flex flex-col gap-2 fit:h-full fit:min-h-0">
       <Tabs
-        label="Left rail"
+        label="Script or events"
         tabs={views}
         value={view}
         onChange={setChoice}

@@ -61,7 +61,7 @@ export const DEMO_TOUR_STEPS: readonly DemoTourStep[] = [
     anchor: '[data-tour="vitals"]',
     title: 'Drive the physiology',
     body:
-      'The Vitals tab, open from the start (Set up stays one tap away beside it): ' +
+      'The Controls (a tab beside Run, or a column of their own on a wide screen): ' +
       'sliders ramp vitals over the selected transition time. Below them, rhythm, ' +
       'the CO₂ waveform and the monitor setup fold away, each showing what it is set to; ' +
       'the groups you open stay open next time. Every change shows up on the student monitor.',

@@ -42,7 +42,7 @@ export function ResultsList() {
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto text-sm fit:overscroll-contain">
+    <div className="flex flex-col gap-3 text-sm">
       <p className="text-xs text-faint">Sent results appear on the student display&apos;s Extras screen.</p>
 
       {prepared.length > 0 && (
