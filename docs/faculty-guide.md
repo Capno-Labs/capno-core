@@ -162,10 +162,18 @@ the whole run).
     scheduled events, and the clock all jump forward together. They are
     offered only while **Auto events** is on and the session has started; in
     a fully manual session you pace every beat yourself.
-  - **↺ Reset** (press it, then **Confirm reset**) returns the scenario to
-    baseline.
+  - **↺ Reset** discards this attempt and starts the case again. Press it
+    and the menu says what is lost; **Discard attempt and restart** does
+    it. Everything of the attempt goes: the learner's name, ratings, marks,
+    notes (and what was half written), results sent, lines ticked, events
+    you added during it, and nothing of it is saved as a record. What you
+    set up stays: the session code (displays stay joined), Auto events, the
+    pre-brief, learners' alarm setup, and how you like the screen. A record
+    already saved is never touched. (On a run with a case's rules on there
+    is no Reset.)
 - **■ End session** (with a "Confirm end → debrief" step) archives the session
-  and opens the debrief report.
+  and opens the debrief report. **End session is how an attempt is kept**:
+  to move on to the next learner, end, debrief, then **Run next student**.
 
 Keyboard: **Space** starts/pauses, **N** fires the next event, **/** jumps to
 the Flow filter (on a case with a script it opens the event list first). Keys

@@ -37,7 +37,7 @@ import { listed, type Pack } from '../rules/session';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { forStation, type HostMessage, type StationMessage } from '../station/wire';
 import { clearKeptRun, placeOf, writeKeptRun, type KeptRun } from './keptRun';
-import { takeAssessment } from './assessmentStore';
+import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
 import { toast } from './toastStore';
@@ -570,6 +570,17 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     },
 
     loadScenario: (scenario, code, rules) => {
+      // The instructor's settings carry over from the run this replaces (a
+      // Reset, a scenario switch): read before teardown, which drops it.
+      // Auto-fire defaults off in the controller (the instructor is the
+      // pacemaker on a timed lab day); the pre-brief defaults to not shown;
+      // learners may operate the alarm setup by default.
+      const was = get().engine;
+      const carried = {
+        autoEvents: was?.getAutoEventsEnabled() ?? false,
+        preBrief: was?.getPreBriefEnabled() ?? false,
+        learnerAlarmSetup: was?.getLearnerAlarmSetup() ?? true,
+      };
       get().teardown();
       // The sessionId (archive key) is always fresh; a passed code reuses the
       // sync channel so student displays from the previous run reconnect on
@@ -661,16 +672,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       }
       const sessionId = freshSessionId;
       const sessionCode = freshSessionCode;
-      // Auto-fire defaults off in the controller: the instructor is the
-      // pacemaker on a timed lab day. The toggle is an instructor preference,
-      // so it carries over from the previous engine (scenario switches and
-      // "Run next student" turnovers keep the instructor's choice).
-      const autoEvents = get().engine?.getAutoEventsEnabled() ?? false;
-      // The pre-brief choice carries over the same way (default: not shown).
-      const preBrief = get().engine?.getPreBriefEnabled() ?? false;
-      // So does whether learners may operate the alarm setup (default: yes).
-      const learnerAlarmSetup = get().engine?.getLearnerAlarmSetup() ?? true;
-      const engine = new SimulationEngine(scenario, sessionId, { autoEvents, preBrief, learnerAlarmSetup });
+      const engine = new SimulationEngine(scenario, sessionId, carried);
       channel = createSyncChannels(sessionCode);
       const freshRequest = createRequestGate();
       // Late-joining student displays send 'hello' to get an immediate snapshot.
@@ -699,7 +701,24 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         },
       ),
     pause: () => control((e) => e.pause(), () => sendRun({ type: 'pause' })),
-    reset: () => control((e) => e.reset(), () => toast(WITH_RULES.reset, 'error')),
+    // Reset on a hand-run case discards the attempt and restarts the case:
+    // a new session (a new archive id, so nothing of the attempt reaches a
+    // record, and everything kept by session id starts empty: the ratings,
+    // the ticked script lines, the drafts on the screen) on the same code,
+    // so the displays carry on as at "Run next student"; and the
+    // instructor's settings carry over the same way (Auto events, the
+    // pre-brief, learners' alarm setup). Ending the session is how an
+    // attempt is kept. A run with rules offers no Reset (3.3B, separate).
+    reset: () => {
+      if (run) {
+        toast(WITH_RULES.reset, 'error');
+        return;
+      }
+      const { engine, sessionId, sessionCode } = get();
+      if (!engine) return;
+      discardAssessment(sessionId);
+      get().loadScenario(engine.scenario, sessionCode);
+    },
 
     endAndArchive: () => {
       if (run) {

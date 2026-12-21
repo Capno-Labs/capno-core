@@ -127,9 +127,10 @@ export function SessionControls() {
 }
 
 /**
- * Reset, in the menu, asks once more before it acts: the first press turns
- * it into "Confirm reset" and keeps the menu open; the second resets and
- * closes it.
+ * Reset, in the menu, discards the attempt and restarts the case. It asks
+ * once more before it acts, and says what is lost and how to keep it
+ * instead: the first press keeps the menu open on that question; "Discard
+ * attempt and restart" acts and closes it.
  */
 function ResetItem({ onConfirm }: { onConfirm: () => void }) {
   const [asking, setAsking] = useState(false);
@@ -139,9 +140,16 @@ function ResetItem({ onConfirm }: { onConfirm: () => void }) {
     setAsking(true);
   };
   return asking ? (
-    <MenuItem icon="reset" tone="danger" onSelect={onConfirm}>
-      Confirm reset
-    </MenuItem>
+    <>
+      <p className="max-w-64 px-3 py-1.5 text-xs text-ink-2" data-reset-question onClick={(e) => e.stopPropagation()}>
+        Discard this attempt and start the case again? The learner&apos;s name, ratings, marks, notes, results
+        sent and lines ticked are lost, and nothing of it is saved. To keep it, choose <strong>End session</strong>{' '}
+        instead.
+      </p>
+      <MenuItem icon="reset" tone="danger" onSelect={onConfirm}>
+        Discard attempt and restart
+      </MenuItem>
+    </>
   ) : (
     <span onClick={first}>
       <MenuItem icon="reset" onSelect={() => undefined}>
