@@ -601,7 +601,9 @@ tidal volume and inspired oxygen — to open its alarm setup, as on a real
 monitor. (EtCO₂ opens with the breathing rate, which shares its tile; the VT
 tile sets the minute-volume limits, printed on it as `MV 3–12`.) A machine
 reading has one limit a side and no separate critical value, and inspired
-oxygen has a low limit only.
+oxygen has a low limit only. Where the run screen has scaled the monitor
+down to fit a short window, the alarm setup still opens over it at its
+full size, so its buttons are as large as ever.
 
 - **High** and **Low** set that number's limits with − and +. A limit taken
   to the end of its range reads **off**.
@@ -756,7 +758,9 @@ are timestamped into the timeline. **Don't stress about perfect live marking** �
 amended on the session record afterwards, before you start the debrief.
 
 **Faculty notes** (the box under the monitor): type an observation and press
-**Add** — it's timestamped and appears in the debrief report. The notes you
+**Add** — it's timestamped and appears in the debrief report. The empty box
+then shows the note you just added ("Last note at 0:12: …"), so you can see
+it was taken without looking away from the monitor. The notes you
 have written are in the **Record** tab, beside the **Log**, which shows
 everything as it happens, newest first. On a case with a rating scale, the
 scale is there too: fill it in during the run or finish it at the debrief.

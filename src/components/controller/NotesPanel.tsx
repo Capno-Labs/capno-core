@@ -8,8 +8,11 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * The box for a faculty note, under the monitor on the run screen: one line
  * and Add, always in reach. A note is timestamped with the session clock
  * and goes into the debrief record. The draft is kept here, so it is still
- * there when the instructor looks away to a tab and back. The last note
- * added is shown under the box, so it is plain that it was taken; the rest
+ * there when the instructor looks away to a tab and back. Once a note is
+ * added the empty box shows it ("Last note at 0:12: ..."), so it is plain
+ * that it was taken, and a screen reader is told. That takes no height:
+ * under a monitor scaled to a short window there is none to spare, and a
+ * line under the box would push the monitor's top out of sight. The rest
  * are in the Record tab.
  */
 export function NoteBox() {
@@ -25,24 +28,26 @@ export function NoteBox() {
   const last = snapshot.notes.at(-1);
 
   return (
-    <form onSubmit={submit} className="space-y-1" aria-label="Faculty note" data-note-box>
-      <div className="flex gap-2">
-        <input
-          className="input"
-          placeholder="Note for the debrief, e.g. asked for cricoid pressure without indication"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          aria-label="New note"
-        />
-        <button type="submit" className="btn-secondary shrink-0" disabled={!text.trim()}>
-          Add
-        </button>
-      </div>
-      {last && (
-        <p className="truncate text-xs text-muted" data-last-note title={last.text}>
-          Last note, at <span className="font-mono tabular-nums">{formatClock(last.t)}</span>: {last.text}
-        </p>
-      )}
+    <form onSubmit={submit} className="relative flex gap-2" aria-label="Faculty note" data-note-box>
+      <input
+        className="input"
+        placeholder={
+          last
+            ? `Last note at ${formatClock(last.t)}: ${last.text}`
+            : 'Note for the debrief, e.g. asked for cricoid pressure without indication'
+        }
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        aria-label="New note"
+      />
+      <button type="submit" className="btn-secondary shrink-0" disabled={!text.trim()}>
+        Add
+      </button>
+      {/* Read out, not seen. The form is its positioned box, so that it
+          stays inside the column that scrolls and never lengthens the page. */}
+      <p className="sr-only" aria-live="polite" data-last-note>
+        {last ? `Note added at ${formatClock(last.t)}: ${last.text}` : ''}
+      </p>
     </form>
   );
 }
