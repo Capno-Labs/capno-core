@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { formatClock } from '@/lib/format';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
+import type { LineEnd } from '@/lib/station/line';
 import { isFlowmeter, type Control, type Entry } from '@/lib/station/tablet';
+import type { HostMessage, StationMessage } from '@/lib/station/wire';
 import { shelvedControls, trayShelves } from '@/lib/station/tray';
 import { Conversation } from './Conversation';
 import { OpeningLines } from './Opening';
@@ -46,9 +48,28 @@ const ACT_BUTTON =
  * of the window, as one column that scrolls as a whole, keeps its end of
  * the line to this machine, and does not show the session's code, which
  * nobody else is to join by.
+ *
+ * `pad`: it is the instructor's, on the run screen, where faculty enter
+ * what the learners did (said aloud, or seen done) on a run whose
+ * learners have no station or cannot reach it. It is drawn as an embedded
+ * one, joined to the run through `pad` and not by a line, and says whose
+ * it is. What is entered counts as the learners' own.
  */
-export function Station({ code, secret, device, embedded = false }: { code: string; secret: string; device: string; embedded?: boolean }) {
-  const station = useStation(code, secret, device, embedded);
+export function Station({
+  code,
+  secret,
+  device,
+  embedded: embeddedHere = false,
+  pad,
+}: {
+  code: string;
+  secret: string;
+  device: string;
+  embedded?: boolean;
+  pad?: () => LineEnd<StationMessage, HostMessage> | null;
+}) {
+  const embedded = embeddedHere || pad !== undefined;
+  const station = useStation(code, secret, device, embedded, pad);
   const view = station?.view ?? null;
   const running = view !== null && station?.state === 'running' && !station.lost;
   const [calling, setCalling] = useState(false);
@@ -128,12 +149,12 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
   return (
     <Root
       className={`flex touch-manipulation select-none flex-col bg-surface text-ink ${embedded ? 'lg:h-full lg:min-h-0' : 'min-h-dvh lg:h-dvh'}`}
-      aria-label={embedded ? 'Learner station' : undefined}
+      aria-label={pad ? 'Enter for the learners' : embedded ? 'Learner station' : undefined}
       data-testid="station"
     >
       <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line bg-panel px-4 py-2">
         <div className="min-w-0">
-          <p className="label !mb-0">{embedded ? 'Learner station' : `Learner station · ${code}`}</p>
+          <p className="label !mb-0">{pad ? 'Enter for the learners' : embedded ? 'Learner station' : `Learner station · ${code}`}</p>
           <p className="truncate text-sm font-semibold text-ink" data-testid="station-patient">
             {view.patient}
           </p>
@@ -181,6 +202,13 @@ export function Station({ code, secret, device, embedded = false }: { code: stri
           Call for help
         </button>
       </header>
+
+      {pad && (
+        <p className="shrink-0 border-b border-line bg-panel px-4 pb-2 text-xs text-muted" data-testid="pad-note">
+          What the learners say or do, entered here, counts as theirs: the rules judge it as they would a press at a
+          station, and the record shows you entered it.
+        </p>
+      )}
 
       {calling && running && (
         <SaySheet

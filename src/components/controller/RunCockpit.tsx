@@ -8,6 +8,7 @@ import { RunDock } from '@/components/controller/RunDock';
 import { SessionControls } from '@/components/controller/SessionControls';
 import { VitalControls } from '@/components/controller/VitalControls';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
+import { Station } from '@/components/station/Station';
 import { Icon } from '@/components/ui/Icon';
 import { Tabs } from '@/components/ui/Tabs';
 import { nextUnfiredEvent, sessionPace } from '@/lib/engine/flow';
@@ -15,7 +16,7 @@ import { formatClock } from '@/lib/format';
 import { useBeforeUnload } from '@/lib/hooks/useBeforeUnload';
 import { useKeyboardShortcuts } from '@/lib/hooks/useKeyboardShortcuts';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
-import { useControllerStore } from '@/lib/store/controllerStore';
+import { PAD_DEVICE, useControllerStore } from '@/lib/store/controllerStore';
 
 /**
  * The places a host can put something of its own on the run screen. Each
@@ -147,13 +148,18 @@ export function RunCockpit({
     pause,
     triggerEvent,
     rules,
+    sessionId,
+    stationSecret,
+    learnerPad,
   } = useControllerStore();
 
-  // The right rail's two tabs: Set up is open before the start and Vitals
+  // The right rail's tabs: Set up is open before the start and Vitals
   // from the start on (and Set up again after a Reset, which is a new
-  // start). Between those the instructor chooses.
+  // start). Between those the instructor chooses. A run that takes
+  // learner stations has a third, Learners, where the instructor enters
+  // what the learners did.
   const idle = snapshot?.status === 'idle';
-  const [railTab, setRailTab] = useState<'vitals' | 'setup'>(idle ? 'setup' : 'vitals');
+  const [railTab, setRailTab] = useState<'vitals' | 'learners' | 'setup'>(idle ? 'setup' : 'vitals');
   useEffect(() => setRailTab(idle ? 'setup' : 'vitals'), [idle]);
 
   useBeforeUnload(snapshot?.status === 'running' || snapshot?.status === 'paused');
@@ -205,6 +211,11 @@ export function RunCockpit({
   const pace = sessionPace(engine.scenario, snapshot.elapsedSec);
   const hardBudget = engine.scenario.targetDurationSec !== undefined;
   const paceLive = snapshot.status === 'running' || snapshot.status === 'paused';
+
+  // A run that takes stations takes what the instructor enters for the
+  // learners too: the same tray, at a pad that is not on the stations'
+  // line. It is a new pad for each run.
+  const takesLearners = stationSecret !== null;
 
   // The vitals rail: the host's panel over the vital controls, the
   // controls, and the host's panel under them. Drawn alone, or as the
@@ -392,7 +403,7 @@ export function RunCockpit({
             data-tour={setup || rules ? undefined : 'vitals'}
             data-run-zone="vitals"
           >
-            {setup || rules ? (
+            {setup || rules || takesLearners ? (
               <Tabs
                 label="Right rail"
                 tabs={[
@@ -407,6 +418,19 @@ export function RunCockpit({
                       </div>
                     ),
                   },
+                  ...(takesLearners
+                    ? [
+                        {
+                          id: 'learners' as const,
+                          label: 'Learners',
+                          panel: (
+                            <div className="overflow-hidden rounded-xl ring-1 ring-line" data-run-learners>
+                              <Station key={sessionId} code={sessionId} secret="" device={PAD_DEVICE} pad={learnerPad} />
+                            </div>
+                          ),
+                        },
+                      ]
+                    : []),
                   {
                     id: 'setup' as const,
                     label: 'Set up',

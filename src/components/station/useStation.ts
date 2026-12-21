@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import type { LearnerView } from '@/lib/rules/case/view';
 import { keepNextSeq, keepWaitingInputs, nextSeq, waitingInputs, type TabStorage } from '@/lib/station/device';
-import { stationEnd } from '@/lib/station/line';
+import { stationEnd, type LineEnd } from '@/lib/station/line';
 import { Outbox } from '@/lib/station/outbox';
 import { StationTablet } from '@/lib/station/tablet';
-import type { SessionState } from '@/lib/station/wire';
+import type { HostMessage, SessionState, StationMessage } from '@/lib/station/wire';
 
 /** A station asks the controller how to draw itself this often until it
  *  has been told, and again while a running session has gone quiet. */
@@ -42,15 +42,25 @@ export function tabStorage(): TabStorage | null {
 }
 
 /** `here`: the station is drawn on the page that hosts its run, so its end
- *  of the line stays on this machine. */
-export function useStation(code: string, secret: string, device: string, here = false): Linked | null {
+ *  of the line stays on this machine. `pad`: it is not on a line at all,
+ *  but at the instructor's pad on the run screen, which opens this end
+ *  (`learnerPad` of the controller store). */
+export function useStation(
+  code: string,
+  secret: string,
+  device: string,
+  here = false,
+  pad?: () => LineEnd<StationMessage, HostMessage> | null,
+): Linked | null {
   const [linked, setLinked] = useState<Linked | null>(null);
   const [, redraw] = useState(0);
 
   useEffect(() => {
     const changed = () => redraw((n) => n + 1);
     const storage = tabStorage();
-    const line = stationEnd(code, secret, here);
+    // A pad with no run to enter into is not replaced by a line: nothing is drawn.
+    const line = pad ? pad() : stationEnd(code, secret, here);
+    if (!line) return;
     const setTimer = (run: () => void, ms: number) => window.setTimeout(run, ms);
     const clearTimer = (timer: unknown) => window.clearTimeout(timer as number);
     const outbox = new Outbox({
@@ -109,7 +119,7 @@ export function useStation(code: string, secret: string, device: string, here = 
       outbox.close();
       line.close();
     };
-  }, [code, secret, device, here]);
+  }, [code, secret, device, here, pad]);
 
   return linked;
 }
