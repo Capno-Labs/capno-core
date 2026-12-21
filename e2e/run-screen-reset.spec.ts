@@ -41,6 +41,8 @@ const RATED = {
 };
 
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
+/** The script's line, in the script itself (Now shows it too, until it is ticked). */
+const scriptLine = (page: Page) => page.locator('[data-script-panel] [data-script-line] > button').first();
 const menu = (page: Page) => page.locator('summary[aria-label="More session controls"]');
 const archived = (page: Page) =>
   page.evaluate(() => (JSON.parse(localStorage.getItem('capno:sessions:v1') ?? '[]') as unknown[]).length);
@@ -75,7 +77,8 @@ async function workAnAttempt(page: Page) {
   await record.getByRole('group', { name: 'Rate: Calls for help early' }).getByRole('button', { name: 'Met', exact: true }).click();
   // Tick the script's first line.
   await tab(page, 'Run').click();
-  const line = page.locator('[data-script-line] > button').first();
+  await tab(page, 'Script').click();
+  const line = scriptLine(page);
   await line.click();
   await expect(line).toHaveAttribute('aria-pressed', 'true');
   // A note taken, another half written, a result half typed.
@@ -104,7 +107,7 @@ test('Reset asks, says what is lost and how to keep it; cancelled, the attempt i
   await expect(page.getByLabel('New note')).toHaveValue('A half-written note');
   await expect(page.locator('[data-run-clock]')).not.toHaveText('0:00');
   await tab(page, 'Run').click();
-  await expect(page.locator('[data-script-line] > button').first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(scriptLine(page)).toHaveAttribute('aria-pressed', 'true');
   await tab(page, 'Record').click();
   await page.locator('[data-run-record]').getByRole('tab', { name: 'Notes', exact: true }).click();
   await expect(page.getByRole('list', { name: 'Faculty notes' })).toContainText('Called for help early');

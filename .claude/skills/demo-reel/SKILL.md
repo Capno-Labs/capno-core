@@ -41,7 +41,7 @@ palette-quantized downstream — not this skill's job, and no ffmpeg here
   capture — this dominates the reel's pacing.
 - Auto events are off; the script paces the case with `N` (fires the next
   unfired event in narrative order; blur focused buttons first). The one
-  exception is `full-recovery`, clicked by card — a blind `N` would fire
+  exception is `full-recovery`, tapped in Now's list — a blind `N` would fire
   the optional `nppe-complication` event that precedes it.
 - The tour seen-flag `capno:demo:v1` is pre-seeded via `addInitScript` so
   coach marks never occlude the main pass; the tour shot uses a throwaway
@@ -50,6 +50,9 @@ palette-quantized downstream — not this skill's job, and no ffmpeg here
   teaching point, not a bug.
 - The end-session ConfirmButton auto-cancels after 6 s; end the session
   in-app (End → Confirm) so the armed `beforeunload` never trips.
+- From the start the Run tab opens on Now, which is what the stills show.
+  The full action list is under `All events`: choose it before marking, and
+  go back to `Now` after.
 - The Flow panel auto-arms its "Critical only" filter at session start —
   disarm it before marking the full action list. (A browser remembers that
   choice for its next run; the script's contexts are new each time, so it

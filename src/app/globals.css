@@ -52,6 +52,11 @@
   --shadow-pop: 0 30px 60px -20px rgba(2, 12, 48, 0.8), 0 18px 36px -18px rgba(0, 0, 0, 0.6);
 }
 
+/* Toasts stand over the run screen's bar for the next event, never on it. */
+body:has([data-next-bar]) {
+  --toast-lift: 4.25rem;
+}
+
 [data-theme='light'] {
   color-scheme: light;
   --surface: 246 249 252; /* #f6f9fc — landing --bg-tint */
