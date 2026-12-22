@@ -498,3 +498,40 @@ for (const [touched, name] of [
     expect(at).toEqual(touched ? { next: false, moved: false } : { next: true, moved: true });
   });
 }
+
+test('moved in the very moment a card is put away, the list stays where the instructor put it', async ({ page }) => {
+  // Right before the card's own two seconds are over, in the same task: the
+  // browser has not said that the list was moved when the card goes.
+  await page.addInitScript(() => {
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = ((then: () => void, ms?: number, ...rest: unknown[]) =>
+      later(
+        () => {
+          if (ms === 2000 && document.documentElement.dataset.put === 'now') document.querySelector('[data-flow-list]')!.scrollTop = 0;
+          then();
+        },
+        ms,
+        ...rest,
+      )) as typeof window.setTimeout;
+  });
+  await open(page);
+  const at = await page.evaluate(
+    async ([apart, over]) => {
+      const { list, n, wait, rest } = window.run;
+      for (let i = 0; i < 4; i++) {
+        n();
+        await wait(apart);
+      }
+      await wait(over);
+      await rest();
+      document.documentElement.dataset.put = 'now';
+      n();
+      await wait(1500);
+      const followed = list.scrollTop > 100;
+      await wait(over);
+      return { followed, put: list.scrollTop };
+    },
+    [APART, OVER] as const,
+  );
+  expect(at).toEqual({ followed: true, put: 0 });
+});

@@ -166,6 +166,26 @@ export function useListFollow({
     else if (performance.now() > glide.current.until) forget();
   }, [box, forget]);
 
+  /** The list is somewhere else than it was last seen. */
+  const onScroll = useCallback(() => {
+    const el = box.current;
+    if (!activeRef.current || !el) return;
+    const was = place.current;
+    place.current = el.scrollTop;
+    const shift = resized.current;
+    const ofItself = shift !== null && Math.abs(place.current - shift.from) <= shift.by;
+    const going = glide.current;
+    if (going) {
+      // Turned on its way: it may pass where it is to end, and come back.
+      if (performance.now() - going.turned < TURN_MS) return;
+      const away = Math.abs(place.current - going.top) - Math.abs(was - going.top);
+      if (away > 2 && !ofItself) return forget();
+      return arrive();
+    }
+    const still = Math.abs(place.current - was) < 1 || Math.abs(place.current - (sentTo.current ?? -9)) <= 1;
+    if (!ofItself && !still) followed.current = null;
+  }, [arrive, box, forget]);
+
   /** An event fired and its card is drawn. Behind a tab, it is followed on the way back. */
   const follow = useCallback(
     (id: string) => {
@@ -179,9 +199,11 @@ export function useListFollow({
   /** Finished cards have just left the list for the Done line. */
   const settle = useCallback(() => {
     if (!activeRef.current) return;
+    // Moved in this very frame, and the browser has yet to say so.
+    onScroll();
     arrive();
     if (followed.current !== null) bring(followed.current, true);
-  }, [arrive, bring]);
+  }, [arrive, bring, onScroll]);
 
   /** Goes to a place at once, and follows nothing: where the instructor asked to be. */
   const land = useCallback(
@@ -216,25 +238,6 @@ export function useListFollow({
     place.current = el.scrollTop;
     if (followed.current !== null) bring(followed.current, true);
   }, [active, box, bring]);
-
-  const onScroll = useCallback(() => {
-    const el = box.current;
-    if (!activeRef.current || !el) return;
-    const was = place.current;
-    place.current = el.scrollTop;
-    const shift = resized.current;
-    const ofItself = shift !== null && Math.abs(place.current - shift.from) <= shift.by;
-    const going = glide.current;
-    if (going) {
-      // Turned on its way: it may pass where it is to end, and come back.
-      if (performance.now() - going.turned < TURN_MS) return;
-      const away = Math.abs(place.current - going.top) - Math.abs(was - going.top);
-      if (away > 2 && !ofItself) return forget();
-      return arrive();
-    }
-    const still = Math.abs(place.current - was) < 1 || Math.abs(place.current - (sentTo.current ?? -9)) <= 1;
-    if (!ofItself && !still) followed.current = null;
-  }, [arrive, box, forget]);
 
   /** For the list's own element. A press on it and on nothing in it is one on its scroll bar. */
   const hands = useMemo(() => {
