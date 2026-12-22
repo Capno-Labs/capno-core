@@ -195,13 +195,9 @@ test('the event list keeps its place behind a tab, and catches up with what fire
   // the list was left the last of them would be out of sight; on the way
   // back the list has moved to it, as it does when it is on screen.
   //
-  // A fired event is held open for two seconds; then one with nothing to
-  // mark is put away on the Done line, and the list gets shorter. The way
-  // back is taken once the fifth event, the last of the six with nothing to
-  // mark, has been put away, so the list catches up to a list that has
-  // stopped changing. Going back sooner asks something else of the list as
-  // well (to stay on a card while others are put away above it), and this
-  // test would then meet that or miss it by the speed of the machine.
+  // The way back is taken once the fifth event, the last of the six with
+  // nothing to mark, has been put away. Going back sooner, while the list is
+  // still changing, is `event-list-follow.spec.ts`.
   await tab(page, 'Script').click();
   // One at a time: a press in the instant after the next event changes is not taken.
   for (const event of scenario.events.slice(0, 6)) {

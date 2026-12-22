@@ -725,6 +725,8 @@ test('an automatic event passed over still fires at its time after the last even
   await aMoment(page);
   await page.locator(`[data-soon="${LAST.id}"]`).click();
   await expect(review(page)).toBeVisible();
+  // Review in Fire's place, and the top bar still counts down to it.
+  await expect(page.locator('[data-run-bar]')).toContainText(`⏱ ${SECOND.label}`);
   await expect(bar(page)).toContainText('Every event has fired', { timeout: 20_000 });
   await expect(latest(page)).toContainText(SECOND.label);
 });
