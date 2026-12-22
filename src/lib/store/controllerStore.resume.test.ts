@@ -146,8 +146,8 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     store().triggerEvent(scenario.events[0].id);
     pass(3);
     const before = standing();
-    const latest = store().engine!.getLatestFiring();
-    expect(latest?.eventId).toBe(scenario.events[0].id);
+    const firings = store().engine!.getFirings();
+    expect(firings.map((f) => f.eventId)).toEqual([scenario.events[0].id]);
     const level = store().rules?.level;
     const offered = store().rules?.suggestions.map((s) => s.what);
 
@@ -160,7 +160,7 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     });
     expect(standing()).toEqual(before);
     // What fired last, and when, is worked out again with the rest.
-    expect(store().engine!.getLatestFiring()).toEqual(latest);
+    expect(store().engine!.getFirings()).toEqual(firings);
     expect(store().rules?.level).toBe(level);
     expect(store().rules?.suggestions.map((s) => s.what)).toEqual(offered);
     // Its stations are on the same line, under the same key.

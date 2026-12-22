@@ -50,7 +50,7 @@ export function RatingPanel({
 }: {
   assessment: Assessment;
   record: AssessmentRecord;
-  /** The session's events and log, for the timed rows' clocks. */
+  /** The session's events: a timed row names the one it counts from. */
   events: readonly ScenarioEvent[];
   /** When an event first fired, while the session is live: a timed row counts from it. */
   firedAtSec?: (eventId: string) => number | undefined;

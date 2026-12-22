@@ -144,6 +144,7 @@ export function ActionMarkRow({
           <button
             key={s.status}
             type="button"
+            data-mark={`${action.id}:${s.status}`}
             title={s.word}
             aria-label={`${action.label}: ${s.word}`}
             aria-pressed={current === s.status}

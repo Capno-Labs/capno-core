@@ -38,22 +38,23 @@ describe('SimulationEngine', () => {
       { ...scenario(), events: [check('one'), check('two', { autoAtSec: 3, effects: [{ vitals: { hr: 75 } }] })] },
       'TEST',
     );
-    expect([e.getLatestFiring(), e.getFirstFiredAtSec('one')]).toEqual([undefined, undefined]);
+    expect(e.getFirings()).toEqual([]);
     e.start();
     e.tick(1);
     e.triggerEvent('one');
-    expect([e.getLatestFiring(), e.getFirstFiredAtSec('two')]).toEqual([{ eventId: 'one', atSec: 1 }, undefined]);
     e.tick(2);
-    expect(e.getLatestFiring()).toEqual({ eventId: 'two', atSec: 3 });
     e.tick(4);
     e.triggerEvent('one');
-    expect(e.getLatestFiring()).toEqual({ eventId: 'one', atSec: 7 });
-    expect([e.getFirstFiredAtSec('one'), e.getFirstFiredAtSec('two')]).toEqual([1, 3]);
+    expect(e.getFirings()).toEqual([
+      { eventId: 'one', atSec: 1 },
+      { eventId: 'two', atSec: 3 },
+      { eventId: 'one', atSec: 7 },
+    ]);
     // The record is as it was: ids where each first fired, and nothing new in it.
     expect(e.snapshot().firedEventIds).toEqual(['one', 'two']);
     expect(Object.keys(e.snapshot().log.at(-1)!).sort()).toEqual(['detail', 'kind', 'label', 't']);
     e.reset();
-    expect([e.getLatestFiring(), e.getFirstFiredAtSec('one')]).toEqual([undefined, undefined]);
+    expect(e.getFirings()).toEqual([]);
   });
 
   it('starts idle at baseline vitals', () => {

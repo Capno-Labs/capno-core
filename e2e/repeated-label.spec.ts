@@ -90,4 +90,27 @@ test('a rating is timed from its own event, not from another with the same label
   await expect(row(0).locator('[data-rating-clock]')).toContainText(/0:(0[5-9]|1\d) since/, { timeout: 15_000 });
   await page.locator(`[data-next-bar] [data-fire="${second.id}"]`).click();
   await expect(row(1).locator('[data-rating-clock]')).toContainText(/0:0[0-3] since/);
+  await row(1).locator('[data-rating-stamp]').click();
+  await expect(row(1).locator('[data-rating-clock]')).toContainText(/stamped 0:0[0-4] after/);
+});
+
+test('Enter on one of two events with the same label fires that one and no other', async ({ page }) => {
+  // The first is next, in the bar; make a later one next so that both stand in the list.
+  await tab(page, 'All events').click();
+  await page.locator(`[data-flow-card="${scenario.events[3].id}"]`).getByRole('button', { name: /^Make .* the next event$/ }).click();
+  await tab(page, 'Now').click();
+  const soon = (id: string) => page.locator(`[data-soon="${id}"]`);
+  await expect(soon(second.id)).toBeVisible();
+  // Reached by key, then Enter held down.
+  await page.keyboard.press('ArrowDown');
+  await soon(first.id).focus();
+  expect(await soon(first.id).evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  await page.keyboard.down('Enter');
+  await expect(latest(page)).toHaveAttribute('data-now-latest', first.id);
+  await expect(soon(first.id)).toHaveCount(0);
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.waitForTimeout(700);
+  await expect(latest(page)).toHaveAttribute('data-now-latest', first.id);
+  await expect(soon(second.id)).toBeVisible();
 });

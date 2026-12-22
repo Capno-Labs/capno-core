@@ -255,9 +255,11 @@ export function nowView(
 
 /**
  * The fired events' ids, the one that fired last at the end: the engine
- * lists each where it first fired, and an event can be fired again.
+ * lists each where it first fired, and an event can be fired again. A
+ * firing newer than the list (a run with rules publishes a moment after)
+ * waits until the list has it.
  */
-export function inFiringOrder(firedIds: readonly string[], latestId: string | undefined): readonly string[] {
-  if (latestId === undefined || !firedIds.includes(latestId)) return firedIds;
-  return [...firedIds.filter((id) => id !== latestId), latestId];
+export function inFiringOrder(firedIds: readonly string[], firings: readonly { eventId: string }[]): readonly string[] {
+  const last = firings.findLast((f) => firedIds.includes(f.eventId))?.eventId;
+  return last === undefined ? firedIds : [...firedIds.filter((id) => id !== last), last];
 }

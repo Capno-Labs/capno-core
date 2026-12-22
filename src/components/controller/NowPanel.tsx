@@ -80,20 +80,19 @@ export function NowPanel({
     quiet.current = window.setTimeout(settle, QUIET_MS);
   }, []);
 
-  const firing = engine?.getLatestFiring();
   const view =
     engine && snapshot
       ? nowView(
           engine.scenario,
           engine.getEvents(),
-          inFiringOrder(snapshot.firedEventIds, firing?.eventId),
+          inFiringOrder(snapshot.firedEventIds, engine.getFirings()),
           snapshot.phaseId,
           engine.getPinnedNextEventId(),
         )
       : null;
   const latest = view?.latest;
   // The last time it fired: an event can be fired again.
-  const latestAt = firing?.atSec;
+  const latestAt = engine?.getFirings().findLast((f) => f.eventId === latest?.id)?.atSec;
   const happened = `${latest?.id ?? ''}@${latestAt ?? ''}`;
   const onScroll = useKeptScroll(box, happened);
   const statusOf = (id: string): ActionStatus => snapshot?.actions.find((a) => a.actionId === id)?.status ?? 'pending';
@@ -150,16 +149,17 @@ export function NowPanel({
     byHand.current = false;
     drawn.current = true;
   }, []);
-  // The control that has the focus, by name, for someone working by key. A
-  // row that goes to another list is drawn anew there, and would leave the
-  // focus on nothing.
+  // The mark that has the focus, for someone working by key. A row that goes
+  // to another list is drawn anew there, and would leave the focus on
+  // nothing. By its action's id: another may have the same words, and a key
+  // held down would press it.
   const focusOn = useRef<string | null>(null);
   useLayoutEffect(() => {
     if (!active) return;
     look();
     if (focusOn.current === null || document.activeElement !== document.body) return;
-    const again = [...(box.current?.querySelectorAll<HTMLElement>('button[aria-label]') ?? [])].find(
-      (b) => b.getAttribute('aria-label') === focusOn.current,
+    const again = [...(box.current?.querySelectorAll<HTMLElement>('[data-mark]') ?? [])].find(
+      (b) => b.dataset.mark === focusOn.current,
     );
     if (again) again.focus({ preventScroll: true });
     else focusOn.current = null;
@@ -243,7 +243,7 @@ export function NowPanel({
         onScroll={onScroll}
         onClickCapture={notWhatItWas}
         onFocus={(e) => {
-          focusOn.current = e.target.matches(':focus-visible') ? e.target.getAttribute('aria-label') : null;
+          focusOn.current = e.target.matches(':focus-visible') ? (e.target.dataset.mark ?? null) : null;
         }}
         onBlur={() => {
           focusOn.current = null;

@@ -334,10 +334,13 @@ describe('nowView', () => {
   });
 
   it('what fired last is last, though it had fired before', () => {
+    const firings = (...ids: string[]) => ids.map((eventId) => ({ eventId }));
     const fired = ['begin', 'trouble'];
-    expect(inFiringOrder(fired, 'trouble')).toEqual(fired);
-    expect(inFiringOrder(fired, 'begin')).toEqual(['trouble', 'begin']);
-    expect(inFiringOrder([], undefined)).toEqual([]);
+    expect(inFiringOrder(fired, firings('begin', 'trouble'))).toEqual(fired);
+    expect(inFiringOrder(fired, firings('begin', 'trouble', 'begin'))).toEqual(['trouble', 'begin']);
+    // One the list does not have yet leaves it as it was.
+    expect(inFiringOrder(fired, firings('begin', 'trouble', 'begin', 'newer'))).toEqual(['trouble', 'begin']);
+    expect(inFiringOrder([], [])).toEqual([]);
     expect(fired).toEqual(['begin', 'trouble']);
   });
 

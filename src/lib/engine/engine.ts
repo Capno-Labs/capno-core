@@ -1084,14 +1084,9 @@ export class SimulationEngine {
     this.addLog('event', event.label, detail);
   }
 
-  /** The event that fired last, fired again or not. */
-  getLatestFiring(): EventFiring | undefined {
-    return this.firings.at(-1);
-  }
-
-  /** When an event first fired, in elapsed seconds; undefined if it has not. */
-  getFirstFiredAtSec(eventId: string): number | undefined {
-    return this.firings.find((f) => f.eventId === eventId)?.atSec;
+  /** Every firing so far, oldest first; an event fired again is there again. */
+  getFirings(): readonly EventFiring[] {
+    return [...this.firings];
   }
 
   /** Fire a scenario-defined or live-added event by id (faculty trigger). */

@@ -75,8 +75,9 @@ describe('deriveActionOutcomes', () => {
     const outcomes = deriveActionOutcomes(
       input({
         actions: [action('a'), action('b')],
-        events: [event('e1', 'Spasm', ['a']), event('e2', 'Desaturation', ['a'])],
-        log: [fired(250, 'Desaturation'), fired(200, 'Spasm'), fired(400, 'Spasm')],
+        events: [event('e2', 'Desaturation', ['a']), event('e1', 'Spasm', ['a'])],
+        log: [fired(200, 'Spasm'), fired(250, 'Desaturation'), fired(400, 'Spasm')],
+        firedIds: ['e1', 'e2'],
       }),
     );
     expect(outcomes[0].triggeredAtSec).toBe(200);
@@ -104,8 +105,19 @@ describe('deriveActionOutcomes', () => {
       expect(times(named([{ description: 'One' }, { description: 'Two', autoAtSec: 50 }]), log, ['e1', 'e2'])).toEqual([30, 50]);
     });
 
-    it('gives no time where nothing tells them apart', () => {
-      expect(times(named([]), [fired(30, 'Check'), fired(50, 'Check')], ['e1', 'e2'])).toEqual([undefined, undefined]);
+    it('goes by the order they first fired where the line beside is the same', () => {
+      expect(times(named([]), [fired(30, 'Check'), fired(50, 'Check')], ['e2', 'e1'])).toEqual([50, 30]);
+    });
+
+    it('gives no time to the later one where one of them fired again and nothing tells them apart', () => {
+      const log = [fired(30, 'Check'), fired(50, 'Check'), fired(70, 'Check')];
+      expect(times(named([]), log, ['e1', 'e2'])).toEqual([30, undefined]);
+    });
+
+    it('does not put a later event in place of one it cannot time', () => {
+      const events = [...named([]), event('e3', 'Worse', ['b'])];
+      const log = [fired(30, 'Check'), fired(50, 'Check'), fired(70, 'Check'), fired(90, 'Worse')];
+      expect(times(events, log, ['e1', 'e2', 'e3'])).toEqual([30, undefined]);
     });
   });
 
