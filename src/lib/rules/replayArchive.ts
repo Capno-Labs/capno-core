@@ -103,9 +103,12 @@ export function checkReplayOf(archive: ArchivedSession, pack: Pack): ReplayCheck
   if (!same(again.scenario, archive.scenario)) parts.push('scenario');
   // Marks are looked at apart: they are what is amended after a session.
   const { actions: marksAgain, ...restAgain } = again.snapshot;
-  const { actions: marks, ...kept } = archive.snapshot;
-  // Who an entry came from is the host's to add, and is in the inputs.
-  const rest = { ...kept, log: kept.log.map(({ from: _from, ...entry }) => entry) };
+  const { actions: marks, ...rest } = archive.snapshot;
+  // Who each entry came from is the host's to write in the log, and is in
+  // the inputs. A record from before hosts wrote it says it of no line.
+  if (rest.log.some((entry) => entry.from !== undefined)) {
+    for (const { line, ...from } of session.learnerLines()) restAgain.log[line] = { ...restAgain.log[line], from };
+  }
   if (!same(restAgain, rest)) parts.push('snapshot');
   if (!same(marksAgain, marks)) parts.push('marks');
   if (!same(again.score, archive.score)) parts.push('score');

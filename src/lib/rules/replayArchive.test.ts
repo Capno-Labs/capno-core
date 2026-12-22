@@ -140,6 +140,37 @@ describe('a session saved with its inputs', () => {
     expect(mark('reassess-response')).toBe('done');
   });
 
+  describe('who each entry came from', () => {
+    const DIFFERS = { state: 'differs', parts: ['snapshot'] };
+    /** The record as a file gives it back, for a test to change. */
+    const kept = () => JSON.parse(JSON.stringify(run())) as ArchivedSession;
+    const propofol = (a: ArchivedSession) => a.snapshot.log.find((l) => l.label.startsWith('Propofol 100 mg'))!;
+
+    it('is what the inputs say it is, or the record differs: another station, another way in, none', () => {
+      const saved = kept();
+      expect(propofol(saved).from).toEqual({ via: 'touch', by: 'station-a' });
+      expect(checkReplay(saved, scenario)).toEqual({ state: 'same' });
+      propofol(saved).from = { via: 'touch', by: 'station-b' };
+      expect(checkReplay(saved, scenario)).toEqual(DIFFERS);
+      propofol(saved).from = { via: 'voice', by: 'station-a' };
+      expect(checkReplay(saved, scenario)).toEqual(DIFFERS);
+      delete propofol(saved).from;
+      expect(checkReplay(saved, scenario)).toEqual(DIFFERS);
+    });
+
+    it('is not on a line that is not a learner’s', () => {
+      const saved = kept();
+      saved.snapshot.log.find((l) => l.kind === 'note')!.from = { via: 'touch', by: 'station-a' };
+      expect(checkReplay(saved, scenario)).toEqual(DIFFERS);
+    });
+
+    it('is not asked of a record that says it of no line, as those from before it was written do not', () => {
+      const saved = kept();
+      for (const line of saved.snapshot.log) delete line.from;
+      expect(checkReplay(saved, scenario)).toEqual({ state: 'same' });
+    });
+  });
+
   it('runs again to the same record when the page was reloaded while a mark stood, and while the patient was on its way back', () => {
     const whole = JSON.stringify(steered());
     // At 14 s the instructor's mark stands and the rules have reached their
