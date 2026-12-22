@@ -360,6 +360,15 @@ export class BrainSession {
     return [...this.inputLog];
   }
 
+  /**
+   * Every input still waiting for the next step, in order: a phase chosen
+   * before the start, or what came in while the clock was held. None of it
+   * is among `inputs` yet, so a host that keeps a session keeps these too.
+   */
+  waiting(): InputLogEntry[] {
+    return this.queue.map((queued) => ({ step: this.steps, ...queued }));
+  }
+
   /** How many inputs have been accepted so far. */
   get inputCount(): number {
     return this.inputLog.length;
@@ -438,6 +447,16 @@ export class BrainSession {
   replay(entry: InputLogEntry): void {
     if ('override' in entry) this.override([entry.override], entry.by);
     else this.post([entry.action], entry);
+  }
+
+  /** Put one entry back that was still `waiting`: it waits for the next
+   *  step again, whatever the clock is doing. */
+  wait(entry: InputLogEntry): void {
+    if ('override' in entry) {
+      const parsed = facultyActionSchema.safeParse(entry.override);
+      if (!parsed.success || parsed.data.type === 'pause' || parsed.data.type === 'resume') return;
+      this.queue.push({ override: parsed.data, ...sender({ by: entry.by }) });
+    } else this.post([entry.action], entry);
   }
 
   /** Advance by the host's frame time. Runs zero or more whole steps. */

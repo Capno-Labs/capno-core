@@ -24,7 +24,7 @@ npm test            # vitest: engine, scoring, schema + every scenario file
 npm run lint        # CI runs it too
 npm run typecheck   # tsc --noEmit
 npm run build       # production build must pass
-npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` job)
+npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` jobs)
 ```
 
 Never commit with failing checks. The browser tests (`e2e/`) run the
@@ -131,7 +131,11 @@ maintainer instead of working around it.
 
    A case with no rules can take a station too (`stationCaseFor` in
    `src/lib/rules/builtin.ts`): chosen before the start, off unless
-   chosen, on the faculty run screen only. It offers the standard tray
+   chosen, on the faculty run screen only. Turning it (or a case's rules)
+   on or off goes through `changeSession`, which gives the new session
+   everything the instructor had set up and refuses, naming it, what it
+   cannot: a control added to the store that is used before the start goes
+   through `control` there, or it is lost. It offers the standard tray
    and a call for help, and its actions are recorded and no more: no
    mark, no event and no vital comes of one. Such a run is still the rules
    session's (`Pack.byHand`), which is what takes the actions; the

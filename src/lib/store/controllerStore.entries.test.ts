@@ -372,6 +372,45 @@ describe.each([
       expect(checkReplay(end(), scenario)).toEqual({ state: 'same' });
     });
 
+    it.each([
+      ['entered while the clock was held, through a reload', true, false],
+      ['entered while the clock was held, through a page that died', true, true],
+      ['entered the moment before a reload', false, false],
+      ['entered the moment before the page died', false, true],
+    ])('loses nothing that %s, and takes nothing twice', (_how, held, crash) => {
+      const of = (what: RegExp) => feed().filter((l) => what.test(l.text)).map((l) => l.from);
+      begin();
+      if (held) {
+        store().pause();
+        pass(1);
+      }
+      station(1, [PROPOFOL]);
+      pad(1, FLUID);
+      reload({ crash });
+      // Both were told it was taken: neither has to send it again.
+      store().start();
+      pass(1);
+      expect(of(/Propofol 100 mg/)).toEqual(['Station 1']);
+      expect(of(/250 mL/)).toEqual(['Entered by instructor']);
+      // And one that does is not taken again.
+      station(1, [PROPOFOL]);
+      pad(1, FLUID);
+      pass(1);
+      expect(feed()).toHaveLength(2);
+      expect(checkReplay(end(), scenario)).toEqual({ state: 'same' });
+    });
+
+    it.each([false, true])('has what was entered on a held clock in the record when the session is ended after a reload (page died: %s)', (crash) => {
+      begin();
+      store().pause();
+      station(1, [PROPOFOL]);
+      pad(1, FLUID);
+      reload({ crash });
+      const ended = end();
+      expect(learnersFeed(ended.snapshot.log).map((l) => l.from)).toEqual(['Entered by instructor', 'Station 1']);
+      expect(checkReplay(ended, scenario)).toEqual({ state: 'same' });
+    });
+
     it('leaves the record a run that was not reloaded leaves, but for the note that says so', () => {
       const whole = (interrupted: boolean) => {
         begin();
