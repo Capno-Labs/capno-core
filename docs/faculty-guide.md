@@ -196,7 +196,9 @@ panel with one row of tabs, the same at every size:
 - **Say now**: on a case that gives people in the room lines (a surgeon, a
   nurse), a line that is due stands over the next event, whichever tab is
   open, with who says it. Say it aloud and press **✓ Said**. If more are
-  due they follow one at a time, oldest first. What you ticked stays ticked
+  due they follow one at a time, oldest first; the same words due more than
+  once are said once. A press in the instant a line appears does not count,
+  so a line is not ticked before it is seen. What you ticked stays ticked
   if the page is reloaded, and the next learner starts with none. A learner
   station shows the same line by itself, and a display never does. The line
   is in the log either way.
