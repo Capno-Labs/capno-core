@@ -758,15 +758,39 @@ test('Review keeps the event it found in view while marked cards above it are pu
   expect(await inView()).toBe(true);
 });
 
-test('a doubled tap on Make next chooses the event and does not fire it', async ({ page }) => {
-  await recovered(page);
-  await aMoment(page);
-  await review(page).click();
-  await page.getByRole('button', { name: `Make ${PASSED.label} the next event` }).click();
-  await page.locator(`[data-flow-card="${PASSED.id}"] button`).first().click();
-  await expect(bar(page)).toContainText(PASSED.label);
-  expect(await timesFired(page, PASSED.label)).toBe(0);
-});
+for (const target of ['same point', 'new card'] as const) {
+  test(`a double tap on Make next chooses the event without firing it (${target})`, async ({ page, isMobile }) => {
+    await page.clock.install();
+    await recovered(page);
+    await aMoment(page);
+    await review(page).click();
+    const pin = page.getByRole('button', { name: `Make ${PASSED.label} the next event` });
+    await expect(pin).toBeInViewport();
+    // Stop the page clock before the gesture. The test runner can take longer
+    // than the double-tap interval to locate the replacement card in WebKit.
+    await page.clock.pauseAt(new Date((await page.evaluate(() => Date.now())) + 1500));
+    const box = (await pin.boundingBox())!;
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    const pressHere = () => (isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    await pressHere();
+    const card = page.locator(`[data-flow-card="${PASSED.id}"]`);
+    await expect(card).toHaveAttribute('data-flow-state', 'next');
+    const chosen = card.getByRole('button').first();
+    await page.clock.runFor(120);
+    if (target === 'same point') await pressHere();
+    else await chosen.click();
+    await expect(bar(page)).toContainText(PASSED.label);
+    await expect(card).toHaveAttribute('data-flow-state', 'next');
+    await page.clock.runFor(600);
+    await page.clock.resume();
+    expect(await timesFired(page, PASSED.label)).toBe(0);
+    // A later, deliberate press still works, exactly once.
+    await chosen.click();
+    await expect(bar(page)).toContainText('Every event has fired');
+    expect(await timesFired(page, PASSED.label)).toBe(1);
+  });
+}
 
 test('with rules on, the last event fired and the case paused at once: N lets it fire, and nothing passed over', async ({ page }) => {
   await page.goto('/faculty/run/induction-hypotension');
