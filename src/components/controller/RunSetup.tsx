@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
 import { SoloLink } from '@/components/controller/SoloLink';
@@ -14,7 +14,7 @@ import { coaches } from '@/lib/rules/director';
 import type { RulesLevel, SessionMode } from '@/lib/rules/protocol';
 import { COACHING_ORDER, COACHING_TEXT, RULES_TEXT } from '@/lib/rules/words';
 import { getBuiltInScenario, getCustomScenario, getScenario } from '@/lib/scenarios';
-import { useControllerStore } from '@/lib/store/controllerStore';
+import { useControllerStore, type HostedRules } from '@/lib/store/controllerStore';
 
 /**
  * The studio's piece in the run screen's Set up tab (`RunCockpit`): connect
@@ -27,7 +27,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * screen) is offered only then. Nothing here gates the Start button.
  */
 export function RunSetup() {
-  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, setPreBrief, loadScenario } =
+  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, setPreBrief, changeSession } =
     useControllerStore();
   // The scenario as the library has it: with rules on, the engine's copy is
   // the case's, which may carry events of its own.
@@ -36,6 +36,11 @@ export function RunSetup() {
   const shipped = useMemo(() => (authored ? caseFor(authored) : null), [authored]);
   // A case with no rules can take a learner station all the same.
   const tray = useMemo(() => (authored ? stationCaseFor(authored) : null), [authored]);
+
+  /** A change that would lose some of the setup, waiting for a yes. */
+  const [asked, setAsked] = useState<{ sessionId: string; at: 'rules' | 'station'; rules: HostedRules | undefined; lost: string[] } | null>(
+    null,
+  );
 
   if (!engine || !snapshot) return null;
 
@@ -61,9 +66,42 @@ export function RunSetup() {
         detail: 'The debrief saves in this browser. Sign in on the Account page to enable the institution archive.',
       };
 
-  // Rules are turned on or off before the start: the run is set up again on
-  // the same session code, so a display that has joined stays joined. Once
-  // they are on, how much they do is chosen at the top of this tab.
+  // Rules and the station are turned on or off before the start: the case
+  // is loaded again on the same code with what was set up given to it
+  // again, and it asks first where some of that would be lost. Once rules
+  // are on, how much they do is chosen at the top of this tab.
+  const change = (at: 'rules' | 'station', next: HostedRules | undefined) => {
+    if (!authored) return;
+    const lost = changeSession(authored, next);
+    setAsked(lost.length > 0 ? { sessionId: snapshot.sessionId, at, rules: next, lost } : null);
+  };
+  const question = (at: 'rules' | 'station') =>
+    idle &&
+    authored &&
+    asked?.at === at &&
+    asked.sessionId === snapshot.sessionId && (
+      <div className="space-y-2 rounded-ctl bg-panel-2 p-2.5" role="alertdialog" aria-label="Restart setup" data-testid="restart-setup">
+        <p className="text-ink">
+          This changes the kind of run, and cannot carry over: <strong>{asked.lost.join(', ')}</strong>. Everything else you
+          have set up is kept.
+        </p>
+        <span className="flex gap-2">
+          <button type="button" className="btn-secondary btn-sm" autoFocus onClick={() => setAsked(null)}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn-danger btn-sm"
+            onClick={() => {
+              setAsked(null);
+              changeSession(authored, asked.rules, true);
+            }}
+          >
+            Restart setup
+          </button>
+        </span>
+      </div>
+    );
   const chosen: RulesLevel | 'off' = rules?.level ?? 'off';
   const coached: SessionMode = coaching ?? 'practice';
   const caseCoaches = Boolean(shipped && coaches(shipped.pack.director));
@@ -73,16 +111,16 @@ export function RunSetup() {
   const comesWithTheApp = Boolean(scenarioId && getBuiltInScenario(scenarioId) && !getCustomScenario(scenarioId));
   const chooseRules = (level: RulesLevel | 'off') => {
     if (!idle || !authored || !shipped || level === chosen) return;
-    loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level, mode: coached });
+    change('rules', level === 'off' ? undefined : { ...shipped, level, mode: coached });
   };
   const withStation = rules?.byHand === true;
   const chooseStation = (on: boolean) => {
     if (!idle || !authored || !tray || on === withStation) return;
-    loadScenario(authored, sessionCode, on ? { ...tray, level: 'manual' } : undefined);
+    change('station', on ? { ...tray, level: 'manual' } : undefined);
   };
   const chooseCoaching = (mode: SessionMode) => {
     if (!idle || !authored || !shipped || chosen === 'off' || mode === coached) return;
-    loadScenario(authored, sessionCode, { ...shipped, level: chosen, mode });
+    change('rules', { ...shipped, level: chosen, mode });
   };
 
   const stationHow = `${
@@ -163,10 +201,11 @@ export function RunSetup() {
           <span className="block text-xs text-faint">
             {chosen === 'off'
               ? idle
-                ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station: turn them on to open one.'
+                ? 'Off: you fire every event and mark every action, as always. This case has rules that act on what learners enter at a learner station: turn them on before Start to have one. Its link can then be opened during the run. A run with rules has no Reset, no skipping ahead and no learners’ alarm setup.'
                 : 'Off for this run: you fire every event and mark every action.'
               : `${RULES_TEXT[chosen].says} Every control you use is logged as yours. Reset is not available with rules on. Skipping ahead and learners’ alarm setup are not offered.`}
           </span>
+          {question('rules')}
           {offersCoaching && (
             <div className="border-t border-line pt-2" data-testid="coaching-choice">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -252,11 +291,12 @@ export function RunSetup() {
           </div>
           <p className="text-xs text-faint">
             {withStation
-              ? 'On: what learners give, and a call for help, is written in the log with its time. It marks nothing and changes nothing on the monitor: you run the case, as always. Not available on this run: Reset, skipping ahead and learners’ alarm setup.'
+              ? `On: what learners give, and a call for help, is written in the log with its time. It marks nothing and changes nothing on the monitor: you run the case, as always. ${over ? '' : 'Learners can open the station link now or at any time during the run. '}Not available on this run: Reset, skipping ahead and learners’ alarm setup.`
               : idle
-                ? 'Off: learners say what they give, as always. Turn it on to give them a touch screen with a tray of drugs and fluids and a call for help. Choose now: a station cannot join once the case has started.'
-                : 'Off for this run. It is chosen before the start.'}
+                ? 'Off: learners say what they give, as always. On gives them a touch screen with a tray of drugs and fluids and a call for help. Turn on the station before Start. Once enabled, learners can open the station link during the run. A run with a station has no Reset, no skipping ahead and no learners’ alarm setup.'
+                : 'Off for this run. A station is turned on before Start.'}
           </p>
+          {question('station')}
           {withStation && stationSecret && !over && (
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
               <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} />
