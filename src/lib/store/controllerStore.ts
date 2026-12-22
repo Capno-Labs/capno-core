@@ -16,6 +16,7 @@ import type {
   CapnoShape,
   NumericVitals,
   EcgMorphology,
+  LogEntry,
   NeuromuscularBlock,
   PvcFrequency,
   ResultPanel,
@@ -173,6 +174,13 @@ interface ControllerState {
    * the stations' line, so no station can send as the instructor.
    */
   learnerPad: () => LineEnd<StationMessage, HostMessage> | null;
+  /**
+   * The session's whole log, with who each thing the learners did came from
+   * (`LogEntry.from`): what the learners' feed and the log on the run
+   * screen are drawn from, and what the record keeps. For the instructor's
+   * screen: neither a display nor a station is sent any of it.
+   */
+  sessionLog: () => LogEntry[];
   /** The run's monitor is told to this machine's displays only: a display
    *  on another device hears nothing, whatever is configured. */
   displaysHere: boolean;
@@ -761,6 +769,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     resumed: false,
     returnsToStart: true,
 
+    sessionLog: () => run?.log() ?? get().engine?.getFullLog() ?? [],
+
     learnerPad: () => {
       if (!stationLine || !run) return null;
       const mine = new Set<(message: HostMessage) => void>();
@@ -986,7 +996,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           else if (run?.state === 'paused') sendRun({ type: 'resume' });
         },
       ),
-    pause: () => control((e) => e.pause(), () => sendRun({ type: 'pause' })),
+    pause: () =>
+      control(
+        (e) => e.pause(),
+        () => {
+          sendRun({ type: 'pause' });
+          // The session takes what was waiting before it holds the clock.
+          clearing.clear();
+        },
+      ),
     // Reset on a hand-run case discards the attempt and restarts the case:
     // a new session (a new archive id, so nothing of the attempt reaches a
     // record, and everything kept by session id starts empty: the ratings,
@@ -1122,13 +1140,17 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           // An instructor's mark is one of the four. "pending" takes a mark
           // back, and is not live-session work: it is sent as it is, so it
           // does not start a waiting case or let a held clock run.
-          if (status !== 'pending') return live({ type: 'mark_action', actionId, status });
+          if (status !== 'pending') {
+            // A clearing after this is of this mark, not the last one again.
+            clearing.delete(actionId);
+            return live({ type: 'mark_action', actionId, status });
+          }
           if (!run || run.state === 'ended') return;
           // A clearing sent while the clock ran and not carried out yet: the
           // row still shows the mark, so a second tap (a double click) is
           // the same tap again. Sent too, it would clear whatever the first
           // brings back, with nothing said.
-          if (run.state === 'running' && clearing.get(actionId) === run.elapsedSec) return;
+          if (clearing.get(actionId) === run.elapsedSec) return;
           const marked = run.snapshot().actions.some((a) => a.actionId === actionId && a.status !== 'pending');
           if (marked && run.judged(actionId)) {
             const label = run.pack.scenario.expectedActions.find((a) => a.id === actionId)?.label ?? actionId;

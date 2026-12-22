@@ -461,6 +461,47 @@ describe('a run with rules: a mark taken back', () => {
     expect(toasts()).toEqual([said(FIRST)]);
   });
 
+  it.each([
+    ['at once', () => {}],
+    [
+      'after the clock was held and let go',
+      () => {
+        store().pause();
+        store().start();
+      },
+    ],
+  ])('a mark made again and taken back again, %s, is taken back: only a second tap on one mark is the same tap', (_when, between) => {
+    load();
+    store().start();
+    pass(1);
+    store().markAction(FIRST, 'missed');
+    store().markAction(FIRST, 'pending');
+    between();
+    store().markAction(FIRST, 'missed');
+    store().markAction(FIRST, 'pending');
+    store().markAction(FIRST, 'pending');
+    pass(0.2);
+    expect(status(FIRST)).toBe('pending');
+    expect(lines(FIRST)).toEqual(['missed', 'mark cleared (was missed)', 'missed', 'mark cleared (was missed)']);
+  });
+
+  it('a clearing tapped, the clock held and let go, and the mark that came back cleared on the same tenth: a tap of its own', () => {
+    load();
+    store().start();
+    pass(1);
+    store().markAction(FIRST, 'missed');
+    pass(FIRST_AT + 1);
+    store().markAction(FIRST, 'pending');
+    store().pause();
+    expect(status(FIRST)).toBe('done');
+    store().start();
+    store().markAction(FIRST, 'pending');
+    pass(0.2);
+    expect(status(FIRST)).toBe('pending');
+    expect(toasts()).toEqual([said(FIRST)]);
+    expect(lines(FIRST)).toEqual(['missed', 'mark cleared (was missed)', 'done', 'mark cleared (was done)']);
+  });
+
   it('does not start a case that is waiting: there is nothing to clear, and the session says so', () => {
     load();
     store().markAction(FIRST, 'pending');

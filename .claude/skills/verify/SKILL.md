@@ -132,6 +132,9 @@ The canonical smoke flow:
    twelve bundled cases have none) and `All events`. Before the start it is
    on `Script`, or `All events` where there is none.
    `[data-tour="flow"]` is only ever on the Run tab's visible view.
+   `Learners` has the last entry (`[data-feed-last]`) over the pad
+   (`[data-run-learners]`) and the list of what the learners did under it
+   (`[data-run-feed]`, one `[data-feed-line]` per entry).
    `Patient` holds the chart and the results (`Type a result…`); `Record`
    (`[data-run-record]`) has `Log`, `Notes` and, on a case with one,
    `Rating scale`. The bar's menu `summary[aria-label="More session

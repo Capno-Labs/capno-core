@@ -77,5 +77,7 @@ export function replaySession(opts: {
     session.step(dt);
     outs.push(...session.drain());
   }
+  // What was given on the last step's clock, which no step took.
+  for (; next < opts.inputLog.length; next++) session.replay(opts.inputLog[next]);
   return finish(session, outs);
 }
