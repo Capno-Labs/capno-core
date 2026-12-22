@@ -16,7 +16,7 @@ import { DECK_COPY } from '@/lib/debrief/deckCopy';
 import { downloadJson } from '@/lib/download';
 import { scoreSession } from '@/lib/engine/scoring';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { getSession, updateSession } from '@/lib/store/sessionArchive';
+import { archiveReadable, getSession, updateSession } from '@/lib/store/sessionArchive';
 import { serializeSessions } from '@/lib/store/sessionExport';
 import { toast } from '@/lib/store/toastStore';
 
@@ -79,12 +79,19 @@ export default function DebriefSessionPage() {
       <FacultyGate>
         <EmptyState
           icon="debrief"
-          title="Debrief not found."
+          title={archiveReadable() ? 'Debrief not found.' : 'This debrief cannot be read.'}
           body={
-            <>
-              Session “{params.sessionId}” is not on this device. Reports live in the browser that
-              ran the session — or in the institution archive when you are signed in.
-            </>
+            archiveReadable() ? (
+              <>
+                Session “{params.sessionId}” is not on this device. Reports live in the browser that
+                ran the session — or in the institution archive when you are signed in.
+              </>
+            ) : (
+              <>
+                The debriefs saved on this device cannot be read, so whether session “{params.sessionId}”
+                is among them is not known. None has been changed or deleted. Debriefs says what can be done.
+              </>
+            )
           }
           action={
             <Button variant="primary" href="/debrief" arrow>

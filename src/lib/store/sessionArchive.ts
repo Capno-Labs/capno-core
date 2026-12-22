@@ -1,7 +1,7 @@
 'use client';
 
 import type { ArchivedSession } from '../engine/types';
-import { migrateLegacyKey } from '../legacyStorage';
+import { ARCHIVE_KEY, find, newestFirst, readStored, removeArchive, unreadableArchive, writeAll } from './archiveStorage';
 import { heldInTab, markOf, readAside, setAside, type Aside } from './unsavedSessions';
 
 /**
@@ -20,28 +20,10 @@ import { heldInTab, markOf, readAside, setAside, type Aside } from './unsavedSes
  * export it or save it again (`saveUnsaved`).
  */
 
-const KEY = 'capno:sessions:v1';
-
 /** From this many the list of debriefs suggests a backup. No limit. */
 export const BACKUP_REMINDER_AT = 50;
 
-/** Null when the archive could not be read, which is not an empty one:
- *  nothing may be written over it. */
-function readStored(): ArchivedSession[] | null {
-  if (typeof window === 'undefined') return null;
-  migrateLegacyKey(KEY);
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    if (raw === null) return [];
-    const list: unknown = JSON.parse(raw);
-    return Array.isArray(list) && list.every((s) => typeof s?.sessionId === 'string') ? list : null;
-  } catch {
-    return null;
-  }
-}
-
 const without = (sessions: ArchivedSession[], sessionId: string) => sessions.filter((s) => s.sessionId !== sessionId);
-const find = (sessions: ArchivedSession[], sessionId: string) => sessions.find((s) => s.sessionId === sessionId);
 
 /**
  * How a session that was put aside stands to the archive now:
@@ -87,7 +69,7 @@ function stillAside(stored: ArchivedSession[]): Aside[] {
 // written again.
 if (typeof window !== 'undefined') {
   window.addEventListener?.('storage', (event) => {
-    if (event.key !== KEY || !event.newValue || readAside().length === 0) return;
+    if (event.key !== ARCHIVE_KEY || !event.newValue || readAside().length === 0) return;
     try {
       stillAside(JSON.parse(event.newValue) as ArchivedSession[]);
     } catch {
@@ -101,16 +83,6 @@ function readAll(): ArchivedSession[] {
   const aside = stillAside(stored).map((e) => e.session);
   if (aside.length === 0) return stored;
   return [...aside, ...stored.filter((s) => !find(aside, s.sessionId))];
-}
-
-/** The whole archive or nothing: a write that is refused leaves it as it was. */
-function writeAll(sessions: ArchivedSession[]): boolean {
-  try {
-    window.localStorage.setItem(KEY, JSON.stringify(sessions));
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export interface ArchiveResult {
@@ -136,6 +108,14 @@ export function archiveSession(session: ArchivedSession): ArchiveResult {
 
 /** Whether what is saved on this device can be read at all. */
 export const archiveReadable = (): boolean => readStored() !== null;
+
+/** Delete what cannot be read, asked for by the instructor, and save what
+ *  waited. Returns what was saved. */
+export function deleteUnreadableArchive(): string[] {
+  if (unreadableArchive() === null) return [];
+  removeArchive();
+  return saveUnsaved();
+}
 
 export function listSessions(): ArchivedSession[] {
   return readAll();
@@ -209,9 +189,7 @@ export function saveUnsaved(first?: string, { over = false } = {}): string[] {
     if (!stored) break;
     if (standing(entry, stored).endsWith('elsewhere') && !(over && isFirst(entry))) continue;
     const { session } = entry;
-    const all = [session, ...without(stored, session.sessionId)].sort((a, b) =>
-      a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0,
-    );
+    const all = [session, ...without(stored, session.sessionId)].sort(newestFirst);
     if (writeAll(all)) saved.push(session);
   }
   if (saved.length > 0) setAside(aside.filter((e) => !saved.includes(e.session)));
@@ -230,7 +208,12 @@ export function dropUnsaved(sessionId: string): void {
  */
 export function deleteSession(sessionId: string): string[] | null {
   const stored = readStored();
-  if (!stored) return null;
+  if (!stored) {
+    // One that was never saved is not in what cannot be read.
+    if (readAside().find((e) => e.session.sessionId === sessionId)?.base !== null) return null;
+    dropUnsaved(sessionId);
+    return [];
+  }
   if (find(stored, sessionId) && !writeAll(without(stored, sessionId))) return null;
   if (readAside().some((e) => e.session.sessionId === sessionId)) dropUnsaved(sessionId);
   return saveUnsaved();

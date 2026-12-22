@@ -49,6 +49,7 @@ const key = 'capno:sessions:v1';
 const local = new Map<string, string>();
 const tab = new Map<string, string>();
 let capacity = Infinity;
+let whole = Infinity;
 let unreadable = false;
 let archive: typeof import('./sessionArchive');
 
@@ -59,6 +60,9 @@ const storage = (map: Map<string, string>) => ({
   },
   setItem(k: string, v: string) {
     if (map === local && v.length > capacity) throw new Error('QuotaExceededError');
+    // What the other keys hold counts too, where a test gives a whole.
+    const others = [...map].reduce((sum, [name, value]) => sum + (name === k ? 0 : value.length), 0);
+    if (map === local && others + v.length > whole) throw new Error('QuotaExceededError');
     map.set(k, v);
   },
   removeItem(k: string) { map.delete(k); },
@@ -72,7 +76,7 @@ async function reload() {
 beforeEach(async () => {
   local.clear();
   tab.clear();
-  capacity = Infinity;
+  capacity = whole = Infinity;
   unreadable = false;
   vi.stubGlobal('window', { localStorage: storage(local), sessionStorage: storage(tab) });
   await reload();
@@ -173,7 +177,7 @@ describe('archive retention', () => {
     local.set(key, '[broken');
     expect(archive.archiveSession(record(1)).ok).toBe(false);
     expect(archive.archiveReadable()).toBe(false);
-    expect(archive.deleteSession(id(1))).toBeNull();
+    expect(archive.deleteSession(id(2))).toBeNull();
     expect(archive.replaceAllSessions([record(1)])).toBe(false);
     expect(archive.saveUnsaved(id(1))).toEqual([]);
     expect(archive.getSession(id(1))?.sessionId).toBe(id(1));
@@ -208,5 +212,102 @@ describe('archive retention', () => {
     expect(archive.replaceAllSessions(merged)).toBe(true);
     expect(stored()).toHaveLength(63 - 3);
     expect(stored().slice(-3)).toEqual(here);
+  });
+
+  it('does not take a list merged before another session was saved', () => {
+    const old = seed(2);
+    const { merged } = mergeImported(archive.listSessions(), [record(9)]);
+    local.set(key, JSON.stringify([record(3), ...old]));
+    expect(archive.replaceAllSessions(merged)).toBe(false);
+    expect(stored().map((s) => s.sessionId)).toEqual([id(3), id(2), id(1)]);
+  });
+
+  it('says of an import how many are another session with an id used here', () => {
+    seed(2);
+    const other = { ...record(1), endedAtIso: '2025-05-05T00:00:00.000Z' };
+    expect(mergeImported(archive.listSessions(), [record(2), other, record(3)])).toMatchObject({ added: 1, skipped: 2, clashing: 1 });
+  });
+
+  it('while the archive cannot be read, a change that waits is still called that, and one never saved can be let go', () => {
+    seed(1);
+    capacity = 0;
+    archive.updateSession(id(1), { learnerNames: ['Updated'] });
+    archive.archiveSession(record(2));
+    unreadable = true;
+    expect(archive.unsaved(id(1))?.kind).toBe('changes');
+    expect(archive.unsaved(id(2))?.kind).toBe('new');
+    expect(archive.deleteSession(id(1))).toBeNull();
+    expect(archive.deleteSession(id(2))).toEqual([]);
+    expect(archive.listUnsaved()).toEqual([id(1)]);
+  });
+
+  it('what cannot be read can be kept a copy of, and is deleted only when asked; then what waited is saved', async () => {
+    const { unreadableArchive } = await import('./archiveStorage');
+    seed(1);
+    expect(unreadableArchive()).toBeNull();
+    expect(archive.deleteUnreadableArchive()).toEqual([]);
+    expect(stored()).toHaveLength(1);
+    local.set(key, '[{"no":"id"}]');
+    archive.archiveSession(record(2));
+    expect(unreadableArchive()).toBe('[{"no":"id"}]');
+    expect(archive.deleteUnreadableArchive()).toEqual([id(2)]);
+    expect(stored()).toEqual([record(2)]);
+  });
+});
+
+describe('sessions saved under the app’s old name', () => {
+  const legacy = 'labsim:sessions:v1';
+  const ids = () => archive.listSessions().map((s) => s.sessionId);
+
+  it('are moved whole', () => {
+    const old = [record(2), record(1)];
+    local.set(legacy, JSON.stringify(old));
+    expect(archive.listSessions()).toEqual(old);
+    expect(stored()).toEqual(old);
+    expect(local.has(legacy)).toBe(false);
+  });
+
+  it('are kept and used where they are when there is no room to move them', async () => {
+    const old = [record(3), record(2), record(1)];
+    local.set(legacy, JSON.stringify(old));
+    whole = 5 * unit;
+    expect(ids()).toEqual([id(3), id(2), id(1)]);
+    expect(archive.archiveSession(record(4)).ok).toBe(true);
+    expect(ids()).toEqual([id(4), id(3), id(2), id(1)]);
+    expect(archive.archiveSession(record(5, unit)).ok).toBe(false);
+    archive.dropUnsaved(id(5));
+    expect(archive.deleteSession(id(4))).toEqual([]);
+    expect(archive.deleteSession(id(3))).toEqual([]);
+    await reload();
+    // Room for both now: moved.
+    expect(ids()).toEqual([id(2), id(1)]);
+    expect(stored()).toEqual(old.slice(1));
+    expect(local.has(legacy)).toBe(false);
+  });
+
+  it('join those under the new name, and one deleted since does not come back', () => {
+    local.set(legacy, JSON.stringify([record(2), record(1)]));
+    seed(0);
+    local.set(key, JSON.stringify([record(3)]));
+    expect(ids()).toEqual([id(3), id(2), id(1)]);
+    archive.deleteSession(id(2));
+    expect(ids()).toEqual([id(3), id(1)]);
+    expect(local.has(legacy)).toBe(false);
+  });
+});
+
+describe('the id of a new session', () => {
+  it('is never one that a session here has, saved or waiting', async () => {
+    vi.doMock('../engine/engine', () => {
+      const next = [id(1), id(2), id(1), 'FREE'];
+      return { generateSessionId: () => next.shift() };
+    });
+    await reload();
+    seed(1);
+    capacity = 0;
+    archive.archiveSession(record(2));
+    const { newSessionId } = await import('./newSessionId');
+    expect(newSessionId()).toBe('FREE');
+    vi.doUnmock('../engine/engine');
   });
 });

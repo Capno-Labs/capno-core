@@ -154,6 +154,9 @@ export interface MergeResult {
   merged: ArchivedSession[];
   added: number;
   skipped: number;
+  /** Of those skipped, how many are another session than the one here with
+   *  the same id: ids are short and come up again. */
+  clashing: number;
 }
 
 /**
@@ -165,20 +168,22 @@ export function mergeImported(
   existing: ArchivedSession[],
   imported: ArchivedSession[],
 ): MergeResult {
-  const localIds = new Set(existing.map((s) => s.sessionId));
-  const seen = new Set<string>();
+  const here = new Map(existing.map((s) => [s.sessionId, s.endedAtIso]));
   const fresh: ArchivedSession[] = [];
   let skipped = 0;
+  let clashing = 0;
   for (const s of imported) {
-    if (localIds.has(s.sessionId) || seen.has(s.sessionId)) {
+    const endedAt = here.get(s.sessionId);
+    if (endedAt !== undefined) {
       skipped += 1;
+      if (endedAt !== s.endedAtIso) clashing += 1;
       continue;
     }
-    seen.add(s.sessionId);
+    here.set(s.sessionId, s.endedAtIso);
     fresh.push(s);
   }
   const merged = [...existing, ...fresh].sort((a, b) =>
     a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0,
   );
-  return { merged, added: fresh.length, skipped };
+  return { merged, added: fresh.length, skipped, clashing };
 }

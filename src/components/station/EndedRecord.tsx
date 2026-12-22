@@ -30,27 +30,34 @@ export function EndedRecord({ sessionId, saved }: { sessionId: string; saved: st
   );
 }
 
-/** Records of cases that ended here before this one and are not saved: said
- *  on the cards of the next, as long as it is so. */
+/** Records of cases that ended here before this one and are not saved, or not
+ *  with their latest changes: said on the cards of the next, as long as it
+ *  is so. */
 export function EarlierRecords({ sessionId }: { sessionId: string }) {
-  const [, setTries] = useState(0);
+  const [tries, setTries] = useState(0);
   const earlier = listUnsaved().filter((id) => id !== sessionId);
   if (earlier.length === 0) return null;
+  const whole = earlier.filter((id) => unsaved(id)?.kind === 'new').length;
   return (
     <p className="text-sm text-ink-2" data-testid="earlier-not-saved">
       <strong className="text-red">
-        {earlier.length === 1 ? 'The record of a case run before is' : `The records of ${earlier.length} cases run before are`} not saved
+        {whole === 0
+          ? 'Changes to the record of a case run before are not saved'
+          : whole === 1
+            ? 'The record of a case run before is not saved'
+            : `The records of ${whole} cases run before are not saved`}
       </strong>{' '}
-      and in this tab only. Leave the tab open and tell your instructor.{' '}
+      and {whole === 1 ? 'is' : 'are'} in this tab only. Leave the tab open and tell your instructor.{' '}
       <button
         className="btn-secondary btn-sm"
         onClick={() => {
           for (const id of earlier) saveSessionAgain(id);
-          setTries((n) => n + 1);
+          setTries(tries + 1);
         }}
       >
         Save again
       </button>
+      {tries > 0 && <span role="status"> Still not saved: your instructor can settle it under Debriefs, in this tab.</span>}
     </p>
   );
 }

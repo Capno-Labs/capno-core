@@ -914,13 +914,17 @@ debrief.
 > not saved on this device**. You do not have to deal with it between
 > learners: it waits in that tab, and the next student can start there. A
 > reload keeps it, unless the report says it is on that page only; closing
-> the tab loses it, and the browser asks first. When you have time, export
+> the tab loses it. A computer's browser asks before it closes such a tab; a
+> tablet's often does not, so leave the tab open there. When you have time, export
 > it as JSON, or delete debriefs you no longer need under Debriefs in the
 > same tab: what then fits is saved by itself, and **Save again** tries at
 > any time. The same is said when only your latest changes to a report could
 > not be stored. If another tab changed or deleted the session since, you
 > choose which copy to keep. A room screen or a solo run says so where the
 > case ends.
+>
+> If what is stored cannot be read, Debriefs says so and changes nothing: you
+> can download it as it is, and only you can delete it to start again.
 >
 > On installations with institution
 > accounts, ended sessions also sync to the shared **Institution archive** on

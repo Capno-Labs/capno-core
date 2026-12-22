@@ -252,6 +252,29 @@ describe('when the tab has little room either', () => {
     expect(tab.get('capno:sessions-unsaved:v1')).not.toMatch(/\s$/);
   });
 
+  it('keeps every one it had when a change to one of them does not fit', async () => {
+    localFull = true;
+    archive.archiveSession(session('A', 1));
+    archive.archiveSession(session('B', 2));
+    tabRoom = tab.get('capno:sessions-unsaved:v1')!.length + 10;
+    archive.updateSession('A', { learnerNames: ['A name much longer than the room that is left'] });
+    expect(archive.unsaved('A')?.where).toBe('page');
+    expect(archive.unsaved('B')?.where).toBe('tab');
+    await reload();
+    expect(ids(archive.listSessions())).toEqual(['B', 'A']);
+    expect(archive.getSession('A')?.learnerNames).toEqual(['Test Learner']);
+  });
+
+  it('gives back the room a page that died was only trying', async () => {
+    localFull = true;
+    archive.archiveSession(session('A', 1));
+    const text = tab.get('capno:sessions-unsaved:v1')!;
+    tab.set('capno:sessions-unsaved:v1', text + ' '.repeat(1000));
+    await reload();
+    expect(ids(archive.listSessions())).toEqual(['A']);
+    expect(tab.get('capno:sessions-unsaved:v1')).toBe(text);
+  });
+
   it('does not bring back one that was let go when the other does not fit', async () => {
     localFull = true;
     archive.archiveSession(session('A', 1));

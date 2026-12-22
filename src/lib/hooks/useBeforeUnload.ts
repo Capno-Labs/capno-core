@@ -3,7 +3,6 @@
 import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { confirmDialog, type ConfirmOptions } from '@/lib/store/dialogStore';
-import { listUnsaved } from '@/lib/store/sessionArchive';
 
 /**
  * Warn before closing/refreshing the tab while `when` is true (live session,
@@ -20,23 +19,6 @@ export function useBeforeUnload(when: boolean): void {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [when]);
-}
-
-/**
- * Warn before the tab is closed while it holds a session, or changes to one,
- * that the device could not store: closing it is what loses them. Looked at
- * as the page is left, since it can change without the page being drawn.
- */
-export function useUnsavedSessionsGuard(): void {
-  useEffect(() => {
-    const handler = (e: BeforeUnloadEvent) => {
-      if (listUnsaved().length === 0) return;
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, []);
 }
 
 /**

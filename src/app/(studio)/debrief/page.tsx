@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
+import { UnreadableArchive } from '@/components/debrief/UnreadableArchive';
 import { Button } from '@/components/ui/Button';
-import { Callout } from '@/components/ui/Callout';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Menu, MenuItem } from '@/components/ui/Menu';
 import { PageHead } from '@/components/ui/PageHead';
@@ -119,7 +119,7 @@ export default function DebriefListPage() {
     if (!ok) return;
     const recovered = deleteSession(s.sessionId);
     if (recovered === null) {
-      toast('Not deleted: this browser refused the change. The debrief is still on this device.', 'error');
+      toast('Not deleted: this browser refused the change, or the saved debriefs cannot be read. Nothing was removed.', 'error');
       return;
     }
     pushSaved(recovered);
@@ -166,11 +166,13 @@ export default function DebriefListPage() {
         toast(parsed.errors.join(' '), 'error');
         return;
       }
-      const { merged, added, skipped } = mergeImported(listSessions(), parsed.sessions);
+      const { merged, added, skipped, clashing } = mergeImported(listSessions(), parsed.sessions);
       const waiting = listUnsaved();
       if (!replaceAllSessions(merged)) {
         toast(
-          'Nothing was imported: this device could not store all of it. The debriefs already here are unchanged. To make room, delete ones you no longer need.',
+          archiveReadable()
+            ? 'Nothing was imported: this device could not store all of it. The debriefs already here are unchanged. To make room, delete ones you no longer need.'
+            : 'Nothing was imported: the debriefs saved on this device cannot be read, and nothing is written over them.',
           'error',
         );
         return;
@@ -179,12 +181,20 @@ export default function DebriefListPage() {
       pushSaved(waiting.filter((id) => getSession(id) && !unsaved(id)));
       setSessions(listSessions());
       toast(
-        `Imported ${added} session${added === 1 ? '' : 's'}${skipped > 0 ? ` (${skipped} skipped — already on this device)` : ''}.`,
+        `Imported ${added} session${added === 1 ? '' : 's'}${skipped > clashing ? ` (${skipped - clashing} skipped — already on this device)` : ''}.`,
         'success',
       );
+      if (clashing > 0)
+        toast(
+          `${clashing} not imported: ${clashing === 1 ? 'its code is' : 'their codes are'} used by another session on this device. Keep the backup file.`,
+          'error',
+        );
     };
     reader.readAsText(file);
   };
+
+  const notHere = new Set(listUnsaved().filter((id) => ['new', 'deleted-elsewhere'].includes(unsaved(id)?.kind ?? '')));
+  const savedHere = (sessions ?? []).filter((s) => !notHere.has(s.sessionId)).length;
 
   const q = query.trim().toLowerCase();
   const visible = (sessions ?? [])
@@ -237,16 +247,18 @@ export default function DebriefListPage() {
         />
 
         {sessions !== null && !archiveReadable() && (
-          <Callout tone="danger" title="The debriefs saved on this device cannot be read">
-            They have not been changed or deleted. Reload the page to try again. Until they can be read, a session that ends
-            is kept in its tab only: export it as JSON before you close the tab.
-          </Callout>
+          <UnreadableArchive
+            onDeleted={(saved) => {
+              pushSaved(saved);
+              setSessions(listSessions());
+            }}
+          />
         )}
 
-        {sessions !== null && sessions.length >= BACKUP_REMINDER_AT && (
+        {savedHere >= BACKUP_REMINDER_AT && (
           <p className="text-sm text-muted" data-testid="backup-reminder">
-            {sessions.length} debriefs are listed here. <strong>Export all</strong> makes a backup file. They stay on this
-            device until you delete them.
+            {savedHere} debriefs are saved on this device. <strong>Export all</strong> makes a backup file. They stay here
+            until you delete them.
           </p>
         )}
 

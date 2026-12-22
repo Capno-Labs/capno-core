@@ -138,7 +138,7 @@ test('from 50 debriefs on the page suggests a backup, and a deletion the browser
   await expect(page.getByTestId('backup-reminder')).toHaveCount(0);
   await fill(page, 51);
   await page.reload();
-  await expect(page.getByTestId('backup-reminder')).toContainText('51 debriefs are listed here');
+  await expect(page.getByTestId('backup-reminder')).toContainText('51 debriefs are saved on this device');
   await budget(page, 0);
   await deleteDebrief(page, 'S51');
   await expect(page.getByText(/^Not deleted: this browser refused/)).toBeVisible();
@@ -146,7 +146,7 @@ test('from 50 debriefs on the page suggests a backup, and a deletion the browser
   expect(await savedIds(page)).toHaveLength(51);
 });
 
-test('saved debriefs that cannot be read are not taken for none, nor written over', async ({ page }) => {
+test('saved debriefs that cannot be read are not taken for none, nor written over; only the instructor starts again', async ({ page }) => {
   await page.goto('/debrief');
   await page.evaluate((key) => localStorage.setItem(key, '[broken'), archiveKey);
   await page.reload();
@@ -155,7 +155,25 @@ test('saved debriefs that cannot be read are not taken for none, nor written ove
   await page.goto('/faculty/run/quick-start');
   await runAndEnd(page);
   await expect(page.getByText('This session is not saved on this device')).toBeVisible();
+  await expect(page.locator('[data-unsaved]')).toContainText('cannot be read');
+  await expect(page.locator('[data-unsaved]')).not.toContainText('To make room');
+  const id = idOf(page);
   expect(await page.evaluate((key) => localStorage.getItem(key), archiveKey)).toBe('[broken');
+
+  await page.goto('/debrief/ZZZZ');
+  await expect(page.getByText('This debrief cannot be read.')).toBeVisible();
+  await page.goto('/debrief');
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download the file' }).click();
+  expect((await download).suggestedFilename()).toMatch(/^capno-unreadable-/);
+  await page.getByRole('button', { name: 'Delete and start again' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  expect(await page.evaluate((key) => localStorage.getItem(key), archiveKey)).toBe('[broken');
+  await page.getByRole('button', { name: 'Delete and start again' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete and start again' }).click();
+  await expect(page.getByText('The debriefs saved on this device cannot be read')).toHaveCount(0);
+  await expect(row(page, id)).not.toContainText('Not saved');
+  expect(await savedIds(page)).toEqual([id]);
 });
 
 for (const waiting of [true, false]) {
@@ -165,6 +183,9 @@ for (const waiting of [true, false]) {
     if (waiting) await budget(page, 0);
     await runAndEnd(page);
     await expect(page.locator('[data-unsaved]')).toHaveCount(waiting ? 1 : 0);
+    // Outside the instructor's pages too: any page can be the one in the tab.
+    await page.goto('/student');
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
     const asked: string[] = [];
     page.on('dialog', (dialog) => {
       asked.push(dialog.type());

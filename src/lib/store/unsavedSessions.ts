@@ -60,6 +60,9 @@ export function readAside(): Aside[] {
   if (typeof window === 'undefined') return [];
   entries = fromTab();
   inTab = new Set(entries.map(idOf));
+  // Written again as it is: a page that died in `toTab` left the room it was
+  // only trying taken.
+  toTab(entries);
   return entries;
 }
 
@@ -73,16 +76,16 @@ export function setAside(next: Aside[]): void {
   }
   // Not all of them fit. Those the tab had stay in it, and of one whose
   // latest change is what does not fit, the tab keeps it as it was.
-  const fit: Aside[] = [];
+  let fit = next.flatMap((e) => had(e) ?? []);
+  toTab(fit);
   inTab = new Set();
   for (const entry of [...next].sort((a, b) => Number(!had(a)) - Number(!had(b)))) {
     const older = had(entry);
-    if (toTab([...fit, entry], !older)) {
-      fit.push(entry);
-      inTab.add(idOf(entry));
-    } else if (older && toTab([...fit, older])) fit.push(older);
+    const more = older ? fit.map((e) => (e === older ? entry : e)) : [...fit, entry];
+    if (!toTab(more, !older)) continue;
+    fit = more;
+    inTab.add(idOf(entry));
   }
-  if (fit.length === 0) toTab([]);
 }
 
 /** Try the tab again for what is in the page's memory only: something else

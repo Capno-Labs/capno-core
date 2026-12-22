@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { saveSessionAgain, takeSavedCopy } from '@/lib/cloud/saveUnsaved';
 import { confirmDialog } from '@/lib/store/dialogStore';
-import { unsaved, type UnsavedKind } from '@/lib/store/sessionArchive';
+import { archiveReadable, unsaved, type UnsavedKind } from '@/lib/store/sessionArchive';
 import { toast } from '@/lib/store/toastStore';
 
 const TITLE: Record<UnsavedKind, string> = {
@@ -15,8 +15,6 @@ const TITLE: Record<UnsavedKind, string> = {
   'deleted-elsewhere': 'The saved copy of this session is gone',
 };
 
-const NO_ROOM = 'This browser could not store';
-const MAKE_ROOM = 'To make room, delete old sessions under Debriefs in this tab, then save again.';
 
 /** What of a debrief is not saved on this device, and the way back. */
 export function NotSaved({ sessionId, onChange }: { sessionId: string; onChange: () => void }) {
@@ -45,7 +43,7 @@ export function NotSaved({ sessionId, onChange }: { sessionId: string; onChange:
   const save = (over: boolean) => {
     if (!stands()) return;
     if (saveSessionAgain(sessionId, { over })) toast('Saved on this device', 'success');
-    else toast('Still not stored on this device. Export it, or delete old sessions first.', 'error');
+    else toast(`Still not stored on this device. Export it${archiveReadable() ? ', or delete old sessions first' : ''}.`, 'error');
     drawn();
   };
   const drop = async () => {
@@ -64,9 +62,19 @@ export function NotSaved({ sessionId, onChange }: { sessionId: string; onChange:
     drawn();
   };
 
+  // Making room does not help when what is there cannot be read.
+  const readable = archiveReadable();
+  const noRoom = readable
+    ? 'This browser could not store'
+    : 'The debriefs saved on this device cannot be read, and nothing is written over them, so it could not store';
+  const why = readable ? ': its storage is full or blocked.' : '.';
+  const wayOut = readable
+    ? 'To make room, delete old sessions under Debriefs in this tab, then save again.'
+    : 'Debriefs says what can be done.';
+
   const says: Record<UnsavedKind, string> = {
-    new: `${NO_ROOM} it: its storage is full or blocked. It is ${lostWhen} Export it as JSON now. ${MAKE_ROOM} You can run the next student meanwhile, in this tab.`,
-    changes: `The session is saved as it was before them. ${NO_ROOM} the changes: its storage is full or blocked. What you see here is ${lostWhen} ${MAKE_ROOM}`,
+    new: `${noRoom} it${why} It is ${lostWhen} Export it as JSON now. ${wayOut} You can run the next student meanwhile, in this tab.`,
+    changes: `The session is saved as it was before them. ${noRoom} the changes${why} What you see here is ${lostWhen} ${wayOut}`,
     'changed-elsewhere': `What you see here has changes that were not saved, and the saved copy has others. This device keeps one of the two. If you are not sure, export this one as JSON first. This one is ${lostWhen}`,
     'deleted-elsewhere': `It was deleted in another tab, or cleared from this browser. What you see here is ${lostWhen}`,
   };

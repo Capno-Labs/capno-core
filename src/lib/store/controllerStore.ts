@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { generateSessionId, isValidSessionCode, SimulationEngine } from '../engine/engine';
+import { isValidSessionCode, SimulationEngine } from '../engine/engine';
 import { adhocEventId } from '../engine/flow';
 import { eventSchema } from '../engine/schema';
 import { scoreSession } from '../engine/scoring';
@@ -40,6 +40,7 @@ import { forStation, type HostMessage, type StationMessage } from '../station/wi
 import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
+import { newSessionId } from './newSessionId';
 import { archiveSession } from './sessionArchive';
 import { holdInTab } from './unsavedSessions';
 import { toast } from './toastStore';
@@ -611,7 +612,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       // The sessionId (archive key) is always fresh; a passed code reuses the
       // sync channel so student displays from the previous run reconnect on
       // the next snapshot without re-joining ("Run next student").
-      const freshSessionId = generateSessionId();
+      const freshSessionId = newSessionId();
       const trimmed = code?.trim().toUpperCase() ?? '';
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.

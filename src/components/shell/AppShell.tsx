@@ -3,7 +3,6 @@
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/lib/cloud/authStore';
-import { useUnsavedSessionsGuard } from '@/lib/hooks/useBeforeUnload';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { confirmDialog } from '@/lib/store/dialogStore';
 import { BottomTabBar } from './BottomTabBar';
@@ -28,8 +27,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const sessionLive = useControllerStore(
     (s) => s.snapshot?.status === 'running' || s.snapshot?.status === 'paused',
   );
-
-  useUnsavedSessionsGuard();
 
   // The shell surfaces auth state (SyncPill, ProfileRow) on every page, so it
   // owns the init call instead of relying on per-page side effects. Idempotent.
