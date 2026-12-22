@@ -421,37 +421,43 @@ test('a finger lifted from the list while another rests elsewhere on the screen 
   expect(seen).toEqual({ next: true, moved: true });
 });
 
-test('a finger that moves on a card that has just fired stops the following, though the card is drawn anew under it', async ({ page }) => {
-  await open(page);
-  const at = await page.evaluate(
-    async ([apart, over]) => {
-      const { list, n, wait, rest, drawn } = window.run;
-      for (let i = 0; i < 4; i++) {
+for (const beside of ['', ', and another was lifted from it first']) {
+  test(`a finger that moves on a card that has just fired stops the following, though the card is drawn anew under it${beside}`, async ({ page }) => {
+    await open(page);
+    const at = await page.evaluate(
+      async ([apart, over, two]) => {
+        const { list, n, wait, rest, drawn } = window.run;
+        for (let i = 0; i < 4; i++) {
+          n();
+          await wait(apart);
+        }
+        await wait(over);
+        await rest();
+        const card = list.querySelector('[data-flow-state="next"]')!;
+        const finger = (type: string, identifier: number) => {
+          const e = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(e, 'changedTouches', { value: [{ identifier }] });
+          card.dispatchEvent(e);
+        };
+        finger('touchstart', 1);
+        if (two) {
+          finger('touchstart', 2);
+          finger('touchend', 2);
+        }
         n();
-        await wait(apart);
-      }
-      await wait(over);
-      await rest();
-      const card = list.querySelector('[data-flow-state="next"]')!;
-      const finger = (type: string, identifier: number) => {
-        const e = new Event(type, { bubbles: true, cancelable: true });
-        Object.defineProperty(e, 'changedTouches', { value: [{ identifier }] });
-        card.dispatchEvent(e);
-      };
-      finger('touchstart', 1);
-      n();
-      await drawn(3);
-      finger('touchmove', 1);
-      finger('touchend', 1);
-      const from = list.scrollTop;
-      await wait(over);
-      return { anew: !card.isConnected, moved: Math.abs(list.scrollTop - from) };
-    },
-    [APART, OVER] as const,
-  );
-  expect(at.anew).toBe(true);
-  expect(at.moved).toBeLessThan(3);
-});
+        await drawn(3);
+        finger('touchmove', 1);
+        finger('touchend', 1);
+        const from = list.scrollTop;
+        await wait(over);
+        return { anew: !card.isConnected, moved: Math.abs(list.scrollTop - from) };
+      },
+      [APART, OVER, beside !== ''] as const,
+    );
+    expect(at.anew).toBe(true);
+    expect(at.moved).toBeLessThan(3);
+  });
+}
 
 test.describe('where the page scrolls and the list does not', () => {
   test.use({ viewport: { width: 820, height: 620 } });

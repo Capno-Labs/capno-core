@@ -178,15 +178,18 @@ export function useListFollow({
       const fingers = (of: TouchEvent) => Array.from(of.changedTouches, (touch) => touch.identifier);
       const mine = fingers(e);
       for (const id of mine) held.current.add(id);
+      // Its own, as a second finger on the same card has: the first one
+      // lifted must not take the other's away.
+      const moved = () => forget();
       const lifted = (up: Event) => {
         // Not another finger's, on this card or elsewhere on the screen.
         for (const id of fingers(up as unknown as TouchEvent)) held.current.delete(id);
         if (mine.some((id) => held.current.has(id))) return;
-        on.removeEventListener('touchmove', forget);
+        on.removeEventListener('touchmove', moved);
         on.removeEventListener('touchend', lifted);
         on.removeEventListener('touchcancel', lifted);
       };
-      on.addEventListener('touchmove', forget, { passive: true });
+      on.addEventListener('touchmove', moved, { passive: true });
       on.addEventListener('touchend', lifted);
       on.addEventListener('touchcancel', lifted);
     };
