@@ -429,6 +429,43 @@ describe.each([
     });
   });
 
+  describe('ended before another step was taken', () => {
+    it.each([
+      ['with the clock held', true],
+      ['the moment after it was entered', false],
+    ])('has what was entered in the record once, %s', (_how, held) => {
+      begin();
+      pass(5);
+      if (held) store().pause();
+      station(1, [PROPOFOL]);
+      pad(1, FLUID);
+      if (held) pass(3);
+      const ended = end();
+      const lines = learnersFeed(ended.snapshot.log);
+      expect(lines.map((l) => [l.from, l.atSec])).toEqual([
+        ['Entered by instructor', 5],
+        ['Station 1', 5],
+      ]);
+      expect(named(lines, /Propofol 100 mg/)).toHaveLength(1);
+      expect(named(lines, /250 mL/)).toHaveLength(1);
+      expect(ended.snapshot.log.at(-1)!.label).toBe('Scenario ended');
+      expect(checkReplay(ended, scenario)).toEqual({ state: 'same' });
+    });
+
+    it('marks nothing by it: the case took no step in which to judge it', () => {
+      const marks = (enter: boolean) => {
+        store().teardown();
+        begin();
+        pass(5);
+        store().pause();
+        if (enter) station(1, [PROPOFOL]);
+        const { snapshot, score } = end();
+        return { actions: snapshot.actions, fired: snapshot.firedEventIds, phase: snapshot.phaseId, score };
+      };
+      expect(marks(true)).toEqual(marks(false));
+    });
+  });
+
   describe('real repeats', () => {
     it('keeps the same drug and dose given twice on purpose as two, at a station, at the pad, and one at each', () => {
       begin();

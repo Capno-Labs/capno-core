@@ -299,6 +299,8 @@ export class RulesRun {
    *  with every input it accepted: what it takes to run it again. */
   end(endedAtIso: string): ArchivedSession {
     if (!this.archive) {
+      // First: what waited for a step is among the inputs once it has ended.
+      const ended = this.session.end(endedAtIso);
       const replay: SessionReplay = {
         caseId: this.pack.id,
         caseVersion: this.pack.version,
@@ -310,7 +312,6 @@ export class RulesRun {
         ...(this.mode === 'practice' ? {} : { mode: this.mode }),
         inputLog: this.session.inputs() as ReplayInput[],
       };
-      const ended = this.session.end(endedAtIso);
       this.archive = { ...ended, snapshot: { ...ended.snapshot, log: this.log() }, replay };
       this.session.drain();
     }
