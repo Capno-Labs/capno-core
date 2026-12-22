@@ -137,12 +137,24 @@ test('the next event is in view on every tab, and one tap or one key fires it on
 
   // Two taps in the same instant are one.
   await tab(page, 'Patient').click();
-  await fire(page).evaluate((el: HTMLElement) => {
-    el.click();
-    el.click();
-  });
-  await expect(bar(page)).toContainText(SECOND.label);
-  await fire(page).click();
+  // Timed in the page: from here a slow machine takes longer than the instant it is about.
+  await page.evaluate(
+    ([first, second]) =>
+      new Promise<void>((done) => {
+        const button = document.querySelector<HTMLElement>(`[data-fire="${first}"]`)!;
+        button.click();
+        button.click();
+        const look = () => {
+          const next = document.querySelector<HTMLElement>(`[data-fire="${second}"]`);
+          if (!next) return void setTimeout(look);
+          next.click();
+          done();
+        };
+        look();
+      }),
+    [FIRST.id, SECOND.id],
+  );
+  await aMoment(page);
   await expect(bar(page), 'nor does a tap that lands as the bar changes').toContainText(SECOND.label);
   await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
 
@@ -162,11 +174,9 @@ test('the next event is in view on every tab, and one tap or one key fires it on
         const n = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
         n();
         const look = () => {
-          if (!document.querySelector(`[data-fire="${third}"]`)) return requestAnimationFrame(look);
-          requestAnimationFrame(() => {
-            n();
-            done();
-          });
+          if (!document.querySelector(`[data-fire="${third}"]`)) return void setTimeout(look);
+          n();
+          done();
         };
         look();
       }),
@@ -200,11 +210,9 @@ test('an event that fires by itself moves the bar and Now, and a tap meant for i
       new Promise<void>((done) => {
         const look = () => {
           const button = document.querySelector<HTMLElement>(`[data-fire="${second}"]`);
-          if (!button) return requestAnimationFrame(look);
-          requestAnimationFrame(() => {
-            button.click();
-            done();
-          });
+          if (!button) return void setTimeout(look);
+          button.click();
+          done();
         };
         look();
       }),
@@ -238,30 +246,40 @@ test('the treatment of what is happening is there before the case has asked for 
 test('a tap on a row that has just moved is not taken, and one on a row that stayed is', async ({ page }) => {
   await open(page);
   await aMoment(page);
-  // In the page, on the frame after the event: the rows under it are new.
-  const press = (name: string) =>
-    page.evaluate(
-      (label) =>
-        new Promise<void>((done) => {
-          requestAnimationFrame(() =>
-            requestAnimationFrame(() => {
-              const button = document.querySelector(`button[aria-label=${JSON.stringify(label)}]`)!;
-              button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
-              done();
-            }),
-          );
-        }),
-      name,
-    );
-  await page.keyboard.press('n');
-  await press(`${actionLabel('assess-airway-risk')}: Observed`);
+  // In the page, as soon as the event is drawn: the rows under it are new.
+  await page.evaluate(
+    ([first, label]) =>
+      new Promise<void>((done) => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+        const look = () => {
+          if (!document.querySelector(`[data-now-latest="${first}"]`)) return void setTimeout(look);
+          const button = document.querySelector(`button[aria-label=${JSON.stringify(label)}]`)!;
+          button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+          done();
+        };
+        look();
+      }),
+    [FIRST.id, `${actionLabel('assess-airway-risk')}: Observed`],
+  );
   await expect(latest(page)).toContainText(FIRST.label);
   await expect(mark(page, 'assess-airway-risk')).toHaveAttribute('aria-pressed', 'false');
   // The list’s first row stays where it is as those below it settle.
   await aMoment(page);
   await mark(page, 'assess-airway-risk').click();
-  await expect(page.locator('[data-now-marked]')).toContainText('Marked 1', { timeout: 6000 });
-  await press(`${actionLabel('confirm-lma-ventilation')}: Observed`);
+  // The instant the marked row leaves from under it.
+  await page.evaluate(
+    (label) =>
+      new Promise<void>((done) => {
+        const look = () => {
+          if (!document.querySelector('[data-now-marked]')) return void setTimeout(look);
+          const button = document.querySelector(`button[aria-label=${JSON.stringify(label)}]`)!;
+          button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+          done();
+        };
+        look();
+      }),
+    `${actionLabel('confirm-lma-ventilation')}: Observed`,
+  );
   await expect(mark(page, 'confirm-lma-ventilation')).toHaveAttribute('aria-pressed', 'true');
 });
 
