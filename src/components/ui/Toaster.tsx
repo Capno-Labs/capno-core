@@ -10,7 +10,8 @@ const VARIANT: Record<Toast['variant'], { ring: string; icon: IconName; tint: st
 };
 
 /** Fixed bottom-center toast stack. Mounted once in the root layout. On
- *  phones it sits above the bottom tab bar. */
+ *  phones it sits above the bottom tab bar, and on the run screen above the
+ *  next event's bar (`--toast-lift`, globals.css): it never covers Fire. */
 export function Toaster() {
   const toasts = useToastStore((s) => s.toasts);
   const dismiss = useToastStore((s) => s.dismiss);
@@ -18,7 +19,7 @@ export function Toaster() {
 
   return (
     <div
-      className="pointer-events-none fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-1/2 z-50 flex w-max max-w-[92vw] -translate-x-1/2 flex-col items-center gap-2 md:bottom-5"
+      className="pointer-events-none fixed bottom-[calc(5rem+env(safe-area-inset-bottom)+var(--toast-lift,0px))] left-1/2 z-50 flex w-max max-w-[92vw] -translate-x-1/2 flex-col items-center gap-2 md:bottom-[calc(1.25rem+var(--toast-lift,0px))]"
       role="status"
       aria-live="polite"
     >

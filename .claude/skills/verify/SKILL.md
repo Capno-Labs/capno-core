@@ -66,7 +66,20 @@ The canonical smoke flow:
    `getByLabel('Count target')`, `Ratio target` (only at count 4) and
    `PTC target` (only at count 0). The TOF tile changes at the next
    measurement — click `Stimulate now` rather than waiting 15 s.
-7. Flow rail: each event is `[data-flow-card="<event id>"]` with
+7. Next event and Now: once the case has started, `[data-next-bar="<event
+   id>"]` (empty with nothing left to fire) stands under the panel on every
+   tab, or at the foot of the window where the page scrolls. In it,
+   `[data-fire="<event id>"]` fires, and on a rated case `[data-rate]` opens
+   the scale and (then marked `data-back`) goes back. The Run tab opens on
+   `Now` (`[data-now]`) at the start: `[data-now-latest="<event id>"]`,
+   `[data-now-group="now|ahead|earlier|soon"]` (`ahead` is folded
+   while `now` has rows), `[data-soon="<event id>"]` (a tap
+   fires it) and `[data-now-marked] > button` (`aria-expanded`). A mark
+   leaves its group about 2.5 s after the last one. A pointer's click on a
+   row that moved in the last 0.4 s, and Fire or N within 0.4 s of the next
+   event changing, are ignored, so wait for that; a second press for the
+   same event is ignored for 1.5 s, and a second on Rate for 0.4 s.
+   Flow rail (`All events`; choose that tab first once the case runs): each event is `[data-flow-card="<event id>"]` with
    `data-flow-state` = `next | upcoming | watching | done`. An unfired
    event's fire button is the one whose `title` is the event description
    (`button[title="…"]`); a fired event's header is a toggle
@@ -110,9 +123,10 @@ The canonical smoke flow:
    panel. Set up is chosen before the start (connect the display, the
    pre-brief, the case's rules and the station's link, the solo link, what
    the run is set to; on a run with rules, `[data-testid="rules-panel"]` at
-   its top) and Run from the start on. On a case with a script the Run tab
-   has `Script` and `All events`, a row of its own (the twelve bundled
-   cases have no script, so their Run tab is the Flow alone).
+   its top) and Run from the start on. The Run tab
+   has a row of its own: `Now`, `Script` (on a case with a script; the
+   twelve bundled cases have none) and `All events`. Before the start it is
+   on `Script`, or `All events` where there is none.
    `[data-tour="flow"]` is only ever on the Run tab's visible view.
    `Patient` holds the chart and the results (`Type a result…`); `Record`
    (`[data-run-record]`) has `Log`, `Notes` and, on a case with one,

@@ -1,14 +1,18 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { FitMonitor } from '@/components/controller/FitMonitor';
 import { FlowRail } from '@/components/controller/FlowRail';
+import { FITTED_WINDOW } from '@/components/controller/fitScale';
+import { fireNext } from '@/components/controller/fireOnce';
+import { NextBar } from '@/components/controller/NextBar';
 import { NoteBox } from '@/components/controller/NotesPanel';
 import { PatientDetails } from '@/components/controller/PatientCard';
 import { PhaseStepper } from '@/components/controller/PhaseStepper';
 import { ResultsList } from '@/components/controller/ResultsPanel';
 import { RulesLevel, RulesSuggestions } from '@/components/controller/RulesPanel';
-import { RunRecord } from '@/components/controller/RunRecord';
+import { RunRecord, type RecordView } from '@/components/controller/RunRecord';
+import { bringBelowBar } from '@/components/controller/runBar';
 import { SessionControls } from '@/components/controller/SessionControls';
 import { VitalControls } from '@/components/controller/VitalControls';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
@@ -120,8 +124,8 @@ const SCROLLS = 'fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px
  * A command bar (title, clock, session controls, phase stepper) sits over
  * the monitor and one panel beside it. Under the monitor is a box for a
  * faculty note. The panel has one set of tabs, the same at every width:
- *  - **Run**: the case's flow (its script, or its events) and, on a run
- *    with rules that only suggest, what they suggest;
+ *  - **Run**: the case's flow: what to do now, its script where it has
+ *    one, and all its events;
  *  - **Controls**: the vital controls, with the host's panels over and
  *    under them;
  *  - **Learners**, on a run that takes learner stations: the instructor's
@@ -132,6 +136,9 @@ const SCROLLS = 'fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px
  *    and the host's piece. It is open before the start (and again after a
  *    Reset); Run is open from the start. Which tab is open is not kept for
  *    the next run.
+ * The next event and Fire stand under the panel whichever tab is open
+ * (`NextBar`), with Rate, a tap to the rating scale and a tap back, on a
+ * case that has one.
  * On a wide window (`desk`) the Controls are a column of their own beside
  * the panel, and the panel's other tabs are as before.
  *
@@ -174,7 +181,6 @@ export function RunCockpit({
     setAlarmOff,
     start,
     pause,
-    triggerEvent,
     rules,
     sessionId,
     stationSecret,
@@ -202,6 +208,33 @@ export function RunCockpit({
   const controls = useRef<HTMLDivElement | null>(null);
   useEffect(() => releaseHiddenFocus(controls.current), [shown, wide]);
 
+  // Which list of the record is open, and where Rate was pressed: the tab
+  // and the list to go back to, and how far the page was scrolled (it
+  // scrolls only where the screen is not fitted to the window). Reset
+  // starts these again with the rest of the attempt.
+  const fitted = useMediaQuery(FITTED_WINDOW);
+  const [record, setRecord] = useState<{ sessionId: string; view: RecordView }>({ sessionId, view: 'log' });
+  const recordView = record.sessionId === sessionId ? record.view : 'log';
+  const setRecordView = (view: RecordView) => setRecord({ sessionId, view });
+  const cameFrom = useRef<{ sessionId: string; tab: PanelTab; view: RecordView; pageAt: number } | null>(null);
+  const panelTop = useRef<HTMLDivElement | null>(null);
+  // Where the page is to be once the tab just chosen is drawn.
+  const pageTo = useRef<number | 'panel' | null>(null);
+  useLayoutEffect(() => {
+    const to = pageTo.current;
+    pageTo.current = null;
+    if (to === null || fitted) return;
+    if (to !== 'panel') {
+      window.scrollTo({ top: to, behavior: 'instant' });
+      return;
+    }
+    // The scale starts at the panel's top: brought into the window only if
+    // it is out of it, so that the monitor above stays in view if it was.
+    const panel = panelTop.current;
+    if (!panel || bringBelowBar(panel)) return;
+    if (panel.getBoundingClientRect().top > window.innerHeight * 0.75) panel.scrollIntoView({ block: 'start', behavior: 'instant' });
+  });
+
   useBeforeUnload(snapshot?.status === 'running' || snapshot?.status === 'paused');
   // The controller is often a tablet on a stand: its screen stays awake
   // while a session is loaded, as the student display's does. Once the
@@ -211,9 +244,9 @@ export function RunCockpit({
 
   // Space = start/pause; N = fire the next event in narrative order (or the
   // instructor's pinned "make next" override, when one is set). N is
-  // the only event-firing key, it always matches the Flow panel's visible
-  // "Next up" highlight (the panel pins that card even when a filter would
-  // hide it), it only works while the session is live, and the hook guards
+  // the only event-firing key, it always matches the bar under the panel
+  // and the Flow panel's "Next up" highlight (that card is pinned even when
+  // a filter would hide it), it only works while the session is live, and the hook guards
   // against key repeat and focused inputs — a grid of number keys would be
   // a stray-keypress hazard, one deliberate key is a pacing tool.
   useKeyboardShortcuts(
@@ -227,7 +260,7 @@ export function RunCockpit({
           new Set(snapshot.firedEventIds),
           engine.getPinnedNextEventId(),
         );
-        if (next) triggerEvent(next.id);
+        if (next) fireNext(next.id);
       },
     },
     !!snapshot && snapshot.status !== 'ended',
@@ -235,8 +268,8 @@ export function RunCockpit({
 
   if (!engine || !snapshot) return null;
 
-  // The old script rail flashed imminent autos in the sticky bar; keep that
-  // safety net when auto events are on and the Flow panel may be scrolled away.
+  // The soonest automatic event is not always the next in order, so it is
+  // named in the top bar as its time comes.
   const imminentAuto =
     snapshot.autoEventsEnabled && snapshot.status === 'running'
       ? engine
@@ -265,6 +298,12 @@ export function RunCockpit({
     { id: 'record', label: 'Record' },
     ...(hasSetup ? [{ id: 'setup' as const, label: 'Set up' }] : []),
   ];
+  // A tab the instructor chose themself is where they are now: Rate's way
+  // back is to where Rate was pressed, and that is no longer it.
+  const chooseTab = (next: PanelTab) => {
+    cameFrom.current = null;
+    setTab(next);
+  };
   // What each of the panel's tabs hands its panel. A panel stays mounted
   // while another tab is open.
   const panel = (id: Exclude<PanelTab, 'controls'>) => ({
@@ -272,8 +311,37 @@ export function RunCockpit({
     id,
     label: tabs.find((t) => t.id === id)?.label ?? id,
     active: shown === id,
-    onShow: () => setTab(id),
+    onShow: () => chooseTab(id),
   });
+
+  // Rate: to the scale, and from it back to where the instructor was.
+  const rated = engine.scenario.assessment !== undefined;
+  const rating = rated && shown === 'record' && recordView === 'rating';
+  const from = cameFrom.current?.sessionId === sessionId ? cameFrom.current : null;
+  const backTab = from && tabs.some((t) => t.id === from.tab) ? from.tab : 'run';
+  const pressRate = () => {
+    if (!rating) {
+      cameFrom.current = { sessionId, tab: shown, view: recordView, pageAt: window.scrollY };
+      pageTo.current = 'panel';
+      setRecordView('rating');
+      setTab('record');
+      return;
+    }
+    cameFrom.current = null;
+    pageTo.current = from?.pageAt ?? null;
+    if (from) setRecordView(from.view);
+    setTab(backTab);
+  };
+  const nextBar = (className: string) => (
+    <NextBar
+      className={className}
+      rate={
+        rated
+          ? { backTo: rating ? (tabs.find((t) => t.id === backTab)?.label ?? 'Run') : null, onPress: pressRate }
+          : undefined
+      }
+    />
+  );
 
   // In a host's frame the screen is a box of the frame's `<main>`. Alone
   // it is the page's main part itself, so the page has that landmark and
@@ -288,7 +356,10 @@ export function RunCockpit({
           (still fully supported, just no longer the primary device). It
           sticks under the shell's top bar, whose height the shell gives as
           `--topbar-h`; with no shell that is the top of the window. */}
-      <div className="sticky top-[var(--topbar-h,0px)] z-20 -mx-4 space-y-2 border-b border-line bg-surface px-4 py-2 md:-mx-7 md:px-7 fit:static fit:shrink-0">
+      <div
+        data-run-bar
+        className="sticky top-[var(--topbar-h,0px)] z-20 -mx-4 space-y-2 border-b border-line bg-surface px-4 py-2 md:-mx-7 md:px-7 fit:static fit:shrink-0"
+      >
         {/* One row at the three-column width: a long title truncates rather
             than pushing the controls onto a second line (every line here
             is height the monitor and dock lose). */}
@@ -373,9 +444,9 @@ export function RunCockpit({
           The `fit*` variants sort before the screen variants, so a fit
           utility that must override `md:`/`desk:` on the same element is
           written stacked (`desk:fit3:…`). */}
-      <div className="grid gap-3 lg:grid-cols-[minmax(520px,1.1fr)_minmax(0,1fr)] desk:grid-cols-[minmax(0,1.25fr)_minmax(380px,1fr)_minmax(340px,0.8fr)] fit:min-h-0 fit:flex-1 fit:grid-rows-[minmax(0,1fr)]">
+      <div className="grid gap-3 lg:grid-cols-[minmax(520px,1.1fr)_minmax(0,1fr)] desk:grid-cols-[minmax(0,1.25fr)_minmax(380px,1fr)_minmax(340px,0.8fr)] fit:min-h-0 fit:flex-1 fit:grid-rows-[minmax(0,1fr)] desk:fit3:grid-rows-[minmax(0,1fr)_auto]">
         <div
-          className="min-w-0 space-y-3 fit:min-h-0 fit:space-y-2 fit:overflow-y-auto fit:overscroll-contain fit:p-px"
+          className="min-w-0 space-y-3 fit:min-h-0 fit:space-y-2 fit:overflow-y-auto fit:overscroll-contain fit:p-px desk:fit3:row-span-2"
           data-run-zone="monitor"
           data-fit-column
         >
@@ -415,6 +486,7 @@ export function RunCockpit({
               shown === 'controls' ? '' : 'fit:flex-1'
             }`}
           >
+            <div ref={panelTop} className="-mb-2 scroll-mt-[calc(var(--topbar-h,0px)+7rem)]" />
             {/* What the rules suggest, while they only suggest, stands over
                 the tabs: an answer waits on the instructor whichever tab is
                 open. */}
@@ -423,7 +495,7 @@ export function RunCockpit({
               label="Run screen"
               tabs={tabs}
               value={shown}
-              onChange={setTab}
+              onChange={chooseTab}
               panels={panels}
               // Six tabs fit one line on a panel 360px wide (a window 1024
               // wide, a run that takes learner stations): each name on one
@@ -459,7 +531,7 @@ export function RunCockpit({
               </div>
             </TabPanel>
             <TabPanel {...panel('record')} className="flex flex-col fit:min-h-0 fit:flex-1">
-              <RunRecord key={sessionId} />
+              <RunRecord key={sessionId} view={recordView} onView={setRecordView} />
             </TabPanel>
             {hasSetup && (
               <TabPanel {...panel('setup')} className={`space-y-3 ${SCROLLS}`}>
@@ -485,7 +557,7 @@ export function RunCockpit({
             // the column whatever this says, as it must before the page
             // knows the window's width.
             hidden={!wide && shown !== 'controls'}
-            className={`${shown === 'controls' ? 'block' : 'hidden'} desk:col-start-3 desk:row-start-1 desk:block ${SCROLLS} fit:flex-1`}
+            className={`${shown === 'controls' ? 'block' : 'hidden'} desk:col-start-3 desk:row-start-1 desk:block desk:fit3:row-span-2 ${SCROLLS} fit:flex-1`}
           >
             <div className="space-y-3" data-tour="vitals" data-run-zone="controls">
               {overVitals}
@@ -493,8 +565,18 @@ export function RunCockpit({
               {underVitals}
             </div>
           </div>
+          {fitted && nextBar('shrink-0 rounded-xl desk:col-start-2 desk:row-start-2')}
         </div>
       </div>
+      {/* Where the page scrolls the bar is the page's: at the foot of the
+          window, over a host's own bar along it on a phone, wherever the
+          page is scrolled to. */}
+      {!fitted &&
+        nextBar(
+          `sticky z-20 -mx-2 rounded-xl shadow-pop md:mx-0 ${
+            framed ? 'bottom-[calc(4.25rem+env(safe-area-inset-bottom))] md:bottom-2' : 'bottom-2'
+          }`,
+        )}
     </Frame>
   );
 }

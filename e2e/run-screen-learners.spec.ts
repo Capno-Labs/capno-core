@@ -30,6 +30,7 @@ test('what the instructor enters under Learners is marked as the learners’ own
 
   await page.bringToFront();
   await page.locator('[data-tour="start"]').click();
+  await tab(page, 'All events').click();
   // Every action's row on the screen: not only the critical ones, every group open.
   const critical = page.getByRole('button', { name: '● Critical only' });
   if ((await critical.getAttribute('aria-pressed')) === 'true') await critical.click();

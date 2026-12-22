@@ -119,12 +119,12 @@ test('the Run tab keeps what a hidden view held, and / brings the event list bac
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
 
-  // A case with a script opens on it. The tour's anchor is on the one view
-  // that is on screen, though both of them are on the page.
+  // Before the start a case with a script opens on it. The tour's anchor is
+  // on the one view that is on screen, though all of them are on the page.
   await tab(page, 'Run').click();
   await expect(tab(page, 'Script')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('[data-run-zone="flow"] [data-tab="script"]')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('[data-run-zone="flow"] [data-tab]')).toHaveCount(2);
+  await expect(page.locator('[data-run-zone="flow"] [data-tab]')).toHaveCount(3);
   await expect(page.locator('[data-tour="flow"]')).toHaveCount(1);
   await expect(page.locator('[data-tour="flow"]')).toBeVisible();
   await expect(page.locator('[data-tab-panel="events"]')).toBeHidden();
@@ -153,6 +153,8 @@ test('the Run tab keeps what a hidden view held, and / brings the event list bac
   // The first time the case runs the Flow trims to the critical actions.
   // Switched off, it stays off after a look at another tab.
   await page.locator('[data-tour="start"]').click();
+  await expect(tab(page, 'Now')).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'All events').click();
   const critical = page.getByRole('button', { name: 'Critical only' });
   await expect(critical).toHaveAttribute('aria-pressed', 'true');
   await critical.click();
@@ -201,7 +203,12 @@ test('the event list keeps its place behind a tab, and catches up with what fire
   // well (to stay on a card while others are put away above it), and this
   // test would then meet that or miss it by the speed of the machine.
   await tab(page, 'Script').click();
-  for (let fired = 0; fired < 6; fired++) await page.keyboard.press('n');
+  // One at a time: a press in the instant after the next event changes is not taken.
+  for (const event of scenario.events.slice(0, 6)) {
+    await expect(page.locator(`[data-next-bar="${event.id}"]`)).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.keyboard.press('n');
+  }
   await expect(list.locator(`[data-flow-card="${scenario.events[4].id}"]`)).toHaveCount(0);
   await tab(page, 'All events').click();
   const place = () =>
@@ -250,6 +257,7 @@ test('the ramp, Critical only and the open groups are remembered for the next ru
   // The first run: the panel turns to Run, and Critical only comes on by itself.
   await page.locator('[data-tour="start"]').click();
   await expect(tab(page, 'Run')).toHaveAttribute('aria-selected', 'true');
+  await tab(page, 'All events').click();
   await expect(showAll).toHaveAttribute('aria-pressed', 'false');
   await expect(critical).toHaveAttribute('aria-pressed', 'true');
 
@@ -296,6 +304,7 @@ test('the ramp, Critical only and the open groups are remembered for the next ru
   // At the start Critical only stays off. (Show all folds in the same step,
   // so once it has, the Flow has made up its mind.)
   await page.locator('[data-tour="start"]').click();
+  await tab(page, 'All events').click();
   await expect(showAll).toHaveAttribute('aria-pressed', 'false');
   await expect(critical).toHaveAttribute('aria-pressed', 'false');
 });
@@ -303,7 +312,6 @@ test('the ramp, Critical only and the open groups are remembered for the next ru
 test('a panel that is hidden gives up the focus', async ({ page }) => {
   // Below 1440 px wide, where the Controls are a tab like the others.
   await page.setViewportSize({ width: 1180, height: 820 });
-  // A case with no script, so that the Run tab opens on its event list.
   await page.goto(`/faculty/run/${CASE}`);
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
 
@@ -329,6 +337,7 @@ test('a panel that is hidden gives up the focus', async ({ page }) => {
 
   // The same for a view inside a tab: the event list's filter, then another tab.
   await tab(page, 'Run').click();
+  await tab(page, 'All events').click();
   const filter = page.getByLabel('Filter events and actions');
   await filter.fill('a');
   await expect(filter).toBeFocused();
@@ -400,6 +409,9 @@ async function pressTwiceInPlace(page: Page, button: Locator, labels: [string, s
   await expect(button).toHaveText(labels[1]);
   expect((await place()).box, `${labels[1]} is where ${labels[0]} was, the same size`).toEqual(before);
   // The same point, as the finger has it: in the window, or in its card where the card moved.
+  // A row added to the monitor can push it under the bar at the window's foot
+  // on a small phone: it is scrolled back to, as a person would.
+  if (within && !(await inReach(button))) await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const again = within ? await centre() : first;
   await page.mouse.click(again.x, again.y);
   await expect(button).toHaveText(labels[0]);
@@ -793,6 +805,8 @@ for (const size of [
       await pressTwiceInPlace(page, button, [...labels], row);
     }
   }
+  // None of those presses was the bar's.
+  await expect(page.locator('[data-next-bar="cefazolin-given"]')).toBeVisible();
 });
 
 test('turned on its side and back, the screen keeps the drafts, the tab, one monitor and one clock', async ({ page }) => {

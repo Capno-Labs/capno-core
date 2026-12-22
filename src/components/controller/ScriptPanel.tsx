@@ -2,6 +2,8 @@
 
 import { useRef, useState } from 'react';
 import { ACTION_LEGEND, ActionMarkRow } from '@/components/controller/ActionMarkRow';
+import { useKeptScroll } from '@/components/controller/useKeptScroll';
+import { fireOnce } from '@/components/controller/fireOnce';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { nextPhase } from '@/lib/engine/flow';
@@ -14,6 +16,109 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 const FIRE_LOCKOUT_MS = 400;
 
 const KIND_TAG = 'w-12 shrink-0 pt-0.5 text-[10px] font-extrabold uppercase tracking-[0.11em]';
+
+/** The button for an event a line fires. */
+function FireButton({ event, fired, onFire }: { event: ScenarioEvent; fired: boolean; onFire: (eventId: string) => void }) {
+  return (
+    <button
+      type="button"
+      data-script-fire={event.id}
+      onClick={() => onFire(event.id)}
+      className={`flex w-full items-start gap-2 rounded-ctl px-2.5 py-2 text-left ring-1 transition ${
+        fired
+          ? 'bg-panel-2/60 ring-line hover:bg-panel-2'
+          : 'bg-brand-soft ring-brand/40 hover:bg-brand-soft/70'
+      }`}
+      title={fired ? `Fire “${event.label}” again` : `Fire “${event.label}”`}
+    >
+      <span className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
+      <span className="min-w-0 flex-1">
+        <span className={`block text-sm font-bold leading-snug ${fired ? 'text-ink-2' : 'text-ink'}`}>
+          {event.label || 'Untitled change'}
+        </span>
+        <span className="mt-0.5 block text-xs leading-snug text-muted">{describeEvent(event)}</span>
+      </span>
+      <span
+        className={`shrink-0 self-center rounded-ctl px-2 py-1 text-[11px] font-bold ${
+          fired ? 'bg-panel-3 text-ink-2' : 'bg-brand text-on-brand'
+        }`}
+      >
+        {fired ? '↻ Again' : 'Fire'}
+      </span>
+    </button>
+  );
+}
+
+/**
+ * One line of the script: to say or do (tap to tick it off), to do only if
+ * something happens, or a change to the patient, which is the button that
+ * fires it. The script and the Now view draw the same line.
+ */
+export function ScriptLine({
+  cue,
+  event,
+  fired,
+  ticked,
+  onTick,
+  onFire,
+}: {
+  cue: Cue;
+  /** The event the line fires, while the case still has it. */
+  event: ScenarioEvent | undefined;
+  /** Whether that event has fired. */
+  fired: boolean;
+  ticked: boolean;
+  onTick: (cueId: string) => void;
+  onFire: (eventId: string) => void;
+}) {
+  if (cue.kind === 'sim') {
+  return (
+      <li data-script-line={cue.id} className="space-y-1">
+        {cue.text.trim() && <p className="px-0.5 text-xs font-semibold text-ink-2">{cue.text}</p>}
+        {event ? <FireButton event={event} fired={fired} onFire={onFire} /> : <p className="text-xs text-faint">This change is no longer in the case.</p>}
+      </li>
+    );
+  }
+  if (cue.kind === 'if') {
+  return (
+      <li
+        data-script-line={cue.id}
+        className="space-y-1 rounded-ctl bg-warn-soft/60 px-2.5 py-2 ring-1 ring-warn/30"
+      >
+        <p className="text-xs leading-snug text-ink-2">
+          <span className="font-extrabold uppercase tracking-[0.08em] text-warn-strong">If </span>
+          {cue.when}
+        </p>
+        <p className="text-sm leading-snug text-ink">
+          {cue.as && <span className="font-semibold text-ink-2">{cue.as}: </span>}
+          {cue.text}
+        </p>
+        {event && <FireButton event={event} fired={fired} onFire={onFire} />}
+      </li>
+    );
+  }
+  return (
+    <li data-script-line={cue.id}>
+      <button
+        type="button"
+        aria-pressed={ticked}
+        onClick={() => onTick(cue.id)}
+        title={ticked ? 'Ticked off. Tap to untick.' : 'Tap to tick this line off (on this screen only)'}
+        className={`flex min-h-9 w-full items-start gap-2 rounded-ctl px-2.5 py-2 text-left hover:bg-panel-2 ${
+          ticked ? 'opacity-55' : ''
+        }`}
+      >
+        <span className={`${KIND_TAG} ${cue.kind === 'say' ? 'text-brand-strong' : 'text-muted'}`}>
+          {ticked ? '✓' : cue.kind === 'say' ? 'Say' : 'Do'}
+        </span>
+        <span className={`min-w-0 flex-1 text-sm leading-snug text-ink ${ticked ? 'line-through' : ''}`}>
+          {cue.as && <span className="font-semibold text-ink-2">As {cue.as}: </span>}
+          {cue.text}
+        </span>
+      </button>
+    </li>
+  );
+}
 
 /**
  * The run sheet, on the run screen: the case's script for the phase it is
@@ -46,6 +151,8 @@ export function ScriptPanel({
   // The cast's briefs: open for the read-through, folded once the case runs.
   const [castChoice, setCastOpen] = useState<boolean | null>(null);
   const lastFireAt = useRef(0);
+  const box = useRef<HTMLDivElement | null>(null);
+  const onScroll = useKeptScroll(box);
 
   if (!engine || !snapshot) return null;
   const scenario = engine.scenario;
@@ -65,101 +172,31 @@ export function ScriptPanel({
     const now = performance.now();
     if (now - lastFireAt.current < FIRE_LOCKOUT_MS) return;
     lastFireAt.current = now;
-    triggerEvent(id);
+    // Again is on purpose; the first time is once.
+    if (fired.has(id)) triggerEvent(id);
+    else fireOnce(id);
   };
 
-  /** The button for an event a line fires. */
-  const fireButton = (event: ScenarioEvent) => {
-    const isFired = fired.has(event.id);
-    return (
-      <button
-        type="button"
-        data-script-fire={event.id}
-        onClick={() => fire(event.id)}
-        className={`flex w-full items-start gap-2 rounded-ctl px-2.5 py-2 text-left ring-1 transition ${
-          isFired
-            ? 'bg-panel-2/60 ring-line hover:bg-panel-2'
-            : 'bg-brand-soft ring-brand/40 hover:bg-brand-soft/70'
-        }`}
-        title={isFired ? `Fire “${event.label}” again` : `Fire “${event.label}”`}
-      >
-        <span className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
-        <span className="min-w-0 flex-1">
-          <span className={`block text-sm font-bold leading-snug ${isFired ? 'text-ink-2' : 'text-ink'}`}>
-            {event.label || 'Untitled change'}
-          </span>
-          <span className="mt-0.5 block text-xs leading-snug text-muted">{describeEvent(event)}</span>
-        </span>
-        <span
-          className={`shrink-0 self-center rounded-ctl px-2 py-1 text-[11px] font-bold ${
-            isFired ? 'bg-panel-3 text-ink-2' : 'bg-brand text-on-brand'
-          }`}
-        >
-          {isFired ? '↻ Again' : 'Fire'}
-        </span>
-      </button>
-    );
-  };
+  const fireButton = (event: ScenarioEvent) => <FireButton event={event} fired={fired.has(event.id)} onFire={fire} />;
 
-  const line = (cue: Cue) => {
-    const event = cue.eventId ? events.get(cue.eventId) : undefined;
-    if (cue.kind === 'sim') {
-      return (
-        <li key={cue.id} data-script-line={cue.id} className="space-y-1">
-          {cue.text.trim() && <p className="px-0.5 text-xs font-semibold text-ink-2">{cue.text}</p>}
-          {event ? fireButton(event) : <p className="text-xs text-faint">This change is no longer in the case.</p>}
-        </li>
-      );
-    }
-    if (cue.kind === 'if') {
-      return (
-        <li
-          key={cue.id}
-          data-script-line={cue.id}
-          className="space-y-1 rounded-ctl bg-warn-soft/60 px-2.5 py-2 ring-1 ring-warn/30"
-        >
-          <p className="text-xs leading-snug text-ink-2">
-            <span className="font-extrabold uppercase tracking-[0.08em] text-warn-strong">If </span>
-            {cue.when}
-          </p>
-          <p className="text-sm leading-snug text-ink">
-            {cue.as && <span className="font-semibold text-ink-2">{cue.as}: </span>}
-            {cue.text}
-          </p>
-          {event && fireButton(event)}
-        </li>
-      );
-    }
-    const done = ticked.has(cue.id);
-    return (
-      <li key={cue.id} data-script-line={cue.id}>
-        <button
-          type="button"
-          aria-pressed={done}
-          onClick={() => onTick(cue.id)}
-          title={done ? 'Ticked off. Tap to untick.' : 'Tap to tick this line off (on this screen only)'}
-          className={`flex min-h-9 w-full items-start gap-2 rounded-ctl px-2.5 py-2 text-left hover:bg-panel-2 ${
-            done ? 'opacity-55' : ''
-          }`}
-        >
-          <span className={`${KIND_TAG} ${cue.kind === 'say' ? 'text-brand-strong' : 'text-muted'}`}>
-            {done ? '✓' : cue.kind === 'say' ? 'Say' : 'Do'}
-          </span>
-          <span className={`min-w-0 flex-1 text-sm leading-snug text-ink ${done ? 'line-through' : ''}`}>
-            {cue.as && <span className="font-semibold text-ink-2">As {cue.as}: </span>}
-            {cue.text}
-          </span>
-        </button>
-      </li>
-    );
-  };
+  const line = (cue: Cue) => (
+    <ScriptLine
+      key={cue.id}
+      cue={cue}
+      event={cue.eventId ? events.get(cue.eventId) : undefined}
+      fired={cue.eventId !== undefined && fired.has(cue.eventId)}
+      ticked={ticked.has(cue.id)}
+      onTick={onTick}
+      onFire={fire}
+    />
+  );
 
   /** One phase, opened: its note, lines, other changes, actions and move-on. */
   const phaseBody = (phase: Phase, isCurrent: boolean) => {
     const actions = scenario.expectedActions.filter((a) => a.phase === phase.id);
     const others = [...events.values()].filter((e) => e.phaseHint === phase.id && !scripted.has(e.id));
     const isLast = phases[phases.length - 1]?.id === phase.id;
-    return (
+  return (
       <div className="space-y-2.5">
         {phase.description && <p className="px-0.5 text-[13px] leading-snug text-muted">{phase.description}</p>}
         {phase.onEnter !== undefined && events.get(phase.onEnter) && (
@@ -236,7 +273,11 @@ export function ScriptPanel({
         </span>
       </h2>
 
-      <div className="space-y-3 fit:-m-0.5 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-0.5">
+      <div
+        ref={box}
+        onScroll={onScroll}
+        className="space-y-3 fit:-m-0.5 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-0.5"
+      >
         {idle && scenario.scene && (
           <div className="rounded-ctl bg-brand-soft px-3 py-2.5 ring-1 ring-brand/30" data-script-scene>
             <p className="text-[10px] font-extrabold uppercase tracking-[0.11em] text-brand-strong">

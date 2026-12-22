@@ -187,11 +187,12 @@ ends.
 faculty note (type an observation and press **Add**). Beside it is one
 panel with one row of tabs, the same at every size:
 
-- **Run**: the case's flow. On a case with a script it opens on the script
-  (the run sheet, phase by phase), with **All events** one tap away;
-  otherwise it is the Flow panel: the scenario's events in narrative order
-  with their linked learner actions, and the first unfired event as the
-  large **Next up** card. This is the case's driving surface — see §6.
+- **Run**: the case. From the start it opens on **Now**: what happened
+  last, what the learners should be doing, with the marks, and the next few
+  events. **All events** is the Flow panel, the whole case in order, and a
+  case with a script has **Script** too (the run sheet, phase by phase).
+  Before the start the script, or the events where there is none, is open
+  for reading the case through. See §6.
 - **Controls**: the sliders, then rhythm and CO₂ waveform, then the monitor
   setup (machine readings, agent, alarm limits, twitch monitor, V5 lead).
   Everything after the sliders is folded into groups, each showing what it
@@ -204,6 +205,13 @@ panel with one row of tabs, the same at every size:
   **Notes** you have written, and the case's **Rating scale** when it has
   one.
 - **Set up**: as above.
+
+**The next event stays in view.** Once the case has started, a bar under
+the panel names the next event and when it is due, with **Fire** beside it,
+whichever tab is open. **N** does the same. On a case with a rating scale
+the bar also has **Rate**: one tap opens the scale, and the same button
+then takes you back to where you were. In a window where the page scrolls,
+the bar stays at the foot of the window.
 
 On a wide screen (1440 px or more) the Controls are a column of their own on
 the right, so the sliders stay in view whatever tab is open, and the row has
@@ -705,9 +713,35 @@ pressure instead (the tile reads **ART**).
   percent in length, and its plateau peaks at or just under the EtCO₂ number.
   The RR and EtCO₂ tiles still show your values.
 
-## 6. The Flow panel
+## 6. Running the case: Now, and every event
 
-The **Flow** panel is the scenario's driving surface: every event —
+**Now** is made for one person running a case alone. It holds only what you
+need at this moment, and it follows the events that have fired, so it keeps
+up even if you never press the phase button. From the top:
+
+- what happened last, and how long ago;
+- on a case with a script, the lines still to say or do (tap one when it is
+  done), and what to wait for before moving on;
+- **Learners should**: the actions that belong to this moment. Many events
+  are the patient's response to a treatment, so an action shows before the
+  event that answers it: mark the action, then fire the response;
+- **They may go on to**: the actions of the next phase, so that a team that
+  treats the crisis before the case expects it can be marked. Folded to one
+  line while there is something under Learners should, and open when there is
+  not;
+- **Earlier, still to mark**: what was passed over and has no mark yet;
+- **After the next one**: the events that follow. A tap fires one, so you
+  can pass over the next or run the case out of order;
+- **Marked**: folded, with everything you have marked. Open it to change a
+  mark.
+
+What you mark stays where it is for a moment, so a slip is corrected in
+place, and then folds away. Marking never fires an event. When an event
+fires, Now goes back to its top. If one fires by itself just as you tap, a tap
+on a row that has just moved is not taken: it was meant for what stood there
+before. A quick second press of Fire or N is not taken either.
+
+**All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with
 a caption where the case moves into a new phase and a colour dot for the
 event's category. It reads as done / now / later:
@@ -742,7 +776,8 @@ event's category. It reads as done / now / later:
 
 ## 7. Assessing learners
 
-Learner actions live in the Flow panel too. Actions linked to an event (the
+**Now** (§6) brings each action up when its moment comes. All of them, at
+any time, are in **All events**: actions linked to an event (the
 treatments that event responds to) sit directly under that event;
 everything else — vigilance, communication, planning — is in **Also watch
 for** at the end of the list, grouped by phase. A group opens once the case

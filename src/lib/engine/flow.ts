@@ -1,4 +1,4 @@
-import type { Phase, Scenario, ScenarioEvent, SimSnapshot } from './types';
+import type { Cue, ExpectedAction, LogEntry, Phase, Scenario, ScenarioEvent, SimSnapshot } from './types';
 
 /**
  * The session's pacing budget in seconds: the authored hard slot budget when
@@ -157,4 +157,117 @@ export function flowProgressPhaseIndex(
     if (fired.has(ev.id)) progress = Math.max(progress, indexOf(ev.phaseHint));
   }
   return progress;
+}
+
+/** What the run screen's Now view is about at this moment (see `nowView`). */
+export interface NowView {
+  /** The furthest phase the case has reached; undefined when none resolves. */
+  phase: Phase | undefined;
+  /** The event that fired last. */
+  latest: ScenarioEvent | undefined;
+  /** The event "Next" points at, the one the N key fires. */
+  next: ScenarioEvent | undefined;
+  /** The unfired events after it, in author order. */
+  soon: ScenarioEvent[];
+  /** What the learners should be doing now, what matters most first. */
+  now: ExpectedAction[];
+  /** What earlier phases and events asked of them. */
+  earlier: ExpectedAction[];
+  /** What they may already go on to: the next phase that asks anything of them. */
+  ahead: ExpectedAction[];
+  /** The script's lines to say or do now, those for any time last. */
+  lines: Cue[];
+}
+
+/**
+ * Where the case is, worked out from the events that have fired and not
+ * from the phase button alone: phases move only when the instructor (or a
+ * rule) moves them, so the button can lag the case. The phase reached is
+ * the furthest of the one selected and those of the fired events.
+ *
+ * `now` holds, once each and in this order: the actions of the event that
+ * fired last; those of the next event (many events are the patient's
+ * response to a treatment, so the learners act before it fires); those of
+ * the phase reached; those of the next event's phase; and those with no
+ * phase. `earlier` is what is left of the phases passed and of the events
+ * fired. `ahead` is the first phase after it that has actions left: a
+ * case often has more ways to get worse, some of them optional, between
+ * the crisis and the event that answers its treatment, and learners who
+ * treat it at once must find their treatment here. What is later still is
+ * in none of them. Whether an action has been marked is not looked at
+ * here: the lists do not change under a mark.
+ *
+ * `lines` are what the script has to say, do, or do if, in the phase
+ * reached; and where the next event opens a later phase, that phase's
+ * lines that come before it.
+ */
+export function nowView(
+  scenario: Pick<Scenario, 'phases' | 'expectedActions' | 'anytime'>,
+  events: readonly ScenarioEvent[],
+  /** In the order they fired. */
+  firedIds: readonly string[],
+  selectedPhaseId: string,
+  pinnedId?: string | null,
+  soonCount = 3,
+): NowView {
+  const { phases, expectedActions } = scenario;
+  const fired = new Set(firedIds);
+  const next = nextUnfiredEvent(events, fired, pinnedId);
+  const latest = events.find((e) => e.id === firedIds[firedIds.length - 1]);
+  const reached = flowProgressPhaseIndex(phases, selectedPhaseId, events, fired);
+  const phaseOf = (id: string | undefined) => (id === undefined ? -1 : phases.findIndex((p) => p.id === id));
+  const nextPhaseIndex = phaseOf(next?.phaseHint);
+
+  const byId = new Map(expectedActions.map((a) => [a.id, a]));
+  const linked = (list: readonly (ScenarioEvent | undefined)[]) =>
+    list.flatMap((e) => e?.actionIds ?? []).flatMap((id) => byId.get(id) ?? []);
+  const taken = new Set<string>();
+  const take = (actions: readonly ExpectedAction[]) =>
+    actions.filter((a) => !taken.has(a.id) && taken.add(a.id) !== undefined);
+
+  const now = [
+    ...take(linked([latest, next])),
+    ...take(expectedActions.filter((a) => reached >= 0 && phaseOf(a.phase) === reached)),
+    ...take(expectedActions.filter((a) => nextPhaseIndex >= 0 && phaseOf(a.phase) === nextPhaseIndex)),
+    ...take(expectedActions.filter((a) => phaseOf(a.phase) === -1)),
+  ];
+  const firedLinks = new Set(events.filter((e) => fired.has(e.id)).flatMap((e) => e.actionIds ?? []));
+  const earlier = take(expectedActions.filter((a) => phaseOf(a.phase) < reached || firedLinks.has(a.id)));
+
+  // From the phase reached and not from the next event's: that event may be
+  // a turn for the worse that skips the phase the treatment is in.
+  const aheadPhase = phases.find(
+    (p, i) => i > reached && expectedActions.some((a) => a.phase === p.id && !taken.has(a.id)),
+  );
+  const ahead = take(expectedActions.filter((a) => aheadPhase !== undefined && a.phase === aheadPhase.id));
+
+  const nextScript = nextPhaseIndex > reached ? (phases[nextPhaseIndex].script ?? []) : [];
+  const lines = [
+    ...(phases[reached]?.script ?? []),
+    ...nextScript.slice(0, Math.max(0, nextScript.findIndex((cue) => cue.eventId === next?.id))),
+    ...(scenario.anytime ?? []),
+  ].filter((cue) => cue.kind !== 'sim');
+
+  const waiting = events.filter((e) => !fired.has(e.id) && e.id !== next?.id);
+  // A pinned event is out of its place: what follows is still the author's order.
+  return { phase: phases[reached], latest, next, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
+}
+
+/**
+ * The fired events' ids, the one that fired last at the end: the engine
+ * lists each where it fired first, and an event can be fired again. The
+ * log says which was last, by its label; where two events share a label,
+ * the one that fired first more recently is meant.
+ */
+export function inFiringOrder(
+  events: readonly ScenarioEvent[],
+  firedIds: readonly string[],
+  log: readonly LogEntry[],
+): string[] {
+  let label: string | undefined;
+  for (let i = log.length - 1; i >= 0 && label === undefined; i--) {
+    if (log[i].kind === 'event') label = log[i].label;
+  }
+  const last = firedIds.findLast((id) => events.find((e) => e.id === id)?.label === label);
+  return last === undefined ? [...firedIds] : [...firedIds.filter((id) => id !== last), last];
 }

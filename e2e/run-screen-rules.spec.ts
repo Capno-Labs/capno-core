@@ -80,6 +80,7 @@ test('on a run with rules, a mark is cleared, the patient goes back to its start
   await page.keyboard.press('Escape');
   await expect(learnerAlarms).toHaveCount(0);
 
+  await tab(page, 'All events').click();
   // Every action's row on the screen: not only the critical ones, every group open.
   const critical = page.getByRole('button', { name: '● Critical only' });
   if ((await critical.getAttribute('aria-pressed')) === 'true') await critical.click();

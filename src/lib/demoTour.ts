@@ -49,12 +49,12 @@ export const DEMO_TOUR_STEPS: readonly DemoTourStep[] = [
   {
     id: 'flow',
     anchor: '[data-tour="flow"]',
-    title: 'Pace the case from the Flow panel',
+    title: 'Pace the case from one place',
     body:
-      'Scenario events in narrative order. The large card is next up — fire it ' +
-      'with a tap or the N key. Tap any other event to fire it out of order, or ⤒ ' +
-      'to make it next; finished events collect under Done at the top. + Add ' +
-      'event improvises one.',
+      'Once the case runs, this opens on Now: what happened last, what learners ' +
+      'should be doing, and what follows. The next event stays under this panel ' +
+      'on every tab — press Fire or the N key. All events has the whole case: tap ' +
+      'any event to fire it out of order, or + Add event to improvise one.',
   },
   {
     id: 'vitals',
@@ -71,9 +71,9 @@ export const DEMO_TOUR_STEPS: readonly DemoTourStep[] = [
     anchor: '[data-tour="flow"]',
     title: 'Mark learner actions as you observe them',
     body:
-      'Expected actions sit under their event — one tap marks Observed, Delayed, ' +
-      'Incorrect, or Missed, and a marked action folds to one line (tap it to ' +
-      'change it). Any mark can be amended later in the debrief.',
+      'Now brings up the actions that belong to the moment — one tap marks ' +
+      'Observed, Delayed, Incorrect, or Missed. What is marked folds away under ' +
+      'Marked, where you can change it. Any mark can be amended later in the debrief.',
   },
   {
     id: 'end',

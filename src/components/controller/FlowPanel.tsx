@@ -8,7 +8,9 @@ import {
   STATUS_TEXT,
 } from '@/components/controller/ActionMarkRow';
 import { AddEventForm } from '@/components/controller/AddEventForm';
+import { eventTiming } from '@/components/controller/eventTiming';
 import { criticalOnlyAtStart, keepsChoices, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
+import { fireOnce } from '@/components/controller/fireOnce';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
@@ -24,11 +26,9 @@ import { formatClock } from '@/lib/format';
 import { useKeyboardShortcuts } from '@/lib/hooks/useKeyboardShortcuts';
 import { payloadFromEvent } from '@/lib/scenarios/eventLibrary';
 import { saveEventToLibrary } from '@/lib/scenarios/eventLibraryStore';
-import { phaseStartedBy } from '@/lib/scenarios/script';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { toast } from '@/lib/store/toastStore';
 
-const IMMINENT_SEC = 30;
 /** A card that was just fired or marked keeps its size this long. */
 const HOLD_MS = 2000;
 /** Pointer fires closer together than this are one tap landing twice. */
@@ -307,7 +307,9 @@ export function FlowPanel() {
     const now = performance.now();
     if (now - lastFireAt.current < FIRE_LOCKOUT_MS) return;
     lastFireAt.current = now;
-    triggerEvent(id);
+    // Again is on purpose; the first time is once.
+    if (fired.has(id)) triggerEvent(id);
+    else fireOnce(id);
   };
 
   const q = filter.trim().toLowerCase();
@@ -351,28 +353,7 @@ export function FlowPanel() {
   const toggle = (id: string, currentlyOpen: boolean) =>
     setOpenOverride((o) => ({ ...o, [id]: !currentlyOpen }));
 
-  // One computation per card feeds both the timing text and the orange
-  // "about to fire" treatment, so they can never disagree. A past-due unfired
-  // auto will never auto-fire (the engine schedules only future events when
-  // the toggle flips on mid-run), so it shows as a suggestion, not a countdown.
-  const timing = (ev: ScenarioEvent): { long: string; short: string | null; imminent: boolean } => {
-    const starts = phaseStartedBy(scenario.phases, ev.id);
-    if (starts && !fired.has(ev.id)) {
-      return { long: `by itself when “${starts.label}” starts`, short: 'on phase', imminent: false };
-    }
-    if (ev.autoAtSec === undefined) return { long: 'when ready', short: null, imminent: false };
-    const remaining = ev.autoAtSec - snapshot.elapsedSec;
-    if (!snapshot.autoEventsEnabled || remaining <= 0) {
-      const at = formatClock(ev.autoAtSec);
-      return { long: `suggested ~${at}`, short: `~${at}`, imminent: false };
-    }
-    if (!running) {
-      const at = formatClock(ev.autoAtSec);
-      return { long: `auto at ${at}`, short: `auto ${at}`, imminent: false };
-    }
-    const left = formatClock(remaining);
-    return { long: `auto in ${left}`, short: `auto ${left}`, imminent: remaining <= IMMINENT_SEC };
-  };
+  const timing = (ev: ScenarioEvent) => eventTiming(ev, scenario.phases, snapshot);
 
   const actionList = (cardId: string, actions: ExpectedAction[], holdOnMark = true) => (
     <ul className="space-y-1">
