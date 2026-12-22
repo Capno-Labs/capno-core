@@ -196,6 +196,39 @@ describe('a reply to a station', () => {
   });
 });
 
+describe('what the instructor did, and the page dead before the next tick', () => {
+  const scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+  const VASO = 'administer-vasopressor';
+  const load = () => current().loadScenario(scenario, undefined, { ...hostedCaseFor(scenario)!, level: 'automatic' });
+  /** No word of the page going: only what the tab had kept is left. */
+  const die = () => {
+    current().teardown();
+    current().loadScenario(scenario, undefined, resumable(scenario)!);
+  };
+
+  it.each(['running', 'paused'])('a mark made while %s is there, and scores', (state) => {
+    load();
+    current().start();
+    vi.advanceTimersByTime(3000);
+    if (state === 'paused') current().pause();
+    current().markAction(VASO, 'done');
+    die();
+    if (current().snapshot!.status === 'paused') current().start();
+    vi.advanceTimersByTime(500);
+    expect(current().snapshot!.actions.find((a) => a.actionId === VASO)?.status).toBe('done');
+    current().endAndArchive();
+    expect(wire.saved.at(-1)!.score.earned).toBe(20);
+    expect(checkReplay(wire.saved.at(-1)!, scenario)).toEqual({ state: 'same' });
+  });
+
+  it('a change made before the start is there', () => {
+    load();
+    current().setVital('hr', 100, 0);
+    die();
+    expect(current().snapshot!.vitals.hr).toBe(100);
+  });
+});
+
 describe.each([
   ['', false],
   [', the page reloaded meanwhile', true],

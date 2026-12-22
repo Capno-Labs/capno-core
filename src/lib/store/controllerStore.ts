@@ -501,10 +501,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   keepNow = keepRun;
 
   /**
-   * The session took what a learner did. Kept with its number before the
-   * sender is told, because once told it does not send it again: a page
-   * that died in between would have lost it. Where the tab keeps nothing
-   * the sender is told all the same, as the run could not come back either.
+   * The session took something: kept at once. What a learner did is kept
+   * with its number before the sender is told, because once told it does not
+   * send it again: a page that died in between would have lost it. Where the
+   * tab keeps nothing the sender is told all the same, as the run could not
+   * come back either.
    */
   const taken = () => {
     dirty = true;
@@ -572,8 +573,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     publish();
     tickStations();
     // While the clock runs the session carries a control out on its next
-    // step: the tick after this one tells the screen and the displays.
-    dirty = true;
+    // step: the tick after this one tells the screen and the displays. It
+    // is kept now, so that a page that dies before then does not lose it.
+    taken();
   };
   const command = (c: InstructorCommand) => sendRun({ type: 'command', command: c });
 
