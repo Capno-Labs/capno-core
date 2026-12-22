@@ -67,7 +67,7 @@ The canonical smoke flow:
    `PTC target` (only at count 0). The TOF tile changes at the next
    measurement — click `Stimulate now` rather than waiting 15 s.
 7. Next event and Now: once the case has started, `[data-next-bar="<event
-   id>"]` (empty with nothing left to fire) stands under the panel on every
+   id>"]` (empty with nothing next) stands under the panel on every
    tab, or at the foot of the window where the page scrolls. In it,
    `[data-fire="<event id>"]` fires, and on a rated case `[data-rate]` opens
    the scale and (then marked `data-back`) goes back. The Run tab opens on

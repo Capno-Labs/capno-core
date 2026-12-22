@@ -338,7 +338,8 @@ describe('nowView', () => {
         expect(before.next?.id, `${s.id} without ${skipped}`).toBe(skipped);
         const after = nowView(s, s.events, fired, s.phases[0].id);
         expect([after.next, after.soon], `${s.id} without ${skipped}`).toEqual([undefined, []]);
-        expect(nowView(s, s.events, fired, s.phases[0].id, skipped).next?.id).toBe(skipped);
+        const chosen = nowView(s, s.events, fired, s.phases[0].id, skipped);
+        expect([chosen.next?.id, chosen.soon]).toEqual([skipped, []]);
       }
     }
   });

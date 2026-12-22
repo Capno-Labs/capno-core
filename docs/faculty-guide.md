@@ -755,7 +755,9 @@ event's category. It reads as done / now / later:
   description and the actions to watch for. Tap it or press **N** to fire it,
   so the whole sequence is one press after another. An event you pass over
   stays next until you fire it, or until the case's last event has fired;
-  after that there is no Next up, unless you choose one with **⤒**.
+  after that there is no Next up, unless you choose one with **⤒**. An event
+  you add live is then not next either, unless you add it with **Add & make
+  next**.
 - **Later** — every other unfired event is a one-line row. A tap still fires
   it, so you can run the case out of order; **⤒** makes it the next event
   (the one N fires) instead, and the small arrow opens its description and

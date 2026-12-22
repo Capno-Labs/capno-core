@@ -638,15 +638,19 @@ for (const [where, width, height] of [
   ['in a fitted window', 1180, 750],
   ['on a tablet held upright', 820, 1180],
   ['on a phone', 390, 844],
+  ['on a phone on its side', 844, 390],
 ] as const) {
   test(`Review brings the first event passed over into view, clear of the bars, ${where}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await open(page);
-    await tab(page, 'All events').click();
+    // Pressed in the page: on the lowest window the bars leave a tab too
+    // little room to be scrolled to and pressed by its middle.
+    const press = (target: ReturnType<Page['locator']>) => target.evaluate((el: HTMLElement) => el.click());
+    await press(tab(page, 'All events'));
     await page.getByRole('textbox', { name: 'Filter events and actions' }).fill(LAST.label);
-    await page.locator(`[data-flow-card="${LAST.id}"] button`).first().click();
+    await press(page.locator(`[data-flow-card="${LAST.id}"] button`).first());
     await expect(review(page)).toBeVisible();
-    await tab(page, 'Patient').click();
+    await press(tab(page, 'Patient'));
     await aMoment(page);
     await review(page).click();
     const first = page.locator(`[data-flow-card="${FIRST.id}"]`);
@@ -659,7 +663,17 @@ for (const [where, width, height] of [
     // And it stays: what the list was following does not take it away.
     await page.waitForTimeout(2600);
     expect(await clear()).toBe(true);
-    expect(await timesFired(page, FIRST.label)).toBe(0);
+
+    // Pressed on the list itself, from wherever it was left: under the bar too.
+    for (const at of [0, 60, 120, 180]) {
+      await first.evaluate((el, y) => {
+        window.scrollBy(0, el.getBoundingClientRect().top - y);
+        document.querySelector('[data-flow-list]')!.scrollTop = 0;
+      }, at);
+      await review(page).click();
+      await expect.poll(clear, `left at ${at}`).toBe(true);
+    }
+    await expect(page.locator(`[data-flow-card="${FIRST.id}"]`)).toHaveAttribute('data-flow-state', 'upcoming');
   });
 }
 
@@ -710,4 +724,71 @@ test('an automatic event passed over still fires at its time after the last even
   await expect(review(page)).toBeVisible();
   await expect(bar(page)).toContainText('Every event has fired', { timeout: 20_000 });
   await expect(latest(page)).toContainText(SECOND.label);
+});
+
+test('Review keeps the event it found in view while marked cards above it are put away', async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 750 });
+  await open(page);
+  await tab(page, 'All events').click();
+  // Every event but the seventh, the way a tap fires each.
+  const left = bundled.events[6];
+  for (const event of bundled.events) {
+    if (event === left) continue;
+    await page.locator(`[data-flow-card="${event.id}"] button`).first().click();
+    await aMoment(page);
+  }
+  await expect(review(page)).toBeVisible();
+  await page.waitForTimeout(2200);
+  // Marked in one go, and Review pressed while those cards are still held.
+  await page.evaluate((id) => {
+    for (const card of document.querySelectorAll<HTMLElement>('[data-flow-card]')) {
+      if (card.dataset.flowCard === id) break;
+      for (const button of card.querySelectorAll<HTMLElement>('button[aria-label$=": Observed"]')) button.click();
+    }
+  }, left.id);
+  await review(page).click();
+  const inView = () =>
+    page.locator(`[data-flow-card="${left.id}"]`).evaluate((el) => {
+      const list = el.closest('[data-flow-list]')!.getBoundingClientRect();
+      const card = el.getBoundingClientRect();
+      return card.top >= list.top - 1 && card.bottom <= list.bottom + 1;
+    });
+  await expect.poll(inView).toBe(true);
+  await page.waitForTimeout(2600);
+  expect(await inView()).toBe(true);
+});
+
+test('a doubled tap on Make next chooses the event and does not fire it', async ({ page }) => {
+  await recovered(page);
+  await aMoment(page);
+  await review(page).click();
+  await page.getByRole('button', { name: `Make ${PASSED.label} the next event` }).click();
+  await page.locator(`[data-flow-card="${PASSED.id}"] button`).first().click();
+  await expect(bar(page)).toContainText(PASSED.label);
+  expect(await timesFired(page, PASSED.label)).toBe(0);
+});
+
+test('with rules on, the last event fired and the case paused at once: N lets it fire, and nothing passed over', async ({ page }) => {
+  await page.goto('/faculty/run/induction-hypotension');
+  await page.locator('[data-rules="automatic"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+  await tab(page, 'All events').click();
+  await aMoment(page);
+  const [first, last] = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-flow-card]')];
+    cards.at(-1)!.querySelector('button')!.click();
+    [...document.querySelectorAll('button')].find((b) => b.textContent!.includes('⏸ Pause'))!.click();
+    return [cards[0].dataset.flowCard!, cards.at(-1)!.dataset.flowCard!];
+  });
+  // Not carried out yet: the case is held.
+  await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible();
+  await aMoment(page);
+  await expect(page.locator(`[data-next-bar="${first}"]`)).toBeVisible();
+  await page.keyboard.press('n');
+  await expect(review(page)).toBeVisible();
+  await tab(page, 'Now').click();
+  await expect(page.locator(`[data-now-latest="${last}"]`)).toBeVisible();
+  await tab(page, 'All events').click();
+  await expect(page.locator(`[data-flow-card="${first}"]`)).toHaveAttribute('data-flow-state', 'upcoming');
 });

@@ -286,6 +286,9 @@ export function FlowPanel({
     reviewed.current = review;
     missedFire.current = null;
     setFilter('');
+    // What is held open under the finger is put away now, so that it does not
+    // move the list again once the instructor is reading it.
+    setHeld({});
     requestAnimationFrame(() => {
       const box = bodyRef.current;
       const first = box?.querySelector<HTMLElement>('[data-flow-state="upcoming"]');
@@ -295,8 +298,11 @@ export function FlowPanel({
         box.scrollTo({ top: first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 32 });
       } else {
         // Where the page scrolls, clear of the bars at its top and foot.
+        const edge = (bar: string) => document.querySelector(bar)?.getBoundingClientRect();
         const { top, bottom } = first.getBoundingClientRect();
-        if (top < 200 || bottom > window.innerHeight - 200) first.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const from = (edge('[data-run-bar]')?.bottom ?? 0) + 8;
+        const to = (edge('[data-next-bar]')?.top ?? window.innerHeight) - 8;
+        if (top < from || bottom > to) window.scrollBy({ top: top - from, behavior: 'instant' });
       }
     });
   }, [active, review]);
@@ -590,7 +596,12 @@ export function FlowPanel({
             className="shrink-0 rounded-ctl px-1.5 py-1 text-xs text-faint hover:bg-panel-3 hover:text-brand-strong"
             aria-label={`Make ${ev.label} the next event`}
             title="Make next — the N key will fire this event"
-            onClick={() => pinNextEvent(ev.id)}
+            onClick={() => {
+              pinNextEvent(ev.id);
+              // The card that fires it takes this row's place: a doubled tap
+              // must not land there.
+              lastFireAt.current = performance.now();
+            }}
           >
             ⤒
           </button>
@@ -876,7 +887,11 @@ export function FlowPanel({
         className="truncate text-[10px] text-faint"
         title={`Tap an event to fire it; tap a fired event to reopen it. ${ACTION_LEGEND}`}
       >
-        <kbd className="font-mono font-bold text-muted">N</kbd> fires next ·{' '}
+        {next && (
+          <>
+            <kbd className="font-mono font-bold text-muted">N</kbd> fires next ·{' '}
+          </>
+        )}
         <span className="text-muted">⤒</span> make next ·{' '}
         {/* The labelled marks need no key. */}
         {criticalOnly ? '● critical action' : ACTION_LEGEND}

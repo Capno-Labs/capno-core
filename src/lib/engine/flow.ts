@@ -174,7 +174,7 @@ export interface NowView {
   latest: ScenarioEvent | undefined;
   /** The event "Next" points at, the one the N key fires. None once the case's last has fired. */
   next: ScenarioEvent | undefined;
-  /** The unfired events after it, in author order. None when nothing is next: what was passed over is in the event list. */
+  /** The unfired events after it, in author order. None once the case's last has fired: what was passed over is in the event list. */
   soon: ScenarioEvent[];
   /** What the learners should be doing now, what matters most first. */
   now: ExpectedAction[];
@@ -219,7 +219,8 @@ export function nowView(
 ): NowView {
   const { phases, expectedActions } = scenario;
   const fired = new Set(firedIds);
-  const next = nextUnfiredEvent(events, fired, scenario.events.at(-1)?.id, pinnedId);
+  const finalId = scenario.events.at(-1)?.id;
+  const next = nextUnfiredEvent(events, fired, finalId, pinnedId);
   const latest = events.find((e) => e.id === firedIds[firedIds.length - 1]);
   const reached = flowProgressPhaseIndex(phases, selectedPhaseId, events, fired);
   const phaseOf = (id: string | undefined) => (id === undefined ? -1 : phases.findIndex((p) => p.id === id));
@@ -255,7 +256,8 @@ export function nowView(
     ...(scenario.anytime ?? []),
   ].filter((cue) => cue.kind !== 'sim');
 
-  const waiting = next ? events.filter((e) => !fired.has(e.id) && e.id !== next.id) : [];
+  const over = finalId !== undefined && fired.has(finalId);
+  const waiting = over ? [] : events.filter((e) => !fired.has(e.id) && e.id !== next?.id);
   // A pinned event is out of its place: what follows is still the author's order.
   return { phase: phases[reached], latest, next, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
 }
