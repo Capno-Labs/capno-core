@@ -392,6 +392,18 @@ describe('a learner station on a case with no rules', () => {
     expect(store().snapshot).toMatchObject({ autoEventsEnabled: true, learnerAlarmSetup: false, preBrief: { patient: plain.patient } });
   });
 
+  it('is not brought back into a case that has been edited since, whatever its version says', () => {
+    withStation();
+    store().start();
+    pass(2);
+    keepRunForReload();
+    store().teardown();
+    // Out of storage its fields may come in another order: the same case.
+    const again = Object.fromEntries(Object.entries(structuredClone(plain)).reverse()) as unknown as Scenario;
+    expect(resumable(again)).not.toBeNull();
+    expect(resumable({ ...plain, baselineVitals: { ...plain.baselineVitals, hr: plain.baselineVitals.hr + 20 } })).toBeNull();
+  });
+
   it('is off, with nothing sent to anyone, unless it is chosen', () => {
     store().loadScenario(plain);
     expect(store()).toMatchObject({ rules: null, stationSecret: null });

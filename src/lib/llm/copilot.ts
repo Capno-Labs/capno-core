@@ -336,6 +336,8 @@ export async function runCopilot(
 
 /** What the panel says when it has dropped a proposal to skip ahead. */
 export const NO_SKIP_WITH_RULES = 'Skipping ahead is not offered while the caseâ€™s rules are on.';
+/** The same, on a case with no rules that has a learner station. */
+export const NO_SKIP_WITH_STATION = 'Skipping ahead is not offered on a run with a learner station.';
 
 /**
  * The proposals a run is offered. On a run with a case's rules on,
@@ -347,10 +349,11 @@ export const NO_SKIP_WITH_RULES = 'Skipping ahead is not offered while the caseâ
 export function proposalsOffered(
   proposals: CopilotProposal[],
   rulesOn: boolean,
+  why: string = NO_SKIP_WITH_RULES,
 ): { proposals: CopilotProposal[]; notes: string[] } {
   if (!rulesOn) return { proposals, notes: [] };
   const offered = proposals.filter((p) => p.command.type !== 'skip_ahead');
-  return { proposals: offered, notes: offered.length < proposals.length ? [NO_SKIP_WITH_RULES] : [] };
+  return { proposals: offered, notes: offered.length < proposals.length ? [why] : [] };
 }
 
 /**

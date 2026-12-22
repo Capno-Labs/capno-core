@@ -100,6 +100,16 @@ test('chosen before the start, it records what learners give once, and marks and
   await expect(page.locator('[data-session-code]')).toHaveText(code!);
   await station.bringToFront();
   await expect(station.getByTestId('station-status')).toHaveText('Running');
+
+  // The written record has what the learners entered, as the learners'.
+  await page.bringToFront();
+  await page.getByRole('button', { name: '■ End session' }).click();
+  await page.getByRole('button', { name: 'Confirm end → debrief' }).click();
+  await page.waitForURL(/\/debrief\//);
+  const entered = page.locator('tr', { has: page.getByRole('cell', { name: 'Learners', exact: true }) });
+  await expect(entered.filter({ hasText: 'Propofol' })).toHaveCount(1);
+  await expect(entered.filter({ hasText: 'Called for help' })).toHaveCount(2);
+  await expect(page.getByText('Instructor override')).toHaveCount(0);
 });
 
 test('a run with a station and no rules is not taken by the room screen or a solo run', async ({ page }) => {

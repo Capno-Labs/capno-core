@@ -115,6 +115,46 @@ describe('a learner station on a case with no rules', () => {
     expect(checkReplay(record, { ...scenario, version: '99.0.0' })).toMatchObject({ state: 'cannot' });
   });
 
+  it('writes what the learners entered as theirs, and nothing the instructor did not do', () => {
+    const run = runOf(byHand[0]);
+    run.send([{ type: 'start' }]);
+    run.post([{ type: 'give', item: 'propofol', amount: 100, unit: 'mg', route: 'iv' }, { type: 'call_help' }], 'tablet');
+    run.send([{ type: 'fire_event', eventId: byHand[0].events[0].id }]);
+    run.advance(1);
+    const { log } = run.end(ENDED).snapshot;
+    expect(log.filter((e) => e.kind === 'learner').map((e) => e.label)).toEqual(['Propofol 100 mg IV', 'Called for help']);
+    expect(log.map((e) => e.label).filter((l) => /override|^Rules/i.test(l))).toEqual([]);
+  });
+
+  it('takes only what is on the tray and a call for help, whoever sends it', () => {
+    const run = runOf(byHand[0]);
+    run.send([{ type: 'start' }]);
+    run.advance(1);
+    const before = run.snapshot();
+    run.post([
+      { type: 'tube', state: 'placed', aimed: 'esophagus' },
+      { type: 'check', what: 'nibp_cycle' },
+      { type: 'set', target: 'not-on-the-tray', value: 3 },
+    ], 'tablet');
+    run.advance(1);
+    const after = run.snapshot();
+    expect(after.log).toEqual(before.log);
+    expect([after.vitals.capnoShape, after.nibp]).toEqual([before.vitals.capnoShape, before.nibp]);
+  });
+
+  it('changes the phase while the clock is held, as a run by hand does, and the record runs again', () => {
+    const scenario = byHand.find((s) => s.phases.length > 1)!;
+    const run = runOf(scenario);
+    run.send([{ type: 'start' }]);
+    run.advance(3);
+    run.send([{ type: 'pause' }]);
+    run.send([{ type: 'set_phase', phaseId: scenario.phases[1].id }]);
+    expect(run.snapshot().phaseId).toBe(scenario.phases[1].id);
+    const record = run.end(ENDED);
+    expect(record.snapshot.phaseId).toBe(scenario.phases[1].id);
+    expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+  });
+
   it('raises the tray’s version when what is on it changes', () => {
     // When this fails, the tray has changed: raise STATION_TRAY_VERSION, and
     // write the new hash here. Without it a record made on the old tray

@@ -37,7 +37,7 @@ import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, SessionMod
 import { listed, type Pack } from '../rules/session';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { forStation, type HostMessage, type StationMessage } from '../station/wire';
-import { clearKeptRun, placeOf, writeKeptRun, type KeptRun } from './keptRun';
+import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
@@ -428,6 +428,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       scenarioId: run.pack.scenario.id,
       packId: run.pack.id,
       packVersion: run.pack.version,
+      scenarioPrint: scenarioPrint(run.pack.scenario),
       sessionId,
       sessionCode,
       stationSecret,
