@@ -113,10 +113,10 @@ describe.each([
   ['a case with a station and no rules', 'laryngospasm-lma'],
 ])('what the learners did, on %s', (_kind, scenarioId) => {
   const scenario: Scenario = BUILT_IN_SCENARIOS.find((s) => s.id === scenarioId)!;
-  const hosted = hostedCaseFor(scenario)!;
-  const level = hosted.pack.byHand ? ('manual' as const) : ('automatic' as const);
+  const found = hostedCaseFor(scenario)!;
+  const level = found.pack.byHand ? ('manual' as const) : ('automatic' as const);
   const begin = (sec = 1) => {
-    store().loadScenario(scenario, undefined, { ...hosted, level });
+    store().loadScenario(scenario, undefined, { ...found, level });
     store().start();
     pass(sec);
   };
@@ -409,7 +409,7 @@ describe.each([
       const saved = JSON.parse(JSON.stringify(recorded())) as ArchivedSession;
       expect(checkReplay(saved, scenario)).toEqual({ state: 'same' });
       const { replay } = saved;
-      const again = new RulesRun(hosted.pack, saved.sessionId, level, 'faculty', hosted.view, {
+      const again = new RulesRun(found.pack, saved.sessionId, level, 'faculty', found.view, {
         started: true,
         steps: replay!.steps,
         inputLog: replay!.inputLog as never,
@@ -493,7 +493,7 @@ describe.each([
     const [first, second] = scenario.expectedActions.map((a) => a.id);
     /** An event that writes nothing the patient computes: one a run with
      *  rules takes from an instructor. */
-    const free = scenario.events.find((e) => ownedVitalsSetBy(e, hosted.pack.kind).length === 0)!.id;
+    const free = scenario.events.find((e) => ownedVitalsSetBy(e, found.pack.kind).length === 0)!.id;
     const settled = (act: () => void) => () => {
       act();
       pass(0.3);
