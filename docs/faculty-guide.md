@@ -270,6 +270,8 @@ Post-Induction Hypotension* is the first. For such a scenario the
 otherwise, and Off is the controller exactly as described in this guide.
 Once they are on, **The rules** at the top of the Set up tab sets how much
 they do (and **Turn off**, before the start, turns them off again).
+Turning them on or off keeps what you have set up, and asks before it
+would lose any of it.
 
 - **Automatic**: the case fires events, marks actions and moves the phase
   by its rules. You can overrule any of it.
@@ -416,8 +418,13 @@ back. It needs no network and no second window.
 
 **A learner station on a case without rules.** Every scenario without rules
 offers a **Learner station** too, in **Set up**, before you press Start. It
-is off unless you turn it on, and it cannot join after the start. Turn it on
-first: a slider, an alarm limit or a note from before is not carried over. The
+is off unless you turn it on. Turn on the station before Start; once it is on,
+learners can open its link before the start or at any time during the run.
+Turning it on or off keeps what you have set up: notes, learners' names,
+sliders, alarm limits, results and events you added, also when the page was
+reloaded in between. Where something cannot be kept (an alarm a learner changed
+at the display), it names it and asks: **Cancel** changes nothing, **Restart
+setup** goes ahead without it. The
 station then has the standard tray (five shelves of drugs, fluids and
 infusions) and **Call for help**, and no machine and no steps. What the
 learners give is written in the log once, with its time, and is in the

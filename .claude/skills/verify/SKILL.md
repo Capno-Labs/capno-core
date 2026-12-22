@@ -125,7 +125,8 @@ The canonical smoke flow:
    panel. Set up is chosen before the start (connect the display, the
    pre-brief, the case's rules and the station's link, the solo link, or
    on a case with no rules `[data-testid="station-choice"]` with
-   `[data-station="on"]`, what the run is set to; on a run with rules, `[data-testid="rules-panel"]` at
+   `[data-station="on"]`, what the run is set to, and `[data-testid="restart-setup"]`
+   under either when a change would lose something of the setup; on a run with rules, `[data-testid="rules-panel"]` at
    its top) and Run from the start on. The Run tab
    has a row of its own: `Now`, `Script` (on a case with a script; the
    twelve bundled cases have none) and `All events`. Before the start it is
