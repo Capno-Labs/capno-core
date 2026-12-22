@@ -422,8 +422,10 @@ what the learners did: a mark you make, an event you fire or a vital you
 change is not in it. The log in **Record** and the debrief's timeline show
 the same entries with the same time and source. The time is when the entry
 counted, after the two seconds for **Undo**; one made while the clock is
-paused is listed when it runs again, or in the record if you end the
-session first. If a station loses its
+paused is listed when it runs again. When you end the session, every entry
+that had counted is in the record, and judged where the case has rules.
+One still inside its two seconds of **Undo** as you confirm the end is
+not in the record: let the two seconds pass first. If a station loses its
 connection or is reloaded, or this page is, nothing is listed twice. The
 same drug given twice is two entries.
 

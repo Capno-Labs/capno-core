@@ -109,6 +109,18 @@ describe.each(HOW)('done just before the end: %s', (_how, after) => {
     expect(tooLate.archive.snapshot.log.filter((l) => l.label.startsWith('Phenylephrine 100 mcg'))).toHaveLength(1);
   });
 
+  it('counts from when it was pressed, as a station’s press does when its two seconds for Undo are up', () => {
+    const press = { type: 'utterance', id: 'p1', state: 'open' };
+    const counted = learner({ ...PRESSOR, utteranceId: 'p1' }, { type: 'utterance', id: 'p1', state: 'close' });
+    const wait = (s: BrainSession) => {
+      for (let i = 0; i < 20; i++) s.step(STEP_SEC);
+    };
+    // Pressed at four seconds and sent at six: too late is after five.
+    expect(play(4, [learner(press), wait, ...after(counted)]).status('administer-vasopressor')).toBe('delayed');
+    // Pressed at six.
+    expect(play(6, [learner(press), wait, ...after(counted)]).status('administer-vasopressor')).toBe('missed');
+  });
+
   it('in the wrong amount is incorrect, not missed', () => {
     expect(play(2, after(learner(give('propofol', 200, 'mg')))).status('titrate-induction-dose')).toBe('incorrect');
     expect(play(2, after(learner(give('propofol', 100, 'mg')))).status('titrate-induction-dose')).toBe('done');
