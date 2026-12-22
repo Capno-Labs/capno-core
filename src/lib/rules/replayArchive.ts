@@ -103,7 +103,9 @@ export function checkReplayOf(archive: ArchivedSession, pack: Pack): ReplayCheck
   if (!same(again.scenario, archive.scenario)) parts.push('scenario');
   // Marks are looked at apart: they are what is amended after a session.
   const { actions: marksAgain, ...restAgain } = again.snapshot;
-  const { actions: marks, ...rest } = archive.snapshot;
+  const { actions: marks, ...kept } = archive.snapshot;
+  // Who an entry came from is the host's to add, and is in the inputs.
+  const rest = { ...kept, log: kept.log.map(({ from: _from, ...entry }) => entry) };
   if (!same(restAgain, rest)) parts.push('snapshot');
   if (!same(marksAgain, marks)) parts.push('marks');
   if (!same(again.score, archive.score)) parts.push('score');

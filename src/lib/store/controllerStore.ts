@@ -15,6 +15,7 @@ import type {
   CapnoShape,
   NumericVitals,
   EcgMorphology,
+  LogEntry,
   NeuromuscularBlock,
   PvcFrequency,
   ResultPanel,
@@ -160,6 +161,13 @@ interface ControllerState {
    * the stations' line, so no station can send as the instructor.
    */
   learnerPad: () => LineEnd<StationMessage, HostMessage> | null;
+  /**
+   * The session's whole log, with who each thing the learners did came from
+   * (`LogEntry.from`): what the learners' feed and the log on the run
+   * screen are drawn from, and what the record keeps. For the instructor's
+   * screen: neither a display nor a station is sent any of it.
+   */
+  sessionLog: () => LogEntry[];
   /** The run's monitor is told to this machine's displays only: a display
    *  on another device hears nothing, whatever is configured. */
   displaysHere: boolean;
@@ -569,6 +577,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     displaysHere: false,
     resumed: false,
     returnsToStart: true,
+
+    sessionLog: () => run?.log() ?? get().engine?.getFullLog() ?? [],
 
     learnerPad: () => {
       if (!stationLine || !run) return null;

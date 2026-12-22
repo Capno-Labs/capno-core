@@ -231,6 +231,7 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   signalPatient: { action: 'signal' },
   releaseVital: { command: 'release_vital' },
   learnerPad: { host: 'what an instructor enters for the learners is posted as learner actions, `via: voice`, not given as a faculty action' },
+  sessionLog: { host: 'reading the log changes nothing' },
 };
 
 describe('a control of the instructor’s run screen', () => {
