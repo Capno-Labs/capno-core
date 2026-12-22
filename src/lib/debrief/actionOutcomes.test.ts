@@ -26,13 +26,21 @@ const input = (over: {
   records?: ActionRecord[];
   events?: ScenarioEvent[];
   log?: LogEntry[];
+  firedIds?: string[];
 }): ActionOutcomeInput => ({
   scenario: {
     expectedActions: over.actions ?? [],
     events: over.events ?? [],
     phases: [{ id: 'crisis', label: 'Crisis' }],
   },
-  snapshot: { actions: over.records ?? [], log: over.log ?? [] },
+  snapshot: {
+    actions: over.records ?? [],
+    log: over.log ?? [],
+    // As the engine keeps them; a test of two events with one label says which.
+    firedEventIds:
+      over.firedIds ??
+      (over.events ?? []).filter((e) => over.log?.some((l) => l.kind === 'event' && l.label === e.label)).map((e) => e.id),
+  },
 });
 
 describe('deriveActionOutcomes', () => {
@@ -74,6 +82,31 @@ describe('deriveActionOutcomes', () => {
     expect(outcomes[0].triggeredAtSec).toBe(200);
     expect(outcomes[0].triggerLabel).toBe('Spasm');
     expect(outcomes[1].triggeredAtSec).toBeUndefined();
+  });
+
+  describe('two events with the same label', () => {
+    const actions = [action('a'), action('b')];
+    const named = (over: Partial<ScenarioEvent>[]) =>
+      ['e1', 'e2'].map((id, i) => ({ ...event(id, 'Check', [actions[i].id]), ...over[i] }));
+    const times = (events: ScenarioEvent[], log: LogEntry[], firedIds: string[]) =>
+      deriveActionOutcomes(input({ actions, events, log, firedIds })).map((o) => o.triggeredAtSec);
+
+    it('gives none of one that fired to one that did not', () => {
+      expect(times(named([]), [fired(30, 'Check')], ['e1'])).toEqual([30, undefined]);
+    });
+
+    it('tells them apart by the line beside the label', () => {
+      const log = [
+        { ...fired(30, 'Check'), detail: 'One' },
+        { ...fired(50, 'Check'), detail: 'automatic' },
+        { ...fired(70, 'Check'), detail: 'One' },
+      ];
+      expect(times(named([{ description: 'One' }, { description: 'Two', autoAtSec: 50 }]), log, ['e1', 'e2'])).toEqual([30, 50]);
+    });
+
+    it('gives no time where nothing tells them apart', () => {
+      expect(times(named([]), [fired(30, 'Check'), fired(50, 'Check')], ['e1', 'e2'])).toEqual([undefined, undefined]);
+    });
   });
 
   it('leaves the trigger out when the linked event never fired', () => {

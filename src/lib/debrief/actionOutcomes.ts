@@ -1,4 +1,4 @@
-import type { ActionStatus, ExpectedAction, Scenario, SimSnapshot } from '../engine/types';
+import type { ActionStatus, ExpectedAction, LogEntry, Scenario, ScenarioEvent, SimSnapshot } from '../engine/types';
 
 /**
  * What became of each expected action, read straight from the archive: the
@@ -25,7 +25,27 @@ export interface ActionOutcome {
 /** Structural subset of ArchivedSession so tests stay light. */
 export interface ActionOutcomeInput {
   scenario: Pick<Scenario, 'expectedActions' | 'events' | 'phases'>;
-  snapshot: Pick<SimSnapshot, 'actions' | 'log'>;
+  snapshot: Pick<SimSnapshot, 'actions' | 'log' | 'firedEventIds'>;
+}
+
+/** Whether a line of the log can be this event's: its label, and beside it
+ *  what the engine writes there when it fires. */
+const canBe = (event: ScenarioEvent, entry: LogEntry): boolean =>
+  entry.label === event.label &&
+  (entry.detail === event.description || (event.autoAtSec !== undefined && entry.detail === 'automatic'));
+
+/**
+ * When an event first fired. The log names an event by its label; where
+ * another that fired has the same one, the line beside the label tells them
+ * apart. Where that does not either, there is no saying which it was, and
+ * no time is given in place of a wrong one.
+ */
+function firstFiredAt(event: ScenarioEvent, fired: readonly ScenarioEvent[], log: readonly LogEntry[]): number | undefined {
+  const named = log.filter((entry) => entry.kind === 'event' && entry.label === event.label);
+  const others = fired.filter((e) => e.id !== event.id && e.label === event.label);
+  if (others.length === 0) return named[0]?.t;
+  const own = named.filter((entry) => canBe(event, entry));
+  return own.some((entry) => others.some((e) => canBe(e, entry))) ? undefined : own[0]?.t;
 }
 
 export function deriveActionOutcomes(session: ActionOutcomeInput): ActionOutcome[] {
@@ -33,16 +53,10 @@ export function deriveActionOutcomes(session: ActionOutcomeInput): ActionOutcome
   const recordById = new Map(snapshot.actions.map((r) => [r.actionId, r]));
   const phaseLabelById = new Map(scenario.phases.map((p) => [p.id, p.label]));
 
-  // First time each event label reached the log (events are logged by label).
-  const firedAtByLabel = new Map<string, number>();
-  for (const entry of snapshot.log) {
-    if (entry.kind === 'event' && !firedAtByLabel.has(entry.label)) {
-      firedAtByLabel.set(entry.label, entry.t);
-    }
-  }
+  const fired = scenario.events.filter((e) => snapshot.firedEventIds.includes(e.id));
   const triggerByActionId = new Map<string, { t: number; label: string }>();
-  for (const event of scenario.events) {
-    const firedAt = firedAtByLabel.get(event.label);
+  for (const event of fired) {
+    const firedAt = firstFiredAt(event, fired, snapshot.log);
     if (firedAt === undefined) continue;
     for (const actionId of event.actionIds ?? []) {
       const prior = triggerByActionId.get(actionId);

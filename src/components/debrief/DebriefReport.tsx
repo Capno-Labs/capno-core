@@ -314,7 +314,6 @@ export function DebriefReport({
                   assessment={scale}
                   record={record}
                   events={scenario.events}
-                  log={snapshot.log}
                   actions={snapshot.actions}
                   readOnly={!amend}
                   onRate={(rowId, subject, change) => amend?.setAssessment(rate(record, rowId, subject, change))}

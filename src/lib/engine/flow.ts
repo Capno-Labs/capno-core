@@ -1,4 +1,4 @@
-import type { Cue, ExpectedAction, LogEntry, Phase, Scenario, ScenarioEvent, SimSnapshot } from './types';
+import type { Cue, ExpectedAction, Phase, Scenario, ScenarioEvent, SimSnapshot } from './types';
 
 /**
  * The session's pacing budget in seconds: the authored hard slot budget when
@@ -255,19 +255,9 @@ export function nowView(
 
 /**
  * The fired events' ids, the one that fired last at the end: the engine
- * lists each where it fired first, and an event can be fired again. The
- * log says which was last, by its label; where two events share a label,
- * the one that fired first more recently is meant.
+ * lists each where it first fired, and an event can be fired again.
  */
-export function inFiringOrder(
-  events: readonly ScenarioEvent[],
-  firedIds: readonly string[],
-  log: readonly LogEntry[],
-): string[] {
-  let label: string | undefined;
-  for (let i = log.length - 1; i >= 0 && label === undefined; i--) {
-    if (log[i].kind === 'event') label = log[i].label;
-  }
-  const last = firedIds.findLast((id) => events.find((e) => e.id === id)?.label === label);
-  return last === undefined ? [...firedIds] : [...firedIds.filter((id) => id !== last), last];
+export function inFiringOrder(firedIds: readonly string[], latestId: string | undefined): readonly string[] {
+  if (latestId === undefined || !firedIds.includes(latestId)) return firedIds;
+  return [...firedIds.filter((id) => id !== latestId), latestId];
 }

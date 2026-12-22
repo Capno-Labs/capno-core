@@ -80,20 +80,20 @@ export function NowPanel({
     quiet.current = window.setTimeout(settle, QUIET_MS);
   }, []);
 
+  const firing = engine?.getLatestFiring();
   const view =
     engine && snapshot
       ? nowView(
           engine.scenario,
           engine.getEvents(),
-          inFiringOrder(engine.getEvents(), snapshot.firedEventIds, engine.getFullLog()),
+          inFiringOrder(snapshot.firedEventIds, firing?.eventId),
           snapshot.phaseId,
           engine.getPinnedNextEventId(),
         )
       : null;
   const latest = view?.latest;
   // The last time it fired: an event can be fired again.
-  const latestAt =
-    latest && engine?.getFullLog().findLast((entry) => entry.kind === 'event' && entry.label === latest.label)?.t;
+  const latestAt = firing?.atSec;
   const happened = `${latest?.id ?? ''}@${latestAt ?? ''}`;
   const onScroll = useKeptScroll(box, happened);
   const statusOf = (id: string): ActionStatus => snapshot?.actions.find((a) => a.actionId === id)?.status ?? 'pending';

@@ -334,12 +334,11 @@ describe('nowView', () => {
   });
 
   it('what fired last is last, though it had fired before', () => {
-    const log = (labels: string[]) => labels.map((label, t) => ({ t, kind: 'event' as const, label }));
-    const label = (id: string) => list.find((e) => e.id === id)!.label;
     const fired = ['begin', 'trouble'];
-    expect(inFiringOrder(list, fired, log([label('begin'), label('trouble')]))).toEqual(fired);
-    expect(inFiringOrder(list, fired, log([label('begin'), label('trouble'), label('begin')]))).toEqual(['trouble', 'begin']);
-    expect(inFiringOrder(list, [], [])).toEqual([]);
+    expect(inFiringOrder(fired, 'trouble')).toEqual(fired);
+    expect(inFiringOrder(fired, 'begin')).toEqual(['trouble', 'begin']);
+    expect(inFiringOrder([], undefined)).toEqual([]);
+    expect(fired).toEqual(['begin', 'trouble']);
   });
 
   it('in every bundled case, no action is lost by the time every event has fired', () => {
