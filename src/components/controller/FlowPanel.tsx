@@ -168,7 +168,7 @@ export function FlowPanel({
       (at instanceof HTMLInputElement && !!bodyRef.current?.closest('section')?.contains(at))
     );
   };
-  const { follow, settle, forget, land, onScroll } = useListFollow({ box: bodyRef, active, busy });
+  const { follow, settle, forget, land, hands } = useListFollow({ box: bodyRef, active, busy });
 
   const hold = useCallback((id: string) => {
     const until = Date.now() + HOLD_MS;
@@ -710,9 +710,7 @@ export function FlowPanel({
         ref={bodyRef}
         className="space-y-1.5 fit:-m-0.5 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-0.5"
         data-flow-list
-        onScroll={onScroll}
-        // Turned while the list is on its way: it stops being taken there.
-        onWheel={forget}
+        {...hands}
       >
         {/* Inside the scrolling list, so its buttons are always reachable. */}
         {showAddForm && <AddEventForm onDone={() => setShowAddForm(false)} />}

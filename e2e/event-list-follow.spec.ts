@@ -243,3 +243,166 @@ for (const from of ['Patient', 'All events']) {
     });
   }
 }
+
+/** Where on the screen the last card with actions to mark has its first Observed button. */
+const OBSERVED = '[data-flow-state="watching"] button[aria-label$=": Observed"]';
+
+test('a card put away above the one being marked does not move it on the screen, nor bring Fire under the finger', async ({ page }) => {
+  await open(page);
+  const seen = await page.evaluate(
+    async ([apart, over, observed]) => {
+      const { list, n, wait, rest } = window.run;
+      for (let i = 0; i < 4; i++) {
+        n();
+        await wait(apart);
+      }
+      await wait(over);
+      n();
+      await wait(1000);
+      n();
+      await wait(700);
+      await rest();
+      // Every frame from here through the put-aways of both.
+      const button = [...list.querySelectorAll<HTMLElement>(observed)].at(-1)!;
+      const at = button.getBoundingClientRect();
+      const tops: number[] = [];
+      let fire = 0;
+      for (const until = performance.now() + over; performance.now() < until; ) {
+        await new Promise(requestAnimationFrame);
+        tops.push(button.getBoundingClientRect().top);
+        const under = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2);
+        if (under?.closest('[data-flow-state="next"]')) fire += 1;
+      }
+      return { fire, moved: Math.max(...tops.map((top) => Math.abs(top - at.top))) };
+    },
+    [APART, OVER, OBSERVED] as const,
+  );
+  expect(seen.fire).toBe(0);
+  expect(seen.moved).toBeLessThan(3);
+});
+
+test('marking a card above the one that fired last does not move that one on the screen', async ({ page }) => {
+  await open(page);
+  const moved = await page.evaluate(
+    async ([apart, over, observed]) => {
+      const { list, n, wait, rest } = window.run;
+      for (let i = 0; i < 6; i++) {
+        n();
+        await wait(apart);
+      }
+      await wait(over);
+      await rest();
+      const buttons = [...list.querySelectorAll<HTMLElement>(observed)];
+      const button = buttons.at(-1)!;
+      buttons[0].click();
+      await wait(1200);
+      const from = button.getBoundingClientRect().top;
+      let most = 0;
+      for (const until = performance.now() + over; performance.now() < until; ) {
+        await new Promise(requestAnimationFrame);
+        most = Math.max(most, Math.abs(button.getBoundingClientRect().top - from));
+      }
+      return most;
+    },
+    [APART, OVER, OBSERVED] as const,
+  );
+  expect(moved).toBeLessThan(3);
+});
+
+for (const into of [120, 200, 350]) {
+  test(`moved ${into} ms into the way back from another tab, the list stays where the instructor put it`, async ({ page }) => {
+    await open(page);
+    const at = await page.evaluate(
+      async ([into, apart, over]) => {
+        const { list, n, tab, wait } = window.run;
+        tab('Now');
+        await wait(apart);
+        for (let i = 1; i <= 6; i++) {
+          n();
+          await wait(i < 6 ? apart : 1200);
+        }
+        tab('All events');
+        await wait(into);
+        list.scrollTop = 0;
+        // A frame of the glide it stopped may still come.
+        await wait(100);
+        const put = list.scrollTop;
+        await wait(over);
+        return { put, after: list.scrollTop };
+      },
+      [into, APART, OVER] as const,
+    );
+    // Where the glide was taking it is 294 down.
+    expect(at.put).toBeLessThan(150);
+    expect(Math.abs(at.after - at.put)).toBeLessThan(3);
+  });
+}
+
+test('the list is not sent anywhere under a finger, nor once the finger has moved it', async ({ page }) => {
+  await open(page);
+  const at = await page.evaluate(
+    async ([apart, over]) => {
+      const { list, n, wait, rest } = window.run;
+      for (let i = 0; i < 4; i++) {
+        n();
+        await wait(apart);
+      }
+      await wait(over);
+      await rest();
+      const card = list.querySelector('[data-flow-state="next"]')!;
+      const finger = (type: string, touches: number) => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'touches', { value: Array(touches).fill({}) });
+        card.dispatchEvent(e);
+      };
+      const from = list.scrollTop;
+      finger('touchstart', 1);
+      n();
+      await wait(600);
+      const under = Math.abs(list.scrollTop - from);
+      finger('touchmove', 1);
+      list.scrollTop = 20;
+      finger('touchend', 0);
+      await wait(over);
+      const after = list.scrollTop;
+      // Lifted: what fires is followed again.
+      n();
+      await wait(over);
+      return { under, after, again: window.run.seen('watching') };
+    },
+    [APART, OVER] as const,
+  );
+  expect(at.under).toBeLessThan(3);
+  expect(Math.abs(at.after - 20)).toBeLessThan(3);
+  expect(at.again).toBe(true);
+});
+
+test.describe('where the page scrolls and the list does not', () => {
+  test.use({ viewport: { width: 820, height: 620 } });
+  test('a card put away above the one being read does not move it on the screen', async ({ page }) => {
+    await open(page);
+    const moved = await page.evaluate(
+      async ([apart, over, observed]) => {
+        const { list, n, tab, wait } = window.run;
+        tab('Now');
+        await wait(apart);
+        for (let i = 0; i < 6; i++) {
+          n();
+          await wait(i < 5 ? apart : 300);
+        }
+        tab('All events');
+        await wait(100);
+        const button = [...list.querySelectorAll<HTMLElement>(observed)].at(-1)!;
+        // At the very top of the page's view, so that no card above it is in
+        // view: the browser keeps the first one it can see where it is.
+        button.closest('[data-flow-card]')!.scrollIntoView({ block: 'start', behavior: 'instant' });
+        await wait(100);
+        const from = button.getBoundingClientRect().top;
+        await wait(over);
+        return Math.abs(button.getBoundingClientRect().top - from);
+      },
+      [APART, OVER, OBSERVED] as const,
+    );
+    expect(moved).toBeLessThan(3);
+  });
+});
