@@ -21,12 +21,11 @@ const PARTS: [name: string, of: (stand: SetupStand) => object][] = [
   ['changes to the monitor', ({ snapshot: { vitals, nibp, gas, tof, v5Lead }, machine }) => ({ ...vitals, vent: null, ...machine, nibp, gas, tof, v5Lead })],
   [
     'alarm settings',
-    ({ snapshot: { alarms, alarmLimits, alarmProfile, alarmsOff, alarmsSilenced } }) => ({
+    ({ snapshot: { alarmLimits, alarmProfile, alarmsOff, alarmsSilenced } }) => ({
       ...alarmLimits,
       alarmProfile,
       alarmsOff,
       alarmsSilenced,
-      silencedNow: alarms.filter((a) => a.acknowledged).map((a) => a.vital),
     }),
   ],
   ['results on the displays', ({ snapshot }) => snapshot.results ?? []],
@@ -43,7 +42,11 @@ const same = (a: unknown, b: unknown) => JSON.stringify(ordered(a)) === JSON.str
  * not the two kinds of run starting out differently (`atFirst`, `fresh`).
  */
 export function setupLost(atFirst: SetupStand, now: SetupStand, fresh: SetupStand, then: SetupStand): string[] {
-  return PARTS.filter(([, of]) => {
+  // An alarm silenced now that would be heard again.
+  const silenced = new Set(now.snapshot.alarms.filter((a) => a.acknowledged).map((a) => a.vital));
+  const heard = then.snapshot.alarms.some((a) => !a.acknowledged && silenced.has(a.vital));
+  return PARTS.filter(([name, of]) => {
+    if (name === 'alarm settings' && heard) return true;
     const [was, is, start, willBe] = [atFirst, now, fresh, then].map(of) as Record<string, unknown>[];
     const keys = new Set([was, is, start, willBe].flatMap((stand) => Object.keys(stand)));
     return [...keys].some(

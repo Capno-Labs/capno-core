@@ -835,7 +835,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     changeSession: (scenario, next, agreed = []) => {
       const { engine, sessionId, sessionCode, stationsHere, displaysHere } = get();
       if (!engine || !atFirst || !waiting()) return [];
-      // A run kept to this machine stays kept to it.
+      // A run kept to this machine stays kept to it, from rules to rules.
       const rules = next && run ? { ...next, stationsHere, displaysHere } : next;
       const session = rules ? new RulesRun(rules.pack, sessionId, rules.level, 'faculty', rules.view ?? null) : null;
       const on = session?.engine ?? new SimulationEngine(scenario, sessionId, { autoEvents: false });
@@ -849,6 +849,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         session.advance(RULES_TICK_MS / 1000);
         then.snapshot = { ...then.snapshot, phaseId: on.snapshot().phaseId };
       }
+      // And a phase one of them is still holding for its start is not lost:
+      // the next session has been given it too.
+      if (run && !run.pack.byHand) now.snapshot = { ...now.snapshot, phaseId: then.snapshot.phaseId };
       const lost = setupLost(atFirst, now, fresh, then);
       if (setupBefore) lost.push('what you set before the page was reloaded');
       if (refused > 0 && lost.length === 0) lost.push('a change this kind of run does not take');

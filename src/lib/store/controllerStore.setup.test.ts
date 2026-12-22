@@ -251,7 +251,7 @@ describe('nothing is lost without a word, and nothing kept is said to be lost', 
     store().loadScenario(ruled);
     const phase = ruled.phases[1].id;
     store().setPhase(phase);
-    expect(store().changeSession(ruled, rules)).toEqual([]);
+    for (const to of [rules, undefined, rules]) expect(store().changeSession(ruled, to)).toEqual([]);
     store().start();
     vi.advanceTimersByTime(500);
     expect(store().snapshot!.phaseId).toBe(phase);
@@ -273,6 +273,14 @@ describe('nothing is lost without a word, and nothing kept is said to be lost', 
     store().setVent({ pip: 35 });
     expect(store().changeSession(ruled, undefined)).toEqual([]);
     expect(store().engine!.getVentTarget('pip')).toBe(35);
+  });
+
+  it('an alarm of the machine, silenced, though a run by hand does not show the machine', () => {
+    store().loadScenario(ruled, undefined, rules);
+    store().setVent({ pip: 60 });
+    store().acknowledgeAlarms();
+    expect(store().snapshot!.alarms.some((a) => a.acknowledged)).toBe(true);
+    expect(store().changeSession(ruled, undefined)).toEqual([]);
   });
 
   it('a station that has joined, when it is turned off and on again', () => {
