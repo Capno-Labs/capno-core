@@ -225,6 +225,7 @@ test('a long line opens at its start, and what was said stays said as the screen
   await expect(sayNow(page)).toContainText('Normal ECG.');
   await ask(page, 'rash');
   await ask(page, 'breath_sounds');
+  await expect(sayNow(page)).toContainText('2 more after this');
   const text = sayNow(page).locator('p').nth(1);
   expect(await text.evaluate((p) => ((p.scrollTop = 999), p.scrollTop))).toBeGreaterThan(0);
   await saySaid(page);
