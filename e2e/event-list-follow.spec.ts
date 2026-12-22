@@ -31,7 +31,7 @@ declare global {
 
 /** Presses of N closer than this are taken for one. */
 const APART = 470;
-/** Longer than a card is held open, and the glide after it. */
+/** Longer than a card is held open. */
 const OVER = 2700;
 
 async function open(page: Page) {
@@ -316,47 +316,33 @@ test('marking a card above the one that fired last does not move that one on the
   expect(moved).toBeLessThan(3);
 });
 
-// With the wheel, while the cards of the last events are still being put
-// away, which sends the list on again. And by something the list hears
-// nothing of (a key, a screen reader), told only by where the list goes:
-// that needs the list well under way, and nothing sending it on meanwhile.
-for (const [into, by, waits] of [
-  [120, 'the wheel', 1200],
-  [200, 'the wheel', 1200],
-  [350, 'the wheel', 1200],
-  [0, 'something it does not hear', OVER],
-] as const) {
-  test(`moved by ${by} ${into} ms into the way back from another tab, the list stays where the instructor put it`, async ({ page }) => {
+// By something the list hears nothing of (a key, a screen reader), told only
+// by where the list is, while the cards of the last events are still being
+// put away. A turn of the wheel is in `event-list-wheel.spec.ts`.
+for (const into of [0, 120, 350]) {
+  test(`moved ${into} ms after the way back from another tab, the list stays where the instructor put it`, async ({ page }) => {
     await open(page);
     const at = await page.evaluate(
-      async ([into, by, waits, apart, over]) => {
+      async ([into, apart, over]) => {
         const { list, n, tab, wait, drawn } = window.run;
         tab('Now');
         await wait(apart);
         for (let i = 1; i <= 6; i++) {
           n();
-          await wait(i < 6 ? apart : waits);
+          await wait(i < 6 ? apart : 1200);
         }
         tab('All events');
-        // Counted from when it is seen to move: on a slow machine the glide
-        // has not been drawn at all by a set time.
-        while (list.scrollTop < 40) await drawn(1);
         await drawn(2);
+        const brought = list.scrollTop;
         await wait(into);
-        if (by === 'the wheel') list.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true }));
         list.scrollTop = 0;
-        // A frame of the glide it stopped may still come.
-        await wait(100);
-        await drawn(2);
-        const put = list.scrollTop;
         await wait(over);
-        return { put, after: list.scrollTop };
+        return { brought, after: list.scrollTop };
       },
-      [into, by, waits, APART, OVER] as const,
+      [into, APART, OVER] as const,
     );
-    // Where the glide was taking it is 294 down.
-    expect(at.put).toBeLessThan(150);
-    expect(Math.abs(at.after - at.put)).toBeLessThan(3);
+    expect(at.brought).toBeGreaterThan(100);
+    expect(at.after).toBeLessThan(3);
   });
 }
 
@@ -463,41 +449,6 @@ test.describe('where the page scrolls and the list does not', () => {
     expect(moved).toBeLessThan(3);
   });
 });
-
-for (const [touched, name] of [
-  [false, 'a glide the browser drops is taken to its end at once'],
-  [true, 'a glide the browser drops is not taken anywhere once the instructor has turned the wheel'],
-] as const) {
-  test(name, async ({ page }) => {
-    await open(page);
-    const at = await page.evaluate(
-      async ([touched, apart, over]) => {
-        const { list, n, wait, rest, seen } = window.run;
-        for (let i = 0; i < 4; i++) {
-          n();
-          await wait(apart);
-        }
-        await wait(over);
-        await rest();
-        // WebKit does this now and then on slow frames: here, every time.
-        const scrollTo = list.scrollTo.bind(list);
-        let dropped = 0;
-        list.scrollTo = ((to: ScrollToOptions) => {
-          if (to.behavior === 'smooth') dropped += 1;
-          else scrollTo(to);
-        }) as typeof list.scrollTo;
-        const from = list.scrollTop;
-        n();
-        while (dropped === 0) await wait(10);
-        if (touched) list.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, bubbles: true }));
-        await wait(1000);
-        return { next: seen('next'), moved: Math.abs(list.scrollTop - from) > 3 };
-      },
-      [touched, APART, OVER] as const,
-    );
-    expect(at).toEqual(touched ? { next: false, moved: false } : { next: true, moved: true });
-  });
-}
 
 test('moved in the very moment a card is put away, the list stays where the instructor put it', async ({ page }) => {
   // Right before the card's own two seconds are over, in the same task: the

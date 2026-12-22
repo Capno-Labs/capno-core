@@ -37,6 +37,7 @@ export default defineConfig({
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     {
       name: 'tablet-webkit',
+      testIgnore: '**/event-list-wheel.spec.ts',
       // On the CI runner WebKit draws the monitor several times slower
       // than a laptop does: a run-screen test that takes 5 s in Chromium
       // there takes 40 to 60 s in WebKit, and a longer flow runs out of
@@ -45,6 +46,13 @@ export default defineConfig({
       // fault worth seeing.
       ...(process.env.CI ? { timeout: 180_000 } : {}),
       use: { ...devices['iPad (gen 7) landscape'] },
+    },
+    {
+      // Safari on a Mac, for what a tablet does not have: a wheel.
+      name: 'desktop-webkit',
+      testMatch: '**/event-list-wheel.spec.ts',
+      ...(process.env.CI ? { timeout: 180_000 } : {}),
+      use: { ...devices['Desktop Safari'] },
     },
   ],
   webServer: {

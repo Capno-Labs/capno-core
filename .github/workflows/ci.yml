@@ -33,14 +33,16 @@ jobs:
   # several times slower than Chromium there, so it has two.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The tests take about half of this. Fetching the browser has taken 13
+    # minutes on a slow day.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
           - { part: chromium, engine: chromium, run: --project=desktop-chromium }
-          - { part: webkit-1, engine: webkit, run: --project=tablet-webkit --shard=1/2 }
-          - { part: webkit-2, engine: webkit, run: --project=tablet-webkit --shard=2/2 }
+          - { part: webkit-1, engine: webkit, run: --project=tablet-webkit --project=desktop-webkit --shard=1/2 }
+          - { part: webkit-2, engine: webkit, run: --project=tablet-webkit --project=desktop-webkit --shard=2/2 }
     name: browser (${{ matrix.part }})
     steps:
       - uses: actions/checkout@v4
