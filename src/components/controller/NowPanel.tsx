@@ -110,8 +110,18 @@ export function NowPanel({
   const aheadOpen = aheadChoice?.phase === aheadPhase && aheadChoice ? aheadChoice.open : now.length === 0;
   const soon = view?.soon ?? [];
 
-  // What happens brings the list back to its top (`useKeptScroll`), and
-  // where the page scrolls, the page to the panel's.
+  // What happens brings the list back to its top (`useKeptScroll`). Where
+  // the page scrolls it brings the page back to the panel's top too, but
+  // only for someone working here: not under a note being typed or a slider.
+  const pressedHere = useRef(false);
+  useEffect(() => {
+    const onPress = (e: PointerEvent) => {
+      const at = e.target as Element | null;
+      pressedHere.current = !!at && (!!panel.current?.contains(at) || !!at.closest('[data-next-bar]'));
+    };
+    window.addEventListener('pointerdown', onPress, true);
+    return () => window.removeEventListener('pointerdown', onPress, true);
+  }, []);
   const shownFor = useRef(happened);
   const pageMovedAt = useRef(-Infinity);
   useLayoutEffect(() => {
@@ -119,20 +129,18 @@ export function NowPanel({
     shownFor.current = happened;
     if (!active) return;
     pageMovedAt.current = performance.now();
-    if (panel.current) bringBelowBar(panel.current);
+    if (panel.current && pressedHere.current) bringBelowBar(panel.current);
   }, [happened, active]);
 
-  // Where each row stands, and when it last moved: looked at after every
-  // draw, while the panel is on screen.
+  // Where each row stands, and when it last moved: looked at whenever what
+  // is in the list changes, while the panel is on screen.
   const stands = useRef(new WeakMap<Element, { top: number; movedAt: number }>());
   const drawn = useRef(false);
   // The instructor's own opening or folding of a list surprises nobody.
   const byHand = useRef(false);
-  // The control that has the focus, by name. A row that goes to another
-  // list is drawn anew there, and would leave the focus on nothing.
-  const focusOn = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    if (!box.current || !active) return;
+  const look = useCallback(() => {
+    // Hidden, or not drawn: nothing stands anywhere.
+    if (!box.current || box.current.offsetParent === null) return;
     const at = performance.now();
     for (const row of box.current.querySelectorAll<HTMLElement>(ROW)) {
       const was = stands.current.get(row);
@@ -141,14 +149,29 @@ export function NowPanel({
     }
     byHand.current = false;
     drawn.current = true;
-    if (focusOn.current !== null && document.activeElement === document.body) {
-      const again = [...box.current.querySelectorAll<HTMLElement>('button[aria-label]')].find(
-        (b) => b.getAttribute('aria-label') === focusOn.current,
-      );
-      if (again) again.focus();
-      else focusOn.current = null;
-    }
+  }, []);
+  // The control that has the focus, by name, for someone working by key. A
+  // row that goes to another list is drawn anew there, and would leave the
+  // focus on nothing.
+  const focusOn = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!active) return;
+    look();
+    if (focusOn.current === null || document.activeElement !== document.body) return;
+    const again = [...(box.current?.querySelectorAll<HTMLElement>('button[aria-label]') ?? [])].find(
+      (b) => b.getAttribute('aria-label') === focusOn.current,
+    );
+    if (again) again.focus({ preventScroll: true });
+    else focusOn.current = null;
   });
+  // A row folds or opens by itself, with no draw of the list around it.
+  const listed = view !== null && snapshot?.status !== 'idle';
+  useEffect(() => {
+    if (!listed || !box.current) return;
+    const watch = new MutationObserver(look);
+    watch.observe(box.current, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [listed, look]);
   // A key goes to the row that has the focus, wherever that has moved to, so
   // only a finger or a mouse can miss (a click made by key has no detail).
   const notWhatItWas = (e: MouseEvent) => {
@@ -220,7 +243,7 @@ export function NowPanel({
         onScroll={onScroll}
         onClickCapture={notWhatItWas}
         onFocus={(e) => {
-          focusOn.current = e.target.getAttribute('aria-label');
+          focusOn.current = e.target.matches(':focus-visible') ? e.target.getAttribute('aria-label') : null;
         }}
         onBlur={() => {
           focusOn.current = null;

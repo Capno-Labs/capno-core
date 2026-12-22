@@ -156,9 +156,23 @@ test('the next event is in view on every tab, and one tap or one key fires it on
   await note.blur();
   await aMoment(page);
   // A doubled press is one, and the second is not the event after.
-  await page.keyboard.press('n');
-  await expect(bar(page)).toContainText(THIRD.label);
-  await page.keyboard.press('n');
+  await page.evaluate(
+    (third) =>
+      new Promise<void>((done) => {
+        const n = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+        n();
+        const look = () => {
+          if (!document.querySelector(`[data-fire="${third}"]`)) return requestAnimationFrame(look);
+          requestAnimationFrame(() => {
+            n();
+            done();
+          });
+        };
+        look();
+      }),
+    THIRD.id,
+  );
+  await aMoment(page);
   await expect(bar(page)).toContainText(THIRD.label);
 
   // Fire pressed with a pointer gives up the focus: Space then pauses, and fires nothing.
@@ -253,6 +267,8 @@ test('a tap on a row that has just moved is not taken, and one on a row that sta
 
 test('working by key, the focus stays on its row when an event sends the row to another list', async ({ page }) => {
   await open(page);
+  // By key: a key pressed before the focus moves is what tells the browser so.
+  await page.keyboard.press('ArrowDown');
   await mark(page, 'assess-airway-risk').focus();
   await page.keyboard.press('n');
   await expect(bar(page)).toContainText(SECOND.label);
@@ -277,6 +293,79 @@ test('on a run with a case’s rules on, a doubled press fires the event once an
   await page.keyboard.press('n');
   await expect(page.locator(`[data-now-latest="${first}"]`)).toBeVisible();
   expect(await timesFired(page, label)).toBe(1);
+  // From the event list too: a tap on its card, and N before the case has taken it.
+  await tab(page, 'All events').click();
+  await aMoment(page);
+  const second = (await fire(page).getAttribute('data-fire'))!;
+  const secondLabel = (await fire(page).getAttribute('aria-label'))!.replace('Fire next: ', '');
+  await page.locator(`[data-flow-card="${second}"]`).evaluate((card, name) => {
+    [...card.querySelectorAll('button')].find((b) => b.textContent?.includes(name))!.click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+  }, secondLabel);
+  await expect(page.locator(`[data-now-latest="${second}"]`)).toHaveCount(1);
+  expect(await timesFired(page, secondLabel)).toBe(1);
+});
+
+test('a mark made with the mouse does not hold the list down when the next event fires', async ({ page }) => {
+  await page.setViewportSize({ width: 1133, height: 680 });
+  await open(page);
+  await page.locator(`[data-soon="${TROUBLE.id}"]`).click();
+  await expect(latest(page)).toContainText(TROUBLE.label);
+  await aMoment(page);
+  // The last thing still to mark, at the foot of the list.
+  const low = mark(page, 'adequate-depth-before-lma');
+  await low.scrollIntoViewIfNeeded();
+  await low.click();
+  const list = page.locator('[data-now-list]');
+  await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('n');
+  await expect(bar(page)).toContainText(SECOND.label);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0);
+  // And it is folded away as any mark is.
+  await expect(page.locator('[data-now-marked]')).toContainText('Marked 1', { timeout: 6000 });
+});
+
+test('where the page scrolls, an event brings the page to Now for someone working there, and not from under a note', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 700 });
+  await open(page, { events: bundled.events.map((e) => (e.id === THIRD.id ? { ...e, autoAtSec: 12 } : { ...e, autoAtSec: undefined })) }, false);
+  await page.locator('summary[aria-label="More session controls"]').click();
+  await page.getByRole('menuitem', { name: 'Auto events: off' }).click();
+  await page.locator('[data-tour="start"]').click();
+  await expect(bar(page)).toContainText(FIRST.label);
+  // Picked at the foot of Now, with its top scrolled away.
+  const later = page.locator('[data-soon]').last();
+  await later.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await aMoment(page);
+  await later.click();
+  await expect.poll(() => inReach(latest(page))).toBe(true);
+
+  // A note half typed, further down than Now's top: the page stays.
+  await page.getByLabel('New note').click();
+  await page.keyboard.type('A half');
+  await page.evaluate(() => window.scrollTo(0, 100_000));
+  const at = await page.evaluate(() => window.scrollY);
+  await expect(page.locator(`[data-now-latest="${THIRD.id}"]`)).toHaveCount(1, { timeout: 20_000 });
+  expect(await page.evaluate(() => window.scrollY)).toBeCloseTo(at, -2);
+});
+
+test('an event fired again is what happened last', async ({ page }) => {
+  await open(page);
+  await fire(page).click();
+  await expect(bar(page)).toContainText(SECOND.label);
+  await aMoment(page);
+  await fire(page).click();
+  await expect(latest(page)).toContainText(SECOND.label);
+  await tab(page, 'All events').click();
+  await aMoment(page);
+  // Put away with nothing to mark, or still open.
+  await expect(page.locator('[data-flow-done-group] > button')).toBeVisible();
+  await page.locator('[data-flow-done-group] > button').click();
+  const card = page.locator(`[data-flow-card="${FIRST.id}"]`);
+  if ((await card.getByRole('button', { name: /Fire again/ }).count()) === 0) await card.getByRole('button').first().click();
+  await card.getByRole('button', { name: /Fire again/ }).click();
+  await tab(page, 'Now').click();
+  await expect(latest(page)).toContainText(FIRST.label);
 });
 
 test('with nothing left to fire the bar says so, and what is not marked can still be', async ({ page }) => {
@@ -440,8 +529,15 @@ for (const size of [
       expect(await inReach(rate(page)), `and Rate, scrolled to ${to}`).toBe(true);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no wider than the window').toBe(true);
+    // Pressed with the panel's top just under the bar at the top: the scale opens clear of it.
+    await page.evaluate(() => {
+      const panel = document.querySelector('[role="tablist"][aria-label="Run screen"]')!;
+      const over = document.querySelector('[data-run-bar]')!.getBoundingClientRect().bottom;
+      window.scrollBy(0, panel.getBoundingClientRect().top - over + 40);
+    });
     await pressRate(page);
     await expect(page.getByRole('group', { name: 'Rate: Calls for help early' })).toBeVisible();
+    expect(await inReach(page.getByRole('tablist', { name: 'Run screen' })), 'the panel’s top is in view').toBe(true);
     await pressRate(page);
     await expect(tab(page, 'Now')).toHaveAttribute('aria-selected', 'true');
   });
