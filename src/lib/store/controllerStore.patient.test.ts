@@ -247,6 +247,65 @@ describe('what the patient of a run with rules reports, on the controller', () =
 });
 
 describe('telling the patient something has happened', () => {
+  describe.each([
+    ['', false],
+    [', after a reload', true],
+  ])('set up before the start, and the rules then turned off%s', (_when, reloaded) => {
+    const pack = pokedPack();
+    const on = { pack, level: 'automatic' } as const;
+    const off = (agreed: string[] = []) => store().changeSession(pack.scenario, undefined, agreed);
+    const settle = () => {
+      if (!reloaded) return;
+      keepRunForReload();
+      const back = readKeptRun()!;
+      store().teardown();
+      store().loadScenario(pack.scenario, undefined, { ...on, resume: back });
+    };
+    const added = (label: string, vitals: object) => ({ label, category: 'physiology' as const, effects: [{ vitals, overSec: 0 }] });
+
+    it('an event the session refused is not added after all, and the next one keeps its name', () => {
+      store().loadScenario(pack.scenario, undefined, on);
+      store().addAdhocEvent(added('Refused', { hr: 150 }));
+      expect(toasts()).toHaveLength(1);
+      const id = store().addAdhocEvent(added('Taken', { spo2: 80 }));
+      store().pinNextEvent(id);
+      settle();
+      expect(off()).toEqual([]);
+      expect(store().engine!.getEvents().filter((e) => e.id.startsWith('adhoc')).map((e) => [e.id, e.label])).toEqual([[id, 'Taken']]);
+      expect(store().engine!.getPinnedNextEventId()).toBe(id);
+    });
+
+    it('a number held and let go is where it was, and stays there', () => {
+      store().loadScenario(pack.scenario, undefined, on);
+      const start = pack.scenario.baselineVitals.hr;
+      store().setVital('hr', 120, 3);
+      store().releaseVital('hr');
+      settle();
+      const lost = off();
+      expect(off(lost)).toEqual([]);
+      store().start();
+      pass(10);
+      expect(store().snapshot?.vitals.hr).toBe(start);
+    });
+
+    it('a signal that would be lost is said, whatever else is', () => {
+      store().loadScenario(pack.scenario, undefined, on);
+      store().setVital('hr', 120, 0);
+      store().signalPatient('poke');
+      settle();
+      expect(off()).toContain('a change this kind of run does not take');
+    });
+  });
+
+  it('a control that was refused is not asked about when only the level changes', () => {
+    const pack = pokedPack();
+    const on = { pack, level: 'automatic' } as const;
+    store().loadScenario(pack.scenario, undefined, on);
+    store().releaseVital('hr');
+    expect(toasts()).toHaveLength(1);
+    expect(store().changeSession(pack.scenario, { ...on, mode: 'guided' })).toEqual([]);
+  });
+
   it('before the start, is said before it is lost with the rules, also after a reload', () => {
     const pack = pokedPack();
     const on = { pack, level: 'automatic' } as const;

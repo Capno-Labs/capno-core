@@ -355,8 +355,8 @@ export const PAD_DEVICE = 'instructor';
 /**
  * Marks taken back while the clock runs and not carried out yet, by
  * action: the session time each was sent at. Such a clearing waits for
- * the session's next step (and, if the clock is held first, for the step
- * after it runs again); until then the row still shows the mark.
+ * the session's next step, or for the clock to be held; until then the
+ * row still shows the mark.
  */
 const clearing = new Map<string, number>();
 /** What stations were last told of the clock: the second, and the state. */
@@ -405,6 +405,9 @@ let changing = false;
 /** Set while a setup is tried on a session nobody sees: nothing is told to
  *  a screen, a display or a station, and refusals are counted. */
 let trying: { engine: SimulationEngine; refused: number } | null = null;
+/** How many controls the session has refused: one that was is not part of
+ *  the setup, and is not to be done after all on another kind of session. */
+let refusals = 0;
 
 const standOf = (engine: SimulationEngine): SetupStand => ({
   snapshot: engine.snapshot(),
@@ -497,6 +500,17 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   };
   keepNow = keepRun;
 
+  /**
+   * The session took what a learner did. Kept with its number before the
+   * sender is told, because once told it does not send it again: a page
+   * that died in between would have lost it. Where the tab keeps nothing
+   * the sender is told all the same, as the run could not come back either.
+   */
+  const taken = () => {
+    dirty = true;
+    keepRun();
+  };
+
   /** Tell the stations the clock: each second of session time, and when
    *  the session starts, holds or ends. */
   const tickStations = (force = false) => {
@@ -519,10 +533,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       tickStations(true);
       return;
     }
+    if (message.seq > (stationSeen.get(message.device) ?? 0)) {
+      stationSeen.set(message.device, message.seq);
+      if (run.post(message.actions, message.device) > 0) taken();
+    }
     stationLine.send({ t: 'ack', device: message.device, seq: message.seq });
-    if (message.seq <= (stationSeen.get(message.device) ?? 0)) return;
-    stationSeen.set(message.device, message.seq);
-    if (run.post(message.actions, message.device) > 0) dirty = true;
   };
 
   /**
@@ -537,10 +552,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       toPad({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
       return;
     }
+    if (message.seq > padSeen) {
+      padSeen = message.seq;
+      if (run.post(message.actions, run.instructor, 'voice') > 0) taken();
+    }
     toPad({ t: 'ack', device: message.device, seq: message.seq });
-    if (message.seq <= padSeen) return;
-    padSeen = message.seq;
-    if (run.post(message.actions, run.instructor, 'voice') > 0) dirty = true;
   };
 
   /** Send the session what the instructor did. */
@@ -550,7 +566,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       trying.refused += run.send(inputs).filter((out) => out.type === 'override_refused').length;
       return;
     }
-    heard(run.send(inputs));
+    const outs = run.send(inputs);
+    refusals += outs.filter((out) => out.type === 'override_refused').length;
+    heard(outs);
     publish();
     tickStations();
     // While the clock runs the session carries a control out on its next
@@ -576,8 +594,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
    *  the session when the rules are on. */
   const control = (direct: (engine: SimulationEngine) => void, withRules: () => void) => {
     const again = () => (run ? withRules() : withEngine(direct));
+    const before = refusals;
     again();
-    remember(again);
+    if (refusals === before) remember(again);
   };
 
   /** What a run without rules has nothing for: counted while a setup is
@@ -815,7 +834,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // How it stood at first, and, brought back before its start, what
         // was done to it, to be done again elsewhere.
         atFirst = standOf(kept ? new RulesRun(rules.pack, sessionId, rules.level, 'faculty').engine : session.engine);
-        for (const entry of kept && !kept.started ? kept.inputLog : []) {
+        for (const entry of kept && !kept.started ? session.setup : []) {
           if (!('override' in entry) || entry.override.type === 'set_rules') continue;
           const again = againFrom(entry.override);
           if (again) setup.push(again);
@@ -938,7 +957,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       if (run && !run.pack.byHand) now.snapshot = { ...now.snapshot, phaseId: then.snapshot.phaseId };
       const lost = setupLost(atFirst, now, fresh, then);
       if (setupBefore) lost.push('what you set before the page was reloaded');
-      if (refused > 0 && lost.length === 0) lost.push('a change this kind of run does not take');
+      if (refused > 0) lost.push('a change this kind of run does not take');
       if (lost.some((part) => !agreed.includes(part))) return lost;
 
       const done = setup;
@@ -1077,8 +1096,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         if (run.state === 'ended') return null;
         // The id the session will give it: the next free one, by the same
         // rule, which is the rule the session uses.
+        const before = refusals;
         command({ name: 'add_event', event });
-        remember(() => get().addAdhocEvent(event));
+        if (refusals === before) remember(() => get().addAdhocEvent(event));
         return id;
       }
       if (!engine.addEvent(candidate)) return null;
@@ -1106,7 +1126,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           // row still shows the mark, so a second tap (a double click) is
           // the same tap again. Sent too, it would clear whatever the first
           // brings back, with nothing said.
-          if (clearing.get(actionId) === run.elapsedSec) return;
+          if (run.state === 'running' && clearing.get(actionId) === run.elapsedSec) return;
           const marked = run.snapshot().actions.some((a) => a.actionId === actionId && a.status !== 'pending');
           if (marked && run.judged(actionId)) {
             const label = run.pack.scenario.expectedActions.find((a) => a.id === actionId)?.label ?? actionId;
@@ -1151,9 +1171,10 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     answerSuggestion: (id, accept) => sendRun({ type: accept ? 'accept_suggestion' : 'dismiss_suggestion', id }),
     signalPatient: (name, value) =>
       control(notByHand, () => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) })),
-    // Nothing is held on a run without rules: its numbers are set.
+    // Nothing is held on a run without rules: its numbers are set. Done
+    // again there, after the hold it lets go, it sets the number back.
     releaseVital: (key, overSec = 3) =>
-      control(notByHand, () => command({ name: 'release_vital', key, overSec })),
+      control((e) => trying && e.setVital(key, e.scenario.baselineVitals[key], overSec), () => command({ name: 'release_vital', key, overSec })),
 
     teardown: () => {
       if (tickHandle) {

@@ -46,6 +46,8 @@ export interface RunPlace {
   steps: number;
   /** What it had carried out, then what was still waiting for a step. */
   inputLog: InputLogEntry[];
+  /** How many of them, the last ones, were still waiting. Absent for none. */
+  waiting?: number;
   /** How many messages it had taken from its learner stations. */
   stationMessages: number;
 }
@@ -85,6 +87,10 @@ export class RulesRun {
   private owedSec = 0;
   private archive: ArchivedSession | null = null;
   private stationMessages = 0;
+  /** What was set up before the start, on a run brought back that has not
+   *  started: every input it carried out or still has waiting, and none that
+   *  it refused. */
+  readonly setup: InputLogEntry[] = [];
 
   constructor(
     readonly pack: Pack,
@@ -120,18 +126,30 @@ export class RulesRun {
    * replayed is dropped: it was said the first time.
    */
   private replay(place: RunPlace): void {
-    const log = place.inputLog;
+    const carriedOut = place.inputLog.length - (place.waiting ?? 0);
+    const log = place.inputLog.slice(0, carriedOut);
+    // What was waiting waits again, in its order. Handed in as new, on a
+    // clock that is held, some of it would go ahead of the rest.
+    const waitAgain = () => {
+      for (const entry of place.inputLog.slice(carriedOut)) this.session.wait(entry);
+    };
     let next = 0;
     // What an instructor set up before the start goes back in before it.
     for (; next < log.length; next++) {
       const entry = log[next];
       if (!('override' in entry) || entry.beforeStart !== true) break;
       this.session.replay(entry);
+      if (!this.session.drain().some((out) => out.type === 'override_refused')) this.setup.push(entry);
     }
     this.stationMessages = place.stationMessages;
     if (!place.started) {
       // A phase chosen for the start waits for it again.
-      for (; next < log.length; next++) this.session.replay(log[next]);
+      for (; next < log.length; next++) {
+        this.session.replay(log[next]);
+        this.setup.push(log[next]);
+      }
+      waitAgain();
+      this.setup.push(...place.inputLog.slice(carriedOut));
       return;
     }
     this.started = true;
@@ -147,9 +165,9 @@ export class RulesRun {
       // Held where the log holds it: nothing more can be stepped to.
       if (!this.session.stepOne()) break;
     }
-    // What was done on the last step it reached, a hold of the clock
-    // included, and what was waiting for the next one.
+    // What was done on the last step it reached, a hold of the clock included.
     putBack();
+    waitAgain();
   }
 
   /** How many inputs the session has accepted, those waiting for a step
@@ -162,10 +180,12 @@ export class RulesRun {
    *  a finished run is in the archive, not waiting to be resumed. */
   place(): RunPlace | null {
     if (this.archive) return null;
+    const waiting = this.session.waiting();
     return {
       started: this.started,
       steps: this.session.stepCount,
-      inputLog: [...this.session.inputs(), ...this.session.waiting()],
+      inputLog: [...this.session.inputs(), ...waiting],
+      ...(waiting.length > 0 ? { waiting: waiting.length } : {}),
       stationMessages: this.stationMessages,
     };
   }

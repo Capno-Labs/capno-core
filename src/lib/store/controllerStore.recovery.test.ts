@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ArchivedSession } from '../engine/types';
+import { hostedCaseFor } from '../rules/builtin';
+import { checkReplay } from '../rules/replayArchive';
+import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
+import type { HostMessage, StationMessage } from '../station/wire';
+import { keepRunForReload, PAD_DEVICE, useControllerStore } from './controllerStore';
+import { readKeptRun } from './keptRun';
+import { resumable } from './resumeRun';
+
+/**
+ * A run brought back after the page was reloaded, or died, is the run it
+ * was: what a station or the pad was told is taken is there, once, and what
+ * was still waiting for a step takes effect in the order it was given.
+ */
+
+const wire = vi.hoisted(() => ({
+  received: [] as HostMessage[],
+  send: undefined as ((m: StationMessage) => void) | undefined,
+  saved: [] as ArchivedSession[],
+  /** What the tab had kept of a station's count as each reply went out. */
+  keptAtAck: [] as number[],
+}));
+
+vi.mock('../station/line', async (original) => ({
+  ...(await original<typeof import('../station/line')>()),
+  hostEnd: () => ({
+    send: (m: HostMessage) => {
+      wire.received.push(m);
+      if (m.t === 'ack') wire.keptAtAck.push(readKeptRun()?.stationSeen[m.device] ?? 0);
+    },
+    onMessage: (h: (m: StationMessage) => void) => { wire.send = h; },
+    close: () => { wire.send = undefined; },
+  }),
+}));
+
+vi.mock('./sessionArchive', () => ({
+  archiveSession: (archive: ArchivedSession) => {
+    wire.saved.push(archive);
+    return { ok: true };
+  },
+}));
+
+const current = () => useControllerStore.getState();
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  const items = new Map<string, string>();
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => { items.set(k, v); },
+    removeItem: (k: string) => { items.delete(k); },
+  });
+  wire.saved.length = 0;
+  wire.received.length = 0;
+  wire.keptAtAck.length = 0;
+});
+
+afterEach(() => {
+  current().teardown();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe.each(['induction-hypotension', 'laryngospasm-lma'])('what the learners did, on %s', (id) => {
+  for (const paused of [false, true]) {
+    const state = paused ? 'paused' : 'running';
+    it.each([
+      ['ordinary reload', 50, true, false],
+      ['abrupt interruption before next tick', 50, false, false],
+      ['abrupt interruption after next tick', 300, false, false],
+      ['retry after a lost reply', 50, false, true],
+    ] as const)('%s while ' + state, async (_name, wait, graceful, retry) => {
+      const scenario = BUILT_IN_SCENARIOS.find(s => s.id === id)!;
+      const host = hostedCaseFor(scenario)!;
+      current().loadScenario(scenario, undefined, { ...host, level: host.pack.byHand ? 'manual' : 'automatic' });
+      current().start();
+      vi.advanceTimersByTime(3000);
+      if (paused) current().pause();
+      vi.advanceTimersByTime(500);
+
+      const first = { type: 'give', item: 'propofol', amount: 100, unit: 'mg' };
+      const second = { type: 'give', item: 'crystalloid', amount: 250, unit: 'mL' };
+      const sendBoth = () => {
+        wire.send!({ t: 'input', seq: 1, device: 'station-a', actions: [first] });
+        current().learnerPad()!.send({ t: 'input', seq: 1, device: PAD_DEVICE, actions: [second] });
+      };
+      const pad = current().learnerPad()!;
+      pad.onMessage(m => wire.received.push(m));
+      sendBoth();
+      await vi.advanceTimersByTimeAsync(wait);
+      expect(wire.received).toContainEqual({ t: 'ack', device: 'station-a', seq: 1 });
+      expect(wire.received).toContainEqual({ t: 'ack', device: PAD_DEVICE, seq: 1 });
+      pad.close();
+
+      // Keep the tab's last stored state. An interruption has no pagehide callback.
+      if (graceful) keepRunForReload();
+      current().teardown();
+      const back = resumable(scenario);
+      expect(back).not.toBeNull();
+      current().loadScenario(scenario, undefined, back!);
+      expect(current().snapshot!.status).toEqual(paused ? 'paused' : 'running');
+      if (retry) sendBoth();
+      if (paused) current().start();
+      vi.advanceTimersByTime(1000);
+      current().endAndArchive();
+
+      const record = wire.saved.at(-1)!;
+      expect.soft(record.snapshot.log.filter(l => /Propofol 100 mg/.test(l.label))).toHaveLength(1);
+      expect.soft(record.snapshot.log.filter(l => /250 mL/.test(l.label))).toHaveLength(1);
+      expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+    });
+  }
+});
+
+describe('a mark taken back, and the clock then held', () => {
+  const findAction = (actions: readonly {actionId: string, status: string}[]) =>
+    actions.find(a => a.actionId === 'administer-vasopressor')?.status ?? 'pending';
+
+  for (const variant of ['same tick', 'change visible mark', 'earlier mark', 'pause later'] as const) {
+    for (const reload of [false, true]) {
+      it(variant + (reload ? ' with reload' : ' without reload'), () => {
+        const scenario = BUILT_IN_SCENARIOS.find(s => s.id === 'induction-hypotension')!;
+        const host = hostedCaseFor(scenario)!;
+        current().loadScenario(scenario, undefined, { ...host, level: 'automatic' });
+        current().start();
+        vi.advanceTimersByTime(3000);
+        if (variant === 'change visible mark') {
+          current().markAction('administer-vasopressor', 'missed');
+          vi.advanceTimersByTime(600);
+        }
+        current().markAction('administer-vasopressor', 'done');
+        vi.advanceTimersByTime(variant === 'earlier mark' ? 600 : 10);
+        const shown = findAction(current().snapshot!.actions);
+        if (variant === 'change visible mark') expect(shown).toBe('missed');
+        current().markAction('administer-vasopressor', 'pending');
+        vi.advanceTimersByTime(variant === 'pause later' ? 200 : 10);
+        current().pause();
+        vi.advanceTimersByTime(500);
+        if (reload) {
+          keepRunForReload();
+          current().teardown();
+          const back = resumable(scenario);
+          expect(back).not.toBeNull();
+          current().loadScenario(scenario, undefined, back!);
+        }
+        expect(current().snapshot!.status).toBe('paused');
+        current().start();
+        vi.advanceTimersByTime(1000);
+        const live = findAction(current().snapshot!.actions);
+        current().endAndArchive();
+        const record = wire.saved.at(-1)!;
+        const saved = findAction(record.snapshot.actions);
+        const replay = checkReplay(record,scenario);
+        // A matching replay alone does not prove that a cleared mark stayed cleared.
+        expect.soft(live).toBe('pending');
+        expect.soft(saved).not.toBe('done');
+        expect.soft(record.score.earned).toBe(0);
+        expect(replay).toEqual({state:'same'});
+      });
+    }
+  }
+});
+
+describe('a reply to a station', () => {
+  const begin = () => {
+    const scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+    current().loadScenario(scenario, undefined, { ...hostedCaseFor(scenario)!, level: 'automatic' });
+    current().start();
+    vi.advanceTimersByTime(3000);
+  };
+  const press = (seq: number) => wire.send!({ t: 'input', seq, device: 'station-a', actions: [{ type: 'give', item: 'propofol', amount: 100, unit: 'mg' }] });
+  const replies = () => wire.received.filter((m) => m.t === 'ack').map((m) => (m as { seq: number }).seq);
+
+  it('goes out once the tab has kept what it is for, and again for what is sent again', () => {
+    begin();
+    press(1);
+    press(2);
+    press(2);
+    expect(replies()).toEqual([1, 2, 2]);
+    expect(wire.keptAtAck).toEqual([1, 2, 2]);
+    vi.advanceTimersByTime(500);
+    expect(current().engine!.getFullLog().filter((l) => /Propofol 100 mg/.test(l.label))).toHaveLength(2);
+  });
+
+  it.each([
+    ['full', () => { throw new Error('QuotaExceededError'); }],
+    ['not there', null],
+  ])('goes out where the tab’s storage is %s, and the entry counts', (_how, setItem) => {
+    vi.stubGlobal('sessionStorage', setItem && { getItem: () => null, setItem, removeItem: () => {} });
+    begin();
+    press(1);
+    expect(replies()).toEqual([1]);
+    vi.advanceTimersByTime(500);
+    expect(current().engine!.getFullLog().filter((l) => /Propofol 100 mg/.test(l.label))).toHaveLength(1);
+  });
+});
+
+describe.each([
+  ['', false],
+  [', the page reloaded meanwhile', true],
+])('on a clock held in the step it was given in%s', (_when, reloaded) => {
+  const scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+  const VASO = 'administer-vasopressor';
+  const status = (id = VASO) => current().snapshot!.actions.find((a) => a.actionId === id)?.status ?? 'pending';
+  const begin = () => {
+    current().loadScenario(scenario, undefined, { ...hostedCaseFor(scenario)!, level: 'automatic' });
+    current().start();
+    vi.advanceTimersByTime(3000);
+  };
+  const reload = () => {
+    if (!reloaded) return;
+    keepRunForReload();
+    current().teardown();
+    current().loadScenario(scenario, undefined, resumable(scenario)!);
+  };
+  const goOn = () => {
+    current().start();
+    vi.advanceTimersByTime(1000);
+  };
+  const end = () => {
+    current().endAndArchive();
+    const record = wire.saved.at(-1)!;
+    expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+    return record;
+  };
+
+  it('a mark cleared while the clock is held is cleared at once and stays so', () => {
+    begin();
+    current().markAction(VASO, 'missed');
+    vi.advanceTimersByTime(600);
+    current().markAction(VASO, 'done');
+    current().pause();
+    vi.advanceTimersByTime(3000);
+    reload();
+    current().markAction(VASO, 'pending');
+    vi.advanceTimersByTime(200);
+    expect(status()).toBe('pending');
+    goOn();
+    expect(status()).toBe('pending');
+    expect(end().score.earned).toBe(0);
+  });
+
+  it('another action’s mark is cleared at once, and the one just made stands', () => {
+    begin();
+    const other = scenario.expectedActions.find((a) => a.id !== VASO)!.id;
+    current().markAction(other, 'missed');
+    vi.advanceTimersByTime(600);
+    current().markAction(VASO, 'done');
+    current().pause();
+    reload();
+    current().markAction(other, 'pending');
+    vi.advanceTimersByTime(200);
+    expect([status(other), status()]).toEqual(['pending', 'done']);
+    goOn();
+    expect([status(other), status()]).toEqual(['pending', 'done']);
+    end();
+  });
+
+  it('a mark made again after it was cleared is the one that counts', () => {
+    begin();
+    for (const mark of ['done', 'pending', 'missed'] as const) current().markAction(VASO, mark);
+    current().pause();
+    reload();
+    goOn();
+    expect(status()).toBe('missed');
+    end();
+  });
+
+  it('a number set after an event fired is the one that stands', () => {
+    begin();
+    const id = current().addAdhocEvent({ label: 'Fast', category: 'physiology', effects: [{ vitals: { hr: 150 }, overSec: 0 }] })!;
+    vi.advanceTimersByTime(600);
+    current().triggerEvent(id);
+    current().setVital('hr', 100, 0);
+    current().pause();
+    reload();
+    goOn();
+    expect(current().snapshot!.vitals.hr).toBe(100);
+    end();
+  });
+});

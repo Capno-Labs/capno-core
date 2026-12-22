@@ -437,6 +437,16 @@ export class BrainSession {
     else this.post([entry.action], entry);
   }
 
+  /** Put one entry back that was still `waiting`: it waits for the next
+   *  step again, whatever the clock is doing. */
+  wait(entry: InputLogEntry): void {
+    if ('override' in entry) {
+      const parsed = facultyActionSchema.safeParse(entry.override);
+      if (!parsed.success || parsed.data.type === 'pause' || parsed.data.type === 'resume') return;
+      this.queue.push({ override: parsed.data, ...sender({ by: entry.by }) });
+    } else this.post([entry.action], entry);
+  }
+
   /** Advance by the host's frame time. Runs zero or more whole steps. */
   step(hostDtSec: number): void {
     if (this.engine.getStatus() !== 'running' || !(hostDtSec > 0)) return;
@@ -551,7 +561,12 @@ export class BrainSession {
     return archive;
   }
 
-  private stepOnce(): void {
+  /**
+   * Take what was accepted since the last step, in its order. A step begins
+   * with this. So does a pause: what was done before it is done, and
+   * nothing given on the held clock goes ahead of it.
+   */
+  private takeWaiting(): void {
     const nowSec = this.engine.getElapsedSec();
     for (const queued of this.queue.splice(0, this.queue.length)) {
       this.inputLog.push({ step: this.steps, ...queued });
@@ -572,6 +587,11 @@ export class BrainSession {
       if (saidAt !== undefined) seen.saidAtSec = saidAt;
       this.director.observe(seen);
     }
+  }
+
+  private stepOnce(): void {
+    const nowSec = this.engine.getElapsedSec();
+    this.takeWaiting();
     const holdSec = this.options.utteranceHoldSec ?? UTTERANCE_HOLD_SEC;
     let pendingSince: number | undefined;
     for (const [id, beganSec] of this.speaking) {
@@ -611,6 +631,7 @@ export class BrainSession {
       });
       return;
     }
+    if (pausing) this.takeWaiting();
     this.inputLog.push({ step: this.steps, override, ...(origin.by === undefined ? {} : { by: origin.by }) });
     if (pausing) this.engine.pause();
     else this.engine.start();
