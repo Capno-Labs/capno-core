@@ -227,11 +227,15 @@ export function useListFollow({
     // longer in the list, and the list would not hear it lifted.
     const down = (e: TouchEvent) => {
       held.current = true;
+      const on = e.target;
       const lifted = (up: Event) => {
-        if ((up as unknown as TouchEvent).touches.length === 0) held.current = false;
+        if ((up as unknown as TouchEvent).touches.length > 0) return;
+        held.current = false;
+        on.removeEventListener('touchend', lifted);
+        on.removeEventListener('touchcancel', lifted);
       };
-      e.target.addEventListener('touchend', lifted, { once: true });
-      e.target.addEventListener('touchcancel', lifted, { once: true });
+      on.addEventListener('touchend', lifted);
+      on.addEventListener('touchcancel', lifted);
     };
     return {
       onScroll,

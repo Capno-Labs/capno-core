@@ -356,7 +356,10 @@ test('the list is not sent anywhere under a finger, nor once the finger has move
         card.dispatchEvent(e);
       };
       const from = list.scrollTop;
+      // Two fingers on one card, one of them lifted: the other is still there.
       finger('touchstart', 1);
+      finger('touchstart', 2);
+      finger('touchend', 1);
       n();
       await wait(600);
       const under = Math.abs(list.scrollTop - from);
