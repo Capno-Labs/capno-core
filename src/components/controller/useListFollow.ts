@@ -2,6 +2,10 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type PointerEvent, type 
 
 const PAD = 8;
 
+/** A wheel is turning until it has been still for this long: a slow page
+ *  takes half a second and more to draw what a turn did. */
+const WHEEL_MS = 1000;
+
 /**
  * How the event list follows the case: it keeps the event that fired last
  * and the next one in view, and stops doing so once the instructor moves
@@ -56,6 +60,17 @@ export function useListFollow({
   const forget = useCallback(() => {
     followed.current = null;
   }, []);
+
+  const wheeledAt = useRef(-Infinity);
+  const onWheel = useCallback(() => {
+    wheeledAt.current = performance.now();
+    forget();
+  }, [forget]);
+
+  /** How long until the wheel counts as still, 0 if it does. A card put away
+   *  above what is in view has the browser move the list, and WebKit then
+   *  drops a turn it has heard and not drawn yet: nothing is put away until. */
+  const turning = useCallback(() => Math.max(0, wheeledAt.current + WHEEL_MS - performance.now()), []);
 
   /** Puts the list somewhere, at once. */
   const put = useCallback((el: HTMLElement, top: number) => {
@@ -195,13 +210,13 @@ export function useListFollow({
     };
     return {
       onScroll,
-      onWheel: forget,
+      onWheel,
       onTouchStart: down,
       onPointerDown: (e: PointerEvent) => {
         if (e.target === e.currentTarget && e.pointerType === 'mouse') forget();
       },
     };
-  }, [forget, onScroll]);
+  }, [forget, onScroll, onWheel]);
 
-  return { follow, settle, forget, land, hands };
+  return { follow, settle, forget, land, turning, hands };
 }

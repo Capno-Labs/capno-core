@@ -5,9 +5,11 @@ import { expect, test } from './fixtures';
  * case, on the way back to it and after an event fires, the instructor's
  * hand wins at once and the list stays where it was put.
  *
- * No turn is made as a card is put away. WebKit then moves the list itself,
- * to keep what is in view where it is, and drops a single turn that comes in
- * the same frame. A stream of turns, as a hand makes, gets through.
+ * A card that is put away has the browser move the list, to keep what is in
+ * view where it is, and WebKit then drops a turn it has not drawn yet. So no
+ * card is put away while the wheel turns (the last test here). A single turn
+ * that reaches the page in the very frame of the put-away is still dropped,
+ * and none is made then once the list is still.
  *
  * A real turn, sent to the browser, and nothing here sets the position: a
  * test that did would stop what it is looking for. In desktop browsers, as a
@@ -83,3 +85,35 @@ for (const how of ['back from Now', 'after Fire'] as const) {
     });
   }
 }
+
+test('a finished card is not put away while the wheel turns, and is once it has been still', async ({ page }) => {
+  await page.goto('/faculty/run/laryngospasm-lma');
+  await page.locator('[data-tour="start"]').click();
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+  await page.getByRole('tab', { name: 'All events', exact: true }).click();
+  const sinceTurn = await page.locator(LIST).evaluate(async (el) => {
+    const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+    const n = () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+    for (let i = 1; i <= 4; i++) {
+      n();
+      await wait(i < 4 ? 470 : 2900);
+    }
+    // The one that fires is held open for 2 s, and then goes to the Done line.
+    const id = el.querySelector<HTMLElement>('[data-flow-state="next"]')!.dataset.flowCard!;
+    const open = () => {
+      const card = el.querySelector(`[data-flow-card="${id}"]`);
+      return card !== null && !card.closest('[data-flow-done-group]');
+    };
+    n();
+    let turnedAt = 0;
+    for (let i = 0; i < 2; i++) {
+      await wait(900);
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -1, bubbles: true }));
+      turnedAt = performance.now();
+    }
+    for (const until = turnedAt + 8000; open() && performance.now() < until; ) await wait(10);
+    return open() ? null : performance.now() - turnedAt;
+  });
+  expect(sinceTurn, 'the card was put away in the end').not.toBeNull();
+  expect(sinceTurn!).toBeGreaterThan(950);
+});
