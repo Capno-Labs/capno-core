@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { CapnoSymbol } from '@/components/brand/CapnoSymbol';
 import { deriveActionOutcomes } from '@/lib/debrief/actionOutcomes';
+import { timeline } from '@/lib/debrief/timeline';
 import { deriveTurningPoints, type TurningPoint } from '@/lib/debrief/turningPoints';
 import { AssessmentTable } from '@/components/assessment/AssessmentTable';
 import { RatingPanel } from '@/components/assessment/RatingPanel';
@@ -91,6 +92,7 @@ export function DebriefReport({
     }
     setNoteDraft(null);
   };
+  const rows = useMemo(() => timeline(snapshot.log), [snapshot.log]);
   const turningPoints = useMemo(() => deriveTurningPoints(session), [session]);
   const outcomes = useMemo(() => deriveActionOutcomes(session), [session]);
 
@@ -176,18 +178,19 @@ export function DebriefReport({
         <h3 className="label mb-1">Timeline</h3>
         <table className="w-full text-sm">
           <tbody>
-            {snapshot.log
-              .filter((e) => e.kind !== 'vital_change' || snapshot.log.length < 80)
-              .map((e, i) => (
+            {rows.map(({ entry: e, from }, i) => {
+              const note = e.detail ?? from;
+              return (
                 <tr key={i} className="border-b border-line align-top">
                   <td className="w-14 py-1 font-mono tabular-nums text-faint">{fmt(e.t)}</td>
-                  <td className="w-20 py-1 text-xs uppercase text-faint">{KIND_LABEL[e.kind]}</td>
+                  <td className="w-20 py-1 text-xs uppercase text-faint">{KIND_LABEL[from ? 'learner' : e.kind]}</td>
                   <td className="py-1">
                     {e.label}
-                    {e.detail && <span className="text-faint"> — {e.detail}</span>}
+                    {note && <span className="text-faint"> — {note}</span>}
                   </td>
                 </tr>
-              ))}
+              );
+            })}
           </tbody>
         </table>
       </section>

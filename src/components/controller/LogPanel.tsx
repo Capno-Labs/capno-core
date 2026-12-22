@@ -2,6 +2,7 @@
 
 import type { LogEntry } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
+import { sourceNames } from '@/lib/station/feed';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 const KIND_COLORS: Record<LogEntry['kind'], string> = {
@@ -22,19 +23,29 @@ const KIND_COLORS: Record<LogEntry['kind'], string> = {
  */
 export function LogList() {
   const snapshot = useControllerStore((s) => s.snapshot);
+  const sessionLog = useControllerStore((s) => s.sessionLog);
   if (!snapshot) return null;
+  // As much of the log's end as the snapshot carries, named from the whole of it.
+  const log = sessionLog();
+  const nameOf = sourceNames(log);
+  const shown = log.slice(log.length - snapshot.log.length);
 
   return (
     <ul className="space-y-0.5 font-mono text-xs" aria-label="Log">
-      {[...snapshot.log].reverse().map((entry, i) => (
-        <li key={`${entry.t}-${i}`} className="flex gap-2">
-          <span className="shrink-0 tabular-nums text-faint">{formatClock(entry.t)}</span>
-          <span className={KIND_COLORS[entry.kind]}>
-            {entry.label}
-            {entry.detail && <span className="text-faint"> — {entry.detail}</span>}
-          </span>
-        </li>
-      ))}
+      {shown.reverse().map((entry, i) => {
+        // What the learners did reads as theirs, whatever answered it.
+        const from = nameOf(entry);
+        const note = entry.detail ?? from;
+        return (
+          <li key={`${entry.t}-${i}`} className="flex gap-2">
+            <span className="shrink-0 tabular-nums text-faint">{formatClock(entry.t)}</span>
+            <span className={from ? KIND_COLORS.learner : KIND_COLORS[entry.kind]}>
+              {entry.label}
+              {note && <span className="text-faint"> — {note}</span>}
+            </span>
+          </li>
+        );
+      })}
       {snapshot.log.length === 0 && <li className="text-faint">No entries yet.</li>}
     </ul>
   );
