@@ -131,9 +131,9 @@ maintainer instead of working around it.
 
    A case with no rules can take a station too (`stationCaseFor` in
    `src/lib/rules/builtin.ts`): chosen before the start, off unless
-   chosen, on the faculty run screen only. It is sent the standard tray
-   and nothing else, and its actions are recorded and no more: no mark,
-   no event, no vital comes of one. Such a run is still the rules
+   chosen, on the faculty run screen only. It offers the standard tray
+   and a call for help, and its actions are recorded and no more: no
+   mark, no event and no vital comes of one. Such a run is still the rules
    session's (`Pack.byHand`), which is what takes the actions; the
    instructor's settings and the monitor stand as on a run by hand. The
    room screen and a solo run need real rules (`caseFor`).

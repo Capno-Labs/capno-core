@@ -72,6 +72,9 @@ export function Station({
   judged?: boolean;
 }) {
   const embedded = embeddedHere || pad !== undefined;
+  // Beside a monitor it fills the height it is given and scrolls inside it.
+  // The pad stands in a panel that scrolls itself, so it is as tall as it is.
+  const fills = embeddedHere && pad === undefined;
   const station = useStation(code, secret, device, embedded, pad);
   const view = station?.view ?? null;
   const running = view !== null && station?.state === 'running' && !station.lost;
@@ -154,7 +157,7 @@ export function Station({
   const panel = embedded ? PANEL : `${PANEL} ${PANEL_OWN_SCROLL}`;
   return (
     <Root
-      className={`flex touch-manipulation select-none flex-col bg-surface text-ink ${embedded ? 'lg:h-full lg:min-h-0' : 'min-h-dvh lg:h-dvh'}`}
+      className={`flex touch-manipulation select-none flex-col bg-surface text-ink ${embedded ? (fills ? 'lg:h-full lg:min-h-0' : '') : 'min-h-dvh lg:h-dvh'}`}
       aria-label={pad ? 'Enter for the learners' : embedded ? 'Learner station' : undefined}
       data-testid="station"
     >
@@ -255,9 +258,9 @@ export function Station({
         // wider: a row of tabs too long for it goes on to a second line. And
         // the one column a solo run gives the station is what a long shelf
         // sizes itself by, so its dose panel stays in view (`DrugTray`).
-        className={`grid flex-1 gap-3 p-3 lg:min-h-0 ${shelves ? 'grid-cols-[minmax(0,1fr)] ' : ''}${
+        className={`grid flex-1 gap-3 p-3 ${embedded && !fills ? '' : 'lg:min-h-0 '}${shelves ? 'grid-cols-[minmax(0,1fr)] ' : ''}${
           embedded
-            ? `content-start lg:overflow-y-auto${shelves ? ' lg:[container-type:size]' : ''}`
+            ? `content-start${fills ? ` lg:overflow-y-auto${shelves ? ' lg:[container-type:size]' : ''}` : ''}`
             : trayOnly
               ? 'lg:grid-cols-[minmax(0,48rem)] lg:justify-center'
               : 'lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]'

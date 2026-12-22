@@ -123,8 +123,9 @@ The canonical smoke flow:
    together, and is not a `data-tab-panel`). So a selector can match a
    card in a hidden panel: choose the tab first, or scope to the visible
    panel. Set up is chosen before the start (connect the display, the
-   pre-brief, the case's rules and the station's link, the solo link, what
-   the run is set to; on a run with rules, `[data-testid="rules-panel"]` at
+   pre-brief, the case's rules and the station's link, the solo link, or
+   on a case with no rules `[data-testid="station-choice"]` with
+   `[data-station="on"]`, what the run is set to; on a run with rules, `[data-testid="rules-panel"]` at
    its top) and Run from the start on. The Run tab
    has a row of its own: `Now`, `Script` (on a case with a script; the
    twelve bundled cases have none) and `All events`. Before the start it is

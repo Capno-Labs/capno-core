@@ -8,7 +8,13 @@ import { expect, fitsAcross, test } from './fixtures';
  */
 const CASE = 'laryngospasm-lma';
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
-const logged = (page: Page, text: RegExp) => page.getByRole('tabpanel', { name: 'Log' }).getByRole('listitem').filter({ hasText: text });
+const menu = (page: Page) => page.locator('summary[aria-label="More session controls"]');
+/** The log, on the Record tab. */
+async function openLog(page: Page) {
+  await tab(page, 'Record').click();
+  await page.locator('[data-run-record]').getByRole('tab', { name: 'Log', exact: true }).click();
+}
+const logged = (page: Page, text: RegExp) => page.locator('[data-run-record]').getByRole('listitem').filter({ hasText: text });
 
 test('left off, the run is as it always was', async ({ page }) => {
   await page.goto(`/faculty/run/${CASE}`);
@@ -18,7 +24,7 @@ test('left off, the run is as it always was', async ({ page }) => {
   await expect(page.getByTestId('rules-choice')).toHaveCount(0);
   await expect(tab(page, 'Learners')).toHaveCount(0);
   await page.locator('[data-tour="start"]').click();
-  await page.getByRole('button', { name: 'More session controls' }).click();
+  await menu(page).click();
   await expect(page.getByRole('menuitem', { name: /Reset/ })).toBeVisible();
   await page.keyboard.press('Escape');
   // It cannot join later: there is nothing to press, and it says so.
@@ -59,7 +65,7 @@ test('chosen before the start, it records what learners give once, and marks and
   await expect(station.locator('[data-entry]')).toHaveCount(2);
 
   await page.bringToFront();
-  await tab(page, 'Log').click();
+  await openLog(page);
   await expect(logged(page, /Propofol/)).toHaveCount(1, { timeout: 10_000 });
   await expect(logged(page, /Called for help/)).toHaveCount(1);
   // Nothing was marked, and no vital was moved, by any of it.
@@ -70,15 +76,21 @@ test('chosen before the start, it records what learners give once, and marks and
   const pad = page.locator('[data-run-learners]').getByTestId('station');
   await expect(pad.getByTestId('pad-note')).toContainText('It marks nothing');
   await expect(pad.getByTestId('pad-note')).not.toContainText('rules');
+  // The tray is there to be used: a whole shelf, not one squeezed to nothing.
+  await pad.getByRole('tab', { name: 'Emergency' }).click();
+  const tile = pad.locator('[data-item="atropine"]');
+  await tile.scrollIntoViewIfNeeded();
+  await expect(tile).toBeInViewport({ ratio: 1 });
+  expect(await pad.getByRole('tabpanel').evaluate((shelf) => shelf.clientHeight)).toBeGreaterThan(200);
   await pad.getByTestId('call-help').click();
-  await tab(page, 'Log').click();
+  await openLog(page);
   await expect(logged(page, /Called for help/)).toHaveCount(2, { timeout: 10_000 });
 
   // The instructor runs the case as on any run by hand.
   await page.keyboard.press('n');
   await expect(logged(page, /propofol/i).first()).toBeVisible();
   // No Reset on such a run.
-  await page.getByRole('button', { name: 'More session controls' }).click();
+  await menu(page).click();
   await expect(page.getByRole('menuitem', { name: /Reset/ })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
