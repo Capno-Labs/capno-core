@@ -307,8 +307,11 @@ test('on a run with a case’s rules on, a doubled press fires the event once an
   await expect(fire(page)).toBeVisible();
   const first = (await fire(page).getAttribute('data-fire'))!;
   const label = (await fire(page).getAttribute('aria-label'))!.replace('Fire next: ', '');
-  await fire(page).evaluate((el: HTMLElement) => el.click());
-  await page.keyboard.press('n');
+  // Both in the page: from here a slow machine makes the second a press of its own.
+  await fire(page).evaluate((el: HTMLElement) => {
+    el.click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true }));
+  });
   await expect(page.locator(`[data-now-latest="${first}"]`)).toBeVisible();
   expect(await timesFired(page, label)).toBe(1);
   // From the event list too: a tap on its card, and N before the case has taken it.
