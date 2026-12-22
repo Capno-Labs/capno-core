@@ -33,9 +33,9 @@ jobs:
   # several times slower than Chromium there, so it has two.
   browser:
     runs-on: ubuntu-latest
-    # The tests take about half of this. Fetching the browser has taken 13
-    # minutes on a slow day.
-    timeout-minutes: 35
+    # The tests take about 15 minutes. What the browser needs from the
+    # system's package server has taken 29 on a slow day.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
