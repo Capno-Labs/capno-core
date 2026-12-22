@@ -4,6 +4,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type PointerEvent, type 
 const GLIDE_MS = 1500;
 /** A glide sent somewhere else on its way may go on as it was for this long. */
 const TURN_MS = 150;
+/** A glide that has come no closer in this long was dropped by the browser. */
+const STALL_MS = 250;
 const PAD = 8;
 
 /**
@@ -130,6 +132,19 @@ export function useListFollow({
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const send = () => el.scrollTo({ top: target, behavior: reduced ? 'auto' : 'smooth' });
       send();
+      // A browser may drop a glide when the page is drawn anew as it sets
+      // off (WebKit, when the list shifts by a part of a pixel): it is then
+      // taken there at once. Whoever moves the list ends the glide, so one
+      // that is still wanted and has not moved was not stopped by a hand.
+      const watch = (from: number) =>
+        window.setTimeout(() => {
+          if (glide.current !== mine || held.current) return;
+          const left = Math.abs(el.scrollTop - mine.top);
+          if (left <= 1) return;
+          if (left > from - 2) el.scrollTo({ top: mine.top, behavior: 'instant' });
+          else watch(left);
+        }, STALL_MS);
+      watch(Math.abs(el.scrollTop - target));
       // Sent, on its way, to the very place it is passing: a browser may take
       // that as done, and stop a glide that has already gone a frame further.
       if (passing) {

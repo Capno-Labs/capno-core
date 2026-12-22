@@ -463,3 +463,38 @@ test.describe('where the page scrolls and the list does not', () => {
     expect(moved).toBeLessThan(3);
   });
 });
+
+for (const [touched, name] of [
+  [false, 'a glide the browser drops is taken to its end at once'],
+  [true, 'a glide the browser drops is not taken anywhere once the instructor has turned the wheel'],
+] as const) {
+  test(name, async ({ page }) => {
+    await open(page);
+    const at = await page.evaluate(
+      async ([touched, apart, over]) => {
+        const { list, n, wait, rest, seen } = window.run;
+        for (let i = 0; i < 4; i++) {
+          n();
+          await wait(apart);
+        }
+        await wait(over);
+        await rest();
+        // WebKit does this now and then on slow frames: here, every time.
+        const scrollTo = list.scrollTo.bind(list);
+        let dropped = 0;
+        list.scrollTo = ((to: ScrollToOptions) => {
+          if (to.behavior === 'smooth') dropped += 1;
+          else scrollTo(to);
+        }) as typeof list.scrollTo;
+        const from = list.scrollTop;
+        n();
+        while (dropped === 0) await wait(10);
+        if (touched) list.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, bubbles: true }));
+        await wait(1000);
+        return { next: seen('next'), moved: Math.abs(list.scrollTop - from) > 3 };
+      },
+      [touched, APART, OVER] as const,
+    );
+    expect(at).toEqual(touched ? { next: false, moved: false } : { next: true, moved: true });
+  });
+}
