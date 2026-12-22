@@ -24,7 +24,7 @@ npm test            # vitest: engine, scoring, schema + every scenario file
 npm run lint        # CI runs it too
 npm run typecheck   # tsc --noEmit
 npm run build       # production build must pass
-npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` job)
+npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` jobs)
 ```
 
 Never commit with failing checks. The browser tests (`e2e/`) run the

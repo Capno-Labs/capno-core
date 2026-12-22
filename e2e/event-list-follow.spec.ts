@@ -16,6 +16,8 @@ interface Tools {
   n: () => void;
   tab: (name: string) => void;
   wait: (ms: number) => Promise<void>;
+  /** Until the page has drawn itself this many times: on a slow machine a wait can be over before it has once. */
+  drawn: (times: number) => Promise<void>;
   /** Until the list has not moved for most of a second. */
   rest: () => Promise<void>;
   list: HTMLElement;
@@ -29,7 +31,7 @@ declare global {
 
 /** Presses of N closer than this are taken for one. */
 const APART = 470;
-/** Longer than a card is held open, and the glide after it. */
+/** Longer than a card is held open. */
 const OVER = 2700;
 
 async function open(page: Page) {
@@ -44,6 +46,9 @@ async function open(page: Page) {
     window.run = {
       list,
       wait,
+      drawn: async (times) => {
+        for (let i = 0; i < times; i++) await new Promise(requestAnimationFrame);
+      },
       n: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })),
       tab: (name) => [...document.querySelectorAll<HTMLElement>('[role=tab]')].find((t) => t.textContent!.trim() === name)!.click(),
       rest: async () => {
@@ -181,7 +186,7 @@ for (const [what, act] of [
     await open(page);
     await page.evaluate(
       async ([apart, over]) => {
-        const { n, wait } = window.run;
+        const { n, wait, drawn } = window.run;
         for (let i = 0; i < 4; i++) {
           n();
           await wait(apart);
@@ -189,6 +194,7 @@ for (const [what, act] of [
         await wait(over);
         n();
         await wait(900);
+        await drawn(3);
       },
       [APART, OVER] as const,
     );
@@ -213,7 +219,7 @@ for (const from of ['Patient', 'All events']) {
       await open(page);
       const at = await page.evaluate(
         async ([from, pressed, apart, over]) => {
-          const { list, n, tab, wait, rest } = window.run;
+          const { list, n, tab, wait, rest, drawn } = window.run;
           for (let i = 0; i < 7; i++) {
             n();
             await wait(apart);
@@ -229,6 +235,7 @@ for (const from of ['Patient', 'All events']) {
             return top >= box.top - 1 && bottom <= box.bottom + 1;
           };
           await wait(300);
+          await drawn(4);
           const soon = inView();
           await wait(over);
           await rest();
@@ -309,12 +316,15 @@ test('marking a card above the one that fired last does not move that one on the
   expect(moved).toBeLessThan(3);
 });
 
-for (const into of [120, 200, 350]) {
-  test(`moved ${into} ms into the way back from another tab, the list stays where the instructor put it`, async ({ page }) => {
+// By something the list hears nothing of (a key, a screen reader), told only
+// by where the list is, while the cards of the last events are still being
+// put away. A turn of the wheel is in `event-list-wheel.spec.ts`.
+for (const into of [0, 120, 350]) {
+  test(`moved ${into} ms after the way back from another tab, the list stays where the instructor put it`, async ({ page }) => {
     await open(page);
     const at = await page.evaluate(
       async ([into, apart, over]) => {
-        const { list, n, tab, wait } = window.run;
+        const { list, n, tab, wait, drawn } = window.run;
         tab('Now');
         await wait(apart);
         for (let i = 1; i <= 6; i++) {
@@ -322,19 +332,17 @@ for (const into of [120, 200, 350]) {
           await wait(i < 6 ? apart : 1200);
         }
         tab('All events');
+        await drawn(2);
+        const brought = list.scrollTop;
         await wait(into);
         list.scrollTop = 0;
-        // A frame of the glide it stopped may still come.
-        await wait(100);
-        const put = list.scrollTop;
         await wait(over);
-        return { put, after: list.scrollTop };
+        return { brought, after: list.scrollTop };
       },
       [into, APART, OVER] as const,
     );
-    // Where the glide was taking it is 294 down.
-    expect(at.put).toBeLessThan(150);
-    expect(Math.abs(at.after - at.put)).toBeLessThan(3);
+    expect(at.brought).toBeGreaterThan(100);
+    expect(at.after).toBeLessThan(3);
   });
 }
 
@@ -350,9 +358,9 @@ test('the list is not sent anywhere under a finger, nor once the finger has move
       await wait(over);
       await rest();
       const card = list.querySelector('[data-flow-state="next"]')!;
-      const finger = (type: string, touches: number) => {
+      const finger = (type: string, identifier: number) => {
         const e = new Event(type, { bubbles: true, cancelable: true });
-        Object.defineProperty(e, 'touches', { value: Array(touches).fill({}) });
+        Object.defineProperty(e, 'changedTouches', { value: [{ identifier }] });
         card.dispatchEvent(e);
       };
       const from = list.scrollTop;
@@ -363,9 +371,9 @@ test('the list is not sent anywhere under a finger, nor once the finger has move
       n();
       await wait(600);
       const under = Math.abs(list.scrollTop - from);
-      finger('touchmove', 1);
+      finger('touchmove', 2);
       list.scrollTop = 20;
-      finger('touchend', 0);
+      finger('touchend', 2);
       await wait(over);
       const after = list.scrollTop;
       // Lifted: what fires is followed again.
@@ -379,6 +387,77 @@ test('the list is not sent anywhere under a finger, nor once the finger has move
   expect(Math.abs(at.after - 20)).toBeLessThan(3);
   expect(at.again).toBe(true);
 });
+
+test('a finger lifted from the list while another rests elsewhere on the screen is lifted: what fires is followed', async ({ page }) => {
+  await open(page);
+  const seen = await page.evaluate(
+    async ([apart, over]) => {
+      const { list, n, wait, rest, seen } = window.run;
+      for (let i = 0; i < 4; i++) {
+        n();
+        await wait(apart);
+      }
+      await wait(over);
+      await rest();
+      const touch = (type: string, on: Element, identifier: number, touches: number[]) => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        const as = (ids: number[]) => ids.map((id) => ({ identifier: id }));
+        Object.defineProperty(e, 'changedTouches', { value: as([identifier]) });
+        Object.defineProperty(e, 'touches', { value: as(touches) });
+        on.dispatchEvent(e);
+      };
+      const card = list.querySelector('[data-flow-state="next"]')!;
+      touch('touchstart', document.body, 7, [7]);
+      touch('touchstart', card, 8, [7, 8]);
+      touch('touchend', card, 8, [7]);
+      touch('touchend', document.body, 7, []);
+      const from = list.scrollTop;
+      n();
+      await wait(300);
+      return { next: seen('next'), moved: list.scrollTop !== from };
+    },
+    [APART, OVER] as const,
+  );
+  expect(seen).toEqual({ next: true, moved: true });
+});
+
+for (const beside of ['', ', and another was lifted from it first']) {
+  test(`a finger that moves on a card that has just fired stops the following, though the card is drawn anew under it${beside}`, async ({ page }) => {
+    await open(page);
+    const at = await page.evaluate(
+      async ([apart, over, two]) => {
+        const { list, n, wait, rest, drawn } = window.run;
+        for (let i = 0; i < 4; i++) {
+          n();
+          await wait(apart);
+        }
+        await wait(over);
+        await rest();
+        const card = list.querySelector('[data-flow-state="next"]')!;
+        const finger = (type: string, identifier: number) => {
+          const e = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(e, 'changedTouches', { value: [{ identifier }] });
+          card.dispatchEvent(e);
+        };
+        finger('touchstart', 1);
+        if (two) {
+          finger('touchstart', 2);
+          finger('touchend', 2);
+        }
+        n();
+        await drawn(3);
+        finger('touchmove', 1);
+        finger('touchend', 1);
+        const from = list.scrollTop;
+        await wait(over);
+        return { anew: !card.isConnected, moved: Math.abs(list.scrollTop - from) };
+      },
+      [APART, OVER, beside !== ''] as const,
+    );
+    expect(at.anew).toBe(true);
+    expect(at.moved).toBeLessThan(3);
+  });
+}
 
 test.describe('where the page scrolls and the list does not', () => {
   test.use({ viewport: { width: 820, height: 620 } });
@@ -408,4 +487,41 @@ test.describe('where the page scrolls and the list does not', () => {
     );
     expect(moved).toBeLessThan(3);
   });
+});
+
+test('moved in the very moment a card is put away, the list stays where the instructor put it', async ({ page }) => {
+  // Right before the card's own two seconds are over, in the same task: the
+  // browser has not said that the list was moved when the card goes.
+  await page.addInitScript(() => {
+    const later = window.setTimeout.bind(window);
+    window.setTimeout = ((then: () => void, ms?: number, ...rest: unknown[]) =>
+      later(
+        () => {
+          if (ms === 2000 && document.documentElement.dataset.put === 'now') document.querySelector('[data-flow-list]')!.scrollTop = 0;
+          then();
+        },
+        ms,
+        ...rest,
+      )) as typeof window.setTimeout;
+  });
+  await open(page);
+  const at = await page.evaluate(
+    async ([apart, over]) => {
+      const { list, n, wait, rest } = window.run;
+      for (let i = 0; i < 4; i++) {
+        n();
+        await wait(apart);
+      }
+      await wait(over);
+      await rest();
+      document.documentElement.dataset.put = 'now';
+      n();
+      await wait(1500);
+      const followed = list.scrollTop > 100;
+      await wait(over);
+      return { followed, put: list.scrollTop };
+    },
+    [APART, OVER] as const,
+  );
+  expect(at).toEqual({ followed: true, put: 0 });
 });
