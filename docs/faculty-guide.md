@@ -193,6 +193,13 @@ panel with one row of tabs, the same at every size:
   case with a script has **Script** too (the run sheet, phase by phase).
   Before the start the script, or the events where there is none, is open
   for reading the case through. See §6.
+- **Say now**: on a case that gives people in the room lines (a surgeon, a
+  nurse), a line that is due stands over the next event, whichever tab is
+  open, with who says it. Say it aloud and press **✓ Said**. If more are
+  due they follow one at a time, oldest first. What you ticked stays ticked
+  if the page is reloaded, and the next learner starts with none. A learner
+  station shows the same line by itself, and a display never does. The line
+  is in the log either way.
 - **Controls**: the sliders, then rhythm and CO₂ waveform, then the monitor
   setup (machine readings, agent, alarm limits, twitch monitor, V5 lead).
   Everything after the sliders is folded into groups, each showing what it

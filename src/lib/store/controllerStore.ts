@@ -34,7 +34,7 @@ import { attemptTag, forDisplays } from '../sync/resultNotice';
 import type { LearnerView } from '../rules/case/view';
 import type { Facts } from '../rules/director';
 import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, SessionMode, Suggestion } from '../rules/protocol';
-import { listed, type Pack } from '../rules/session';
+import { listed, type Pack, type SpokenLine } from '../rules/session';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { forStation, type HostMessage, type StationMessage } from '../station/wire';
 import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
@@ -72,6 +72,8 @@ export interface RulesView {
   byHand: boolean;
   /** What the rules are offering, while they only suggest. */
   suggestions: Suggestion[];
+  /** What the case gave its cast to say so far, in order (`SayNow`). */
+  spoken: readonly SpokenLine[];
   /** Set once the case's rules have ended it. */
   endedBy: string | null;
 }
@@ -373,7 +375,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const snapshot = run.snapshot();
       set({
         snapshot,
-        rules: { level: run.level, byHand: run.pack.byHand === true, suggestions: run.suggestions(), endedBy: run.endedBy },
+        rules: { level: run.level, byHand: run.pack.byHand === true, suggestions: run.suggestions(), spoken: [...run.spoken()], endedBy: run.endedBy },
         patient: { facts: run.facts(), held: run.heldVitals() },
         returnsToStart: run.returnsToStart,
       });

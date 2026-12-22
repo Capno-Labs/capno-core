@@ -1,9 +1,9 @@
 'use client';
 
-import { useState } from 'react';
 import { FlowPanel } from '@/components/controller/FlowPanel';
 import { NowPanel } from '@/components/controller/NowPanel';
 import { ScriptPanel } from '@/components/controller/ScriptPanel';
+import { useTicks } from '@/components/controller/useTicks';
 import { Tabs } from '@/components/ui/Tabs';
 import { hasScript } from '@/lib/scenarios/script';
 import { useControllerStore } from '@/lib/store/controllerStore';
@@ -40,16 +40,7 @@ export function FlowRail({
   const sessionId = useControllerStore((s) => s.snapshot?.sessionId);
   // Script lines ticked off: a place-marker on this screen, not part of the
   // record. Tied to the session so the next run starts clean.
-  const [ticks, setTicks] = useState<{ sessionId: string | undefined; ids: Set<string> }>({
-    sessionId,
-    ids: new Set(),
-  });
-  const ticked = ticks.sessionId === sessionId ? ticks.ids : new Set<string>();
-  const tick = (cueId: string) => {
-    const ids = new Set(ticked);
-    if (!ids.delete(cueId)) ids.add(cueId);
-    setTicks({ sessionId, ids });
-  };
+  const [ticked, tick] = useTicks('script', sessionId);
   if (!scenario) return null;
   const scripted = hasScript(scenario);
 

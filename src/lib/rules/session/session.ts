@@ -119,6 +119,16 @@ function sender(from: unknown): InputFrom {
   return { ...(via === undefined ? {} : { via }), ...(by === undefined ? {} : { by }) };
 }
 
+/** A line the case gave one of its cast to say. */
+export interface SpokenLine {
+  /** Its place in what was said, from 1. */
+  n: number;
+  atSec: number;
+  /** The case's own name for who says it. */
+  speaker: string;
+  say: string;
+}
+
 export interface BrainOptions {
   sessionId: string;
   mode: SessionMode;
@@ -145,6 +155,7 @@ export class BrainSession {
   private readonly out: BrainOut[] = [];
   private readonly queue: Queued[] = [];
   private readonly inputLog: InputLogEntry[] = [];
+  private readonly spokenLines: SpokenLine[] = [];
   private readonly trace: TraceSample[] = [];
   private hostSec = 0;
   private steps = 0;
@@ -217,6 +228,7 @@ export class BrainSession {
         const who = speaker === undefined ? undefined : listed(pack.cast ?? {}, speaker);
         this.engine.applyNamedEffect(who ? `${who.label}: ${say}` : `Told: ${say}`, {});
         this.out.push({ type: 'told', atSec: this.engine.getElapsedSec(), say, ...(who ? { speaker } : {}) });
+        if (who) this.spokenLines.push({ n: this.spokenLines.length + 1, atSec: this.engine.getElapsedSec(), speaker: who.label, say });
       },
       signal: (name, value) => this.decide({ kind: 'signal', name, ...(value === undefined ? {} : { value }) }),
       end: (outcome) => this.decide({ kind: 'end', outcome }),
@@ -495,6 +507,15 @@ export class BrainSession {
    */
   judged(actionId: string): boolean {
     return this.director.judged(actionId);
+  }
+
+  /**
+   * What the case gave its cast to say so far, in order, each with the name
+   * the case has for who says it. For an instructor's screen, who may be
+   * the one to say it. A replay gives the same list.
+   */
+  spoken(): readonly SpokenLine[] {
+    return this.spokenLines;
   }
 
   facts(): Facts {
