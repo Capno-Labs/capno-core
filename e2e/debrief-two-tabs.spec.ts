@@ -73,7 +73,7 @@ for (const deaf of [false, true]) {
     });
   }
 
-  test(`the same note, mark and names changed in both: the newer is shown before yours replaces it${deaf ? ', when neither had seen the other' : ''}`, async ({ page }) => {
+  test(`the same note, mark and names changed in both: neither is saved over the other unasked${deaf ? ', when neither had seen the other' : ''}`, async ({ page }) => {
     const other = await inTwoTabs(page, { deaf });
     await addNote(page, 'As first written');
     if (deaf) await other.reload();
@@ -87,12 +87,12 @@ for (const deaf of [false, true]) {
 
     await other.bringToFront();
     if (deaf) await other.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(other.locator('[data-overtaken="note"]')).toContainText('“Written in the first tab”');
+    await expect(other.locator('[data-overtaken="note"]')).toContainText('changed or deleted this note');
     await expect(other.getByLabel('Edit note text')).toHaveValue('Written in the second tab');
     expect((await saved(other)).notes).toEqual(['Written in the first tab']);
     await other.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(note(other, 'Written in the second tab')).toBeVisible();
-    expect((await saved(other)).notes).toEqual(['Written in the second tab']);
+    expect((await saved(other)).notes).toEqual(['Written in the first tab', 'Written in the second tab']);
 
     // Names: the first tab types, the second saves others meanwhile.
     const names = (tab: Page) => tab.getByPlaceholder('Comma-separated learner names');
@@ -138,6 +138,20 @@ test('a note deleted in the other tab while it is changed here: what was typed i
   await other.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(note(other, 'Asked for help, and why')).toBeVisible();
   expect((await saved(other)).notes).toEqual(['Named the cause', 'Asked for help, and why']);
+});
+
+test('a note deleted in the other tab, and another added there: yours is not put over the one added', async ({ page }) => {
+  const other = await inTwoTabs(page);
+  await addNote(page, 'Asked for help');
+  await note(other, 'Asked for help').getByRole('button', { name: 'edit' }).click();
+  await other.getByLabel('Edit note text').fill('Asked for help, and why');
+  await note(page, 'Asked for help').getByRole('button', { name: 'delete' }).click();
+  await note(page, 'Asked for help').getByRole('button', { name: 'confirm delete?' }).click();
+  await addNote(page, 'Something else');
+  await expect(note(other, 'Something else')).toBeVisible();
+  await other.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(note(other, 'Asked for help, and why')).toBeVisible();
+  expect((await saved(other)).notes).toEqual(['Something else', 'Asked for help, and why']);
 });
 
 test('ratings made in both tabs are all kept, and a name typed over a newer one waits in its box', async ({ page }) => {
@@ -186,6 +200,12 @@ test('ratings made in both tabs are all kept, and a name typed over a newer one 
   await rater(other).fill('Second');
   await rater(other).press('Enter');
   await expect(other.getByText(/^Not changed: this name was changed in another tab/)).toBeVisible();
+  await expect(rater(other)).toHaveValue('Second');
+  expect((await record()).ratedBy).toBe('Changed again');
+  // Passing through the box again is not an answer.
+  await rater(other).blur();
+  await rater(other).focus();
+  await rater(other).blur();
   await expect(rater(other)).toHaveValue('Second');
   expect((await record()).ratedBy).toBe('Changed again');
   await rater(other).press('Enter');

@@ -882,9 +882,10 @@ are chipped "added at debrief" so the record stays honest), the scenario's
 **Reference** section (correct management, common errors).
 
 **The same report in two tabs.** A change made in one shows in the other, and
-each is added to what the other saved. If both change the same thing (a note,
-a mark, the names), the second is not saved over the first: the report shows
-the newer version, keeps what you typed, and asks before it replaces it.
+each is added to what the other saved. If both change the same thing (a mark,
+a rating, the names), the second is not saved over the first: the report shows
+the newer version and keeps what you typed, for you to save over it or let go.
+A note changed in both is kept as two.
 
 **🖨 Export PDF** opens the browser's print dialog — choose "Save as PDF". The
 amend controls are hidden in print.

@@ -97,12 +97,12 @@ test('the next learner can start while the one before is not saved, and each rec
 
 /** The case with rules ends at its planned time, minutes away: brought
  *  forward in the case as it is fetched. */
-async function endsAtOnce(context: BrowserContext) {
+async function endsAtOnce(context: BrowserContext, also = (body: string) => body) {
   const planned = '"ends":[{"outcome":"time","when":{"atScenarioEnd":true}}]';
   await context.route('**/_next/static/chunks/**/*.js', async (route) => {
     const response = await route.fetch();
     const body = await response.text();
-    return route.fulfill({ response, body: body.replaceAll(planned, '"ends":[{"outcome":"time","when":{"fact":"elapsedSec","gte":2}}]') });
+    return route.fulfill({ response, body: also(body.replaceAll(planned, '"ends":[{"outcome":"time","when":{"fact":"elapsedSec","gte":2}}]')) });
   });
 }
 
@@ -119,6 +119,27 @@ test('a case that ends by itself says on the run screen that it was not saved', 
   await page.getByRole('button', { name: 'Save again' }).click();
   await expect(page.getByText(NOT_SAVED)).toHaveCount(0);
   expect(await saved(page)).toHaveLength(1);
+});
+
+test('a note and a rating made as the case ends by itself are in its record', async ({ context, page }) => {
+  // The case with a rating scale, as it is fetched.
+  const scale = '"assessment":{"subject":"team","levels":[{"id":"met","label":"Met"},{"id":"not-met","label":"Not met"}],"rows":[{"id":"r1","label":"Row one"}]}';
+  await endsAtOnce(context, (body) => body.replaceAll('{"id":"induction-hypotension"', `{${scale},"id":"induction-hypotension"`));
+  await page.goto('/faculty/run/induction-hypotension');
+  await page.locator('[data-rules="automatic"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await page.getByLabel('New note').fill('Written as it ended');
+  await expect(page.getByRole('button', { name: 'Open debrief →' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-last-note]')).toContainText('Written as it ended');
+  await page.getByRole('tab', { name: 'Record', exact: true }).click();
+  await page.getByRole('tab', { name: 'Rating scale', exact: true }).click();
+  await page.locator('[data-rating-level="met"]').click();
+  await page.getByLabel('Rated by').fill('R. Rater');
+  await page.getByLabel('Rated by').press('Enter');
+  await page.getByRole('button', { name: 'Open debrief →' }).click();
+  await expect(page.getByText('Written as it ended').first()).toBeVisible();
+  await expect(page.getByText('1 of 1 rated · rated by R. Rater')).toBeVisible();
 });
 
 for (const screen of ['room', 'solo'] as const) {

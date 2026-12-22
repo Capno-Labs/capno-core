@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { scoreSession } from '../engine/scoring';
 import type { ActionStatus, ArchivedSession, FacultyNote } from '../engine/types';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
-import { amendment, newerNote, noteAt, type Amendment } from './amend';
+import { amendment, noteAt, type Amendment } from './amend';
 
 const scenario = BUILT_IN_SCENARIOS.find((s) => s.expectedActions.filter((a) => a.points > 0).length > 1)!;
 const [first, second] = scenario.expectedActions.map((a) => a.id);
@@ -90,10 +90,5 @@ describe('a note changed elsewhere', () => {
   it('is found by what it was', () => {
     expect(noteAt(seen, added('B'), 0)).toBe(2);
     expect(noteAt(seen, added('C'), 0)).toBe(-1);
-  });
-  it('is shown as what it became only when that is plain', () => {
-    expect(newerNote([live, added('A2'), added('B')], added('A'), seen)).toEqual(added('A2'));
-    expect(newerNote([live, added('B')], added('A'), seen)).toBeUndefined();
-    expect(newerNote([live, added('A2'), added('B2')], added('A'), seen)).toBeUndefined();
   });
 });

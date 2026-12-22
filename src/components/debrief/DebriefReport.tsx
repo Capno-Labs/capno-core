@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { CapnoSymbol } from '@/components/brand/CapnoSymbol';
 import { deriveActionOutcomes } from '@/lib/debrief/actionOutcomes';
-import { newerNote, noteAt, type Amendment } from '@/lib/debrief/amend';
+import { noteAt, type Amendment } from '@/lib/debrief/amend';
 import { deriveTurningPoints, type TurningPoint } from '@/lib/debrief/turningPoints';
 import { AssessmentTable } from '@/components/assessment/AssessmentTable';
 import { RatingPanel } from '@/components/assessment/RatingPanel';
@@ -76,29 +76,28 @@ export function DebriefReport({
   const { scenario, snapshot } = session;
   // `from`: the names as the instructor began to change them.
   const [learnersDraft, setLearnersDraft] = useState<{ text: string; from: string } | null>(null);
-  // Note editing: the note as it was when editing began, where it was, and
-  // the notes beside it then ('new' = adding), with the draft text.
-  const [noteDraft, setNoteDraft] = useState<{ note: FacultyNote | 'new'; at: number; seen: FacultyNote[]; text: string } | null>(null);
+  // Note editing: the note as it was when editing began and where it was
+  // ('new' = adding), with the draft text.
+  const [noteDraft, setNoteDraft] = useState<{ note: FacultyNote | 'new'; at: number; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<{ note: FacultyNote; at: number } | null>(null);
 
   const edited = noteDraft && noteDraft.note !== 'new' ? { ...noteDraft, note: noteDraft.note } : null;
   const editedAt = edited ? noteAt(snapshot.notes, edited.note, edited.at) : -1;
-  // Another tab changed or deleted the note under the draft: the report
-  // says so, and Save then is about what is there now.
+  // Another tab changed or deleted the note under the draft. Which of those
+  // there now it became cannot be told (all that are added at the debrief
+  // have one time), so none is written over: Save adds the draft beside them.
   const overtaken = edited !== null && editedAt === -1;
-  const newer = overtaken ? newerNote(snapshot.notes, edited.note, edited.seen) : undefined;
   const learnersOvertaken = learnersDraft !== null && learnersDraft.from !== learnersOf(session);
   const confirmAt = confirmDelete ? noteAt(snapshot.notes, confirmDelete.note, confirmDelete.at) : -1;
 
   const saveNoteDraft = () => {
     if (!amend || noteDraft === null) return;
     const text = noteDraft.text.trim();
-    const from = overtaken ? newer : edited?.note;
     const kept =
       !text ||
       amend(
-        from
-          ? { kind: 'edit-note', at: newer ? snapshot.notes.indexOf(newer) : editedAt, from, to: text }
+        edited && !overtaken
+          ? { kind: 'edit-note', at: editedAt, from: edited.note, to: text }
           : { kind: 'add-note', note: edited ? { ...edited.note, text } : { t: snapshot.elapsedSec, text, postHoc: true } },
       );
     // What was typed stays when it was not taken.
@@ -124,9 +123,7 @@ export function DebriefReport({
       </div>
       {overtaken && (
         <p className="max-w-md text-xs text-warn-strong" role="status" data-overtaken="note">
-          {newer
-            ? `Another tab changed this note to “${newer.text}”. Save puts yours in its place; cancel leaves it.`
-            : 'Another tab changed or deleted this note. Save adds yours as a note of its own; cancel leaves it.'}
+          Another tab changed or deleted this note. Save adds yours as a note of its own; cancel lets it go.
         </p>
       )}
     </div>
@@ -433,7 +430,7 @@ export function DebriefReport({
           <h2 className="mb-2 text-lg font-bold">Faculty notes</h2>
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {snapshot.notes.map((n, i) =>
-              i === editedAt || (newer !== undefined && n === newer) ? (
+              i === editedAt ? (
                 <li key={i}>{noteEditor}</li>
               ) : (
                 <li key={i}>
@@ -449,7 +446,7 @@ export function DebriefReport({
                         className="text-brand-strong hover:underline"
                         onClick={() => {
                           setConfirmDelete(null);
-                          setNoteDraft({ note: n, at: i, seen: snapshot.notes, text: n.text });
+                          setNoteDraft({ note: n, at: i, text: n.text });
                         }}
                       >
                         edit
@@ -475,12 +472,12 @@ export function DebriefReport({
             {snapshot.notes.length === 0 && <li className="text-faint">none yet</li>}
           </ul>
           {amend &&
-            (noteDraft !== null && (noteDraft.note === 'new' || (overtaken && !newer)) ? (
+            (noteDraft !== null && (noteDraft.note === 'new' || overtaken) ? (
               <div className="mt-2">{noteEditor}</div>
             ) : (
               <button
                 className="no-print mt-2 text-xs text-brand-strong hover:underline"
-                onClick={() => setNoteDraft({ note: 'new', at: -1, seen: [], text: '' })}
+                onClick={() => setNoteDraft({ note: 'new', at: -1, text: '' })}
               >
                 + Add note
               </button>

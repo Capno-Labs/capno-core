@@ -33,13 +33,6 @@ export function noteAt(notes: readonly FacultyNote[], note: FacultyNote, at: num
   return notes[at] && same(notes[at], note) ? at : notes.findIndex((n) => same(n, note));
 }
 
-/** What a note seen among `seen` was changed to, if that is plain: the one
- *  note of its time that was not there then. */
-export function newerNote(notes: readonly FacultyNote[], note: FacultyNote, seen: readonly FacultyNote[]): FacultyNote | undefined {
-  const since = notes.filter((n) => n.t === note.t && n.postHoc === note.postHoc && !seen.some((s) => same(s, n)));
-  return since.length === 1 ? since[0] : undefined;
-}
-
 /** What the change makes of the session as it is now, or null: what it was
  *  to change is no longer what the instructor saw. */
 export function amendment(current: ArchivedSession, change: Amendment): Partial<ArchivedSession> | null {

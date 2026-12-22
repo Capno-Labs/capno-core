@@ -70,6 +70,8 @@ export function RatingPanel({
   // Rated rows fold to one line; a row opened by hand stays open.
   const [opened, setOpened] = useState<Set<string>>(new Set());
   // What is typed and not yet taken, and what the record had as it began.
+  // Null once it was refused: from then it goes over what the record has only
+  // when Enter says so, or more is typed, not by leaving the box.
   const [names, setNames] = useState<{ text: string; from: string[] | null } | null>(null);
   const [rater, setRater] = useState<{ text: string; from: string | null } | null>(null);
 
@@ -78,14 +80,13 @@ export function RatingPanel({
   const done = progress(assessment, record, subject);
   const live = nowSec !== undefined;
 
-  const commitNames = () => {
-    if (names === null) return;
+  const commitNames = (meant = false) => {
+    if (names === null || (names.from === null && !meant)) return;
     const taken = onSubjects(byLearner ? names.text.split(',') : [names.text], names.from ?? record.subjects);
-    // Sent again, it is meant to replace what the record has by then.
     setNames(taken === false ? { text: names.text, from: null } : null);
   };
-  const commitRater = () => {
-    if (rater === null) return;
+  const commitRater = (meant = false) => {
+    if (rater === null || (rater.from === null && !meant)) return;
     const taken = onRatedBy(rater.text, rater.from ?? record.ratedBy ?? '');
     setRater(taken === false ? { text: rater.text, from: null } : null);
   };
@@ -227,10 +228,11 @@ export function RatingPanel({
               disabled={readOnly}
               value={names?.text ?? (byLearner ? record.subjects.join(', ') : (record.subjects[0] ?? ''))}
               placeholder={byLearner ? 'Names, separated by commas' : 'Team or names (optional)'}
-              onChange={(e) => setNames({ text: e.target.value, from: names ? names.from : record.subjects })}
-              onBlur={commitNames}
+              onChange={(e) => setNames({ text: e.target.value, from: names?.from ?? record.subjects })}
+              onBlur={() => commitNames()}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Enter' && names?.from === null) commitNames(true);
+                else if (e.key === 'Enter') e.currentTarget.blur();
                 if (e.key === 'Escape') setNames(null);
               }}
             />
@@ -242,10 +244,11 @@ export function RatingPanel({
               disabled={readOnly}
               value={rater?.text ?? record.ratedBy ?? ''}
               placeholder="Your name (optional)"
-              onChange={(e) => setRater({ text: e.target.value, from: rater ? rater.from : (record.ratedBy ?? '') })}
-              onBlur={commitRater}
+              onChange={(e) => setRater({ text: e.target.value, from: rater?.from ?? record.ratedBy ?? '' })}
+              onBlur={() => commitRater()}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Enter' && rater?.from === null) commitRater(true);
+                else if (e.key === 'Enter') e.currentTarget.blur();
                 if (e.key === 'Escape') setRater(null);
               }}
             />
