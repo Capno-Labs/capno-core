@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { expect, openGroup, test } from './fixtures';
 
 /**
  * What an instructor prepares before Start, and the learner station turned
@@ -123,6 +123,35 @@ test('a change that would lose something names it and asks; Cancel changes nothi
   await expect(note).toHaveValue('Unfinished setup note');
   await expect(note).toHaveAttribute('placeholder', /First setup note/);
 });
+
+for (const [what, v5] of [
+  ['nothing changed', false],
+  ['a lead added and taken off again', false],
+  ['a lead left on', true],
+] as const) {
+  test(`after a reload with ${what}, the station goes off in one tap and the monitor stays as it was set`, async ({ page }) => {
+    await page.goto('/faculty/run/laryngospasm-lma');
+    const lead = (name: string) => page.locator('[data-group="leads"]').getByRole('button', { name });
+    await press(page, 'on');
+    await isSet(page, 'on');
+    if (what !== 'nothing changed') {
+      await openGroup(page, 'leads');
+      await lead('Add V5 lead').click();
+      await expect(lead('Remove V5 lead')).toBeVisible();
+      if (!v5) await lead('Remove V5 lead').click();
+      if (!v5) await expect(lead('Add V5 lead')).toBeVisible();
+    }
+    await page.reload();
+    await expect(page.getByTestId('resumed')).toBeAttached();
+    await tab(page, 'Set up').click();
+    await isSet(page, 'on');
+    await press(page, 'off');
+    await isSet(page, 'off');
+    await expect(page.getByTestId('restart-setup')).toHaveCount(0);
+    await openGroup(page, 'leads');
+    await expect(lead(v5 ? 'Remove V5 lead' : 'Add V5 lead')).toBeVisible();
+  });
+}
 
 test('what a run with a station does not have is said before it is turned on, and when it can be opened', async ({ page }) => {
   await page.goto('/faculty/run/laryngospasm-lma');

@@ -394,7 +394,7 @@ let displayTag = '';
 let setup: (() => unknown)[] = [];
 /** How the run stood before any of it. */
 let atFirst: SetupStand | null = null;
-/** Something was done that `setup` does not have: before a reload. */
+/** Something was done before a reload that cannot be done again: `setup` does not have it. */
 let setupBefore = false;
 /** The key this attempt's stations join by, kept while the station is off:
  *  one that has joined is still joined when it is turned on again. */
@@ -580,6 +580,12 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     remember(again);
   };
 
+  /** What a run without rules has nothing for: counted while a setup is
+   *  tried, so that it is said before it is lost. */
+  const notByHand = () => {
+    if (trying) trying.refused += 1;
+  };
+
   /** Told to the instructor, but not again as a setup is done again. */
   const say = (what: string) => {
     if (!trying) toast(what, 'error');
@@ -589,6 +595,86 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   /** Before the start, what is done is kept to be done again. */
   const remember = (again: () => unknown) => {
     if (!trying && waiting()) setup.push(again);
+  };
+
+  /** What the instructor did before a reload, as the run's own record has
+   *  it, to do again: by the same controls, so it comes to the same and what
+   *  was undone stays undone. Null for what no control here does. */
+  const againFrom = (done: FacultyAction): (() => unknown) | null => {
+    const to = get();
+    if (done.type === 'set_phase') return () => to.setPhase(done.phaseId);
+    if (done.type === 'signal') return () => to.signalPatient(done.name, done.value);
+    if (done.type !== 'command') return null;
+    const c = done.command;
+    switch (c.name) {
+      case 'set_vital':
+      case 'hold_vital':
+        return () => to.setVital(c.key, c.value, c.overSec ?? 0);
+      case 'release_vital':
+        return () => to.releaseVital(c.key, c.overSec ?? 0);
+      case 'set_rhythm':
+        return () => to.setRhythm(c.rhythm);
+      case 'set_capno_shape':
+        return () => to.setCapnoShape(c.shape);
+      case 'set_pvc_frequency':
+        return () => to.setPvcFrequency(c.frequency);
+      case 'set_ecg':
+        return () => to.setEcg(c.patch, c.overSec ?? 0);
+      case 'set_pulseless':
+        return () => to.setPulseless(c.on);
+      case 'set_fico2':
+        return () => to.setFico2(c.value, c.overSec ?? 0);
+      case 'return_to_start':
+        return () => to.returnToStart(c.overSec ?? 0);
+      case 'set_vent':
+        return () => to.setVent(c.patch, c.overSec ?? 0);
+      case 'set_fio2_held':
+        return () => to.setFio2Held(c.held);
+      case 'set_vent_shown':
+        return () => to.setVentShown(c.on);
+      case 'set_agent':
+        return () => to.setAgent(c.agent);
+      case 'set_nmb':
+        return () => to.setNmb(c.patch, c.overSec ?? 0);
+      case 'set_tof_attached':
+        return () => to.setTofAttached(c.on);
+      case 'measure_tof':
+        return () => to.measureTof();
+      case 'cycle_nibp':
+        return () => to.cycleNibp();
+      case 'set_art_line':
+        return () => to.setArtLine(c.on);
+      case 'set_v5_lead':
+        return () => to.setV5Lead(c.on);
+      case 'set_alarm_profile':
+        return () => to.setAlarmProfile(c.profile);
+      case 'step_alarm_limit':
+        return () => to.stepAlarmLimit(c.vital, c.side, c.direction);
+      case 'set_alarm_off':
+        return () => to.setAlarmOff(c.vital, c.off);
+      case 'set_alarms_silenced':
+        return () => to.setAlarmsSilenced(c.on);
+      case 'acknowledge_alarms':
+        return () => to.acknowledgeAlarms();
+      case 'set_learner_alarm_setup':
+        return () => to.setLearnerAlarmSetup(c.on);
+      case 'add_event':
+        return () => to.addAdhocEvent(c.event);
+      case 'pin_next_event':
+        return () => to.pinNextEvent(c.eventId);
+      case 'add_note':
+        return () => to.addNote(c.text);
+      case 'set_auto_events':
+        return () => to.setAutoEvents(c.on);
+      case 'set_pre_brief':
+        return () => to.setPreBrief(c.on);
+      case 'release_result':
+        return () => to.releaseResult(c.resultId);
+      case 'add_result':
+        return () => to.addAdhocResult(c.panel);
+      case 'retract_result':
+        return () => to.retractResult(c.releaseId);
+    }
   };
 
   /** Does the setup again on a session, telling nobody; returns how much of it was refused. */
@@ -727,14 +813,12 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         );
         run = session;
         // How it stood at first, and, brought back before its start, what
-        // was done to it: its notes can be written again elsewhere.
+        // was done to it, to be done again elsewhere.
         atFirst = standOf(kept ? new RulesRun(rules.pack, sessionId, rules.level, 'faculty').engine : session.engine);
         for (const entry of kept && !kept.started ? kept.inputLog : []) {
           if (!('override' in entry) || entry.override.type === 'set_rules') continue;
-          const done = entry.override.type === 'command' ? entry.override.command : null;
-          if (done?.name === 'add_note') setup.push(() => get().addNote(done.text));
-          else if (done?.name === 'set_auto_events') setup.push(() => get().setAutoEvents(done.on));
-          else if (done?.name === 'set_pre_brief') setup.push(() => get().setPreBrief(done.on));
+          const again = againFrom(entry.override);
+          if (again) setup.push(again);
           else setupBefore = true;
         }
         if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
@@ -1066,10 +1150,10 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     setRulesLevel: (level) => sendRun({ type: 'set_rules', level }),
     answerSuggestion: (id, accept) => sendRun({ type: accept ? 'accept_suggestion' : 'dismiss_suggestion', id }),
     signalPatient: (name, value) =>
-      control(() => undefined, () => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) })),
+      control(notByHand, () => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) })),
     // Nothing is held on a run without rules: its numbers are set.
     releaseVital: (key, overSec = 3) =>
-      control(() => undefined, () => command({ name: 'release_vital', key, overSec })),
+      control(notByHand, () => command({ name: 'release_vital', key, overSec })),
 
     teardown: () => {
       if (tickHandle) {

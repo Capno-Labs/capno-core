@@ -247,6 +247,26 @@ describe('what the patient of a run with rules reports, on the controller', () =
 });
 
 describe('telling the patient something has happened', () => {
+  it('before the start, is said before it is lost with the rules, also after a reload', () => {
+    const pack = pokedPack();
+    const on = { pack, level: 'automatic' } as const;
+    store().loadScenario(pack.scenario, undefined, on);
+    store().signalPatient('poke');
+    const asked = ['a change this kind of run does not take'];
+    expect(store().changeSession(pack.scenario, undefined)).toEqual(asked);
+    keepRunForReload();
+    const back = readKeptRun()!;
+    store().teardown();
+    store().loadScenario(pack.scenario, undefined, { ...on, resume: back });
+    expect(store().changeSession(pack.scenario, undefined)).toEqual(asked);
+    expect(store().rules).not.toBeNull();
+    // From rules to rules it is kept.
+    expect(store().changeSession(pack.scenario, on)).toEqual([]);
+    store().start();
+    pass(1);
+    expect(store().snapshot?.vitals.hr).toBe(70);
+  });
+
   it('reaches the patient on the session’s next step, and the patient answers', () => {
     const pack = pokedPack();
     store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });

@@ -71,6 +71,13 @@ const stand = () => {
   return { sessionId, sessionCode, snapshot, events: engine!.getEvents(), next: engine!.getPinnedNextEventId() };
 };
 
+/** The controller's page is loaded again. */
+const reload = (scenario: Scenario) => {
+  keepRunForReload();
+  store().teardown();
+  store().loadScenario(scenario, undefined, resumable(scenario)!);
+};
+
 beforeEach(() => {
   vi.useFakeTimers();
   kept.archives.length = 0;
@@ -145,24 +152,83 @@ describe('turning a learner station on or off before the start', () => {
     expect(store().snapshot!.alarmLimits).not.toEqual(before.snapshot.alarmLimits);
   });
 
-  it('after a reload keeps the notes, and says that the rest of the setup would be lost', () => {
-    const reload = () => {
-      keepRunForReload();
-      store().teardown();
-      store().loadScenario(plain, undefined, resumable(plain)!);
-    };
+  it('after a reload keeps all of it, and what was undone stays undone', () => {
     store().loadScenario(plain, undefined, station);
-    store().addNote('First note');
-    reload();
-    const { notes } = store().snapshot!;
-    expect(store().changeSession(plain, undefined)).toEqual([]);
-    expect(store().snapshot!.notes).toEqual(notes);
+    prepare();
+    store().setV5Lead(false);
+    store().stepAlarmLimit('spo2', 'low', 1);
+    const by = (at: ReturnType<typeof stand>) => ({ ...at, snapshot: { ...at.snapshot, notes: at.snapshot.notes.map((n) => n.text) } });
+    reload(plain);
+    const before = by(stand());
+    expect(before.snapshot.v5Lead).toBe(false);
+    for (const to of [undefined, station, undefined]) {
+      expect(store().changeSession(plain, to)).toEqual([]);
+      expect(by(stand())).toEqual(before);
+    }
+  });
 
-    store().changeSession(plain, station);
-    store().setVital('hr', 120, 30);
-    reload();
-    expect(store().changeSession(plain, undefined)).toEqual(['what you set before the page was reloaded']);
-    expect(store().rules?.byHand).toBe(true);
+  it.each([
+    ['nothing', () => {}, false],
+    ['a lead added and taken off again', () => [store().setV5Lead(true), store().setV5Lead(false)], false],
+    ['a limit stepped down and up', () => [store().stepAlarmLimit('spo2', 'low', -1), store().stepAlarmLimit('spo2', 'low', 1)], false],
+    ['a lead left on', () => store().setV5Lead(true), true],
+  ])('after a reload, with %s, the station goes off in one tap', (_what, act, v5) => {
+    store().loadScenario(plain, undefined, station);
+    act();
+    reload(plain);
+    expect(store().changeSession(plain, undefined)).toEqual([]);
+    expect(store().snapshot!.v5Lead).toBe(v5);
+  });
+
+  it('after a reload, a number still on its way goes on to where it was going', () => {
+    store().loadScenario(plain, undefined, station);
+    const was = store().snapshot!.vitals.hr;
+    store().setVital('hr', 140, 20);
+    reload(plain);
+    expect(store().snapshot!.vitals.hr).toBe(was);
+    expect(store().changeSession(plain, undefined)).toEqual([]);
+    expect(store().snapshot!.vitals.hr).toBe(was);
+    store().start();
+    vi.advanceTimersByTime(25_000);
+    expect(store().snapshot!.vitals.hr).toBe(140);
+  });
+
+  it('after a reload, a phase chosen before a case with rules still takes effect as it starts', () => {
+    const phase = ruled.phases[1].id;
+    for (const to of [null, undefined, rules]) {
+      store().loadScenario(ruled, undefined, rules);
+      store().setPhase(phase);
+      reload(ruled);
+      if (to !== null) expect(store().changeSession(ruled, to)).toEqual([]);
+      store().start();
+      vi.advanceTimersByTime(500);
+      expect(store().snapshot!.phaseId).toBe(phase);
+    }
+  });
+
+  it.each([
+    ['the page is reloaded', true],
+    ['the page dies without a word', false],
+  ])('what a learner did while the clock was held is there, once, when %s', (_what, told) => {
+    store().loadScenario(plain, undefined, station);
+    store().start();
+    vi.advanceTimersByTime(1000);
+    store().pause();
+    const press = { t: 'act', device: 'pad', seq: 1, actions: [{ type: 'call_help' }] } as const;
+    store().learnerPad()!.send(press as never);
+    vi.advanceTimersByTime(300);
+    if (told) keepRunForReload();
+    const left = sessionStorage.getItem('capno:rules-run:v1')!;
+    store().teardown();
+    sessionStorage.setItem('capno:rules-run:v1', left);
+    store().loadScenario(plain, undefined, resumable(plain)!);
+    // Sent again, as it would be if the answer had not come: it is known.
+    store().learnerPad()!.send(press as never);
+    store().start();
+    vi.advanceTimersByTime(1000);
+    expect(store().engine!.getFullLog().filter((l) => l.kind === 'learner')).toHaveLength(1);
+    store().endAndArchive();
+    expect(checkReplay(kept.archives.at(-1) as ArchivedSession, plain)).toEqual({ state: 'same' });
   });
 
   it('is not for a run that has started', () => {

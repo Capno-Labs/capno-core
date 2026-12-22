@@ -44,6 +44,7 @@ export const MAX_STATION_MESSAGES = 5000;
 export interface RunPlace {
   started: boolean;
   steps: number;
+  /** What it had carried out, then what was still waiting for a step. */
   inputLog: InputLogEntry[];
   /** How many messages it had taken from its learner stations. */
   stationMessages: number;
@@ -128,7 +129,11 @@ export class RulesRun {
       this.session.replay(entry);
     }
     this.stationMessages = place.stationMessages;
-    if (!place.started) return;
+    if (!place.started) {
+      // A phase chosen for the start waits for it again.
+      for (; next < log.length; next++) this.session.replay(log[next]);
+      return;
+    }
     this.started = true;
     this.session.start();
     const putBack = () => {
@@ -142,14 +147,15 @@ export class RulesRun {
       // Held where the log holds it: nothing more can be stepped to.
       if (!this.session.stepOne()) break;
     }
-    // What was done on the last step it reached, a hold of the clock included.
+    // What was done on the last step it reached, a hold of the clock
+    // included, and what was waiting for the next one.
     putBack();
   }
 
-  /** How many inputs the session has accepted: it changes when there is
-   *  something new to keep. */
+  /** How many inputs the session has accepted, those waiting for a step
+   *  among them: it changes when there is something new to keep. */
   get inputCount(): number {
-    return this.session.inputCount;
+    return this.session.inputCount + this.session.waiting().length;
   }
 
   /** Where the run stands, to be kept for a reload. Null once it has ended:
@@ -159,7 +165,7 @@ export class RulesRun {
     return {
       started: this.started,
       steps: this.session.stepCount,
-      inputLog: this.session.inputs(),
+      inputLog: [...this.session.inputs(), ...this.session.waiting()],
       stationMessages: this.stationMessages,
     };
   }

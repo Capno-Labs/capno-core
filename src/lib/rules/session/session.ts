@@ -358,6 +358,15 @@ export class BrainSession {
     return [...this.inputLog];
   }
 
+  /**
+   * Every input still waiting for the next step, in order: a phase chosen
+   * before the start, or what came in while the clock was held. None of it
+   * is among `inputs` yet, so a host that keeps a session keeps these too.
+   */
+  waiting(): InputLogEntry[] {
+    return this.queue.map((queued) => ({ step: this.steps, ...queued }));
+  }
+
   /** How many inputs have been accepted so far. */
   get inputCount(): number {
     return this.inputLog.length;
