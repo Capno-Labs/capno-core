@@ -342,7 +342,7 @@ export function VitalControls() {
   const returnToStart = useControllerStore((s) => s.returnToStart);
   const returnsToStart = useControllerStore((s) => s.returnsToStart);
   /** The run takes a learner station, by a case's rules or with none. */
-  const hosted = useControllerStore((s) => s.rules !== null);
+  const takesStation = useControllerStore((s) => s.rules !== null);
   const rulesOn = useControllerStore((s) => s.rules !== null && !s.rules.byHand);
   // The ramp is the instructor's own setting and is remembered on this
   // device (runLayout.ts). It is read as the card mounts: the card is drawn
@@ -918,7 +918,7 @@ export function VitalControls() {
               </span>
               {/* Not on a run with rules or a station: a display is not offered the alarm
                   setup there, so there is nothing to switch. */}
-              {!hosted && (
+              {!takesStation && (
                 <label className="flex basis-full cursor-pointer items-center gap-2 text-xs text-ink-2">
                   <input
                     type="checkbox"

@@ -254,7 +254,7 @@ export function RunSetup() {
             {withStation
               ? 'On: what learners give, and a call for help, is written in the log with its time. It marks nothing and changes nothing on the monitor: you run the case, as always. Not available on this run: Reset, skipping ahead and learners’ alarm setup.'
               : idle
-                ? 'Off: learners say what they give, as always. Turn it on to give them a touch screen with a tray of drugs and fluids and a call for help. Choose before you start: a station cannot join later.'
+                ? 'Off: learners say what they give, as always. Turn it on to give them a touch screen with a tray of drugs and fluids and a call for help. Choose now: a station cannot join once the case has started.'
                 : 'Off for this run. It is chosen before the start.'}
           </p>
           {withStation && stationSecret && !over && (
