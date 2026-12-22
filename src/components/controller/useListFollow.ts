@@ -223,17 +223,20 @@ export function useListFollow({
 
   /** For the list's own element. A press on it and on nothing in it is one on its scroll bar. */
   const hands = useMemo(() => {
-    // Heard where the finger came down: a card put away under it is no
-    // longer in the list, and the list would not hear it lifted.
+    // Heard where the finger came down: a card put away under it, or drawn
+    // anew because it fired, is no longer in the list, and the list would
+    // hear it neither move nor lifted.
     const down = (e: TouchEvent) => {
       held.current = true;
       const on = e.target;
       const lifted = (up: Event) => {
         if ((up as unknown as TouchEvent).touches.length > 0) return;
         held.current = false;
+        on.removeEventListener('touchmove', forget);
         on.removeEventListener('touchend', lifted);
         on.removeEventListener('touchcancel', lifted);
       };
+      on.addEventListener('touchmove', forget, { passive: true });
       on.addEventListener('touchend', lifted);
       on.addEventListener('touchcancel', lifted);
     };
@@ -241,7 +244,6 @@ export function useListFollow({
       onScroll,
       onWheel: forget,
       onTouchStart: down,
-      onTouchMove: forget,
       onPointerDown: (e: PointerEvent) => {
         if (e.target === e.currentTarget && e.pointerType === 'mouse') forget();
       },

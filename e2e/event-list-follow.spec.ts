@@ -16,6 +16,8 @@ interface Tools {
   n: () => void;
   tab: (name: string) => void;
   wait: (ms: number) => Promise<void>;
+  /** Until the page has drawn itself this many times: on a slow machine a wait can be over before it has once. */
+  drawn: (times: number) => Promise<void>;
   /** Until the list has not moved for most of a second. */
   rest: () => Promise<void>;
   list: HTMLElement;
@@ -44,6 +46,9 @@ async function open(page: Page) {
     window.run = {
       list,
       wait,
+      drawn: async (times) => {
+        for (let i = 0; i < times; i++) await new Promise(requestAnimationFrame);
+      },
       n: () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })),
       tab: (name) => [...document.querySelectorAll<HTMLElement>('[role=tab]')].find((t) => t.textContent!.trim() === name)!.click(),
       rest: async () => {
@@ -181,7 +186,7 @@ for (const [what, act] of [
     await open(page);
     await page.evaluate(
       async ([apart, over]) => {
-        const { n, wait } = window.run;
+        const { n, wait, drawn } = window.run;
         for (let i = 0; i < 4; i++) {
           n();
           await wait(apart);
@@ -189,6 +194,7 @@ for (const [what, act] of [
         await wait(over);
         n();
         await wait(900);
+        await drawn(3);
       },
       [APART, OVER] as const,
     );
@@ -310,11 +316,11 @@ test('marking a card above the one that fired last does not move that one on the
 });
 
 for (const into of [120, 200, 350]) {
-  test(`moved ${into} ms into the way back from another tab, the list stays where the instructor put it`, async ({ page }) => {
+  test(`moved ${into} ms into the way back from another tab, once it is seen to move, the list stays where the instructor put it`, async ({ page }) => {
     await open(page);
     const at = await page.evaluate(
       async ([into, apart, over]) => {
-        const { list, n, tab, wait } = window.run;
+        const { list, n, tab, wait, drawn } = window.run;
         tab('Now');
         await wait(apart);
         for (let i = 1; i <= 6; i++) {
@@ -322,10 +328,14 @@ for (const into of [120, 200, 350]) {
           await wait(i < 6 ? apart : 1200);
         }
         tab('All events');
+        // Before the glide is first drawn the list is at 0 already, and
+        // putting it there would move nothing.
+        while (list.scrollTop === 0) await drawn(1);
         await wait(into);
         list.scrollTop = 0;
         // A frame of the glide it stopped may still come.
         await wait(100);
+        await drawn(2);
         const put = list.scrollTop;
         await wait(over);
         return { put, after: list.scrollTop };
@@ -378,6 +388,38 @@ test('the list is not sent anywhere under a finger, nor once the finger has move
   expect(at.under).toBeLessThan(3);
   expect(Math.abs(at.after - 20)).toBeLessThan(3);
   expect(at.again).toBe(true);
+});
+
+test('a finger that moves on a card that has just fired stops the following, though the card is drawn anew under it', async ({ page }) => {
+  await open(page);
+  const at = await page.evaluate(
+    async ([apart, over]) => {
+      const { list, n, wait, rest, drawn } = window.run;
+      for (let i = 0; i < 4; i++) {
+        n();
+        await wait(apart);
+      }
+      await wait(over);
+      await rest();
+      const card = list.querySelector('[data-flow-state="next"]')!;
+      const finger = (type: string, touches: number) => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(e, 'touches', { value: Array(touches).fill({}) });
+        card.dispatchEvent(e);
+      };
+      finger('touchstart', 1);
+      n();
+      await drawn(3);
+      finger('touchmove', 1);
+      finger('touchend', 0);
+      const from = list.scrollTop;
+      await wait(over);
+      return { anew: !card.isConnected, moved: Math.abs(list.scrollTop - from) };
+    },
+    [APART, OVER] as const,
+  );
+  expect(at.anew).toBe(true);
+  expect(at.moved).toBeLessThan(3);
 });
 
 test.describe('where the page scrolls and the list does not', () => {
