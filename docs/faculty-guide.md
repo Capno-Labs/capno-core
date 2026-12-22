@@ -414,8 +414,9 @@ beside a station, not instead of one: the learners' station carries on
 as before, and nothing you enter is shown on it except what the case says
 back. It needs no network and no second window.
 
-Above the tray, **What the learners did** lists each entry once, newest
-first, with its time and where it came from: **Station 1** (numbered in the
+**Last entry**, over the tray, is the latest thing the learners did. Under
+the tray, **What the learners did** lists each entry once, newest first,
+with its time and where it came from: **Station 1** (numbered in the
 order they first enter something) or **Entered by instructor**. It has only
 what the learners did: a mark you make, an event you fire or a vital you
 change is not in it. The log in **Record** and the debrief's timeline show

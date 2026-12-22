@@ -42,11 +42,13 @@ for (const { name, id, on } of CASES) {
       await tab(page, 'Learners').click();
 
       // An entry that arrives does not move what is about to be pressed.
-      const list = page.locator('[data-run-feed]');
-      const before = (await list.boundingBox())!.height;
+      const last = page.locator('[data-feed-last]');
+      await expect(last).toContainText('None yet');
+      const before = (await last.boundingBox())!.height;
       await give(pad(page), 'propofol');
       await expect(feed(page)).toHaveCount(1);
-      expect((await list.boundingBox())!.height).toBe(before);
+      await expect(last).toContainText(/Propofol.*Entered by instructor/);
+      expect((await last.boundingBox())!.height).toBe(before);
 
       await station.bringToFront();
       await give(station, 'phenylephrine');
@@ -56,6 +58,7 @@ for (const { name, id, on } of CASES) {
 
       await page.bringToFront();
       await expect(feed(page)).toHaveCount(2);
+      await expect(last).toContainText(/Phenylephrine.*Station 1/);
       // What the instructor does as the instructor is not the learners'.
       await page.getByLabel('New note').fill('A note for the record');
       await page.locator('[data-note-box]').getByRole('button', { name: 'Add' }).click();
@@ -88,6 +91,21 @@ for (const { name, id, on } of CASES) {
       for (const [at, what, from] of lines) {
         await expect(entered.filter({ hasText: what })).toHaveText(`${at}Learners${what} — ${from}`);
       }
+    });
+
+    test('the first drug is in reach in a short window, with nothing scrolled, before and after an entry', async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 700 });
+      await page.goto(`/faculty/run/${id}`);
+      await page.locator(on).click();
+      await page.locator('[data-tour="start"]').click();
+      await tab(page, 'Learners').click();
+      const first = pad(page).locator('[data-item]').first();
+      await expect(first).toBeInViewport({ ratio: 1 });
+      const at = (await first.boundingBox())!.y;
+      await pad(page).getByTestId('call-help').click();
+      await expect(page.locator('[data-feed-last]')).toContainText('Entered by instructor');
+      await expect(first).toBeInViewport({ ratio: 1 });
+      expect((await first.boundingBox())!.y).toBe(at);
     });
 
     test('a station that was reloaded, and one whose controller was, add nothing twice and lose nothing; the same dose given twice is two', async ({ context, page }) => {

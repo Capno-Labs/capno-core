@@ -145,7 +145,7 @@ maintainer instead of working around it.
    learner actions (`via: 'voice'`, `by` the instructor) and is judged as
    a station's press would be. It never sends on the stations' line, and
    a station that takes its name is still a station (`touch`).
-   The list over the pad is not a second record: it is the session's log,
+   The list under the pad is not a second record: it is the session's log,
    read by `src/lib/station/feed.ts`, less every line without a `from`.
    The controller's side adds `from` out of the inputs
    (`RulesRun.log`); the session's own log never holds it, so who sent an
