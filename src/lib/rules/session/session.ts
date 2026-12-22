@@ -533,8 +533,10 @@ export class BrainSession {
     if (this.archived) throw new Error('session already ended');
     this.archived = true;
     // What no step has taken yet: the screens said it was done, so it is in
-    // the record, in its order. The case is over, so no rule judges it.
+    // the record, in its order, and is marked as a step would have marked
+    // it. The case is over, so the rules do nothing else about it.
     if (this.engine.getStatus() !== 'idle') this.takeWaiting();
+    this.director.judgeLast(this.facts(), this.engine.getElapsedSec());
     this.director.finalize();
     this.engine.end();
     const snapshot = this.engine.snapshot();

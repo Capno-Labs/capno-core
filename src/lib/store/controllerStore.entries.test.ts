@@ -453,17 +453,39 @@ describe.each([
       expect(checkReplay(ended, scenario)).toEqual({ state: 'same' });
     });
 
-    it('marks nothing by it: the case took no step in which to judge it', () => {
-      const marks = (enter: boolean) => {
-        store().teardown();
-        begin();
-        pass(5);
-        store().pause();
-        if (enter) station(1, [PROPOFOL]);
-        const { snapshot, score } = end();
-        return { actions: snapshot.actions, fired: snapshot.firedEventIds, phase: snapshot.phaseId, score };
-      };
-      expect(marks(true)).toEqual(marks(false));
+    /** Run for five seconds, enter `actions`, and end: at once, held first,
+     *  entered while held, or a tenth of a second later. */
+    const finish = (actions: unknown[], how: 'at once' | 'held after' | 'held before' | 'a tenth later') => {
+      store().teardown();
+      begin();
+      pass(5);
+      if (how === 'held before') store().pause();
+      station(1, actions);
+      if (how === 'held after') store().pause();
+      if (how === 'a tenth later') pass(0.1);
+      const ended = end();
+      expect(checkReplay(ended, scenario)).toEqual({ state: 'same' });
+      return ended;
+    };
+    const marks = ({ snapshot, score }: ArchivedSession) => ({ actions: snapshot.actions.map((a) => [a.actionId, a.status]), score });
+
+    it.each([
+      ['a fluid bolus', [FLUID], 'give-fluid-bolus', 'done'],
+      ['too much propofol', [give('propofol', 400, 'mg')], 'titrate-induction-dose', 'incorrect'],
+      ['a vasopressor before it was called for', [give('phenylephrine', 100, 'mcg')], 'administer-vasopressor', 'missed'],
+      ['a drug and a fluid', [PROPOFOL, FLUID], 'give-fluid-bolus', 'done'],
+    ])('marks and scores %s as a run that went on a tenth of a second does', (_what, actions, actionId, status) => {
+      const later = marks(finish(actions, 'a tenth later'));
+      if (level === 'automatic') expect(later.actions).toContainEqual([actionId, status]);
+      for (const how of ['at once', 'held after', 'held before'] as const) expect(marks(finish(actions, how)), how).toEqual(later);
+    });
+
+    it('does nothing else about it: no event, no phase', () => {
+      for (const how of ['at once', 'held after', 'held before'] as const) {
+        const bare = finish([], how).snapshot;
+        const { snapshot } = finish([PROPOFOL, FLUID, give('phenylephrine', 100, 'mcg')], how);
+        expect([snapshot.firedEventIds, snapshot.phaseId], how).toEqual([bare.firedEventIds, bare.phaseId]);
+      }
     });
   });
 

@@ -685,6 +685,49 @@ describe('whether how much a session coaches changes anything in a case', () => 
  * An instructor's mark on an expected action, and the mark taken back. The
  * action names, the facts and the times are arbitrary test values.
  */
+describe('Director as the session ends', () => {
+  const spec = {
+    transitions: [{ from: 'a', to: 'b', when: { action: 'drug' } }],
+    detectors: [
+      { actionId: 'given', done: { action: 'drug' }, hints: [{ tier: 1, afterSec: 5, say: 'nudge' }] },
+      { actionId: 'opened', opens: { action: 'drug' }, openEventId: 'ev', done: { action: 'drug' }, hints: [{ tier: 1, afterSec: 0, say: 'now' }] },
+      { actionId: 'waiting', done: { action: 'check' }, hints: [{ tier: 1, afterSec: 5, say: 'look' }] },
+    ],
+    rules: [{ id: 'r', when: { action: 'drug' }, do: [{ fireEvent: 'rule' }, { log: 'seen' }] }],
+    reactions: [{ id: 'x', on: { action: 'drug' }, do: [{ fireEvent: 'reaction' }, { tell: 'felt' }] }],
+    end: [{ outcome: 'over', when: { action: 'drug' } }],
+  };
+
+  it('reaches its verdicts on what was done since the last evaluation, and does nothing else', () => {
+    const s = setup(spec);
+    s.run(0, 4);
+    s.director.observe({ type: 'drug', atSec: 5 });
+    s.director.judgeLast({}, 5);
+    expect(s.marks).toEqual([['given', 'done']]);
+    expect([s.events, s.logs, s.told, s.cues, s.phase(), s.ended()]).toEqual([[], [], [], [], 'a', null]);
+    // One evaluation more does all of it.
+    const on = setup(spec);
+    on.run(0, 4);
+    on.director.observe({ type: 'drug', atSec: 5 });
+    on.run(5, 5);
+    expect(on.marks).toEqual(s.marks);
+    expect([on.events, on.logs, on.told, on.phase(), on.ended()]).toEqual([['ev', 'reaction', 'rule'], ['seen'], ['felt'], 'b', 'over']);
+    expect(on.cues.map((c) => c.say)).toEqual(['now', 'look']);
+  });
+
+  it('has nothing to judge when nothing was done, or when the case had ended', () => {
+    const idle = setup({ detectors: [{ actionId: 'x', done: { fact: 'v', gt: 0 }, lateSec: 3 }] });
+    idle.run(0, 2, { v: 0 });
+    idle.director.judgeLast({ v: 1 }, 9);
+    expect(idle.marks).toEqual([]);
+    const over = setup({ detectors: [{ actionId: 'x', done: { action: 'drug' } }], end: [{ outcome: 'over', when: { fact: 'elapsedSec', gte: 2 } }] });
+    over.run(0, 2, { elapsedSec: 2 });
+    over.director.observe({ type: 'drug', atSec: 5 });
+    over.director.judgeLast({ elapsedSec: 2 }, 2);
+    expect(over.marks).toEqual([]);
+  });
+});
+
 describe('Director under an instructor’s mark', () => {
   /** A hint as a rule set writes one: how strong it is (1 a nudge, 3 a rescue), how long it waits, what it says. */
   const hint = (tier: 1 | 2 | 3, afterSec: number, say: string, when?: object) => ({ tier, afterSec, say, ...(when ? { when } : {}) });
