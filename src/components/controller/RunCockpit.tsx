@@ -183,10 +183,12 @@ export function RunCockpit({
     start,
     pause,
     rules,
-    sessionId,
     stationSecret,
     learnerPad,
   } = useControllerStore();
+  // The run's own id, and not the one its record is kept under: that can be
+  // another once it has ended, and what is half written here stays.
+  const sessionId = snapshot?.sessionId ?? '';
 
   // The panel's tab: Set up is open before the start (where there is
   // one) and Run from the start on, and Set up again after a Reset, which

@@ -1,11 +1,24 @@
 'use client';
 
+import { create } from 'zustand';
 import { cloudEligible, drain, enqueue } from '../cloud/outbox';
 import { amendment, type Amendment } from '../debrief/amend';
-import type { ArchivedSession } from '../engine/types';
+import type { ArchivedSession, FacultyNote } from '../engine/types';
 import { useControllerStore } from './controllerStore';
-import { updateSession } from './sessionArchive';
+import { unsaved, updateSession } from './sessionArchive';
 import { toast } from './toastStore';
+
+/** The notes of the record a late one went into: the session itself, which
+ *  the run screen shows, has ended without it. */
+const useEndedNotes = create<{ sessionId: string; notes: FacultyNote[] }>(() => ({ sessionId: '', notes: [] }));
+
+/** The notes of the run on screen, with those added after it ended. */
+export function useRunNotes(): FacultyNote[] | undefined {
+  const ended = useEndedNotes();
+  const sessionId = useControllerStore((s) => s.sessionId);
+  const notes = useControllerStore((s) => s.snapshot?.notes);
+  return notes && ended.sessionId === sessionId ? ended.notes : notes;
+}
 
 /**
  * A note or a rating made on the run screen when the case has already ended
@@ -24,6 +37,12 @@ export function amendEnded(change: Amendment): ArchivedSession | null {
   if (!now || !made) {
     toast('Not saved: the case has ended, and its record was changed or deleted in another tab. Open the debrief to see it.', 'error');
     return null;
+  }
+  useEndedNotes.setState({ sessionId: now.sessionId, notes: now.snapshot.notes });
+  if (unsaved(now.sessionId)) {
+    useControllerStore.setState({
+      archiveWarning: 'Not saved: this device could not store all of it. Open the debrief to export it or save it again.',
+    });
   }
   if (cloudEligible()) {
     enqueue('session', now.sessionId);

@@ -133,13 +133,42 @@ test('a note and a rating made as the case ends by itself are in its record', as
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-last-note]')).toContainText('Written as it ended');
   await page.getByRole('tab', { name: 'Record', exact: true }).click();
+  await page.getByRole('tab', { name: 'Notes', exact: true }).click();
+  await expect(page.getByLabel('Faculty notes').getByText('Written as it ended')).toBeVisible();
   await page.getByRole('tab', { name: 'Rating scale', exact: true }).click();
   await page.locator('[data-rating-level="met"]').click();
   await page.getByLabel('Rated by').fill('R. Rater');
   await page.getByLabel('Rated by').press('Enter');
+  // One that the device has no room for is not said to be saved.
+  await expect(page.locator('[data-archive-warning]')).toHaveCount(0);
+  await full(page, true);
+  await page.getByLabel('New note').fill('One more');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('[data-archive-warning]')).toContainText('Not saved: this device could not store all of it');
   await page.getByRole('button', { name: 'Open debrief →' }).click();
+  await expect(page.getByText('The latest changes to this session are not saved')).toBeVisible();
   await expect(page.getByText('Written as it ended').first()).toBeVisible();
   await expect(page.getByText('1 of 1 rated · rated by R. Rater')).toBeVisible();
+});
+
+test('a note half written in a duplicate of the tab as the case ends by itself stays in its box', async ({ context, page }) => {
+  await endsAtOnce(context, (body) => body.replaceAll('"gte":2}', '"gte":6}'));
+  await page.goto('/faculty/run/induction-hypotension');
+  await page.locator('[data-rules="automatic"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('capno:rules-run:v1') ?? '{}').started)).toBe(true);
+  const opened = context.waitForEvent('page');
+  await page.evaluate(() => void window.open(location.href));
+  const copy = await opened;
+  await copy.getByLabel('New note').fill('Half written');
+  await expect(page.getByRole('button', { name: 'Open debrief →' })).toBeVisible();
+  await expect(copy.getByRole('button', { name: 'Open debrief →' })).toBeVisible();
+  await expect.poll(async () => (await saved(page)).length).toBe(2);
+  await expect(copy.getByLabel('New note')).toHaveValue('Half written');
+  await copy.bringToFront();
+  await copy.getByLabel('New note').press('Enter');
+  await copy.getByRole('button', { name: 'Open debrief →' }).click();
+  await expect(copy.getByText('Half written').first()).toBeVisible();
 });
 
 for (const screen of ['room', 'solo'] as const) {
