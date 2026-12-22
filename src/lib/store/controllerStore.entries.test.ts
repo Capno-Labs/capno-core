@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchivedSession, LogEntry, Scenario } from '../engine/types';
 import { hostedCaseFor } from '../rules/builtin';
 import { checkReplay } from '../rules/replayArchive';
+import { ownedVitalsSetBy } from '../rules/session/pack';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import { deviceId, keepNextSeq, keepWaitingInputs, nextSeq, waitingInputs, type TabStorage } from '../station/device';
 import { learnersFeed } from '../station/feed';
@@ -466,9 +467,78 @@ describe.each([
     });
   });
 
-  describe('a clock held on what was just done', () => {
-    const first = scenario.expectedActions[0].id;
+  describe('what the instructor did, ended from Pause before a step was taken', () => {
+    const [first, second] = scenario.expectedActions.map((a) => a.id);
+    /** An event that writes nothing the patient computes: one a run with
+     *  rules takes from an instructor. */
+    const free = scenario.events.find((e) => ownedVitalsSetBy(e, hosted.pack.kind).length === 0)!.id;
+    const settled = (act: () => void) => () => {
+      act();
+      pass(0.3);
+    };
+    const finish = (act: () => void) => {
+      store().teardown();
+      begin();
+      pass(5);
+      act();
+      store().pause();
+      const ended = end();
+      expect(checkReplay(ended, scenario)).toEqual({ state: 'same' });
+      return ended;
+    };
     const status = (a: ArchivedSession, id: string) => a.snapshot.actions.find((x) => x.actionId === id)?.status;
+    const outcome = ({ snapshot, score }: ArchivedSession) => ({
+      actions: snapshot.actions.map((a) => [a.actionId, a.status]),
+      fired: snapshot.firedEventIds,
+      phase: snapshot.phaseId,
+      score,
+    });
+
+    it.each<[string, () => void, (a: ArchivedSession) => void]>([
+      ['a mark', () => store().markAction(first, 'done'), (a) => expect(status(a, first)).toBe('done')],
+      [
+        'a mark taken back',
+        () => {
+          store().markAction(first, 'done');
+          pass(0.3);
+          store().markAction(first, 'pending');
+        },
+        (a) => expect(status(a, first)).toBe('missed'),
+      ],
+      [
+        'a mark made and taken back',
+        () => {
+          store().markAction(first, 'done');
+          store().markAction(first, 'pending');
+        },
+        (a) => expect(status(a, first)).toBe('missed'),
+      ],
+      [
+        'a mark changed, and another made',
+        () => {
+          store().markAction(first, 'done');
+          store().markAction(second, 'done');
+          store().markAction(first, 'incorrect');
+        },
+        (a) => expect([status(a, first), status(a, second)]).toEqual(['incorrect', 'done']),
+      ],
+      ['an event', () => store().triggerEvent(free), (a) => expect(a.snapshot.firedEventIds).toContain(free)],
+      ['a note', () => store().addNote('Asked for help early'), (a) => expect(a.snapshot.notes.map((n) => n.text)).toEqual(['Asked for help early'])],
+      [
+        'an event, then a note',
+        () => {
+          store().triggerEvent(free);
+          store().addNote('Seen at once');
+        },
+        (a) => expect([a.snapshot.firedEventIds.includes(free), a.snapshot.notes.length]).toEqual([true, 1]),
+      ],
+      ['a phase', () => store().setPhase(scenario.phases[1].id), (a) => expect(a.snapshot.phaseId).toBe(scenario.phases[1].id)],
+    ])('keeps %s, and scores as if a step had been taken', (_what, act, holds) => {
+      const last = finish(act);
+      holds(last);
+      expect(outcome(last)).toEqual(outcome(finish(settled(act))));
+    });
+
     it.each([false, true])('leaves a mark that was made, taken back and paused on taken back once the case goes on (reloaded: %s)', (reloaded) => {
       begin();
       pass(5);
@@ -483,6 +553,20 @@ describe.each([
       const ended = end();
       expect(status(ended, first)).toBe('missed');
       expect(checkReplay(ended, scenario)).toEqual({ state: 'same' });
+    });
+
+    it('keeps the order of what the instructor and the learners did', () => {
+      const ended = finish(() => {
+        station(1, [PROPOFOL]);
+        store().triggerEvent(free);
+        pad(1, FLUID);
+      });
+      const at = (what: RegExp | string) => ended.snapshot.log.findIndex((l) => (typeof what === 'string' ? l.label === what : what.test(l.label)));
+      const event = scenario.events.find((e) => e.id === free)!.label;
+      expect([at(/Propofol 100 mg/), at(event), at(/250 mL/)].every((n) => n > 0)).toBe(true);
+      expect(at(/Propofol 100 mg/)).toBeLessThan(at(event));
+      expect(at(event)).toBeLessThan(at(/250 mL/));
+      expect(learnersFeed(ended.snapshot.log)).toHaveLength(2);
     });
   });
 

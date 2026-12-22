@@ -532,7 +532,9 @@ export class BrainSession {
   end(endedAtIso: string): ArchivedSession {
     if (this.archived) throw new Error('session already ended');
     this.archived = true;
-    this.takeLast();
+    // What no step has taken yet: the screens said it was done, so it is in
+    // the record, in its order. The case is over, so no rule judges it.
+    if (this.engine.getStatus() !== 'idle') this.takeWaiting();
     this.director.finalize();
     this.engine.end();
     const snapshot = this.engine.snapshot();
@@ -553,21 +555,6 @@ export class BrainSession {
       trace: [...this.trace],
     });
     return archive;
-  }
-
-  /**
-   * What the learners did and no step had taken when the session ended: on
-   * a clock that was held, or in its last tenth of a second. They were told
-   * it was taken, so it is in the record. The case is over, so no rule
-   * judges it and nothing answers it.
-   */
-  private takeLast(): void {
-    if (this.engine.getStatus() === 'idle') return;
-    for (const queued of this.queue.splice(0, this.queue.length)) {
-      if ('override' in queued) continue;
-      this.inputLog.push({ step: this.steps, ...queued });
-      if (queued.action.type !== 'utterance') this.interpret(queued.action, this.engine.getElapsedSec(), this.inputLog.length - 1);
-    }
   }
 
   /**
