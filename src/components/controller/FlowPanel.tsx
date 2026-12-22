@@ -12,6 +12,7 @@ import { eventTiming } from '@/components/controller/eventTiming';
 import { nextEventOf } from '@/components/controller/nextEvent';
 import { criticalOnlyAtStart, keepsChoices, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
 import { fireOnce } from '@/components/controller/fireOnce';
+import { useListFollow } from '@/components/controller/useListFollow';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
@@ -114,17 +115,9 @@ export function FlowPanel({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const prevFired = useRef<Set<string> | null>(null);
   const lastFireAt = useRef(-Infinity);
-  const addFormOpen = useRef(false);
-  addFormOpen.current = showAddForm;
   const running = snapshot?.status === 'running';
   // Whether the panel is on screen (it can sit behind a tab of the rail).
   const { active, show } = useTabPanel();
-  const activeRef = useRef(active);
-  activeRef.current = active;
-  // Where the list was scrolled to: not every browser keeps a hidden list's place.
-  const scrolledTo = useRef(0);
-  // The last event to fire while the panel was hidden.
-  const missedFire = useRef<string | null>(null);
   // "/" was pressed while the panel was hidden.
   const wantFilter = useRef(false);
 
@@ -144,6 +137,7 @@ export function FlowPanel({
   // Flow is for reading the case through, and that is not remembered.
   const sessionStatus = snapshot?.status;
   const chooseCriticalOnly = (on: boolean) => {
+    forget();
     setCriticalOnly(on);
     if (sessionStatus !== undefined && keepsChoices(sessionStatus)) saveRunLayout({ criticalOnly: on });
   };
@@ -161,94 +155,46 @@ export function FlowPanel({
     },
   });
 
-  // The rail's scroll box, unless the panel is hidden, the instructor is
-  // busy in it (typing in the filter or the add-event form) or it has
-  // nothing to scroll.
-  const scrollBox = useCallback((): HTMLDivElement | null => {
-    if (!activeRef.current) return null;
-    const box = bodyRef.current;
-    if (!box || box.scrollHeight <= box.clientHeight + 1) return null;
-    if (addFormOpen.current) return null;
-    const active = document.activeElement;
-    if (active instanceof HTMLInputElement && box.closest('section')?.contains(active)) return null;
-    return box;
+  // The list follows what fires, unless the instructor is typing in the
+  // panel (the filter or the add-event form), has moved it, or has just
+  // pressed Review, which goes to a place of its own.
+  const reviewed = useRef(review);
+  const busy = () => {
+    const at = document.activeElement;
+    return (
+      showAddForm ||
+      wantFilter.current ||
+      reviewed.current !== review ||
+      (at instanceof HTMLInputElement && !!bodyRef.current?.closest('section')?.contains(at))
+    );
+  };
+  const { follow, settle, forget, land, onScroll } = useListFollow({ box: bodyRef, active, busy });
+
+  const hold = useCallback((id: string) => {
+    const until = Date.now() + HOLD_MS;
+    setHeld((h) => ({ ...h, [id]: until }));
+    window.setTimeout(() => {
+      setHeld((h) => {
+        if (h[id] !== until) return h;
+        const rest = { ...h };
+        delete rest[id];
+        return rest;
+      });
+    }, HOLD_MS);
   }, []);
 
-  // When a finished card leaves for the Done group the list gets shorter. If
-  // everything down to the next event now fits from the top, go back to the
-  // top, so the Done line isn't left half scrolled away.
-  const settle = useCallback(() => {
-    requestAnimationFrame(() => {
-      const box = scrollBox();
-      if (!box || box.scrollTop === 0) return;
-      const nextCard = box.querySelector<HTMLElement>('[data-flow-state="next"]');
-      if (!nextCard) return;
-      const bottom = nextCard.getBoundingClientRect().bottom - box.getBoundingClientRect().top + box.scrollTop;
-      if (bottom + 8 > box.clientHeight) return;
-      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      box.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
-    });
-  }, [scrollBox]);
-
-  const hold = useCallback(
-    (id: string) => {
-      const until = Date.now() + HOLD_MS;
-      setHeld((h) => ({ ...h, [id]: until }));
-      window.setTimeout(() => {
-        setHeld((h) => {
-          if (h[id] !== until) return h;
-          const rest = { ...h };
-          delete rest[id];
-          return rest;
-        });
-        settle();
-      }, HOLD_MS);
-    },
-    [settle],
-  );
-
-  // Keep the just-fired card and the new next-up card in view. Scrolls the
-  // rail's own box only (never the page), and stays out of the way while the
-  // instructor is typing in the rail or adding an event.
-  //
-  // `orNext` is for catching up after the panel was hidden: by then a fired
-  // event with nothing to mark has gone to the Done line and has no card, and
-  // the next event is still worth bringing into view.
-  const follow = useCallback((firedId: string, orNext = false) => {
-    requestAnimationFrame(() => {
-      const box = scrollBox();
-      if (!box) return;
-      const nextCard = box.querySelector<HTMLElement>('[data-flow-state="next"]');
-      const firedCard =
-        box.querySelector<HTMLElement>(`[data-flow-card="${CSS.escape(firedId)}"]`) ?? (orNext ? nextCard : null);
-      if (!firedCard) return;
-      const boxTop = box.getBoundingClientRect().top;
-      // Positions in the scroll content's own coordinates.
-      const span = (el: HTMLElement) => {
-        const r = el.getBoundingClientRect();
-        const top = r.top - boxTop + box.scrollTop;
-        return { top, bottom: top + r.height };
-      };
-      const a = span(firedCard);
-      const b = nextCard ? span(nextCard) : a;
-      const pad = 8;
-      let top = Math.min(a.top, b.top) - pad;
-      let bottom = Math.max(a.bottom, b.bottom) + pad;
-      if (bottom - top > box.clientHeight) {
-        // Both don't fit: the fired card (whose actions need marking) wins.
-        top = a.top - pad;
-        bottom = top + box.clientHeight;
-      }
-      let target = box.scrollTop;
-      // Both visible from the very top: prefer it, so the Done line shows.
-      if (bottom <= box.clientHeight) target = 0;
-      else if (top < target) target = top;
-      else if (bottom > target + box.clientHeight) target = bottom - box.clientHeight;
-      if (Math.abs(target - box.scrollTop) < 1) return;
-      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      box.scrollTo({ top: Math.max(0, target), behavior: reduced ? 'auto' : 'smooth' });
-    });
-  }, [scrollBox]);
+  // Once drawn: a card that has just fired is held, so it is in the list to
+  // be followed; one no longer held may have left for the Done line.
+  const justFired = useRef<string | null>(null);
+  const heldBefore = useRef(held);
+  useLayoutEffect(() => {
+    const before = heldBefore.current;
+    heldBefore.current = held;
+    const id = justFired.current;
+    justFired.current = null;
+    if (id !== null) follow(id);
+    else if (Object.keys(before).some((was) => !(was in held))) settle();
+  }, [held, follow, settle]);
 
   // Every way an event fires (a tap, the N key, an auto timer) lands in
   // snapshot.firedEventIds, so the flash, the hold and the follow-along key
@@ -262,6 +208,7 @@ export function FlowPanel({
     if (now.size < prev.size) {
       // Reset: start the next run from the default view.
       setOpenOverride({});
+      forget();
       return;
     }
     const fresh = [...now].filter((id) => !prev.has(id));
@@ -271,20 +218,17 @@ export function FlowPanel({
     // Fallback clear: under reduced motion the animation (and its
     // animationend event) never runs.
     window.setTimeout(() => setFlashId((cur) => (cur === id ? null : cur)), 400);
+    justFired.current = id;
     hold(id);
-    // A hidden list has nothing to measure: the fire is followed when the
-    // panel is next on screen.
-    if (activeRef.current) follow(id);
-    else missedFire.current = id;
-  }, [firedKey, hold, follow]);
+  }, [firedKey, hold, forget]);
 
   // Review: the first event not fired, whatever the list was following and
   // whatever it was filtered to.
-  const reviewed = useRef(review);
   useLayoutEffect(() => {
     if (!active || reviewed.current === review) return;
     reviewed.current = review;
-    missedFire.current = null;
+    justFired.current = null;
+    forget();
     setFilter('');
     // What is held open under the finger is put away now, so that it does not
     // move the list again once the instructor is reading it.
@@ -295,7 +239,7 @@ export function FlowPanel({
       if (!box || !first) return;
       if (box.scrollHeight > box.clientHeight + 1) {
         // With its phase's caption, or the row before it, over it.
-        box.scrollTo({ top: first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 32 });
+        land(first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 32);
       } else {
         // Where the page scrolls, clear of the bars at its top and foot.
         const edge = (bar: string) => document.querySelector(bar)?.getBoundingClientRect();
@@ -305,22 +249,14 @@ export function FlowPanel({
         if (top < from || bottom > to) window.scrollBy({ top: top - from, behavior: 'instant' });
       }
     });
-  }, [active, review]);
+  }, [active, review, forget, land]);
 
-  // Back on screen: the list where it was left, then whatever fired while
-  // it was hidden, then the filter if "/" asked for it.
+  // Back on screen because "/" asked for the filter.
   useLayoutEffect(() => {
-    if (!active) return;
-    const box = bodyRef.current;
-    if (box && box.scrollTop !== scrolledTo.current) box.scrollTop = scrolledTo.current;
-    const missed = missedFire.current;
-    missedFire.current = null;
-    if (missed !== null) follow(missed, true);
-    if (wantFilter.current) {
-      wantFilter.current = false;
-      filterRef.current?.focus();
-    }
-  }, [active, follow]);
+    if (!active || !wantFilter.current) return;
+    wantFilter.current = false;
+    filterRef.current?.focus();
+  }, [active]);
 
   if (!engine || !snapshot) return null;
 
@@ -385,8 +321,11 @@ export function FlowPanel({
 
   const isOpen = (id: string, byDefault: boolean) =>
     showAll || q !== '' || (openOverride[id] ?? ((held[id] ?? 0) > 0 || byDefault));
-  const toggle = (id: string, currentlyOpen: boolean) =>
+  const toggle = (id: string, currentlyOpen: boolean) => {
+    // Something else is being looked at now.
+    forget();
     setOpenOverride((o) => ({ ...o, [id]: !currentlyOpen }));
+  };
 
   const timing = (ev: ScenarioEvent) => eventTiming(ev, scenario.phases, snapshot);
 
@@ -718,6 +657,7 @@ export function FlowPanel({
           <button
             className={HEADER_TOGGLE(showAddForm)}
             onClick={() => {
+              forget();
               setShowAddForm(!showAddForm);
               bodyRef.current?.scrollTo({ top: 0 });
             }}
@@ -741,7 +681,10 @@ export function FlowPanel({
             ref={filterRef}
             className="input"
             value={filter}
-            onChange={(e) => setFilter(e.target.value)}
+            onChange={(e) => {
+              forget();
+              setFilter(e.target.value);
+            }}
             placeholder="Filter events and actions… ( / )"
             aria-label="Filter events and actions"
           />
@@ -749,7 +692,10 @@ export function FlowPanel({
         {events.length > 0 && (
           <button
             className={`ml-auto shrink-0 ${HEADER_TOGGLE(showAll)}`}
-            onClick={() => setShowAll(!showAll)}
+            onClick={() => {
+              forget();
+              setShowAll(!showAll);
+            }}
             aria-pressed={showAll}
             title="Open every event to read its description and expected actions"
           >
@@ -764,9 +710,9 @@ export function FlowPanel({
         ref={bodyRef}
         className="space-y-1.5 fit:-m-0.5 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-0.5"
         data-flow-list
-        onScroll={(e) => {
-          if (activeRef.current) scrolledTo.current = e.currentTarget.scrollTop;
-        }}
+        onScroll={onScroll}
+        // Turned while the list is on its way: it stops being taken there.
+        onWheel={forget}
       >
         {/* Inside the scrolling list, so its buttons are always reachable. */}
         {showAddForm && <AddEventForm onDone={() => setShowAddForm(false)} />}
@@ -875,7 +821,10 @@ export function FlowPanel({
           // remember. Only the button in the header is.
           <button
             className="px-1 text-xs text-brand-strong hover:underline"
-            onClick={() => setCriticalOnly(false)}
+            onClick={() => {
+              forget();
+              setCriticalOnly(false);
+            }}
           >
             {hiddenCount} non-critical action{hiddenCount === 1 ? '' : 's'} hidden — show{' '}
             {hiddenCount === 1 ? 'it' : 'them'}
