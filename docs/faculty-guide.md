@@ -414,6 +414,18 @@ beside a station, not instead of one: the learners' station carries on
 as before, and nothing you enter is shown on it except what the case says
 back. It needs no network and no second window.
 
+Above the tray, **What the learners did** lists each entry once, newest
+first, with its time and where it came from: **Station 1** (numbered in the
+order they first enter something) or **Entered by instructor**. It has only
+what the learners did: a mark you make, an event you fire or a vital you
+change is not in it. The log in **Record** and the debrief's timeline show
+the same entries with the same time and source. The time is when the entry
+counted, after the two seconds for **Undo**; one made while the clock is
+paused is listed when it runs again, or in the record if you end the
+session first. If a station loses its
+connection or is reloaded, or this page is, nothing is listed twice. The
+same drug given twice is two entries.
+
 **A learner station on a case without rules.** Every scenario without rules
 offers a **Learner station** too, in **Set up**, before you press Start. It
 is off unless you turn it on, and it cannot join after the start. Turn it on

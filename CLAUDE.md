@@ -145,6 +145,11 @@ maintainer instead of working around it.
    learner actions (`via: 'voice'`, `by` the instructor) and is judged as
    a station's press would be. It never sends on the stations' line, and
    a station that takes its name is still a station (`touch`).
+   The list over the pad is not a second record: it is the session's log,
+   read by `src/lib/station/feed.ts`, less every line without a `from`.
+   The controller's side adds `from` out of the inputs
+   (`RulesRun.log`); the session's own log never holds it, so who sent an
+   entry decides nothing. It is not sent to a display or a station.
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.
