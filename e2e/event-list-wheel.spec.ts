@@ -5,6 +5,10 @@ import { expect, test } from './fixtures';
  * case, on the way back to it and after an event fires, the instructor's
  * hand wins at once and the list stays where it was put.
  *
+ * No turn is made as a card is put away. WebKit then moves the list itself,
+ * to keep what is in view where it is, and drops a single turn that comes in
+ * the same frame. A stream of turns, as a hand makes, gets through.
+ *
  * A real turn, sent to the browser, and nothing here sets the position: a
  * test that did would stop what it is looking for. In desktop browsers, as a
  * tablet has no wheel.
@@ -19,9 +23,6 @@ for (const how of ['back from Now', 'after Fire'] as const) {
     ['as the list goes', -40],
     ['once it is still', -900],
   ] as const) {
-    // On the way back a card is put away as the turn is made, and moves what
-    // a small turn is measured by.
-    if (how === 'back from Now' && turn === -40) continue;
     test(`${how}, the wheel turned ${-turn} up ${when}: the list goes where it is turned and stays`, async ({ page }) => {
       await page.goto('/faculty/run/laryngospasm-lma');
       await page.locator('[data-tour="start"]').click();
@@ -45,7 +46,7 @@ for (const how of ['back from Now', 'after Fire'] as const) {
           if (how === 'back from Now') {
             tab('Now');
             await wait(470);
-            await fire(6, 1200);
+            await fire(6, 2300);
             tab('All events');
           } else {
             await fire(4, 2900);
@@ -56,7 +57,7 @@ for (const how of ['back from Now', 'after Fire'] as const) {
             if (performance.now() > until) return null;
             await new Promise(requestAnimationFrame);
           }
-          if (when === 'once it is still') await wait(1000);
+          if (when === 'once it is still') await wait(3200);
           return { from, top: el.scrollTop };
         },
         [how, when] as const,
