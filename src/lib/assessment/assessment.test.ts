@@ -23,7 +23,6 @@ import {
 import {
   clock,
   emptyRecord,
-  eventFiredAtSec,
   evidence,
   progress,
   proposeLevel,
@@ -240,17 +239,8 @@ describe('rating a session', () => {
     expect(ratingFor(setSubjects(fewer, ['Ana', 'Ben']), 'row', 'Ben')?.levelId).toBe('not-met');
   });
 
-  it('reads when an event first fired from the log, and counts a row\'s evidence', () => {
+  it('counts a row\'s evidence', () => {
     const s = assessed();
-    const event = s.events[0];
-    const log: LogEntry[] = [
-      { t: 5, kind: 'phase', label: `Phase: ${event.label}` },
-      { t: 62, kind: 'event', label: event.label },
-      { t: 90, kind: 'event', label: event.label },
-    ];
-    expect(eventFiredAtSec(log, s.events, event.id)).toBe(62);
-    expect(eventFiredAtSec([], s.events, event.id)).toBeUndefined();
-    expect(eventFiredAtSec(log, s.events, 'nope')).toBeUndefined();
     const [a, b] = s.expectedActions;
     expect(
       evidence(s.assessment!.rows[0], [

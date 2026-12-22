@@ -27,10 +27,23 @@ jobs:
 
   # The app in a real browser, in two engines: Chromium for the faculty
   # controller's desktop and WebKit for the learners' tablets. Its own job
-  # so a browser download never slows the checks above.
+  # so a browser download never slows the checks above. In parts that run
+  # side by side, every test in one of them: in one job the suite came
+  # close to its time limit, and a retry or two took it over. WebKit draws
+  # several times slower than Chromium there, so it has two.
   browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The tests take about 15 minutes. What the browser needs from the
+    # system's package server has taken 29 on a slow day.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: chromium, engine: chromium, run: --project=desktop-chromium }
+          - { part: webkit-1, engine: webkit, run: --project=tablet-webkit --project=desktop-webkit --shard=1/2 }
+          - { part: webkit-2, engine: webkit, run: --project=tablet-webkit --project=desktop-webkit --shard=2/2 }
+    name: browser (${{ matrix.part }})
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,12 +51,12 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
       - run: npm run build
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- ${{ matrix.run }}
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-test-results
+          name: browser-test-results-${{ matrix.part }}
           path: test-results/
           retention-days: 7

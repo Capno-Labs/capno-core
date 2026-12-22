@@ -24,7 +24,7 @@ npm test            # vitest: engine, scoring, schema + every scenario file
 npm run lint        # CI runs it too
 npm run typecheck   # tsc --noEmit
 npm run build       # production build must pass
-npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` job)
+npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` jobs)
 ```
 
 Never commit with failing checks. The browser tests (`e2e/`) run the
@@ -33,7 +33,8 @@ screen's tabs, what it remembers and how its vitals are reached in a
 two-column window, the run screen with no shell
 around it, the run screen with a case's rules on (a mark cleared, the
 patient returned to its start values), a solo run,
-a learner station beside the room screen. A change to one of those
+a learner station beside the room screen, a learner station on a case
+with no rules. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill
 (`.claude/skills/verify/SKILL.md`) has the canonical browser smoke flow
@@ -127,6 +128,15 @@ maintainer instead of working around it.
    never the rules, the marks or the vitals, and never the scenario's
    `scene`, which is faculty's. Adding to the list of learner actions is a
    maintainer decision, like widening what a display may ask for.
+
+   A case with no rules can take a station too (`stationCaseFor` in
+   `src/lib/rules/builtin.ts`): chosen before the start, off unless
+   chosen, on the faculty run screen only. It offers the standard tray
+   and a call for help, and its actions are recorded and no more: no
+   mark, no event and no vital comes of one. Such a run is still the rules
+   session's (`Pack.byHand`), which is what takes the actions; the
+   instructor's settings and the monitor stand as on a run by hand. The
+   room screen and a solo run need real rules (`caseFor`).
 
    The run screen's **Learners** tab is not a station on the line. It is
    the instructor's own pad in the controller's page (`learnerPad` in
@@ -265,6 +275,11 @@ instead of guessing in either direction.
   takes a place from its host and does not draw it once, or when the
   monitor is drawn twice (a second `MonitorDisplay` is a second
   heartbeat clock).
+  The Run tab's Now view and the bar with the next event (`NowPanel.tsx`,
+  `NextBar.tsx`) follow the events that have fired (`nowView` in
+  `src/lib/engine/flow.ts`), and what is offered to be fired goes through
+  `fireOnce.ts`: a control that fires an event for the first time uses it
+  too.
   What the screen remembers between runs is one key,
   `capno:run-layout:v1` (`src/components/controller/runLayout.ts`): how the
   instructor likes the screen, never anything about a case.

@@ -61,14 +61,20 @@ export function Station({
   device,
   embedded: embeddedHere = false,
   pad,
+  judged = true,
 }: {
   code: string;
   secret: string;
   device: string;
   embedded?: boolean;
   pad?: () => LineEnd<StationMessage, HostMessage> | null;
+  /** For the pad: whether the case has rules that judge what is entered. */
+  judged?: boolean;
 }) {
   const embedded = embeddedHere || pad !== undefined;
+  // Beside a monitor it fills the height it is given and scrolls inside it.
+  // The pad stands in a panel that scrolls itself, so it is as tall as it is.
+  const fills = embeddedHere && pad === undefined;
   const station = useStation(code, secret, device, embedded, pad);
   const view = station?.view ?? null;
   const running = view !== null && station?.state === 'running' && !station.lost;
@@ -142,13 +148,16 @@ export function Station({
       onRelease={() => model.release(c)}
     />
   );
+  // A case that is only a tray (a station on a run with no rules): the tray
+  // has the whole width, and nothing stands empty beside it.
+  const trayOnly = shelves !== null && machine.length === 0 && view.steps.length === 0 && view.findings.length === 0 && view.statements.length === 0;
   const opening = view.opening ?? [];
 
   const Root = embedded ? 'section' : 'main';
   const panel = embedded ? PANEL : `${PANEL} ${PANEL_OWN_SCROLL}`;
   return (
     <Root
-      className={`flex touch-manipulation select-none flex-col bg-surface text-ink ${embedded ? 'lg:h-full lg:min-h-0' : 'min-h-dvh lg:h-dvh'}`}
+      className={`flex touch-manipulation select-none flex-col bg-surface text-ink ${embedded ? (fills ? 'lg:h-full lg:min-h-0' : '') : 'min-h-dvh lg:h-dvh'}`}
       aria-label={pad ? 'Enter for the learners' : embedded ? 'Learner station' : undefined}
       data-testid="station"
     >
@@ -205,8 +214,9 @@ export function Station({
 
       {pad && (
         <p className="shrink-0 border-b border-line bg-panel px-4 pb-2 text-xs text-muted" data-testid="pad-note">
-          What the learners say or do, entered here, counts as theirs: the rules judge it as they would a press at a
-          station, and the record shows you entered it.
+          What the learners say or do, entered here, counts as theirs
+          {judged ? ': the rules judge it as they would a press at a station, and the record shows' : '. The record shows'} you
+          entered it.{judged ? '' : ' It marks nothing and changes nothing on the monitor: you do both.'}
         </p>
       )}
 
@@ -248,38 +258,42 @@ export function Station({
         // wider: a row of tabs too long for it goes on to a second line. And
         // the one column a solo run gives the station is what a long shelf
         // sizes itself by, so its dose panel stays in view (`DrugTray`).
-        className={`grid flex-1 gap-3 p-3 lg:min-h-0 ${shelves ? 'grid-cols-[minmax(0,1fr)] ' : ''}${
+        className={`grid flex-1 gap-3 p-3 ${embedded && !fills ? '' : 'lg:min-h-0 '}${shelves ? 'grid-cols-[minmax(0,1fr)] ' : ''}${
           embedded
-            ? `content-start lg:overflow-y-auto${shelves ? ' lg:[container-type:size]' : ''}`
-            : 'lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]'
+            ? `content-start${fills ? ` lg:overflow-y-auto${shelves ? ' lg:[container-type:size]' : ''}` : ''}`
+            : trayOnly
+              ? 'lg:grid-cols-[minmax(0,48rem)] lg:justify-center'
+              : 'lg:grid-cols-[minmax(16.5rem,19rem)_minmax(0,1fr)_minmax(16.5rem,19rem)]'
         }`}
       >
         {/* In one column the tray comes first: it is what a learner reaches for most. */}
-        <section className={embedded ? `${panel} order-2` : panel} aria-label="Machine">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <h2 className="label !mb-0">Machine</h2>
-            {machine.length > 0 && <span className="text-xs text-muted">Drag, tap a mark, or use &minus; and +</span>}
-          </div>
-          {view.controls.length === 0 && <p className="text-sm text-muted">This case has no controls to set.</p>}
-          {view.controls.length > 0 && machine.length === 0 && <p className="text-sm text-muted">This case&rsquo;s controls are on the tray.</p>}
-          {flows.length > 0 && (
-            <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-line pt-2" role="group" aria-label="Flowmeters">
-              {flows.map((c) => (
-                <Flowmeter
-                  key={c.id}
-                  control={c}
-                  value={model.value(c)}
-                  disabled={!running}
-                  onStep={(direction) => model.adjust(c, direction)}
-                  onSet={(value, held) => model.setTo(c, value, held)}
-                  onHold={() => model.hold(c)}
-                  onRelease={() => model.release(c)}
-                />
-              ))}
+        {!trayOnly && (
+          <section className={embedded ? `${panel} order-2` : panel} aria-label="Machine">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <h2 className="label !mb-0">Machine</h2>
+              {machine.length > 0 && <span className="text-xs text-muted">Drag, tap a mark, or use &minus; and +</span>}
             </div>
-          )}
-          {dials.map(dial)}
-        </section>
+            {view.controls.length === 0 && <p className="text-sm text-muted">This case has no controls to set.</p>}
+            {view.controls.length > 0 && machine.length === 0 && <p className="text-sm text-muted">This case&rsquo;s controls are on the tray.</p>}
+            {flows.length > 0 && (
+              <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-line pt-2" role="group" aria-label="Flowmeters">
+                {flows.map((c) => (
+                  <Flowmeter
+                    key={c.id}
+                    control={c}
+                    value={model.value(c)}
+                    disabled={!running}
+                    onStep={(direction) => model.adjust(c, direction)}
+                    onSet={(value, held) => model.setTo(c, value, held)}
+                    onHold={() => model.hold(c)}
+                    onRelease={() => model.release(c)}
+                  />
+                ))}
+              </div>
+            )}
+            {dials.map(dial)}
+          </section>
+        )}
 
         {/* On its own page the tray's list scrolls inside the card, and the
             card itself does not. With shelves the shelf in view does the
@@ -311,50 +325,52 @@ export function Station({
           />
         </section>
 
-        <section className={embedded ? `${panel} order-3` : panel} aria-label="Steps and checks">
-          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-            <h2 className="label !mb-0">Steps</h2>
-            <span className="text-xs text-muted">Tap when done</span>
-          </div>
-          {view.steps.length === 0 && <p className="text-sm text-muted">This case has no steps to report.</p>}
-          <div className="grid grid-cols-2 gap-2">
-            {view.steps.map((s) => {
-              const at = model.lastAt('step', s.id);
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={`${ACT_BUTTON} ${at !== null ? 'bg-brand-soft ring-brand-strong' : 'bg-panel-2 ring-line hover:bg-panel-3'}`}
-                  disabled={!running}
-                  data-step={s.id}
-                  onClick={() => model.perform(s)}
-                >
-                  <span className="text-sm font-semibold leading-tight text-ink">{s.label}</span>
-                  <span className="text-xs text-muted">{at !== null ? `Recorded at ${formatClock(at)}` : 'Not recorded'}</span>
-                </button>
-              );
-            })}
-          </div>
-          {view.findings.length > 0 && (
-            <>
-              <h2 className="label !mb-0 mt-2">Check</h2>
-              <div className="grid grid-cols-2 gap-2">
-                {view.findings.map((f) => (
+        {!trayOnly && (
+          <section className={embedded ? `${panel} order-3` : panel} aria-label="Steps and checks">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+              <h2 className="label !mb-0">Steps</h2>
+              <span className="text-xs text-muted">Tap when done</span>
+            </div>
+            {view.steps.length === 0 && <p className="text-sm text-muted">This case has no steps to report.</p>}
+            <div className="grid grid-cols-2 gap-2">
+              {view.steps.map((s) => {
+                const at = model.lastAt('step', s.id);
+                return (
                   <button
-                    key={f.id}
+                    key={s.id}
                     type="button"
-                    className={`${ACT_BUTTON} !min-h-11 bg-panel-2 ring-line hover:bg-panel-3`}
+                    className={`${ACT_BUTTON} ${at !== null ? 'bg-brand-soft ring-brand-strong' : 'bg-panel-2 ring-line hover:bg-panel-3'}`}
                     disabled={!running}
-                    data-finding={f.id}
-                    onClick={() => model.ask(f)}
+                    data-step={s.id}
+                    onClick={() => model.perform(s)}
                   >
-                    <span className="text-sm font-semibold leading-tight text-ink">{f.label}</span>
+                    <span className="text-sm font-semibold leading-tight text-ink">{s.label}</span>
+                    <span className="text-xs text-muted">{at !== null ? `Recorded at ${formatClock(at)}` : 'Not recorded'}</span>
                   </button>
-                ))}
-              </div>
-            </>
-          )}
-        </section>
+                );
+              })}
+            </div>
+            {view.findings.length > 0 && (
+              <>
+                <h2 className="label !mb-0 mt-2">Check</h2>
+                <div className="grid grid-cols-2 gap-2">
+                  {view.findings.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`${ACT_BUTTON} !min-h-11 bg-panel-2 ring-line hover:bg-panel-3`}
+                      disabled={!running}
+                      data-finding={f.id}
+                      onClick={() => model.ask(f)}
+                    >
+                      <span className="text-sm font-semibold leading-tight text-ink">{f.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
+        )}
       </div>
 
       <Conversation notices={model.notices} />

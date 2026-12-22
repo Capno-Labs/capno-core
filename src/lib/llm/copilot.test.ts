@@ -6,6 +6,7 @@ import {
   buildCopilotMessages,
   extractJson,
   parseCopilotResponse,
+  NO_SKIP_WITH_STATION,
   proposalsOffered,
   runCopilot,
   type CopilotActions,
@@ -338,6 +339,7 @@ describe('proposalsOffered', () => {
     const offered = proposalsOffered([...proposed, ...proposed], true);
     expect(offered.proposals.map((p) => p.command.type)).toEqual(['add_note', 'cycle_nibp', 'add_note', 'cycle_nibp']);
     expect(offered.notes).toEqual(['Skipping ahead is not offered while the case’s rules are on.']);
+    expect(proposalsOffered(proposed, true, NO_SKIP_WITH_STATION).notes).toEqual([NO_SKIP_WITH_STATION]);
   });
 
   it('says nothing on such a run when nothing was dropped', () => {

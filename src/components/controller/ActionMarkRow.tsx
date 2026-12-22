@@ -46,24 +46,30 @@ export const ACTION_LEGEND = '● critical action · ✓ observed · ◐ delayed
 const HOLD_MS = 2000;
 
 /**
- * One expected learner action with its four status buttons. Taps are
- * reversible — tapping the active status clears back to pending. `large`
- * renders bigger, labelled tap targets for live use.
+ * One expected learner action with its four status buttons, each named and
+ * at least 44 px for a finger. Taps are reversible — tapping the active
+ * status clears back to pending. The marks stand beside the label and drop
+ * under it where there is no room; `large` puts them under it always,
+ * across the whole row.
  *
  * A marked action folds to one line (label, status, time) so the rail keeps
  * its length down; tapping the line brings the buttons back. The fold waits a
  * moment after the mark so a mis-tap can be corrected in place and nothing
- * moves under the finger.
+ * moves under the finger. A list that decides that for itself (the Now view,
+ * which holds every row still until marking has been quiet for a moment)
+ * passes `keepOpen`, and the row does not fold while it is set.
  */
 export function ActionMarkRow({
   action,
   record,
   large = false,
+  keepOpen = false,
   onMark,
 }: {
   action: ExpectedAction;
   record: ActionRecord | undefined;
   large?: boolean;
+  keepOpen?: boolean;
   onMark: (status: ActionStatus) => void;
 }) {
   const current = record?.status ?? 'pending';
@@ -86,7 +92,7 @@ export function ActionMarkRow({
     </span>
   );
 
-  if (current !== 'pending' && !open) {
+  if (current !== 'pending' && !open && !keepOpen) {
     return (
       <li>
         <button
@@ -118,7 +124,7 @@ export function ActionMarkRow({
   }
 
   return (
-    // Large: label over a full-width row of four equal marks. Compact: the
+    // Large: label over a full-width row of four equal marks. Otherwise the
     // marks sit beside the label and drop below it in a narrow column instead
     // of squeezing it to one word per line (the label keeps at least 9rem).
     <li
@@ -138,17 +144,18 @@ export function ActionMarkRow({
           <button
             key={s.status}
             type="button"
+            data-mark={`${action.id}:${s.status}`}
             title={s.word}
             aria-label={`${action.label}: ${s.word}`}
             aria-pressed={current === s.status}
             onClick={() => mark(s.status)}
-            className={`${large ? 'h-10' : 'h-7 w-7'} rounded-ctl text-sm font-bold transition ${
+            className={`${large ? '' : 'w-[3.25rem]'} h-11 rounded-ctl text-sm font-bold transition ${
               current === s.status ? s.cls : 'bg-panel-3 text-muted hover:bg-line-2 hover:text-ink'
             }`}
           >
             <span className="flex flex-col items-center leading-none">
               <span>{s.glyph}</span>
-              {large && <span className="mt-0.5 text-[8px] font-semibold uppercase">{s.word}</span>}
+              <span className="mt-1 text-[10px] font-semibold">{s.word}</span>
             </span>
           </button>
         ))}

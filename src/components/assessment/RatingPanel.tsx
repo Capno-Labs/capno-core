@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { rowsByGroup } from '@/lib/assessment/edit';
 import {
   clock,
-  eventFiredAtSec,
   evidence,
   progress,
   proposeLevel,
@@ -16,7 +15,6 @@ import type {
   Assessment,
   AssessmentRecord,
   AssessmentRow,
-  LogEntry,
   ScenarioEvent,
 } from '@/lib/engine/types';
 
@@ -42,7 +40,7 @@ export function RatingPanel({
   assessment,
   record,
   events,
-  log,
+  firedAtSec,
   actions,
   nowSec,
   readOnly = false,
@@ -52,9 +50,10 @@ export function RatingPanel({
 }: {
   assessment: Assessment;
   record: AssessmentRecord;
-  /** The session's events and log, for the timed rows' clocks. */
+  /** The session's events: a timed row names the one it counts from. */
   events: readonly ScenarioEvent[];
-  log: readonly LogEntry[];
+  /** When an event first fired, while the session is live: a timed row counts from it. */
+  firedAtSec?: (eventId: string) => number | undefined;
   /** The session's marks on expected actions, for the rows' evidence. */
   actions: readonly ActionRecord[];
   /** Elapsed scenario seconds, while the session is live. */
@@ -84,7 +83,7 @@ export function RatingPanel({
   const row = (r: AssessmentRow) => {
     const rating = ratingFor(record, r.id, subject);
     const seen = evidence(r, actions);
-    const firedAt = r.timing ? eventFiredAtSec(log, events, r.timing.fromEventId) : undefined;
+    const firedAt = r.timing ? firedAtSec?.(r.timing.fromEventId) : undefined;
     const timedFrom = r.timing ? events.find((e) => e.id === r.timing!.fromEventId) : undefined;
     const since = rating?.sinceEventSec ?? (live && firedAt !== undefined ? nowSec - firedAt : undefined);
     const proposed =

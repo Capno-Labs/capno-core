@@ -17,6 +17,8 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  */
 export function NoteBox() {
   const { snapshot, addNote } = useControllerStore();
+  // The session with a learner station takes a note up to this long.
+  const longest = useControllerStore((s) => (s.rules ? 2000 : undefined));
   const [text, setText] = useState('');
   if (!snapshot) return null;
 
@@ -38,6 +40,7 @@ export function NoteBox() {
         }
         value={text}
         onChange={(e) => setText(e.target.value)}
+        maxLength={longest}
         aria-label="New note"
       />
       <button type="submit" className="btn-secondary shrink-0" disabled={!text.trim()}>

@@ -57,6 +57,11 @@ export interface Pack {
   /** Fire the scenario's own timed events (`autoAtSec`). Off unless the pack
    *  says so: the director paces the case. */
   autoEvents?: boolean;
+  /** There are no rules: the instructor runs the case, and the session is
+   *  there to take what learners enter. The monitor then starts as it does
+   *  on a run by hand, the machine's tiles only where the scenario has
+   *  them. A host sets it; a case file cannot. */
+  byHand?: true;
   director: DirectorSpec;
   /** The implementation `patient` names, resolved when the pack was parsed. */
   kind: PatientKind;

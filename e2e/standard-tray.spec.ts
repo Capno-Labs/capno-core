@@ -9,7 +9,7 @@ import { expect, fitsAcross, test } from './fixtures';
  * A FIXTURE: no scenario of the app has the tray, so this is a scratch
  * case made here from the library's own items. It is a copy of a bundled
  * scenario under another name, whose rules are the five shelf items and
- * nothing else: no rule marks or moves anything. It is put in the browser
+ * one step: no rule marks or moves anything. It is put in the browser
  * the way the case editor saves a case. What each shelf should hold is
  * read from the library file, so this test follows the library; that the
  * library holds the right things is `src/lib/rules/cases/tray.test.ts`.
@@ -30,7 +30,10 @@ const trayCase = {
   ...scenario,
   id: 'fixture-standard-tray',
   title: 'Fixture: the standard tray',
-  rules: { use: WHOLE_TRAY, ends: [{ outcome: 'time', when: { atScenarioEnd: true } }] },
+  // One step, so that the tray stands between the machine and the steps, as
+  // it does on a case with rules. Alone it has the whole width
+  // (`station-any-case.spec.ts`).
+  rules: { use: WHOLE_TRAY, steps: { fixture_step: 'A fixture step' }, ends: [{ outcome: 'time', when: { atScenarioEnd: true } }] },
 };
 // src/lib/scenarios/customStore.ts.
 const SAVED = JSON.stringify([{ id: trayCase.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: trayCase }] }]);

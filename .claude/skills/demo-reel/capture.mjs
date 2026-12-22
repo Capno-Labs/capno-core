@@ -56,12 +56,6 @@ const OBSERVED_ACTIONS = [
   'Escalate before profound hypoxia; recognize and treat hypoxic bradycardia',
 ];
 
-// full-recovery is fired by clicking its card (matched on the button's
-// title attribute = the event description) because a blind N press would
-// fire the optional nppe-complication event that sits before it.
-const FULL_RECOVERY_TITLE =
-  'Oxygenation, ventilation, and hemodynamics return to normal on appropriate support; the team plans disposition and monitoring.';
-
 const t0 = Date.now();
 const log = (msg) =>
   console.log(`[${String(Math.round((Date.now() - t0) / 1000)).padStart(3)}s] ${msg}`);
@@ -189,10 +183,11 @@ async function main() {
     log('hypoxic bradycardia');
     await wait(15);
 
-    // Beat 10: mark learner actions. The Flow panel auto-arms its
+    // Beat 10: mark learner actions, from the whole list. The Flow panel auto-arms its
     // "Critical only" filter when the session starts running, which hides
     // the non-critical rows — disarm it first. Rows render in two panel
     // sections, so .first() disambiguates; one click sets the status.
+    await faculty.getByRole('tab', { name: 'All events', exact: true }).click();
     const critBtn = faculty.getByRole('button', { name: 'Critical only' });
     if ((await critBtn.getAttribute('aria-pressed')) === 'true') await critBtn.click();
     // The rail only renders the action rows of open cards (the next event
@@ -202,21 +197,22 @@ async function main() {
     const showAll = faculty.getByRole('button', { name: 'Show all', exact: true });
     if ((await showAll.getAttribute('aria-pressed')) !== 'true') await showAll.click();
     for (const label of OBSERVED_ACTIONS) {
-      await faculty.getByLabel(`${label}: Observed`).first().click();
+      await faculty.getByRole('button', { name: `${label}: Observed` }).first().click();
     }
     await showAll.click();
+    await faculty.getByRole('tab', { name: 'Now', exact: true }).click();
     log('actions marked');
 
     // Beat 11: recovery. The next three unfired events in narrative order
     // are exactly the response events, so N is safe; full-recovery is
-    // clicked by card to skip the optional NPPE event before it.
+    // tapped in Now to skip the optional NPPE event before it.
     await pressKey(faculty, 'n'); // cpap-jaw-thrust-response
     await wait(10);
     await pressKey(faculty, 'n'); // deepen-propofol-response
     await wait(20);
     await pressKey(faculty, 'n'); // succinylcholine-reintubation
     await wait(20);
-    await faculty.locator(`button[title=${JSON.stringify(FULL_RECOVERY_TITLE)}]`).click();
+    await faculty.locator('[data-soon="full-recovery"]').click();
     log('recovery fired');
     await wait(25);
     // At this viewport the cockpit fits the window (no page scroll), so the

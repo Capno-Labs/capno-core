@@ -5,6 +5,8 @@ import {
   flowProgressPhaseIndex,
   nextPhase,
   nextUnfiredEvent,
+  inFiringOrder,
+  nowView,
   paceAgainst,
   phaseHintLabel,
   phasePace,
@@ -19,33 +21,46 @@ const events = [ev('a'), ev('b'), ev('c')];
 
 describe('nextUnfiredEvent', () => {
   it('returns the first event in author order when nothing has fired', () => {
-    expect(nextUnfiredEvent(events, new Set())?.id).toBe('a');
+    expect(nextUnfiredEvent(events, new Set(), 'c')?.id).toBe('a');
   });
 
   it('skips fired events regardless of firing order', () => {
-    expect(nextUnfiredEvent(events, new Set(['a']))?.id).toBe('b');
+    expect(nextUnfiredEvent(events, new Set(['a']), 'c')?.id).toBe('b');
     // Firing out of order still points at the earliest unfired one.
-    expect(nextUnfiredEvent(events, new Set(['b']))?.id).toBe('a');
-    expect(nextUnfiredEvent(events, ['a', 'c'])?.id).toBe('b');
+    expect(nextUnfiredEvent(events, new Set(['b']), 'c')?.id).toBe('a');
   });
 
   it('returns undefined once every event has fired', () => {
-    expect(nextUnfiredEvent(events, ['a', 'b', 'c'])).toBeUndefined();
-    expect(nextUnfiredEvent([], new Set())).toBeUndefined();
+    expect(nextUnfiredEvent(events, ['a', 'b', 'c'], 'c')).toBeUndefined();
+    expect(nextUnfiredEvent([], new Set(), undefined)).toBeUndefined();
   });
 
   it('a pinned unfired event wins over author order', () => {
-    expect(nextUnfiredEvent(events, new Set(), 'c')?.id).toBe('c');
-    expect(nextUnfiredEvent(events, new Set(['a']), 'c')?.id).toBe('c');
+    expect(nextUnfiredEvent(events, new Set(), 'c', 'c')?.id).toBe('c');
+    expect(nextUnfiredEvent(events, new Set(['a']), 'c', 'c')?.id).toBe('c');
   });
 
   it('a pin on a fired event is inert — author order resumes', () => {
-    expect(nextUnfiredEvent(events, new Set(['c']), 'c')?.id).toBe('a');
+    expect(nextUnfiredEvent(events, new Set(['b']), 'c', 'b')?.id).toBe('a');
   });
 
   it('a null or unknown pin preserves the unpinned behavior', () => {
-    expect(nextUnfiredEvent(events, new Set(), null)?.id).toBe('a');
-    expect(nextUnfiredEvent(events, new Set(), 'nope')?.id).toBe('a');
+    expect(nextUnfiredEvent(events, new Set(), 'c', null)?.id).toBe('a');
+    expect(nextUnfiredEvent(events, new Set(), 'c', 'nope')?.id).toBe('a');
+  });
+
+  it('offers nothing once the last event has fired, whatever was passed over', () => {
+    expect(nextUnfiredEvent(events, ['a', 'c'], 'c')).toBeUndefined();
+    expect(nextUnfiredEvent(events, ['c'], 'c', null)).toBeUndefined();
+    // Nor does one added live and not made next: the last is the author's last.
+    expect(nextUnfiredEvent([...events, ev('adhoc-1')], ['a', 'c'], 'c')).toBeUndefined();
+    // Before it, one added live is next in its turn, and is not the last.
+    expect(nextUnfiredEvent([...events, ev('adhoc-1')], ['adhoc-1'], 'c')?.id).toBe('a');
+  });
+
+  it('after the last event one made next is next, and once fired nothing is', () => {
+    expect(nextUnfiredEvent(events, ['a', 'c'], 'c', 'b')?.id).toBe('b');
+    expect(nextUnfiredEvent([...events, ev('d')], ['a', 'b', 'c'], 'c', 'b')).toBeUndefined();
   });
 });
 
@@ -202,5 +217,166 @@ describe('flowProgressPhaseIndex', () => {
   it('ignores events without a resolvable phase', () => {
     expect(flowProgressPhaseIndex(phases, 'p0', list, ['d'], hinted('e', 'nowhere'))).toBe(0);
     expect(flowProgressPhaseIndex(phases, 'gone', [], [])).toBe(-1);
+  });
+});
+
+describe('nowView', () => {
+  const act = (id: string, phase?: string) => ({ id, label: id, critical: false, points: 1, ...(phase ? { phase } : {}) });
+  const phases: Phase[] = ['one', 'two', 'three', 'four'].map((id) => ({ id, label: id }));
+  const at = (id: string, phaseHint: string, actionIds: string[] = []): ScenarioEvent => ({ ...ev(id), phaseHint, actionIds });
+  const list = [
+    at('begin', 'one'),
+    at('trouble', 'two', ['notice']),
+    at('worse', 'two'),
+    at('better', 'three', ['treat']),
+    at('done', 'four', ['hand-over']),
+  ];
+  const scenario = {
+    phases,
+    events: list,
+    expectedActions: [
+      act('check', 'one'),
+      act('notice', 'two'),
+      act('call', 'two'),
+      act('treat', 'two'),
+      act('also-treat', 'three'),
+      act('hand-over', 'four'),
+      act('any-time'),
+    ],
+  };
+  const ids = (xs: readonly { id: string }[]) => xs.map((x) => x.id);
+  const see = (fired: string[], selected = 'one', pinned?: string) => {
+    const v = nowView(scenario, list, fired, selected, pinned);
+    return { phase: v.phase?.id, latest: v.latest?.id, next: v.next?.id, soon: ids(v.soon), now: ids(v.now), earlier: ids(v.earlier), ahead: ids(v.ahead) };
+  };
+
+  it('opens on the first phase and the first event', () => {
+    expect(see([])).toEqual({
+      phase: 'one', latest: undefined, next: 'begin', soon: ['trouble', 'worse', 'better'], now: ['check', 'any-time'], earlier: [], ahead: ['notice', 'call', 'treat'],
+    });
+  });
+
+  it('follows what has fired though the phase button was never pressed', () => {
+    expect(see(['begin', 'trouble'])).toMatchObject({
+      phase: 'two', latest: 'trouble', next: 'worse', now: ['notice', 'call', 'treat', 'any-time'], earlier: ['check'],
+    });
+  });
+
+  it('shows what the next event answers to before it fires, first after the last event’s own', () => {
+    expect(see(['begin', 'trouble', 'worse']).now.slice(0, 2)).toEqual(['treat', 'notice']);
+    expect(see(['begin', 'trouble', 'worse']).now).toContain('also-treat');
+  });
+
+  it('an event fired out of order leads, and what was passed over is still to be fired and marked', () => {
+    const v = see(['begin', 'better']);
+    expect(v).toMatchObject({ phase: 'three', latest: 'better', next: 'trouble', soon: ['worse', 'done'] });
+    expect(v.now.slice(0, 2)).toEqual(['treat', 'notice']);
+    expect(v.earlier).toEqual(['check']);
+  });
+
+  it('a phase skipped with the button counts as reached; stepping back does not undo what fired', () => {
+    expect(see(['begin'], 'three')).toMatchObject({ phase: 'three', next: 'trouble' });
+    expect(see(['begin', 'trouble', 'worse', 'better'], 'one').phase).toBe('three');
+  });
+
+  it('with nothing left to fire there is no next, and every action is still in one list, once', () => {
+    const v = see(['begin', 'trouble', 'worse', 'better', 'done'], 'four');
+    expect(v).toMatchObject({ next: undefined, soon: [], now: ['hand-over', 'any-time'] });
+    expect([...v.now, ...v.earlier].sort()).toEqual(ids(scenario.expectedActions).sort());
+  });
+
+  it('a pinned event is next, and the others keep the author’s order', () => {
+    expect(see(['begin'], 'one', 'better')).toMatchObject({ next: 'better', soon: ['trouble', 'worse', 'done'] });
+  });
+
+  it('a case with no events, or an unknown phase, still lists what has no phase', () => {
+    const v = nowView({ phases: [], events: [], expectedActions: [act('any-time')] }, [], [], 'gone');
+    expect(v).toMatchObject({ phase: undefined, latest: undefined, next: undefined, soon: [], earlier: [] });
+    expect(ids(v.now)).toEqual(['any-time']);
+  });
+
+  it('in a bundled crisis, its treatment is listed from the moment it starts, whatever may still go wrong first', () => {
+    for (const [id, event, treatments] of [
+      ['malignant-hyperthermia', 'fulminant-mh', ['give-dantrolene', 'discontinue-volatile', 'call-for-help']],
+      ['last-nerve-block', 'cardiovascular-toxicity', ['lipid-bolus', 'cpr-if-pulseless']],
+      ['myocardial-ischemia', 'ischemic-ectopy', ['oxygen-and-depth', 'rate-control', 'defend-perfusion-pressure', 'nitroglycerin-when-safe']],
+      ['difficult-airway-cico', 'cico-mask-fail', ['perform-fona']],
+      ['laryngospasm-lma', 'partial-laryngospasm', ['remove-stimulus-deepen', 'give-succinylcholine']],
+    ] as const) {
+      const s = BUILT_IN_SCENARIOS.find((x) => x.id === id)!;
+      const fired = ids(s.events).slice(0, ids(s.events).indexOf(event) + 1);
+      const v = nowView(s, s.events, fired, s.phases[0].id);
+      expect(ids([...v.now, ...v.ahead]), id).toEqual(expect.arrayContaining([...treatments]));
+    }
+  });
+
+  it('at every step of every bundled case, in order or with any one event passed over, the next thing to mark is listed', () => {
+    for (const s of BUILT_IN_SCENARIOS) {
+      const all = ids(s.events);
+      for (let n = 0; n <= all.length; n++) {
+        for (const skipped of [undefined, ...all.slice(0, n)]) {
+          const fired = all.slice(0, n).filter((id) => id !== skipped);
+          const v = nowView(s, s.events, fired, s.phases[0].id);
+          const listed = new Set(ids([...v.now, ...v.ahead, ...v.earlier]));
+          const left = s.expectedActions.filter((a) => !listed.has(a.id));
+          const at = `${s.id} after ${fired.at(-1)}`;
+          // What is not listed belongs to a later phase than what is offered as ahead.
+          const order = (phase?: string) => s.phases.findIndex((p) => p.id === phase);
+          if (left.length > 0) expect(v.ahead.length, at).toBeGreaterThan(0);
+          for (const a of left) expect(order(a.phase), at).toBeGreaterThan(order(v.ahead[0].phase));
+        }
+      }
+    }
+  });
+
+  it('in every bundled case, with any one event passed over, the last event leaves nothing next and nothing to fire in a tap', () => {
+    for (const s of BUILT_IN_SCENARIOS) {
+      const all = ids(s.events);
+      for (const skipped of all.slice(0, -1)) {
+        const fired = all.filter((id) => id !== skipped);
+        const before = nowView(s, s.events, fired.slice(0, -1), s.phases[0].id);
+        expect(before.next?.id, `${s.id} without ${skipped}`).toBe(skipped);
+        const after = nowView(s, s.events, fired, s.phases[0].id);
+        expect([after.next, after.soon], `${s.id} without ${skipped}`).toEqual([undefined, []]);
+        const chosen = nowView(s, s.events, fired, s.phases[0].id, skipped);
+        expect([chosen.next?.id, chosen.soon]).toEqual([skipped, []]);
+      }
+    }
+  });
+
+  it('has the script’s lines for the phase reached, and those of a new phase that come before the event that opens it', () => {
+    const say = (id: string, kind: 'say' | 'sim' = 'say', eventId?: string) => ({ id, kind, text: id, ...(eventId ? { eventId } : {}) });
+    const scripted = {
+      ...scenario,
+      anytime: [say('whenever')],
+      phases: [
+        { ...phases[0], script: [say('hello'), say('go', 'sim', 'begin')] },
+        { ...phases[1], script: [say('before'), say('turn', 'sim', 'trouble'), say('after')] },
+        phases[2],
+        phases[3],
+      ],
+    };
+    const lines = (fired: string[]) => ids(nowView(scripted, list, fired, 'one').lines);
+    expect(lines([])).toEqual(['hello', 'whenever']);
+    expect(lines(['begin'])).toEqual(['hello', 'before', 'whenever']);
+    expect(lines(['begin', 'trouble'])).toEqual(['before', 'after', 'whenever']);
+  });
+
+  it('what fired last is last, though it had fired before', () => {
+    const firings = (...ids: string[]) => ids.map((eventId) => ({ eventId }));
+    const fired = ['begin', 'trouble'];
+    expect(inFiringOrder(fired, firings('begin', 'trouble'))).toEqual(fired);
+    expect(inFiringOrder(fired, firings('begin', 'trouble', 'begin'))).toEqual(['trouble', 'begin']);
+    // One the list does not have yet leaves it as it was.
+    expect(inFiringOrder(fired, firings('begin', 'trouble', 'begin', 'newer'))).toEqual(['trouble', 'begin']);
+    expect(inFiringOrder([], [])).toEqual([]);
+    expect(fired).toEqual(['begin', 'trouble']);
+  });
+
+  it('in every bundled case, no action is lost by the time every event has fired', () => {
+    for (const s of BUILT_IN_SCENARIOS) {
+      const v = nowView(s, s.events, ids(s.events), s.phases[0]?.id ?? '');
+      expect(ids([...v.now, ...v.earlier]).sort(), s.id).toEqual(ids(s.expectedActions).sort());
+    }
   });
 });

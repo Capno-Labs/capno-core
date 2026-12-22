@@ -187,11 +187,12 @@ ends.
 faculty note (type an observation and press **Add**). Beside it is one
 panel with one row of tabs, the same at every size:
 
-- **Run**: the case's flow. On a case with a script it opens on the script
-  (the run sheet, phase by phase), with **All events** one tap away;
-  otherwise it is the Flow panel: the scenario's events in narrative order
-  with their linked learner actions, and the first unfired event as the
-  large **Next up** card. This is the case's driving surface — see §6.
+- **Run**: the case. From the start it opens on **Now**: what happened
+  last, what the learners should be doing, with the marks, and the next few
+  events. **All events** is the Flow panel, the whole case in order, and a
+  case with a script has **Script** too (the run sheet, phase by phase).
+  Before the start the script, or the events where there is none, is open
+  for reading the case through. See §6.
 - **Controls**: the sliders, then rhythm and CO₂ waveform, then the monitor
   setup (machine readings, agent, alarm limits, twitch monitor, V5 lead).
   Everything after the sliders is folded into groups, each showing what it
@@ -204,6 +205,17 @@ panel with one row of tabs, the same at every size:
   **Notes** you have written, and the case's **Rating scale** when it has
   one.
 - **Set up**: as above.
+
+**The next event stays in view.** Once the case has started, a bar under
+the panel names the next event and when it is due, with **Fire** beside it,
+whichever tab is open. **N** does the same. Once the case's last event has
+fired, nothing is next: an earlier event you passed over (an optional
+complication, say) does not come back under **Fire** or **N**. The bar says
+how many have not fired, and **Review** opens the event list at the first of
+them without firing anything. On a case with a rating scale
+the bar also has **Rate**: one tap opens the scale, and the same button
+then takes you back to where you were. In a window where the page scrolls,
+the bar stays at the foot of the window.
 
 On a wide screen (1440 px or more) the Controls are a column of their own on
 the right, so the sliders stay in view whatever tab is open, and the row has
@@ -402,13 +414,29 @@ beside a station, not instead of one: the learners' station carries on
 as before, and nothing you enter is shown on it except what the case says
 back. It needs no network and no second window.
 
-**If the controller's page is reloaded.** A run with rules on comes back
+**A learner station on a case without rules.** Every scenario without rules
+offers a **Learner station** too, in **Set up**, before you press Start. It
+is off unless you turn it on, and it cannot join after the start. Turn it on
+first: a slider, an alarm limit or a note from before is not carried over. The
+station then has the standard tray (five shelves of drugs, fluids and
+infusions) and **Call for help**, and no machine and no steps. What the
+learners give is written in the log once, with its time, and is in the
+debrief's timeline under **Learners**. Nothing on the
+monitor changes because of it and no action is marked: you run the case and
+mark it, as always. The **Learners** tab is there as well, for what they say
+aloud. On such a run **Reset**, skipping ahead and learners' alarm setup are
+not available, so to start again, end the session and open a new one. The
+room screen and a solo run still need a case with rules.
+
+**If the controller's page is reloaded.** A run with rules on, or with a
+learner station, comes back
 where it stood: the same session code, the same station link, the same
 marks and events, with a line over the case flow saying so and a note in the
 record. The clock does not run while the page is away. The learner station
 and the student display carry on by themselves. This works in the same
 browser tab only (a reload, or leaving the page and coming back to this
-scenario): closing the tab ends it. A run with rules off is still lost by
+scenario): closing the tab ends it, and a scenario edited since starts
+afresh. A run with neither is still lost by
 a reload, as before. A learner station that is reloaded also comes back,
 and sends again anything it had not got through.
 
@@ -705,16 +733,47 @@ pressure instead (the tile reads **ART**).
   percent in length, and its plateau peaks at or just under the EtCO₂ number.
   The RR and EtCO₂ tiles still show your values.
 
-## 6. The Flow panel
+## 6. Running the case: Now, and every event
 
-The **Flow** panel is the scenario's driving surface: every event —
+**Now** is made for one person running a case alone. It holds only what you
+need at this moment, and it follows the events that have fired, so it keeps
+up even if you never press the phase button. From the top:
+
+- what happened last, and how long ago;
+- on a case with a script, the lines still to say or do (tap one when it is
+  done), and what to wait for before moving on;
+- **Learners should**: the actions that belong to this moment. Many events
+  are the patient's response to a treatment, so an action shows before the
+  event that answers it: mark the action, then fire the response;
+- **They may go on to**: the actions of the next phase, so that a team that
+  treats the crisis before the case expects it can be marked. Folded to one
+  line while there is something under Learners should, and open when there is
+  not;
+- **Earlier, still to mark**: what was passed over and has no mark yet;
+- **After the next one**: the events that follow. A tap fires one, so you
+  can pass over the next or run the case out of order. It is empty once the
+  case's last event has fired: what you passed over is in All events;
+- **Marked**: folded, with everything you have marked. Open it to change a
+  mark.
+
+What you mark stays where it is for a moment, so a slip is corrected in
+place, and then folds away. Marking never fires an event. When an event
+fires, Now goes back to its top. If one fires by itself just as you tap, a tap
+on a row that has just moved is not taken: it was meant for what stood there
+before. A quick second press of Fire or N is not taken either.
+
+**All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with
 a caption where the case moves into a new phase and a colour dot for the
 event's category. It reads as done / now / later:
 
 - **Next up** — the first unfired event is the large card, with its
   description and the actions to watch for. Tap it or press **N** to fire it,
-  so the whole sequence is one press after another.
+  so the whole sequence is one press after another. An event you pass over
+  stays next until you fire it, or until the case's last event has fired;
+  after that there is no Next up, unless you choose one with **⤒**. An event
+  you add live is then not next either, unless you add it with **Add & make
+  next**.
 - **Later** — every other unfired event is a one-line row. A tap still fires
   it, so you can run the case out of order; **⤒** makes it the next event
   (the one N fires) instead, and the small arrow opens its description and
@@ -742,7 +801,8 @@ event's category. It reads as done / now / later:
 
 ## 7. Assessing learners
 
-Learner actions live in the Flow panel too. Actions linked to an event (the
+**Now** (§6) brings each action up when its moment comes. All of them, at
+any time, are in **All events**: actions linked to an event (the
 treatments that event responds to) sit directly under that event;
 everything else — vigilance, communication, planning — is in **Also watch
 for** at the end of the list, grouped by phase. A group opens once the case

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   applyCopilotCommand,
+  NO_SKIP_WITH_RULES,
+  NO_SKIP_WITH_STATION,
   proposalsOffered,
   runCopilot,
   type CopilotProposal,
@@ -61,7 +63,11 @@ export function CopilotPanel() {
     setLoading(false);
     // Skipping ahead is not offered on a run with a case's rules on, by the
     // co-pilot either: such a proposal is dropped, and the panel says so.
-    const offered = proposalsOffered(res.proposals, rulesOn);
+    const offered = proposalsOffered(
+      res.proposals,
+      rulesOn,
+      store.rules?.byHand ? NO_SKIP_WITH_STATION : NO_SKIP_WITH_RULES,
+    );
     setProposals(offered.proposals.map((p) => ({ ...p, applied: false })));
     setResult({ reply: res.reply, errors: [...res.errors, ...offered.notes] });
     if (offered.proposals.length > 0) setInput('');

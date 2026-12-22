@@ -1,5 +1,5 @@
 import type { ArchivedSession, Scenario, SessionReplay } from '../engine';
-import { caseFor } from './builtin';
+import { hostedCaseFor } from './builtin';
 import { PROTOCOL_VERSION, type InputLogEntry } from './protocol';
 import { BrainSession, type Pack } from './session';
 
@@ -54,8 +54,9 @@ function unreadable({ replay }: ArchivedSession): ReplayCheck | null {
 export function checkReplay(archive: ArchivedSession, bundled: Scenario | undefined): ReplayCheck {
   const unread = unreadable(archive);
   if (unread) return unread;
-  const shipped = bundled ? caseFor(bundled) : null;
-  if (!shipped) return { state: 'cannot', why: 'this app has no case for its scenario' };
+  const shipped = bundled ? hostedCaseFor(bundled) : null;
+  // A record of rules this scenario no longer has did not run on the tray alone.
+  if (!shipped || (shipped.pack.byHand && shipped.pack.id !== archive.replay?.caseId)) return { state: 'cannot', why: 'this app has no case for its scenario' };
   return checkReplayOf(archive, shipped.pack);
 }
 

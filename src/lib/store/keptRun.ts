@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { scenarioSchema } from '../engine/schema';
+import type { Scenario } from '../engine/types';
 import { SESSION_MODES, type InputLogEntry } from '../rules/protocol';
 import type { RunPlace } from './rulesRun';
 
@@ -31,6 +33,10 @@ const keptRunSchema = z
      *  into the same case. */
     packId: id,
     packVersion: z.string().min(1).max(64),
+    /** What the scenario said (`scenarioPrint`): an edited case keeps its
+     *  version unless its author changes it. Absent in a run kept before
+     *  this was. */
+    scenarioPrint: z.string().min(1).max(32).optional(),
     sessionId: id,
     sessionCode: id,
     stationSecret: z.string().min(1).max(64).nullable(),
@@ -63,6 +69,43 @@ const keptRunSchema = z
   .strict();
 
 export type KeptRun = Omit<z.infer<typeof keptRunSchema>, 'inputLog'> & { inputLog: InputLogEntry[] };
+
+const prints = new WeakMap<Scenario, string>();
+
+/** The same value with every object's keys in one order. */
+const ordered = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(ordered)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(
+          Object.entries(value)
+            .sort(([a], [b]) => (a < b ? -1 : 1))
+            .map(([key, v]) => [key, ordered(v)]),
+        )
+      : value;
+
+/**
+ * A short mark of everything a scenario says, to tell an edited case from
+ * the one a run was started on. Read through the schema first: a case comes
+ * out of storage with its fields in the schema's order, not its author's.
+ * It guards against a mistake, not against anyone.
+ */
+export function scenarioPrint(scenario: Scenario): string {
+  const known = prints.get(scenario);
+  if (known) return known;
+  const parsed = scenarioSchema.safeParse(scenario);
+  const text = JSON.stringify(ordered(parsed.success ? parsed.data : scenario));
+  // Two 32-bit FNV-1a passes from different starts.
+  let a = 0x811c9dc5;
+  let b = 0x050c5d1f;
+  for (let i = 0; i < text.length; i++) {
+    a = Math.imul(a ^ text.charCodeAt(i), 0x01000193);
+    b = Math.imul(b ^ text.charCodeAt(i), 0x01000193) ^ (b >>> 15);
+  }
+  const print = [a, b].map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('');
+  prints.set(scenario, print);
+  return print;
+}
 
 /** Where a kept run stood, as a `RulesRun` takes it. */
 export const placeOf = (kept: KeptRun): RunPlace => ({

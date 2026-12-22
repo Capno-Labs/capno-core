@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchivedSession, Scenario } from '../engine/types';
-import { caseFor } from '../rules/builtin';
+import { caseFor, stationCaseFor } from '../rules/builtin';
+import { checkReplay } from '../rules/replayArchive';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import type { HostMessage, StationMessage } from '../station/wire';
 import type { SyncChannel } from '../sync/types';
@@ -143,8 +144,11 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     pass(1);
     store().setRhythm('sinus_brady');
     store().markAction('preoxygenate', 'missed');
+    store().triggerEvent(scenario.events[0].id);
     pass(3);
     const before = standing();
+    const firings = store().engine!.getFirings();
+    expect(firings.map((f) => f.eventId)).toEqual([scenario.events[0].id]);
     const level = store().rules?.level;
     const offered = store().rules?.suggestions.map((s) => s.what);
 
@@ -156,6 +160,8 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
       stationSecret,
     });
     expect(standing()).toEqual(before);
+    // What fired last, and when, is worked out again with the rest.
+    expect(store().engine!.getFirings()).toEqual(firings);
     expect(store().rules?.level).toBe(level);
     expect(store().rules?.suggestions.map((s) => s.what)).toEqual(offered);
     // Its stations are on the same line, under the same key.
@@ -361,5 +367,77 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     expect(reload()).toBe(true);
     expect(store().snapshot?.firedEventIds).toContain('propofol-induction');
     expect(store().snapshot?.status).toBe('running');
+  });
+});
+
+describe('a learner station on a case with no rules', () => {
+  const plain: Scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'laryngospasm-lma')!;
+  const tray = stationCaseFor(plain)!;
+  const withStation = () => store().loadScenario(plain, store().sessionCode, { ...tray, level: 'manual' });
+
+  it('keeps the code and the instructor’s settings when it is turned on, and off again', () => {
+    store().loadScenario(plain);
+    const code = store().sessionCode;
+    store().setAutoEvents(true);
+    store().setPreBrief(true);
+    store().setLearnerAlarmSetup(false);
+    withStation();
+    expect(store()).toMatchObject({ sessionCode: code, rules: { level: 'manual', byHand: true } });
+    expect(store().stationSecret).not.toBeNull();
+    expect(store().snapshot).toMatchObject({ autoEventsEnabled: true, preBrief: { patient: plain.patient } });
+    // The machine's tiles only where the scenario has them.
+    expect(store().snapshot!.vitals.vent === undefined).toBe(plain.baselineVitals.vent === undefined);
+    store().loadScenario(plain, code);
+    expect(store()).toMatchObject({ sessionCode: code, rules: null, stationSecret: null });
+    expect(store().snapshot).toMatchObject({ autoEventsEnabled: true, learnerAlarmSetup: false, preBrief: { patient: plain.patient } });
+  });
+
+  it('is not brought back into a case that has been edited since, whatever its version says', () => {
+    withStation();
+    store().start();
+    pass(2);
+    keepRunForReload();
+    store().teardown();
+    // Out of storage its fields may come in another order: the same case.
+    const again = Object.fromEntries(Object.entries(structuredClone(plain)).reverse()) as unknown as Scenario;
+    expect(resumable(again)).not.toBeNull();
+    expect(resumable({ ...plain, baselineVitals: { ...plain.baselineVitals, hr: plain.baselineVitals.hr + 20 } })).toBeNull();
+  });
+
+  it('is off, with nothing sent to anyone, unless it is chosen', () => {
+    store().loadScenario(plain);
+    expect(store()).toMatchObject({ rules: null, stationSecret: null });
+    expect(line.opened).toEqual([]);
+  });
+
+  it('comes back after a reload as it stood, and its record runs again', () => {
+    store().loadScenario(plain);
+    store().setAutoEvents(true);
+    withStation();
+    const { sessionId, stationSecret } = store();
+    store().start();
+    pass(2);
+    fromStation(input(1, propofol, { type: 'call_help' }));
+    pass(2);
+    store().triggerEvent(plain.events[0].id);
+    store().markAction(plain.expectedActions[0].id, 'done');
+    pass(2);
+    const before = standing();
+    keepRunForReload();
+    store().teardown();
+    const back = resumable(plain);
+    expect(back?.pack.byHand).toBe(true);
+    store().loadScenario(plain, undefined, back!);
+    expect(store()).toMatchObject({ sessionId, stationSecret, resumed: true, rules: { byHand: true } });
+    expect(standing()).toEqual(before);
+    // The same press again, after the reload, is the same press.
+    fromStation(input(1, propofol, { type: 'call_help' }));
+    pass(1);
+    store().endAndArchive();
+    const record = kept.archives.at(-1) as ArchivedSession;
+    const lines = record.snapshot.log.map((entry) => entry.label);
+    expect(lines.filter((l) => l === 'Called for help')).toHaveLength(1);
+    expect(lines.filter((l) => l === 'Propofol 100 mg IV')).toHaveLength(1);
+    expect(checkReplay(record, plain)).toEqual({ state: 'same' });
   });
 });

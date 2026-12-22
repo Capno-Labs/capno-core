@@ -72,6 +72,8 @@ interface Move {
   atSec: number;
   overSec: number;
 }
+/** What a station with no rules behind it can enter. */
+const TRAY_ACTIONS: readonly LearnerAction['type'][] = ['give', 'set', 'call_help'];
 /** What an instructor does that needs no step to be taken: carried out at
  *  once while the clock is not running. */
 const AT_ONCE = ['command', 'set_rules', 'accept_suggestion', 'dismiss_suggestion', 'clear_mark'] as const;
@@ -171,7 +173,7 @@ export class BrainSession {
    *  patient's own number. */
   private readonly letGo = new Map<keyof NumericVitals, Move>();
   /** How much the rules do by themselves. */
-  private rules: RulesLevel = 'automatic';
+  private rules: RulesLevel;
   /** What the rules would have done and an instructor has yet to decide. */
   private readonly pending: Suggestion[] = [];
   /** Suggestions passed over that the rules would make again every step
@@ -189,7 +191,8 @@ export class BrainSession {
     // The director paces the case; nothing fires on the authored timeline
     // unless the pack asks for it.
     this.engine = new SimulationEngine(pack.scenario, options.sessionId, { autoEvents: pack.autoEvents ?? false });
-    this.engine.setVentShown(true);
+    if (!pack.byHand) this.engine.setVentShown(true);
+    this.rules = pack.byHand ? 'manual' : 'automatic';
     this.patient = pack.kind.create({
       scenario: pack.scenario,
       spec: pack.physiology,
@@ -406,10 +409,16 @@ export class BrainSession {
       accepted++;
       const override = parsed.data;
       if (override.type === 'pause' || override.type === 'resume') this.hold(override, origin);
-      else if (atOnce(override) && this.engine.getStatus() !== 'running') this.atOnce(override, origin);
+      else if (this.noStepNeeded(override) && this.engine.getStatus() !== 'running') this.atOnce(override, origin);
       else this.queue.push({ override, ...origin });
     }
     return accepted;
+  }
+
+  /** Carried out at once while the clock is not running. With no rules the
+   *  phase is one of these: nothing reads it but the screen. */
+  private noStepNeeded(override: QueuedOverride): override is CommandOverride {
+    return atOnce(override) || (this.pack.byHand === true && override.type === 'set_phase');
   }
 
   /** Put one entry of a recorded input log back in. Entries go in the order
@@ -632,7 +641,10 @@ export class BrainSession {
    */
   private overrule(override: QueuedOverride, atSec: number): void {
     const refuse = (reason: string) => void this.out.push({ type: 'override_refused', atSec, override, reason });
-    const byInstructor = () => this.engine.applyNamedEffect('Instructor override', {});
+    // With no rules everything is the instructor's: no line has to say so.
+    const byInstructor = () => {
+      if (!this.pack.byHand) this.engine.applyNamedEffect('Instructor override', {});
+    };
     const { scenario, kind } = this.pack;
     switch (override.type) {
       case 'fire_event': {
@@ -933,7 +945,16 @@ export class BrainSession {
    * nothing happened, so nothing is logged and the director is told nothing.
    */
   private interpret(action: Exclude<LearnerAction, { type: 'utterance' }>, atSec: number): ObservedAction | null {
-    const log = (label: string) => this.engine.applyNamedEffect(label, {});
+    // With no rules, what the learners enter is all a station adds to the
+    // record: lines of their own, and only what its tray and its call for
+    // help send. Nothing else is taken, whoever sends it.
+    const onTray =
+      TRAY_ACTIONS.includes(action.type) &&
+      (action.type !== 'set' || listed(this.pack.controls ?? {}, action.target) !== undefined);
+    if (this.pack.byHand && !onTray) {
+      return this.refuse(action, atSec, 'this run takes what is on the tray and a call for help');
+    }
+    const log = (label: string) => (this.pack.byHand ? this.engine.noteLearner(label) : this.engine.applyNamedEffect(label, {}));
     // What a learner says or asks is the session's: the patient is not involved.
     if (action.type === 'state') {
       const topic = listed(this.pack.topics ?? {}, action.topic);

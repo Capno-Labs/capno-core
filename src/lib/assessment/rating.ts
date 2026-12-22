@@ -3,9 +3,7 @@ import type {
   Assessment,
   AssessmentRecord,
   AssessmentRow,
-  LogEntry,
   Rating,
-  ScenarioEvent,
 } from '../engine/types';
 
 /**
@@ -61,16 +59,6 @@ export function proposeLevel(row: AssessmentRow, sinceEventSec: number): string 
     .filter(([, sec]) => sinceEventSec <= sec)
     .sort((a, b) => a[1] - b[1]);
   return limits[0]?.[0];
-}
-
-/**
- * When an event first fired, in elapsed seconds, read from the session log
- * (the log names an event by its label). Undefined if it has not fired.
- */
-export function eventFiredAtSec(log: readonly LogEntry[], events: readonly ScenarioEvent[], eventId: string): number | undefined {
-  const event = events.find((e) => e.id === eventId);
-  if (!event) return undefined;
-  return log.find((entry) => entry.kind === 'event' && entry.label === event.label)?.t;
 }
 
 /** How many of a row's evidence actions were observed (done or delayed). */
