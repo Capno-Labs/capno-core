@@ -92,7 +92,9 @@ The canonical smoke flow:
    every `getByLabel('<action>: Observed')`; a marked row folds after ~2 s
    into a `Change mark — <action>` button. `N` fires the next event from
    anywhere except a text field or an open dialog (no need to blur a button
-   first). The list itself is `[data-flow-list]`; it is a scroll box of its
+   first); once the case's last event has fired it fires nothing, and the
+   bar has `[data-review-events]` where earlier events were passed over.
+   The list itself is `[data-flow-list]`; it is a scroll box of its
    own only where the controller fits the window (step 8).
 8. Layout: the monitor on the left (`[data-run-zone="monitor"]`, with the
    note box `[data-note-box]` under it) beside one panel with one row of

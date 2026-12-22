@@ -9,6 +9,7 @@ import {
 } from '@/components/controller/ActionMarkRow';
 import { AddEventForm } from '@/components/controller/AddEventForm';
 import { eventTiming } from '@/components/controller/eventTiming';
+import { nextEventOf } from '@/components/controller/nextEvent';
 import { criticalOnlyAtStart, keepsChoices, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
 import { fireOnce } from '@/components/controller/fireOnce';
 import { CATEGORY_DOT } from '@/components/eventCategories';
@@ -17,7 +18,6 @@ import { useTabPanel } from '@/components/ui/Tabs';
 import {
   flowCardState,
   flowProgressPhaseIndex,
-  nextUnfiredEvent,
   phaseHintLabel,
   type FlowCardState,
 } from '@/lib/engine/flow';
@@ -70,7 +70,8 @@ function Chevron({ open }: { open: boolean }) {
  * - the next event is the large card, and the one the N key fires. A
  *   per-card "make next" points it at a different unfired event;
  * - every other event is a one-line row that still fires on a tap, so the
- *   case can be run out of order.
+ *   case can be run out of order. Once the case's last event has fired
+ *   those are the ones passed over, and none is next unless made so.
  * "Show all" opens every card (it is on until the session first runs, for
  * reading the case through); a filter opens whatever it matches. When an
  * event fires — by tap, the N key or its auto timer — the rail scrolls to
@@ -92,7 +93,12 @@ function Chevron({ open }: { open: boolean }) {
  * keeps everything it held and does not scroll; back on screen, it takes up
  * its place in the list again and catches up with what fired meanwhile.
  */
-export function FlowPanel() {
+export function FlowPanel({
+  review = 0,
+}: {
+  /** How many times Review was pressed: each brings the first event not fired into view. */
+  review?: number;
+}) {
   const { engine, snapshot, triggerEvent, markAction, pinNextEvent } = useControllerStore();
   const [filter, setFilter] = useState('');
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -107,7 +113,7 @@ export function FlowPanel() {
   const filterRef = useRef<HTMLInputElement | null>(null);
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const prevFired = useRef<Set<string> | null>(null);
-  const lastFireAt = useRef(0);
+  const lastFireAt = useRef(-Infinity);
   const addFormOpen = useRef(false);
   addFormOpen.current = showAddForm;
   const running = snapshot?.status === 'running';
@@ -272,6 +278,29 @@ export function FlowPanel() {
     else missedFire.current = id;
   }, [firedKey, hold, follow]);
 
+  // Review: the first event not fired, whatever the list was following and
+  // whatever it was filtered to.
+  const reviewed = useRef(review);
+  useLayoutEffect(() => {
+    if (!active || reviewed.current === review) return;
+    reviewed.current = review;
+    missedFire.current = null;
+    setFilter('');
+    requestAnimationFrame(() => {
+      const box = bodyRef.current;
+      const first = box?.querySelector<HTMLElement>('[data-flow-state="upcoming"]');
+      if (!box || !first) return;
+      if (box.scrollHeight > box.clientHeight + 1) {
+        // With its phase's caption, or the row before it, over it.
+        box.scrollTo({ top: first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 32 });
+      } else {
+        // Where the page scrolls, clear of the bars at its top and foot.
+        const { top, bottom } = first.getBoundingClientRect();
+        if (top < 200 || bottom > window.innerHeight - 200) first.scrollIntoView({ block: 'center', behavior: 'instant' });
+      }
+    });
+  }, [active, review]);
+
   // Back on screen: the list where it was left, then whatever fired while
   // it was hidden, then the filter if "/" asked for it.
   useLayoutEffect(() => {
@@ -299,7 +328,7 @@ export function FlowPanel() {
   const actionsById = new Map(scenario.expectedActions.map((a) => [a.id, a]));
   const recordFor = (id: string) => snapshot.actions.find((a) => a.actionId === id);
   const statusOf = (id: string): ActionStatus => recordFor(id)?.status ?? 'pending';
-  const next = nextUnfiredEvent(events, fired, pinned);
+  const next = nextEventOf(engine, snapshot);
 
   const fire = (id: string) => {
     // A second tap arriving as the list re-flows must not fire whatever card

@@ -560,3 +560,154 @@ for (const size of [
     await expect(tab(page, 'Now')).toHaveAttribute('aria-selected', 'true');
   });
 }
+
+/** The case worked to its recovery with the optional complication left out. */
+const LAST = bundled.events[bundled.events.length - 1];
+const PASSED = bundled.events[bundled.events.length - 2];
+const review = (page: Page) => page.locator('[data-review-events]');
+async function recovered(page: Page) {
+  await open(page, { events: [FIRST, SECOND, PASSED, LAST] });
+  await fire(page).click();
+  await expect(bar(page)).toContainText(SECOND.label);
+  await aMoment(page);
+  await fire(page).click();
+  await expect(bar(page)).toContainText(PASSED.label);
+  await aMoment(page);
+  await page.locator(`[data-soon="${LAST.id}"]`).click();
+  await expect(latest(page)).toContainText(LAST.label);
+}
+
+test('after the last event, one passed over is not next: neither Fire nor N starts it, on any tab', async ({ page }) => {
+  await recovered(page);
+  for (const name of ['Run', 'Patient', 'Record']) {
+    await tab(page, name).click();
+    await expect(bar(page)).toContainText('The last event has fired. 1 other has not.');
+    await expect(fire(page)).toHaveCount(0);
+    await aMoment(page);
+    await page.keyboard.press('n');
+    await page.keyboard.press('n');
+  }
+  expect(await timesFired(page, PASSED.label)).toBe(0);
+  // Now offers no tap that would start it either.
+  await tab(page, 'Run').click();
+  await expect(page.locator('[data-soon]')).toHaveCount(0);
+
+  // Review opens the events from any tab, and fires nothing.
+  await tab(page, 'Patient').click();
+  await review(page).click();
+  await expect(tab(page, 'All events')).toHaveAttribute('aria-selected', 'true');
+  const card = page.locator(`[data-flow-card="${PASSED.id}"]`);
+  await expect(card).toBeInViewport();
+  await expect(card).toHaveAttribute('data-flow-state', 'upcoming');
+  await expect(page.locator('[data-flow-state="next"]')).toHaveCount(0);
+  expect(await timesFired(page, PASSED.label)).toBe(0);
+
+  // Chosen there it fires, once, and nothing is next after it.
+  await tab(page, 'All events').click();
+  await card.getByRole('button').first().click();
+  await expect(bar(page)).toContainText('Every event has fired');
+  expect(await timesFired(page, PASSED.label)).toBe(1);
+});
+
+test('after the last event, one made next is next again, for Fire and N; a Reset starts from the first', async ({ page }) => {
+  await recovered(page);
+  await aMoment(page);
+  await review(page).click();
+  await page.getByRole('button', { name: `Make ${PASSED.label} the next event` }).click();
+  await expect(bar(page)).toContainText(PASSED.label);
+  await expect(page.locator(`[data-flow-card="${PASSED.id}"]`)).toHaveAttribute('data-flow-state', 'next');
+  // Taken back, it is passed over again.
+  await page.getByRole('button', { name: '⤫ unpin' }).click();
+  await expect(review(page)).toBeVisible();
+  await page.getByRole('button', { name: `Make ${PASSED.label} the next event` }).click();
+  await tab(page, 'Patient').click();
+  await aMoment(page);
+  await page.keyboard.press('n');
+  await expect(bar(page)).toContainText('Every event has fired');
+  expect(await timesFired(page, PASSED.label)).toBe(1);
+
+  await page.locator('summary[aria-label="More session controls"]').click();
+  await page.getByRole('menuitem', { name: '↺ Reset' }).click();
+  await page.getByRole('menuitem', { name: 'Discard attempt and restart' }).click();
+  await page.locator('[data-tour="start"]').click();
+  await expect(tab(page, 'Now')).toHaveAttribute('aria-selected', 'true');
+  await expect(bar(page)).toContainText(FIRST.label);
+});
+
+for (const [where, width, height] of [
+  ['in a fitted window', 1180, 750],
+  ['on a tablet held upright', 820, 1180],
+  ['on a phone', 390, 844],
+] as const) {
+  test(`Review brings the first event passed over into view, clear of the bars, ${where}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    await tab(page, 'All events').click();
+    await page.getByRole('textbox', { name: 'Filter events and actions' }).fill(LAST.label);
+    await page.locator(`[data-flow-card="${LAST.id}"] button`).first().click();
+    await expect(review(page)).toBeVisible();
+    await tab(page, 'Patient').click();
+    await aMoment(page);
+    await review(page).click();
+    const first = page.locator(`[data-flow-card="${FIRST.id}"]`);
+    const clear = () =>
+      first.evaluate((el) => {
+        const { top, bottom, left, width: wide } = el.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) => el.contains(document.elementFromPoint(left + wide / 4, y)));
+      });
+    await expect.poll(clear).toBe(true);
+    // And it stays: what the list was following does not take it away.
+    await page.waitForTimeout(2600);
+    expect(await clear()).toBe(true);
+    expect(await timesFired(page, FIRST.label)).toBe(0);
+  });
+}
+
+test('before the last event a detour changes nothing: what was passed over is still next', async ({ page }) => {
+  await open(page);
+  await page.locator(`[data-soon="${TROUBLE.id}"]`).click();
+  await expect(latest(page)).toContainText(TROUBLE.label);
+  await expect(bar(page)).toContainText(FIRST.label);
+  await expect(review(page)).toHaveCount(0);
+});
+
+test('a doubled press that fires the last event does not also open the events', async ({ page }) => {
+  await open(page, { events: [FIRST, SECOND, LAST] });
+  await page.locator(`[data-soon="${SECOND.id}"]`).click();
+  await tab(page, 'All events').click();
+  await page.getByRole('button', { name: `Make ${LAST.label} the next event` }).click();
+  await tab(page, 'Patient').click();
+  await expect(bar(page)).toContainText(LAST.label);
+  await aMoment(page);
+  await page.evaluate(
+    (last) =>
+      new Promise<void>((done) => {
+        document.querySelector<HTMLElement>(`[data-fire="${last}"]`)!.click();
+        const look = () => {
+          const button = document.querySelector<HTMLElement>('[data-review-events]');
+          if (!button) return void setTimeout(look);
+          button.click();
+          done();
+        };
+        look();
+      }),
+    LAST.id,
+  );
+  await expect(review(page)).toBeVisible();
+  await aMoment(page);
+  await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('an automatic event passed over still fires at its time after the last event', async ({ page }) => {
+  await open(page, { events: [FIRST, { ...SECOND, autoAtSec: 12 }, LAST] }, false);
+  await page.locator('summary[aria-label="More session controls"]').click();
+  await page.getByText(/^Auto events: off/).click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-tour="start"]').click();
+  await fire(page).click();
+  await aMoment(page);
+  await page.locator(`[data-soon="${LAST.id}"]`).click();
+  await expect(review(page)).toBeVisible();
+  await expect(bar(page)).toContainText('Every event has fired', { timeout: 20_000 });
+  await expect(latest(page)).toContainText(SECOND.label);
+});

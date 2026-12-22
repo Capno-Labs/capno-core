@@ -29,12 +29,17 @@ export function nextHasChanged(): void {
   changedAt = performance.now();
 }
 
+/** Whether a press now was meant for what the bar showed before. */
+export function nextJustChanged(): boolean {
+  return performance.now() - changedAt < CHANGED_MS;
+}
+
 /**
  * Fires the next event: the bar's Fire and the N key. Not in the instant
  * after the next event changed (a doubled press, or an event that fired by
  * itself as the finger came down): that press was for the one before.
  */
 export function fireNext(eventId: string): void {
-  if (performance.now() - changedAt < CHANGED_MS) return;
+  if (nextJustChanged()) return;
   fireOnce(eventId);
 }

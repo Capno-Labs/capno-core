@@ -2,10 +2,11 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { FitMonitor } from '@/components/controller/FitMonitor';
-import { FlowRail } from '@/components/controller/FlowRail';
+import { FlowRail, type FlowView } from '@/components/controller/FlowRail';
 import { FITTED_WINDOW } from '@/components/controller/fitScale';
 import { fireNext } from '@/components/controller/fireOnce';
 import { NextBar } from '@/components/controller/NextBar';
+import { nextEventOf } from '@/components/controller/nextEvent';
 import { NoteBox } from '@/components/controller/NotesPanel';
 import { PatientDetails } from '@/components/controller/PatientCard';
 import { PhaseStepper } from '@/components/controller/PhaseStepper';
@@ -19,7 +20,7 @@ import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
 import { Station } from '@/components/station/Station';
 import { Icon } from '@/components/ui/Icon';
 import { releaseHiddenFocus, TabList, TabPanel, tabPanelId, type TabItem } from '@/components/ui/Tabs';
-import { nextUnfiredEvent, sessionPace } from '@/lib/engine/flow';
+import { sessionPace } from '@/lib/engine/flow';
 import { formatClock } from '@/lib/format';
 import { useBeforeUnload } from '@/lib/hooks/useBeforeUnload';
 import { useKeyboardShortcuts } from '@/lib/hooks/useKeyboardShortcuts';
@@ -216,6 +217,13 @@ export function RunCockpit({
   const [record, setRecord] = useState<{ sessionId: string; view: RecordView }>({ sessionId, view: 'log' });
   const recordView = record.sessionId === sessionId ? record.view : 'log';
   const setRecordView = (view: RecordView) => setRecord({ sessionId, view });
+  // Which view of the case is open, once one is chosen. A choice holds for
+  // the part of the run it was made in: what was opened to read ahead
+  // before the start is not what the case starts on.
+  const [flow, setFlow] = useState<{ sessionId: string; idle: boolean; view: FlowView } | null>(null);
+  const flowView = flow?.sessionId === sessionId && flow.idle === idle ? flow.view : null;
+  const [review, setReview] = useState(0);
+  const setFlowView = (view: FlowView) => setFlow({ sessionId, idle, view });
   const cameFrom = useRef<{ sessionId: string; tab: PanelTab; view: RecordView; pageAt: number } | null>(null);
   const panelTop = useRef<HTMLDivElement | null>(null);
   // Where the page is to be once the tab just chosen is drawn.
@@ -243,7 +251,8 @@ export function RunCockpit({
   useWakeLock(snapshot !== null && snapshot.status !== 'ended');
 
   // Space = start/pause; N = fire the next event in narrative order (or the
-  // instructor's pinned "make next" override, when one is set). N is
+  // instructor's pinned "make next" override, when one is set). Once the
+  // case's last event has fired there is no next one, and N does nothing. N is
   // the only event-firing key, it always matches the bar under the panel
   // and the Flow panel's "Next up" highlight (that card is pinned even when
   // a filter would hide it), it only works while the session is live, and the hook guards
@@ -255,11 +264,7 @@ export function RunCockpit({
       n: () => {
         if (!engine || !snapshot) return;
         if (snapshot.status !== 'running' && snapshot.status !== 'paused') return;
-        const next = nextUnfiredEvent(
-          engine.getEvents(),
-          new Set(snapshot.firedEventIds),
-          engine.getPinnedNextEventId(),
-        );
+        const next = nextEventOf(engine, snapshot);
         if (next) fireNext(next.id);
       },
     },
@@ -335,6 +340,11 @@ export function RunCockpit({
   const nextBar = (className: string) => (
     <NextBar
       className={className}
+      onReview={() => {
+        setFlowView('events');
+        setReview((n) => n + 1);
+        chooseTab('run');
+      }}
       rate={
         rated
           ? { backTo: rating ? (tabs.find((t) => t.id === backTab)?.label ?? 'Run') : null, onPress: pressRate }
@@ -507,7 +517,7 @@ export function RunCockpit({
                   is open, so that the tour finds it behind the Run tab and
                   opens that tab. */}
               <div className="flex flex-col fit:h-full fit:min-h-0" data-run-zone="flow" data-tour="flow">
-                <FlowRail key={sessionId} />
+                <FlowRail key={sessionId} view={flowView} onView={setFlowView} review={review} />
               </div>
             </TabPanel>
             {takesLearners && (

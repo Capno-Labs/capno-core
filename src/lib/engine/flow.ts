@@ -70,6 +70,11 @@ export function nextPhase(phases: readonly Phase[], currentId: string): Phase | 
  * by the run screen's "Next up" highlight and its next-event hotkey so the
  * key always fires exactly what the highlight shows.
  *
+ * Once the case's last event has fired (`finalId`, the last its author
+ * wrote) there is none: what is still unfired was passed over, often a
+ * complication left out on purpose, and one press after the recovery must
+ * not start it. Those events are fired by choosing them.
+ *
  * A pinned id (the instructor's "make next" override) wins while that event
  * is unfired — pacing can be re-ordered without moving cards. A pin on a
  * fired or unknown event is inert: author order resumes automatically.
@@ -77,6 +82,7 @@ export function nextPhase(phases: readonly Phase[], currentId: string): Phase | 
 export function nextUnfiredEvent(
   events: readonly ScenarioEvent[],
   firedIds: ReadonlySet<string> | readonly string[],
+  finalId: string | undefined,
   pinnedId?: string | null,
 ): ScenarioEvent | undefined {
   const fired = firedIds instanceof Set ? firedIds : new Set(firedIds);
@@ -84,6 +90,7 @@ export function nextUnfiredEvent(
     const pinned = events.find((e) => e.id === pinnedId);
     if (pinned) return pinned;
   }
+  if (finalId !== undefined && fired.has(finalId)) return undefined;
   return events.find((e) => !fired.has(e.id));
 }
 
@@ -165,9 +172,9 @@ export interface NowView {
   phase: Phase | undefined;
   /** The event that fired last. */
   latest: ScenarioEvent | undefined;
-  /** The event "Next" points at, the one the N key fires. */
+  /** The event "Next" points at, the one the N key fires. None once the case's last has fired. */
   next: ScenarioEvent | undefined;
-  /** The unfired events after it, in author order. */
+  /** The unfired events after it, in author order. None when nothing is next: what was passed over is in the event list. */
   soon: ScenarioEvent[];
   /** What the learners should be doing now, what matters most first. */
   now: ExpectedAction[];
@@ -202,7 +209,7 @@ export interface NowView {
  * lines that come before it.
  */
 export function nowView(
-  scenario: Pick<Scenario, 'phases' | 'expectedActions' | 'anytime'>,
+  scenario: Pick<Scenario, 'phases' | 'events' | 'expectedActions' | 'anytime'>,
   events: readonly ScenarioEvent[],
   /** In the order they fired. */
   firedIds: readonly string[],
@@ -212,7 +219,7 @@ export function nowView(
 ): NowView {
   const { phases, expectedActions } = scenario;
   const fired = new Set(firedIds);
-  const next = nextUnfiredEvent(events, fired, pinnedId);
+  const next = nextUnfiredEvent(events, fired, scenario.events.at(-1)?.id, pinnedId);
   const latest = events.find((e) => e.id === firedIds[firedIds.length - 1]);
   const reached = flowProgressPhaseIndex(phases, selectedPhaseId, events, fired);
   const phaseOf = (id: string | undefined) => (id === undefined ? -1 : phases.findIndex((p) => p.id === id));
@@ -248,7 +255,7 @@ export function nowView(
     ...(scenario.anytime ?? []),
   ].filter((cue) => cue.kind !== 'sim');
 
-  const waiting = events.filter((e) => !fired.has(e.id) && e.id !== next?.id);
+  const waiting = next ? events.filter((e) => !fired.has(e.id) && e.id !== next.id) : [];
   // A pinned event is out of its place: what follows is still the author's order.
   return { phase: phases[reached], latest, next, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
 }

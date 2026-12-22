@@ -21,33 +21,46 @@ const events = [ev('a'), ev('b'), ev('c')];
 
 describe('nextUnfiredEvent', () => {
   it('returns the first event in author order when nothing has fired', () => {
-    expect(nextUnfiredEvent(events, new Set())?.id).toBe('a');
+    expect(nextUnfiredEvent(events, new Set(), 'c')?.id).toBe('a');
   });
 
   it('skips fired events regardless of firing order', () => {
-    expect(nextUnfiredEvent(events, new Set(['a']))?.id).toBe('b');
+    expect(nextUnfiredEvent(events, new Set(['a']), 'c')?.id).toBe('b');
     // Firing out of order still points at the earliest unfired one.
-    expect(nextUnfiredEvent(events, new Set(['b']))?.id).toBe('a');
-    expect(nextUnfiredEvent(events, ['a', 'c'])?.id).toBe('b');
+    expect(nextUnfiredEvent(events, new Set(['b']), 'c')?.id).toBe('a');
   });
 
   it('returns undefined once every event has fired', () => {
-    expect(nextUnfiredEvent(events, ['a', 'b', 'c'])).toBeUndefined();
-    expect(nextUnfiredEvent([], new Set())).toBeUndefined();
+    expect(nextUnfiredEvent(events, ['a', 'b', 'c'], 'c')).toBeUndefined();
+    expect(nextUnfiredEvent([], new Set(), undefined)).toBeUndefined();
   });
 
   it('a pinned unfired event wins over author order', () => {
-    expect(nextUnfiredEvent(events, new Set(), 'c')?.id).toBe('c');
-    expect(nextUnfiredEvent(events, new Set(['a']), 'c')?.id).toBe('c');
+    expect(nextUnfiredEvent(events, new Set(), 'c', 'c')?.id).toBe('c');
+    expect(nextUnfiredEvent(events, new Set(['a']), 'c', 'c')?.id).toBe('c');
   });
 
   it('a pin on a fired event is inert — author order resumes', () => {
-    expect(nextUnfiredEvent(events, new Set(['c']), 'c')?.id).toBe('a');
+    expect(nextUnfiredEvent(events, new Set(['b']), 'c', 'b')?.id).toBe('a');
   });
 
   it('a null or unknown pin preserves the unpinned behavior', () => {
-    expect(nextUnfiredEvent(events, new Set(), null)?.id).toBe('a');
-    expect(nextUnfiredEvent(events, new Set(), 'nope')?.id).toBe('a');
+    expect(nextUnfiredEvent(events, new Set(), 'c', null)?.id).toBe('a');
+    expect(nextUnfiredEvent(events, new Set(), 'c', 'nope')?.id).toBe('a');
+  });
+
+  it('offers nothing once the last event has fired, whatever was passed over', () => {
+    expect(nextUnfiredEvent(events, ['a', 'c'], 'c')).toBeUndefined();
+    expect(nextUnfiredEvent(events, ['c'], 'c', null)).toBeUndefined();
+    // Nor does one added live and not made next: the last is the author's last.
+    expect(nextUnfiredEvent([...events, ev('adhoc-1')], ['a', 'c'], 'c')).toBeUndefined();
+    // Before it, one added live is next in its turn, and is not the last.
+    expect(nextUnfiredEvent([...events, ev('adhoc-1')], ['adhoc-1'], 'c')?.id).toBe('a');
+  });
+
+  it('after the last event one made next is next, and once fired nothing is', () => {
+    expect(nextUnfiredEvent(events, ['a', 'c'], 'c', 'b')?.id).toBe('b');
+    expect(nextUnfiredEvent([...events, ev('d')], ['a', 'b', 'c'], 'c', 'b')).toBeUndefined();
   });
 });
 
@@ -220,6 +233,7 @@ describe('nowView', () => {
   ];
   const scenario = {
     phases,
+    events: list,
     expectedActions: [
       act('check', 'one'),
       act('notice', 'two'),
@@ -276,7 +290,7 @@ describe('nowView', () => {
   });
 
   it('a case with no events, or an unknown phase, still lists what has no phase', () => {
-    const v = nowView({ phases: [], expectedActions: [act('any-time')] }, [], [], 'gone');
+    const v = nowView({ phases: [], events: [], expectedActions: [act('any-time')] }, [], [], 'gone');
     expect(v).toMatchObject({ phase: undefined, latest: undefined, next: undefined, soon: [], earlier: [] });
     expect(ids(v.now)).toEqual(['any-time']);
   });
@@ -311,6 +325,20 @@ describe('nowView', () => {
           if (left.length > 0) expect(v.ahead.length, at).toBeGreaterThan(0);
           for (const a of left) expect(order(a.phase), at).toBeGreaterThan(order(v.ahead[0].phase));
         }
+      }
+    }
+  });
+
+  it('in every bundled case, with any one event passed over, the last event leaves nothing next and nothing to fire in a tap', () => {
+    for (const s of BUILT_IN_SCENARIOS) {
+      const all = ids(s.events);
+      for (const skipped of all.slice(0, -1)) {
+        const fired = all.filter((id) => id !== skipped);
+        const before = nowView(s, s.events, fired.slice(0, -1), s.phases[0].id);
+        expect(before.next?.id, `${s.id} without ${skipped}`).toBe(skipped);
+        const after = nowView(s, s.events, fired, s.phases[0].id);
+        expect([after.next, after.soon], `${s.id} without ${skipped}`).toEqual([undefined, []]);
+        expect(nowView(s, s.events, fired, s.phases[0].id, skipped).next?.id).toBe(skipped);
       }
     }
   });
