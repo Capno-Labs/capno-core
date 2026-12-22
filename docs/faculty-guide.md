@@ -881,6 +881,11 @@ are chipped "added at debrief" so the record stays honest), the scenario's
 **Debrief guide** (discussion points and suggested questions), and a
 **Reference** section (correct management, common errors).
 
+**The same report in two tabs.** A change made in one shows in the other, and
+each is added to what the other saved. If both change the same thing (a note,
+a mark, the names), the second is not saved over the first: the report shows
+the newer version, keeps what you typed, and asks before it replaces it.
+
 **🖨 Export PDF** opens the browser's print dialog — choose "Save as PDF". The
 amend controls are hidden in print.
 

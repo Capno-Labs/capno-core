@@ -60,14 +60,18 @@ export function RatingPanel({
   nowSec?: number;
   readOnly?: boolean;
   onRate: (rowId: string, subject: string | undefined, change: RatingChange) => void;
-  onSubjects: (subjects: string[]) => void;
-  onRatedBy: (name: string) => void;
+  /** `from`: what the box had as typing began. False: not taken, for it was
+   *  changed elsewhere since. What was typed stays in the box. */
+  onSubjects: (subjects: string[], from: string[]) => boolean | void;
+  onRatedBy: (name: string, from: string) => boolean | void;
 }) {
   const byLearner = assessment.subject === 'learner';
   const [picked, setPicked] = useState<string | null>(null);
   // Rated rows fold to one line; a row opened by hand stays open.
   const [opened, setOpened] = useState<Set<string>>(new Set());
-  const [namesDraft, setNamesDraft] = useState<string | null>(null);
+  // What is typed and not yet taken, and what the record had as it began.
+  const [names, setNames] = useState<{ text: string; from: string[] | null } | null>(null);
+  const [rater, setRater] = useState<{ text: string; from: string | null } | null>(null);
 
   const subject = byLearner ? (picked && record.subjects.includes(picked) ? picked : record.subjects[0]) : undefined;
   const canRate = !readOnly && (!byLearner || subject !== undefined);
@@ -75,9 +79,15 @@ export function RatingPanel({
   const live = nowSec !== undefined;
 
   const commitNames = () => {
-    if (namesDraft === null) return;
-    onSubjects(byLearner ? namesDraft.split(',') : [namesDraft]);
-    setNamesDraft(null);
+    if (names === null) return;
+    const taken = onSubjects(byLearner ? names.text.split(',') : [names.text], names.from ?? record.subjects);
+    // Sent again, it is meant to replace what the record has by then.
+    setNames(taken === false ? { text: names.text, from: null } : null);
+  };
+  const commitRater = () => {
+    if (rater === null) return;
+    const taken = onRatedBy(rater.text, rater.from ?? record.ratedBy ?? '');
+    setRater(taken === false ? { text: rater.text, from: null } : null);
   };
 
   const row = (r: AssessmentRow) => {
@@ -215,12 +225,13 @@ export function RatingPanel({
             <input
               className="input mt-0.5 !normal-case"
               disabled={readOnly}
-              value={namesDraft ?? (byLearner ? record.subjects.join(', ') : (record.subjects[0] ?? ''))}
+              value={names?.text ?? (byLearner ? record.subjects.join(', ') : (record.subjects[0] ?? ''))}
               placeholder={byLearner ? 'Names, separated by commas' : 'Team or names (optional)'}
-              onChange={(e) => setNamesDraft(e.target.value)}
+              onChange={(e) => setNames({ text: e.target.value, from: names ? names.from : record.subjects })}
               onBlur={commitNames}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Escape') setNames(null);
               }}
             />
           </label>
@@ -229,9 +240,14 @@ export function RatingPanel({
             <input
               className="input mt-0.5 !normal-case"
               disabled={readOnly}
-              defaultValue={record.ratedBy ?? ''}
+              value={rater?.text ?? record.ratedBy ?? ''}
               placeholder="Your name (optional)"
-              onBlur={(e) => onRatedBy(e.target.value)}
+              onChange={(e) => setRater({ text: e.target.value, from: rater ? rater.from : (record.ratedBy ?? '') })}
+              onBlur={commitRater}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+                if (e.key === 'Escape') setRater(null);
+              }}
             />
           </label>
         </div>

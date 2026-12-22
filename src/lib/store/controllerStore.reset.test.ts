@@ -109,6 +109,8 @@ describe('Reset on a hand-run case', () => {
     const id = store().endAndArchive();
     expect(id).not.toBeNull();
     expect(kept.archives).toHaveLength(1);
+    expect(store().endAndArchive(), 'ended again, it is the same record').toBe(id);
+    expect(kept.archives).toHaveLength(1);
     store().reset();
     expect(kept.archives, 'nothing changes the record kept').toHaveLength(1);
   });

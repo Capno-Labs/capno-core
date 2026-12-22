@@ -40,7 +40,7 @@ import { forStation, type HostMessage, type StationMessage } from '../station/wi
 import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
-import { newSessionId } from './newSessionId';
+import { freeSessionId, newSessionId } from './newSessionId';
 import { archiveSession } from './sessionArchive';
 import { holdInTab } from './unsavedSessions';
 import { toast } from './toastStore';
@@ -523,8 +523,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   const control = (direct: (engine: SimulationEngine) => void, withRules: () => void) =>
     run ? withRules() : withEngine(direct);
 
-  /** Keep a finished session: on this device, and in the institution
-   *  archive when there is one. */
+  /** Keep a finished session, once: on this device, and in the institution
+   *  archive when there is one. `sessionId` is then what it is kept under. */
   const keep = (archive: ArchivedSession): string => {
     // Pin the archive to the cloud version row this scenario's local head
     // was last pushed as — only when the local head is exactly what the
@@ -535,27 +535,30 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     // The ratings made during the run go into its record; the scale they
     // are on is in the archived scenario.
     const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
+    const sessionId = freeSessionId(archive.sessionId);
     const result = archiveSession({
       ...archive,
+      ...(sessionId === archive.sessionId ? {} : { sessionId, snapshot: { ...archive.snapshot, sessionId } }),
       sessionCode: get().sessionCode,
       ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
       ...(assessment ? { assessment } : {}),
     });
     set({
+      sessionId,
       archiveWarning: result.ok
         ? null
         : 'Not saved: this device could not store it. Open the debrief to export it or save it again.',
     });
     // Cloud is additive and non-blocking: the debrief navigation must not wait.
     if (cloudEligible()) {
-      for (const id of [archive.sessionId, ...(result.alsoSaved ?? [])]) enqueue('session', id);
+      for (const id of [sessionId, ...(result.alsoSaved ?? [])]) enqueue('session', id);
       void drain();
     }
     // A finished run is in the archive: there is nothing left to resume.
     clearKeptRun();
     // It gave up its room in the tab, which the record may need.
     if (!result.ok) holdInTab();
-    return archive.sessionId;
+    return sessionId;
   };
 
   return {
@@ -766,6 +769,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       }
       const { engine } = get();
       if (!engine) return null;
+      // Ended and kept already.
+      if (engine.getStatus() === 'ended') return get().sessionId;
       engine.end();
       publish();
       const snapshot = engine.snapshot();

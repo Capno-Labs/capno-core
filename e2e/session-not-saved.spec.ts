@@ -188,6 +188,7 @@ test.describe('two tabs', () => {
 
   test('a change that was not saved does not write over what another tab changed since', async ({ context, page }) => {
     await renamedInBoth(context, page);
+    await expect(page.getByText(CHANGED), 'said as it happens').toBeVisible();
     await page.reload();
     await expect(page.getByText(CHANGED)).toBeVisible();
     await expect(page.getByText('Named Here').first()).toBeVisible();
@@ -197,6 +198,8 @@ test.describe('two tabs', () => {
   });
 
   test('Save again, pressed on a page drawn before the other tab changed it, gives the choice', async ({ context, page }) => {
+    // It is not told of the other tab's change.
+    await page.addInitScript(() => window.addEventListener('storage', (e) => e.stopImmediatePropagation(), true));
     await renamedInBoth(context, page);
     await expect(page.getByText(LATEST)).toBeVisible();
     await page.getByRole('button', { name: 'Save again' }).click();

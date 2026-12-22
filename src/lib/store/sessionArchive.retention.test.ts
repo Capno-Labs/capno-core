@@ -52,6 +52,7 @@ let capacity = Infinity;
 let whole = Infinity;
 let unreadable = false;
 let archive: typeof import('./sessionArchive');
+let unreadableArchive: typeof import('./archiveStorage').unreadableArchive;
 
 const storage = (map: Map<string, string>) => ({
   getItem(k: string) {
@@ -71,6 +72,7 @@ const storage = (map: Map<string, string>) => ({
 async function reload() {
   vi.resetModules();
   archive = await import('./sessionArchive');
+  ({ unreadableArchive } = await import('./archiveStorage'));
 }
 
 beforeEach(async () => {
@@ -148,7 +150,7 @@ describe('archive retention', () => {
   it('an edit that cannot fit leaves every saved record intact and the edit waiting', () => {
     const before = seed(50);
     capacity = local.get(key)!.length;
-    archive.updateSession(id(50), { snapshot: record(50, 2 * unit).snapshot });
+    archive.updateSession(id(50), () => ({ snapshot: record(50, 2 * unit).snapshot }));
     expect(stored()).toHaveLength(50);
     expect(stored()).toEqual(before);
     expect(archive.unsaved(id(50))?.kind).toBe('changes');
@@ -165,7 +167,7 @@ describe('archive retention', () => {
   it('keeps a pending edit if a delete cannot be written', async () => {
     const before = seed(2);
     capacity = 0;
-    archive.updateSession(id(1), { learnerNames: ['Updated'] });
+    archive.updateSession(id(1), () => ({ learnerNames: ['Updated'] }));
     expect(archive.deleteSession(id(1))).toBeNull();
     await reload();
     expect(stored()).toEqual(before);
@@ -231,7 +233,7 @@ describe('archive retention', () => {
   it('while the archive cannot be read, a change that waits is still called that, and one never saved can be let go', () => {
     seed(1);
     capacity = 0;
-    archive.updateSession(id(1), { learnerNames: ['Updated'] });
+    archive.updateSession(id(1), () => ({ learnerNames: ['Updated'] }));
     archive.archiveSession(record(2));
     unreadable = true;
     expect(archive.unsaved(id(1))?.kind).toBe('changes');
@@ -285,6 +287,93 @@ describe('sessions saved under the app’s old name', () => {
     expect(local.has(legacy)).toBe(false);
   });
 
+  it('can still be deleted from, and added to, when they fit beside the new ones and not together with them', () => {
+    local.set(legacy, JSON.stringify([record(4), record(3), record(2), record(1)]));
+    local.set(key, JSON.stringify([record(5)]));
+    whole = Math.round(6.5 * unit);
+    expect(ids()).toEqual([5, 4, 3, 2, 1].map(id));
+    expect(archive.deleteSession(id(2))).toEqual([]);
+    expect(ids()).toEqual([5, 4, 3, 1].map(id));
+    expect(archive.archiveSession(record(6)).ok).toBe(true);
+    expect(ids()).toEqual([6, 5, 4, 3, 1].map(id));
+  });
+
+  it('do not hide those under the new name when they are damaged, and are left as they are', () => {
+    local.set(legacy, '[broken');
+    seed(2);
+    expect(ids()).toEqual([id(2), id(1)]);
+    expect(archive.archiveSession(record(3)).ok).toBe(true);
+    expect(archive.deleteSession(id(1))).toEqual([]);
+    expect(ids()).toEqual([id(3), id(2)]);
+    expect(local.get(legacy)).toBe('[broken');
+    // Alone, they are what there is, and it cannot be read.
+    local.delete(key);
+    expect(archive.archiveReadable()).toBe(false);
+    expect(archive.archiveSession(record(4)).ok).toBe(false);
+    expect(local.get(legacy)).toBe('[broken');
+    expect(local.has(key)).toBe(false);
+  });
+
+  describe('with an id that one under the new name has', () => {
+    const note = (s: ArchivedSession, text: string) => ({ ...s, snapshot: { ...s.snapshot, notes: [{ t: 0, text }] } });
+    const said = () => archive.listSessions().map((s) => s.snapshot.notes[0]?.text ?? '');
+    const both = (current: ArchivedSession, old: ArchivedSession) => {
+      local.set(key, JSON.stringify([current]));
+      local.set(legacy, JSON.stringify([old]));
+    };
+
+    it('are taken once when they are the same in every part', () => {
+      const one = record(1);
+      // The same, with its fields in another order.
+      both(one, Object.fromEntries(Object.entries(one).reverse()) as unknown as ArchivedSession);
+      expect(archive.listSessions()).toEqual([one]);
+      expect(local.has(legacy)).toBe(false);
+    });
+
+    it.each([
+      ['another session', note({ ...record(1), endedAtIso: '2022-01-01T00:00:00.000Z' }, 'Old')],
+      ['the same time and another note', note(record(1), 'Old')],
+    ])('are both kept: %s', async (_what, old) => {
+      both(note(record(1), 'New'), old);
+      expect(said().sort()).toEqual(['New', 'Old']);
+      const list = archive.listSessions();
+      const moved = list.find((s) => s.snapshot.notes[0].text === 'Old')!;
+      expect(archive.getSession(id(1))?.snapshot.notes[0].text).toBe('New');
+      expect(moved.sessionId).toMatch(/^[A-HJ-NP-Z2-9]{4}$/);
+      expect(moved).toEqual({ ...old, sessionId: moved.sessionId, snapshot: { ...old.snapshot, sessionId: moved.sessionId } });
+      await reload();
+      expect(archive.listSessions()).toEqual(list);
+      expect(local.has(legacy)).toBe(false);
+    });
+
+    it('are both kept when only the vitals history differs', () => {
+      both({ ...record(1), history: undefined }, record(1));
+      expect(archive.listSessions().map((s) => s.history?.length ?? 0).sort()).toEqual([0, 1]);
+    });
+
+    it('have the same new id at every read while there is no room to move them, and can be deleted by it', async () => {
+      both(note(record(1), 'New'), note(record(1), 'Old'));
+      whole = Math.round(2.5 * unit);
+      const before = archive.listSessions();
+      expect(before).toHaveLength(2);
+      expect(local.has(legacy)).toBe(true);
+      await reload();
+      expect(archive.listSessions()).toEqual(before);
+      const moved = before.find((s) => s.snapshot.notes[0].text === 'Old')!;
+      expect(archive.deleteSession(moved.sessionId)).toEqual([]);
+      expect(said()).toEqual(['New']);
+    });
+  });
+
+  it('are not deleted with what cannot be read under the new name', () => {
+    local.set(legacy, JSON.stringify([record(1)]));
+    local.set(key, '[broken');
+    expect(archive.archiveReadable()).toBe(false);
+    expect(unreadableArchive()).toBe('[broken');
+    archive.deleteUnreadableArchive();
+    expect(ids()).toEqual([id(1)]);
+  });
+
   it('join those under the new name, and one deleted since does not come back', () => {
     local.set(legacy, JSON.stringify([record(2), record(1)]));
     seed(0);
@@ -299,15 +388,18 @@ describe('sessions saved under the app’s old name', () => {
 describe('the id of a new session', () => {
   it('is never one that a session here has, saved or waiting', async () => {
     vi.doMock('../engine/engine', () => {
-      const next = [id(1), id(2), id(1), 'FREE'];
+      const next = [id(1), id(2), id(1), 'FREE', id(2), 'NEXT'];
       return { generateSessionId: () => next.shift() };
     });
     await reload();
     seed(1);
     capacity = 0;
     archive.archiveSession(record(2));
-    const { newSessionId } = await import('./newSessionId');
+    const { freeSessionId, newSessionId } = await import('./newSessionId');
     expect(newSessionId()).toBe('FREE');
+    // As a session ends it keeps its own, unless another has it by then.
+    expect(freeSessionId(id(7))).toBe(id(7));
+    expect(freeSessionId(id(1))).toBe('NEXT');
     vi.doUnmock('../engine/engine');
   });
 });

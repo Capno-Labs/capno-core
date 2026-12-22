@@ -25,9 +25,9 @@ describe('updateSession notes patch', () => {
     expect(archiveSession(session)).toEqual({ ok: true, memoryOnly: false });
 
     const amended: FacultyNote[] = [liveNote, { t: 300, text: 'debrief addendum', postHoc: true }];
-    const updated = updateSession('NOTE', {
-      snapshot: { ...session.snapshot, notes: amended },
-    });
+    const updated = updateSession('NOTE', ({ snapshot }) => ({
+      snapshot: { ...snapshot, notes: amended },
+    }));
     expect(updated?.snapshot.notes).toEqual(amended);
 
     // Survives a fresh read from storage, postHoc flag intact.

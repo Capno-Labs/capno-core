@@ -8,9 +8,18 @@ import { readAside } from './unsavedSessions';
  * again would put the new session in the place of the old.
  */
 export function newSessionId(): string {
+  return freeSessionId(generateSessionId());
+}
+
+/**
+ * The id to keep a session under as it ends: its own, unless a session here
+ * already has it. A duplicate of the tab brings back the same run, and each
+ * of the two can be ended: both are kept.
+ */
+export function freeSessionId(id: string): string {
   const stored = readStored() ?? [];
-  const taken = (id: string) => find(stored, id) || readAside().some((e) => e.session.sessionId === id);
-  let id = generateSessionId();
-  while (taken(id)) id = generateSessionId();
-  return id;
+  const taken = (one: string) => find(stored, one) || readAside().some((e) => e.session.sessionId === one);
+  let free = id;
+  while (taken(free)) free = generateSessionId();
+  return free;
 }

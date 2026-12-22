@@ -197,3 +197,54 @@ for (const waiting of [true, false]) {
     expect(asked).toEqual(waiting ? ['beforeunload'] : []);
   });
 }
+
+test('a run duplicated with its tab and ended in both is two records, each with its own notes', async ({ context, page }) => {
+  await page.goto('/faculty/run/induction-hypotension');
+  await page.locator('[data-rules="automatic"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await expect
+    .poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('capno:rules-run:v1') ?? '{}').started))
+    .toBe(true);
+  // A window a page opens has a copy of its tab's storage, as a duplicate has.
+  const opened = context.waitForEvent('page');
+  await page.evaluate(() => void window.open(location.href));
+  const copy = await opened;
+  await expect(copy.getByTestId('resumed')).toBeVisible();
+  const end = async (tab: Page, note: string) => {
+    await tab.bringToFront();
+    await tab.getByLabel('New note').fill(note);
+    await tab.keyboard.press('Enter');
+    await expect(tab.locator('[data-last-note]')).toContainText(note);
+    await tab.getByRole('button', { name: '■ End session' }).click();
+    await tab.getByRole('button', { name: 'Confirm end → debrief' }).click();
+    await expect(tab).toHaveURL(/\/debrief\/[^/]+$/);
+    await expect(tab.getByText(note).first()).toBeVisible();
+    return idOf(tab);
+  };
+  const first = await end(page, 'Note in the first tab');
+  const second = await end(copy, 'Note in the copy');
+  expect(second).not.toBe(first);
+  expect((await savedIds(page)).sort()).toEqual([first, second].sort());
+  await page.reload();
+  await expect(page.getByText('Note in the first tab').first()).toBeVisible();
+  await expect(page.getByText('Note in the copy')).toHaveCount(0);
+});
+
+test('a session under the old storage name with the id of another is listed beside it, and opens', async ({ page }) => {
+  await page.goto('/faculty/run/quick-start');
+  await runAndEnd(page);
+  await page.evaluate((key) => {
+    const old = JSON.parse(localStorage.getItem(key)!)[0];
+    old.endedAtIso = '2022-01-01T00:00:00.000Z';
+    old.snapshot.notes = [{ t: 0, text: 'Earlier record' }];
+    localStorage.setItem('labsim:sessions:v1', JSON.stringify([old]));
+  }, archiveKey);
+  const id = idOf(page);
+  await page.goto('/debrief');
+  await expect(page.getByRole('link', { name: 'Open debrief' })).toHaveCount(2);
+  const ids = await savedIds(page);
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).toBe(id);
+  await page.goto(`/debrief/${ids[1]}`);
+  await expect(page.getByText('Earlier record').first()).toBeVisible();
+});

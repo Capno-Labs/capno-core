@@ -60,7 +60,7 @@ export default function SoloPage() {
 }
 
 function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionMode | undefined; device: string }) {
-  const { found, runAgain, opening, engine, snapshot, sessionCode, stationSecret, rules, start, pause, endAndArchive } = useUnattendedRun(
+  const { found, runAgain, opening, engine, snapshot, sessionId, sessionCode, stationSecret, rules, start, pause, endAndArchive } = useUnattendedRun(
     scenarioId,
     { alone: true, mode },
   );
@@ -98,7 +98,7 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
           You work this case on your own. The monitor and your station are on this one screen: give the drugs, turn the
           controls, report each step and say what you see. The case answers by its rules and ends at its own end.
         </p>
-        <EarlierRecords sessionId={snapshot.sessionId} />
+        <EarlierRecords sessionId={sessionId} />
         <button className="btn-primary px-6 py-3 text-base" onClick={start} data-testid="solo-start">
           ▶ Start the case
         </button>
@@ -115,9 +115,9 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
         <h1 className="text-2xl font-bold tracking-tight text-ink">The case has ended.</h1>
         <p className="text-sm text-ink-2" data-testid="solo-ended">
           {rules?.endedBy ? 'It ran to its end' : 'You ended it'} at {formatClock(snapshot.elapsedSec)}.{' '}
-          <EndedRecord sessionId={snapshot.sessionId} saved="The record is kept on this device." />
+          <EndedRecord sessionId={sessionId} saved="The record is kept on this device." />
         </p>
-        <EarlierRecords sessionId={snapshot.sessionId} />
+        <EarlierRecords sessionId={sessionId} />
         <button className="btn-secondary" onClick={runAgain} data-testid="solo-again">
           Run this case again
         </button>

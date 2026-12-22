@@ -88,7 +88,7 @@ describe('a session the device had no room for', () => {
   it('keeps what is changed in the debrief, before it is saved and after', async () => {
     localFull = true;
     archive.archiveSession(session('A', 1));
-    archive.updateSession('A', { learnerNames: ['Second Name'] });
+    archive.updateSession('A', () => ({ learnerNames: ['Second Name'] }));
     await reload();
     expect(archive.getSession('A')?.learnerNames).toEqual(['Second Name']);
     localFull = false;
@@ -100,7 +100,7 @@ describe('a session the device had no room for', () => {
   it('a change that could not be saved to a saved one is not lost by a reload', async () => {
     archive.archiveSession(session('A', 1));
     localFull = true;
-    archive.updateSession('A', { learnerNames: ['Second Name'] });
+    archive.updateSession('A', () => ({ learnerNames: ['Second Name'] }));
     await reload();
     expect(archive.getSession('A')?.learnerNames).toEqual(['Second Name']);
     expect(ids(archive.listSessions())).toEqual(['A']);
@@ -228,7 +228,7 @@ describe('when the tab has little room either', () => {
     localFull = true;
     archive.archiveSession(session('A', 1));
     tabRoom = tab.get('capno:sessions-unsaved:v1')!.length + 10;
-    archive.updateSession('A', { learnerNames: ['A name much longer than the room that is left'] });
+    archive.updateSession('A', () => ({ learnerNames: ['A name much longer than the room that is left'] }));
     expect(archive.unsaved('A')?.where).toBe('page');
     expect(archive.getSession('A')?.learnerNames?.[0]).toMatch(/^A name/);
     await reload();
@@ -244,7 +244,7 @@ describe('when the tab has little room either', () => {
     archive.archiveSession(session('B', 2));
     expect(archive.unsaved('B')?.where).toBe('page');
     // A change to one the tab has may use it: it is little, and else lost.
-    archive.updateSession('A', { learnerNames: ['Changed here'] });
+    archive.updateSession('A', () => ({ learnerNames: ['Changed here'] }));
     expect(archive.unsaved('A')?.where).toBe('tab');
     tabRoom = 3 * one + ROOM_FOR_A_RUN;
     (await import('./unsavedSessions')).holdInTab();
@@ -257,7 +257,7 @@ describe('when the tab has little room either', () => {
     archive.archiveSession(session('A', 1));
     archive.archiveSession(session('B', 2));
     tabRoom = tab.get('capno:sessions-unsaved:v1')!.length + 10;
-    archive.updateSession('A', { learnerNames: ['A name much longer than the room that is left'] });
+    archive.updateSession('A', () => ({ learnerNames: ['A name much longer than the room that is left'] }));
     expect(archive.unsaved('A')?.where).toBe('page');
     expect(archive.unsaved('B')?.where).toBe('tab');
     await reload();
@@ -306,7 +306,7 @@ describe('another tab', () => {
     archive.archiveSession(session('A', 1));
     archive.archiveSession(session('Z', 0));
     localFull = true;
-    archive.updateSession('A', { learnerNames: ['Changed here'] });
+    archive.updateSession('A', () => ({ learnerNames: ['Changed here'] }));
     localFull = false;
   });
 
@@ -406,7 +406,7 @@ describe('a duplicate of the tab, which has the unsaved session too', () => {
     archive.saveUnsaved();
     there([{ ...session('A', 1), history }]);
     localFull = true;
-    archive.updateSession('A', { learnerNames: ['Changed here'] });
+    archive.updateSession('A', () => ({ learnerNames: ['Changed here'] }));
     localFull = false;
     there([session('A', 1)]);
     expect(archive.unsaved('A')?.kind).toBe('changes');
@@ -419,7 +419,7 @@ describe('a change to an old session', () => {
   it('keeps the original and the pending edit when the change does not fit', () => {
     for (let n = 0; n < 30; n++) archive.archiveSession(session(`S${n}`, 5));
     localRoom = local.get(KEY)!.length;
-    archive.updateSession('S0', { learnerNames: ['A longer name than before'] });
+    archive.updateSession('S0', () => ({ learnerNames: ['A longer name than before'] }));
     expect(archive.getSession('S0')?.learnerNames).toEqual(['A longer name than before']);
     expect(archive.unsaved('S0')?.kind).toBe('changes');
     expect(saved()).toHaveLength(30);

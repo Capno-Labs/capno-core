@@ -37,7 +37,7 @@ export function EarlierRecords({ sessionId }: { sessionId: string }) {
   const [tries, setTries] = useState(0);
   const earlier = listUnsaved().filter((id) => id !== sessionId);
   if (earlier.length === 0) return null;
-  const whole = earlier.filter((id) => unsaved(id)?.kind === 'new').length;
+  const whole = earlier.filter((id) => ['new', 'deleted-elsewhere'].includes(unsaved(id)?.kind ?? '')).length;
   return (
     <p className="text-sm text-ink-2" data-testid="earlier-not-saved">
       <strong className="text-red">

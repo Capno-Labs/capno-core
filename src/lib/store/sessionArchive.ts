@@ -1,7 +1,7 @@
 'use client';
 
 import type { ArchivedSession } from '../engine/types';
-import { ARCHIVE_KEY, find, newestFirst, readStored, removeArchive, unreadableArchive, writeAll } from './archiveStorage';
+import { ARCHIVE_KEY, find, newestFirst, readStored, removeUnreadable, unreadableArchive, writeAll } from './archiveStorage';
 import { heldInTab, markOf, readAside, setAside, type Aside } from './unsavedSessions';
 
 /**
@@ -113,7 +113,7 @@ export const archiveReadable = (): boolean => readStored() !== null;
  *  waited. Returns what was saved. */
 export function deleteUnreadableArchive(): string[] {
   if (unreadableArchive() === null) return [];
-  removeArchive();
+  removeUnreadable();
   return saveUnsaved();
 }
 
@@ -221,27 +221,40 @@ export function deleteSession(sessionId: string): string[] | null {
 
 /**
  * Amend an archived session (post-hoc action re-marking, learner names).
- * Returns the updated record, or undefined if the session is not on this device.
+ * `amend` is given the session as it is now, which another tab may have
+ * changed since it was shown, and returns what to change of it, or null for
+ * nothing. Returns the session as it is then, or undefined if it is not on
+ * this device.
  */
 export function updateSession(
   sessionId: string,
-  patch: Partial<ArchivedSession>,
+  amend: (current: ArchivedSession) => Partial<ArchivedSession> | null,
 ): ArchivedSession | undefined {
   const stored = readStored();
   const waiting = stillAside(stored ?? []).find((e) => e.session.sessionId === sessionId);
+  const saved = find(stored ?? [], sessionId);
+  const current = waiting?.session ?? saved;
+  if (!current) return undefined;
+  const patch = amend(current);
+  if (!patch) return current;
+  const updated = { ...current, ...patch, sessionId };
   if (waiting) {
-    const updated = { ...waiting.session, ...patch, sessionId };
     setAside(readAside().map((e) => (e === waiting ? { ...e, session: updated } : e)));
     return updated;
   }
-  if (!stored) return undefined;
-  const saved = find(stored, sessionId);
-  if (!saved) return undefined;
-  const updated = { ...saved, ...patch, sessionId };
   const others = readAside().filter((e) => e.session.sessionId !== sessionId);
-  if (!writeAll(stored.map((s) => (s === saved ? updated : s)))) {
+  if (!writeAll((stored ?? []).map((s) => (s === saved ? updated : s)))) {
     // Persisting the amendment failed — keep it aside rather than lose it.
     setAside([{ session: updated, base: markOf(saved) }, ...others]);
   }
   return updated;
+}
+
+/** Told when another tab has written the archive. Returns how to stop. */
+export function onArchiveChange(changed: () => void): () => void {
+  const listen = (event: StorageEvent) => {
+    if (event.key === ARCHIVE_KEY || event.key === null) changed();
+  };
+  window.addEventListener('storage', listen);
+  return () => window.removeEventListener('storage', listen);
 }
