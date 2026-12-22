@@ -1,10 +1,11 @@
 'use client';
 
+import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
-import { saveSessionAgain } from '@/lib/cloud/saveUnsaved';
+import { saveSessionAgain, takeSavedCopy } from '@/lib/cloud/saveUnsaved';
 import { confirmDialog } from '@/lib/store/dialogStore';
-import { dropUnsaved, unsaved, type UnsavedKind } from '@/lib/store/sessionArchive';
+import { unsaved, type UnsavedKind } from '@/lib/store/sessionArchive';
 import { toast } from '@/lib/store/toastStore';
 
 const TITLE: Record<UnsavedKind, string> = {
@@ -19,6 +20,9 @@ const MAKE_ROOM = 'To make room, delete old sessions under Debriefs in this tab,
 
 /** What of a debrief is not saved on this device, and the way back. */
 export function NotSaved({ sessionId, onChange }: { sessionId: string; onChange: () => void }) {
+  // Read as the page draws. A press can leave the page's session as it was
+  // and this changed, so it draws again by itself.
+  const [, setPressed] = useState(0);
   const state = unsaved(sessionId);
   if (!state) return null;
   const { kind, where } = state;
@@ -27,10 +31,22 @@ export function NotSaved({ sessionId, onChange }: { sessionId: string; onChange:
       ? 'kept in this tab: a reload keeps it, and closing the tab loses it.'
       : 'on this page only: a reload or closing the tab loses it.';
 
+  const drawn = () => {
+    setPressed((n) => n + 1);
+    onChange();
+  };
+  /** Another tab may have changed or deleted the session since this was
+   *  drawn: the press was then for what is no longer so. */
+  const stands = () => {
+    if (unsaved(sessionId)?.kind === kind) return true;
+    drawn();
+    return false;
+  };
   const save = (over: boolean) => {
+    if (!stands()) return;
     if (saveSessionAgain(sessionId, { over })) toast('Saved on this device', 'success');
     else toast('Still not stored on this device. Export it, or delete old sessions first.', 'error');
-    onChange();
+    drawn();
   };
   const drop = async () => {
     if (
@@ -43,8 +59,9 @@ export function NotSaved({ sessionId, onChange }: { sessionId: string; onChange:
       }))
     )
       return;
-    dropUnsaved(sessionId);
-    onChange();
+    if (!stands()) return;
+    takeSavedCopy(sessionId);
+    drawn();
   };
 
   const says: Record<UnsavedKind, string> = {

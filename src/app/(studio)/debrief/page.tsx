@@ -18,7 +18,7 @@ import {
   type CloudSessionSummary,
 } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { deleteSession, listSessions, replaceAllSessions, unsaved, type UnsavedKind } from '@/lib/store/sessionArchive';
+import { deleteSession, getSession, listSessions, listUnsaved, replaceAllSessions, unsaved, type UnsavedKind } from '@/lib/store/sessionArchive';
 import { downloadJson } from '@/lib/download';
 import { confirmDialog } from '@/lib/store/dialogStore';
 import { toast } from '@/lib/store/toastStore';
@@ -37,6 +37,11 @@ const NOT_SAVED: Record<UnsavedKind, string> = {
   'changed-elsewhere': 'Also changed in another tab: open it to choose which copy to keep',
   'deleted-elsewhere': 'The saved copy is gone: open it to save this one',
 };
+
+function NotSavedNote({ sessionId }: { sessionId: string }) {
+  const state = unsaved(sessionId);
+  return state && <p className="text-xs font-semibold text-red">{NOT_SAVED[state.kind]}</p>;
+}
 
 /** List of completed sessions stored on this device. */
 export default function DebriefListPage() {
@@ -146,13 +151,13 @@ export default function DebriefListPage() {
         return;
       }
       const { merged, added, skipped } = mergeImported(listSessions(), parsed.sessions);
-      const waiting = merged.map((s) => s.sessionId).filter((id) => unsaved(id));
+      const waiting = listUnsaved();
       if (!replaceAllSessions(merged)) {
         toast('Device storage is full — nothing was imported. Delete old sessions and retry.', 'error');
         return;
       }
       // One the device had no room for before may be saved with them.
-      pushSaved(waiting.filter((id) => !unsaved(id)));
+      pushSaved(waiting.filter((id) => getSession(id) && !unsaved(id)));
       setSessions(listSessions());
       toast(
         `Imported ${added} session${added === 1 ? '' : 's'}${skipped > 0 ? ` (${skipped} skipped — already on this device or over the 50-session cap)` : ''}.`,
@@ -269,9 +274,7 @@ export default function DebriefListPage() {
                   {new Date(s.endedAtIso).toLocaleString()} · session {s.sessionId} ·{' '}
                   {Math.floor(s.snapshot.elapsedSec / 60)} min
                 </p>
-                {unsaved(s.sessionId) && (
-                  <p className="text-xs font-semibold text-red">{NOT_SAVED[unsaved(s.sessionId)!.kind]}</p>
-                )}
+                <NotSavedNote sessionId={s.sessionId} />
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="primary" href={`/debrief/${s.sessionId}`} arrow>

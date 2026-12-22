@@ -12,6 +12,9 @@ let tabFull = false;
 let localRoom = Infinity;
 let tabRoom = Infinity;
 
+/** How the page hears that another tab wrote the archive. */
+let onStorage: ((event: { key: string; newValue: string | null }) => void) | undefined;
+
 let archive: typeof import('./sessionArchive');
 /** A fresh page in the same tab: its memory is gone, the storage is not. */
 async function reload() {
@@ -33,7 +36,8 @@ beforeEach(async () => {
   tab.clear();
   localFull = tabFull = false;
   localRoom = tabRoom = Infinity;
-  vi.stubGlobal('window', { localStorage: store(local, (v) => localFull || v.length > localRoom), sessionStorage: store(tab, (v) => tabFull || v.length > tabRoom) });
+  onStorage = undefined;
+  vi.stubGlobal('window', { addEventListener: (_: string, told: typeof onStorage) => (onStorage = told), localStorage: store(local, (v) => localFull || v.length > localRoom), sessionStorage: store(tab, (v) => tabFull || v.length > tabRoom) });
   await reload();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -61,8 +65,8 @@ describe('a session the device had no room for', () => {
     expect(archive.saveUnsaved()).toEqual([]);
     expect(archive.unsaved('A')).toEqual({ kind: 'new', where: 'tab' });
     localFull = false;
-    archive.archiveSession(session('B', 3));
-    expect(archive.saveUnsaved()).toEqual(['A']);
+    // The next one that is saved takes it along.
+    expect(archive.archiveSession(session('B', 3))).toEqual({ ok: true, memoryOnly: false, alsoSaved: ['A'] });
     expect(archive.saveUnsaved()).toEqual([]);
     expect(saved()).toEqual(['B', 'A', 'old']);
     expect(archive.unsaved('A')).toBeNull();
@@ -146,10 +150,10 @@ describe('a session the device had no room for', () => {
   it('keeps its own vitals history and inputs when older ones give theirs up for it', () => {
     const history = [{ tSec: 0, vitals: 'h'.repeat(200) }];
     const recent = (id: string, minute: number) => ({ ...session(id, minute), history }) as unknown as ArchivedSession;
+    for (let n = 0; n < 12; n++) archive.archiveSession(recent(`S${n}`, 5));
     localFull = true;
     archive.archiveSession(recent('A', 1));
     localFull = false;
-    for (let n = 0; n < 12; n++) archive.archiveSession(recent(`S${n}`, 5));
     localRoom = local.get(KEY)!.length + 40;
     expect(archive.saveUnsaved('A')).toEqual(['A']);
     expect(archive.getSession('A')?.history).toEqual(history);
@@ -309,6 +313,61 @@ describe('another tab', () => {
     other(renamed('Changed there'));
     archive.deleteSession('Z');
     expect(JSON.parse(local.get(KEY)!)[0].learnerNames).toEqual(['Changed there']);
+  });
+});
+
+describe('a duplicate of the tab, which has the unsaved session too', () => {
+  const there = (list: ArchivedSession[], heard = false) => {
+    local.set(KEY, JSON.stringify(list));
+    if (heard) onStorage!({ key: KEY, newValue: local.get(KEY)! });
+  };
+  beforeEach(() => {
+    archive.archiveSession(session('Z', 0));
+    localFull = true;
+    archive.archiveSession(session('A', 1));
+    localFull = false;
+  });
+
+  it('saved there and deleted there, it does not come back from here, looked at in between or only heard of', async () => {
+    for (const heard of [false, true]) {
+      there([session('A', 1), session('Z', 0)], heard);
+      if (!heard) expect(archive.unsaved('A')).toBeNull();
+      there([session('Z', 0)]);
+      expect(archive.unsaved('A')).toBeNull();
+      expect(archive.deleteSession('Z')).toEqual([]);
+      expect(saved()).toEqual([]);
+      await reload();
+      expect(archive.listSessions()).toEqual([]);
+      localFull = true;
+      archive.archiveSession(session('A', 1));
+      localFull = false;
+    }
+  });
+
+  it('saved there and changed there, the older one here asks nothing', () => {
+    there([session('A', 1), session('Z', 0)], true);
+    there([session('A', 1, 'Changed there'), session('Z', 0)]);
+    expect(archive.unsaved('A')).toBeNull();
+    expect(archive.getSession('A')?.learnerNames).toEqual(['Changed there']);
+  });
+
+  it('exported here and imported there, it is the same one, whatever the order of its fields', () => {
+    const { sessionId, ...rest } = session('A', 1);
+    there([{ ...rest, sessionId } as ArchivedSession, session('Z', 0)]);
+    expect(archive.unsaved('A')).toBeNull();
+  });
+
+  it('a saved copy whose history was dropped to make room is still the one it was put aside from', () => {
+    const history = [{ tSec: 0 }] as unknown as ArchivedSession['history'];
+    archive.saveUnsaved();
+    there([{ ...session('A', 1), history }]);
+    localFull = true;
+    archive.updateSession('A', { learnerNames: ['Changed here'] });
+    localFull = false;
+    there([session('A', 1)]);
+    expect(archive.unsaved('A')?.kind).toBe('changes');
+    expect(archive.saveUnsaved()).toEqual(['A']);
+    expect(archive.getSession('A')).toMatchObject({ learnerNames: ['Changed here'], history });
   });
 });
 

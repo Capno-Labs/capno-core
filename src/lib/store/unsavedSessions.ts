@@ -87,12 +87,17 @@ export const heldInTab = (sessionId: string) => inTab.has(sessionId);
 /**
  * A short mark of what a session says, to tell whether two copies are the
  * same. Its vitals history and inputs are left out: the archive drops them
- * from older sessions to make room, and nobody changes them.
+ * from older sessions to make room, and nobody changes them. The order of
+ * its fields says nothing: an imported copy has them in the schema's.
  */
 export function markOf(session: ArchivedSession | undefined): string | null {
   if (!session) return null;
   const { history: _history, replay: _replay, ...said } = session;
-  const text = JSON.stringify(said);
+  const text = JSON.stringify(said, (_key, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([x], [y]) => (x < y ? -1 : 1)))
+      : value,
+  );
   let a = 0x811c9dc5;
   let b = 0x050c5d1f;
   for (let i = 0; i < text.length; i++) {

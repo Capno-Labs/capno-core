@@ -74,16 +74,44 @@ export type UnsavedKind = 'new' | 'changes' | 'changed-elsewhere' | 'deleted-els
 
 function standing({ session, base }: Aside, stored: ArchivedSession[]): UnsavedKind {
   const now = markOf(find(stored, session.sessionId));
-  // The same copy saved by another tab: saving it again changes nothing.
-  if (now === base || now === markOf(session)) return base === null ? 'new' : 'changes';
+  if (now === base) return base === null ? 'new' : 'changes';
   return now === null ? 'deleted-elsewhere' : 'changed-elsewhere';
 }
 
-/** What is still aside: a copy the archive has in full by now is not. */
+/**
+ * What is still aside. A copy the archive has by now, saved from a duplicate
+ * of this tab, is let go: were it kept, it would pass for one never saved
+ * once the other tab changes or deletes it. One that has more than the
+ * archive's (its vitals history) stays, as put aside from that.
+ */
 function stillAside(stored: ArchivedSession[]): Aside[] {
-  return readAside().filter(({ session }) => {
+  const before = readAside();
+  let changed = false;
+  const still = before.flatMap((entry) => {
+    const { session, base } = entry;
     const saved = find(stored, session.sessionId);
-    return !saved || markOf(saved) !== markOf(session) || Boolean((session.history && !saved.history) || (session.replay && !saved.replay));
+    const now = markOf(saved);
+    if (!saved || now !== markOf(session)) return [entry];
+    const more = Boolean((session.history && !saved.history) || (session.replay && !saved.replay));
+    if (more && base === now) return [entry];
+    changed = true;
+    return more ? [{ session, base: now }] : [];
+  });
+  if (!changed) return before;
+  setAside(still);
+  return still;
+}
+
+// Another tab wrote the archive: seen as it was written, before it is
+// written again.
+if (typeof window !== 'undefined') {
+  window.addEventListener?.('storage', (event) => {
+    if (event.key !== KEY || !event.newValue || readAside().length === 0) return;
+    try {
+      stillAside(JSON.parse(event.newValue) as ArchivedSession[]);
+    } catch {
+      // Not an archive: nothing to learn from it.
+    }
   });
 }
 
@@ -113,6 +141,8 @@ export interface ArchiveResult {
   ok: boolean;
   /** True when the session is not on the device: it dies with the tab. */
   memoryOnly: boolean;
+  /** Sessions put aside before, saved now that there was room. */
+  alsoSaved?: string[];
 }
 
 export function archiveSession(session: ArchivedSession): ArchiveResult {
@@ -120,7 +150,8 @@ export function archiveSession(session: ArchivedSession): ArchiveResult {
   const stored = readStored();
   if (writeAll([session, ...without(stored, session.sessionId)])) {
     if (others.length !== readAside().length) setAside(others);
-    return { ok: true, memoryOnly: false };
+    const alsoSaved = saveUnsaved();
+    return { ok: true, memoryOnly: false, ...(alsoSaved.length > 0 ? { alsoSaved } : {}) };
   }
   setAside([{ session, base: markOf(find(stored, session.sessionId)) }, ...others]);
   return { ok: false, memoryOnly: true };
@@ -159,9 +190,16 @@ export function getSession(sessionId: string): ArchivedSession | undefined {
  *  `where` it is instead: in the tab, which a reload keeps and closing it
  *  does not, or in this page only. */
 export function unsaved(sessionId: string): { kind: UnsavedKind; where: 'tab' | 'page' } | null {
+  // Asked of every row of a list: the archive is read only when it matters.
+  if (!readAside().some((e) => e.session.sessionId === sessionId)) return null;
   const stored = readStored();
   const entry = stillAside(stored).find((e) => e.session.sessionId === sessionId);
   return entry ? { kind: standing(entry, stored), where: heldInTab(sessionId) ? 'tab' : 'page' } : null;
+}
+
+/** The sessions something of which is not saved on this device. */
+export function listUnsaved(): string[] {
+  return readAside().length === 0 ? [] : stillAside(readStored()).map((e) => e.session.sessionId);
 }
 
 /**
@@ -171,9 +209,9 @@ export function unsaved(sessionId: string): { kind: UnsavedKind; where: 'tab' | 
  * the instructor chose this copy `over` the saved one.
  */
 export function saveUnsaved(first?: string, { over = false } = {}): string[] {
+  if (readAside().length === 0) return [];
   const saved: ArchivedSession[] = [];
   const aside = stillAside(readStored());
-  if (aside.length === 0) return [];
   const isFirst = (e: Aside) => e.session.sessionId === first;
   for (const entry of [...aside.filter(isFirst), ...aside.filter((e) => !isFirst(e))]) {
     const stored = readStored();

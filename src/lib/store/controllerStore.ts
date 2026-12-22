@@ -547,7 +547,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     });
     // Cloud is additive and non-blocking: the debrief navigation must not wait.
     if (cloudEligible()) {
-      enqueue('session', archive.sessionId);
+      for (const id of [archive.sessionId, ...(result.alsoSaved ?? [])]) enqueue('session', id);
       void drain();
     }
     // A finished run is in the archive: there is nothing left to resume.

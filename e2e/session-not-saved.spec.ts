@@ -69,27 +69,30 @@ test('the next learner can start while the one before is not saved, and each rec
   await full(page, true);
   await runAndEnd(page, 'Note of the first learner');
   const first = idOf(page);
-  await full(page, false);
   await page.getByRole('link', { name: 'Run next student' }).first().click();
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
   expect(await codeOf(page)).toBe(code);
   await runAndEnd(page, 'Note of the second learner');
   const second = idOf(page);
   expect(second).not.toBe(first);
-  await expect(page.getByText(NOT_SAVED)).toHaveCount(0);
+  await expect(page.getByText(NOT_SAVED)).toBeVisible();
   await expect(page.getByText('Note of the second learner').first()).toBeVisible();
   await expect(page.getByText('Note of the first learner')).toHaveCount(0);
 
   await page.goto('/debrief');
-  const row = page.getByRole('listitem').filter({ hasText: first });
-  await expect(row).toContainText('Not saved on this device');
-  await expect(page.getByRole('listitem').filter({ hasText: second })).not.toContainText('Not saved');
-  await row.getByRole('link', { name: 'Open debrief' }).click();
+  const row = (id: string) => page.getByRole('listitem').filter({ hasText: id });
+  await expect(row(first)).toContainText('Not saved on this device');
+  await expect(row(second)).toContainText('Not saved on this device');
+  await row(first).getByRole('link', { name: 'Open debrief' }).click();
   await expect(page.getByText('Note of the first learner').first()).toBeVisible();
   await expect(page.getByText('Note of the second learner')).toHaveCount(0);
+  await full(page, false);
   await page.getByRole('button', { name: 'Save again' }).click();
   await expect(page.getByText(NOT_SAVED)).toHaveCount(0);
   expect(await saved(page)).toEqual([second, first]);
+  await page.goto('/debrief');
+  await expect(row(first)).not.toContainText('Not saved');
+  await expect(row(second)).not.toContainText('Not saved');
 });
 
 /** The case with rules ends at its planned time, minutes away: brought
@@ -136,28 +139,85 @@ for (const screen of ['room', 'solo'] as const) {
   });
 }
 
-test('a change that was not saved does not write over what another tab changed since', async ({ context, page }) => {
+for (const screen of ['room', 'solo'] as const) {
+  test(`the ${screen} screen still says of an earlier record that it is not saved, on the next case's cards and after a reload`, async ({
+    context,
+    page,
+  }) => {
+    await endsAtOnce(context);
+    await page.goto(`/${screen}/induction-hypotension`);
+    await full(page, true);
+    await page.getByTestId(`${screen}-start`).click();
+    await expect(page.getByTestId(`${screen}-ended`)).toContainText('The record is not saved');
+    await page.getByTestId(`${screen}-again`).click();
+    const earlier = page.getByTestId('earlier-not-saved');
+    await expect(earlier).toContainText('The record of a case run before is not saved');
+    await page.reload();
+    await expect(earlier).toBeVisible();
+    // The next one is saved, and takes the earlier one with it.
+    await full(page, false);
+    await page.getByTestId(`${screen}-start`).click();
+    await expect(page.getByTestId(`${screen}-ended`)).toContainText(/The record is (saved|kept) on this device/);
+    await expect(earlier).toHaveCount(0);
+    expect(await saved(page)).toHaveLength(2);
+  });
+}
+
+test.describe('two tabs', () => {
+  const LATEST = 'The latest changes to this session are not saved';
+  const CHANGED = 'This session was also changed in another tab';
   const rename = async (tab: Page, name: string) => {
     await tab.getByRole('button', { name: 'edit', exact: true }).first().click();
     await tab.getByPlaceholder(/names/i).fill(name);
     await tab.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(tab.getByText(name).first()).toBeVisible();
   };
-  await page.goto('/faculty/run/quick-start');
-  await runAndEnd(page, 'A note');
-  await full(page, true);
-  await rename(page, 'Named Here');
-  await expect(page.getByText('The latest changes to this session are not saved')).toBeVisible();
-  await full(page, false);
+  /** A session saved, then renamed here with no room for the change, then
+   *  renamed in another tab with room for it. */
+  const renamedInBoth = async (context: BrowserContext, page: Page) => {
+    await page.goto('/faculty/run/quick-start');
+    await runAndEnd(page, 'A note');
+    await full(page, true);
+    await rename(page, 'Named Here');
+    await expect(page.getByText(LATEST)).toBeVisible();
+    await full(page, false);
+    const other = await context.newPage();
+    await other.goto(page.url());
+    await rename(other, 'Named There');
+  };
 
-  const other = await context.newPage();
-  await other.goto(page.url());
-  await rename(other, 'Named There');
+  test('a change that was not saved does not write over what another tab changed since', async ({ context, page }) => {
+    await renamedInBoth(context, page);
+    await page.reload();
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    await expect(page.getByText('Named Here').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Use the saved copy' }).click();
+    await expect(page.getByText('Named There').first()).toBeVisible();
+    await expect(page.locator('[data-unsaved]')).toHaveCount(0);
+  });
 
-  await page.reload();
-  await expect(page.getByText('This session was also changed in another tab')).toBeVisible();
-  await expect(page.getByText('Named Here').first()).toBeVisible();
-  await page.getByRole('button', { name: 'Use the saved copy' }).click();
-  await expect(page.getByText('Named There').first()).toBeVisible();
-  await expect(page.locator('[data-unsaved]')).toHaveCount(0);
+  test('Save again, pressed on a page drawn before the other tab changed it, gives the choice', async ({ context, page }) => {
+    await renamedInBoth(context, page);
+    await expect(page.getByText(LATEST)).toBeVisible();
+    await page.getByRole('button', { name: 'Save again' }).click();
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    await expect(page.getByText(/^Still not stored on this device/)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Save this copy' }).click();
+    await expect(page.locator('[data-unsaved]')).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText('Named Here').first()).toBeVisible();
+  });
+
+  test('Use the saved copy does not let go of the only one, when the saved one has been deleted since', async ({ context, page }) => {
+    await renamedInBoth(context, page);
+    await page.reload();
+    await expect(page.getByText(CHANGED)).toBeVisible();
+    await page.evaluate((key) => localStorage.setItem(key, '[]'), KEY);
+    await page.getByRole('button', { name: 'Use the saved copy' }).click();
+    await expect(page.getByText('The saved copy of this session is gone')).toBeVisible();
+    await expect(page.getByText('Named Here').first()).toBeVisible();
+    await page.getByRole('button', { name: 'Save this copy' }).click();
+    await expect(page.locator('[data-unsaved]')).toHaveCount(0);
+    expect(await saved(page)).toEqual([idOf(page)]);
+  });
 });

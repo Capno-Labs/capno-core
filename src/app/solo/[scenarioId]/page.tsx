@@ -3,7 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
-import { EndedRecord } from '@/components/station/EndedRecord';
+import { EarlierRecords, EndedRecord } from '@/components/station/EndedRecord';
 import { OpeningBlock } from '@/components/station/Opening';
 import { Station } from '@/components/station/Station';
 import { SafetyLine } from '@/components/station/StationNotice';
@@ -98,6 +98,7 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
           You work this case on your own. The monitor and your station are on this one screen: give the drugs, turn the
           controls, report each step and say what you see. The case answers by its rules and ends at its own end.
         </p>
+        <EarlierRecords sessionId={snapshot.sessionId} />
         <button className="btn-primary px-6 py-3 text-base" onClick={start} data-testid="solo-start">
           ▶ Start the case
         </button>
@@ -116,6 +117,7 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
           {rules?.endedBy ? 'It ran to its end' : 'You ended it'} at {formatClock(snapshot.elapsedSec)}.{' '}
           <EndedRecord sessionId={snapshot.sessionId} saved="The record is kept on this device." />
         </p>
+        <EarlierRecords sessionId={snapshot.sessionId} />
         <button className="btn-secondary" onClick={runAgain} data-testid="solo-again">
           Run this case again
         </button>

@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { FacultyGate } from '@/components/FacultyGate';
 import { StationLink } from '@/components/controller/StationLink';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
-import { EndedRecord } from '@/components/station/EndedRecord';
+import { EarlierRecords, EndedRecord } from '@/components/station/EndedRecord';
 import { OpeningBlock } from '@/components/station/Opening';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 import { Toaster } from '@/components/ui/Toaster';
@@ -87,6 +87,7 @@ function Room() {
             </span>
           </div>
         )}
+        <EarlierRecords sessionId={snapshot.sessionId} />
         <button className="btn-primary px-6 py-3 text-base" onClick={start} data-testid="room-start">
           ▶ Start the case
         </button>
@@ -109,6 +110,7 @@ function Room() {
             saved="The record is saved on this device: your instructor opens it from Debriefs."
           />
         </p>
+        <EarlierRecords sessionId={snapshot.sessionId} />
         <button className="btn-secondary" onClick={runAgain} data-testid="room-again">
           Run this case again
         </button>
