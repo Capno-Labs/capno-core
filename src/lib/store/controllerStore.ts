@@ -1,8 +1,9 @@
 'use client';
 
 import { create } from 'zustand';
-import { generateSessionId, isValidSessionCode, SimulationEngine } from '../engine/engine';
+import { generateSessionId, isValidSessionCode, SimulationEngine, typedResult } from '../engine/engine';
 import { adhocEventId } from '../engine/flow';
+import { VENT_KEYS } from '../engine/types';
 import { eventSchema } from '../engine/schema';
 import { scoreSession } from '../engine/scoring';
 import type {
@@ -15,6 +16,7 @@ import type {
   CapnoShape,
   NumericVitals,
   EcgMorphology,
+  LogEntry,
   NeuromuscularBlock,
   PvcFrequency,
   ResultPanel,
@@ -40,6 +42,7 @@ import { forStation, type HostMessage, type StationMessage } from '../station/wi
 import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
+import { setupLost, type SetupStand } from './setupKept';
 import { archiveSession } from './sessionArchive';
 import { toast } from './toastStore';
 
@@ -63,6 +66,17 @@ const TICK_MS = 500;
 
 /** A run with rules steps in tenths of a second, so a control shows at once. */
 const RULES_TICK_MS = 100;
+
+/** A case to host on the rules runtime, and how. */
+export interface HostedRules {
+  pack: Pack;
+  level: RulesLevel;
+  view?: LearnerView;
+  resume?: KeptRun;
+  mode?: SessionMode;
+  stationsHere?: boolean;
+  displaysHere?: boolean;
+}
 
 /** How the case's rules stand, for the controller's rules panel. */
 export interface RulesView {
@@ -162,6 +176,13 @@ interface ControllerState {
    * the stations' line, so no station can send as the instructor.
    */
   learnerPad: () => LineEnd<StationMessage, HostMessage> | null;
+  /**
+   * The session's whole log, with who each thing the learners did came from
+   * (`LogEntry.from`): what the learners' feed and the log on the run
+   * screen are drawn from, and what the record keeps. For the instructor's
+   * screen: neither a display nor a station is sent any of it.
+   */
+  sessionLog: () => LogEntry[];
   /** The run's monitor is told to this machine's displays only: a display
    *  on another device hears nothing, whatever is configured. */
   displaysHere: boolean;
@@ -187,8 +208,20 @@ interface ControllerState {
   loadScenario: (
     scenario: Scenario,
     code?: string,
-    rules?: { pack: Pack; level: RulesLevel; view?: LearnerView; resume?: KeptRun; mode?: SessionMode; stationsHere?: boolean; displaysHere?: boolean },
+    rules?: HostedRules,
+    /** The attempt this carries on, before its start (`changeSession`); a new one otherwise. */
+    attempt?: { sessionId: string; displayTag: string; stationSecret: string | null },
   ) => void;
+  /**
+   * Before the start, load the same case on another kind of session (with a
+   * learner station or without, with its rules or without) and keep what
+   * was set up: the session's id and code, and so the learners' names, the
+   * ratings and what is half written on the screen; and every control used
+   * so far, given again to the new session. Returns what that session would
+   * not take, as the instructor would call it, and does nothing if there is
+   * any that has not been `agreed` to: what was said last time, handed back.
+   */
+  changeSession: (scenario: Scenario, rules: HostedRules | undefined, agreed?: readonly string[]) => string[];
   start: () => void;
   pause: () => void;
   reset: () => void;
@@ -332,8 +365,8 @@ export const PAD_DEVICE = 'instructor';
 /**
  * Marks taken back while the clock runs and not carried out yet, by
  * action: the session time each was sent at. Such a clearing waits for
- * the session's next step (and, if the clock is held first, for the step
- * after it runs again); until then the row still shows the mark.
+ * the session's next step, or for the clock to be held; until then the
+ * row still shows the mark.
  */
 const clearing = new Map<string, number>();
 /** What stations were last told of the clock: the second, and the state. */
@@ -366,11 +399,39 @@ let dirty = false;
  *  new with each attempt, the same for a run brought back after a reload. */
 let displayTag = '';
 
+/** What the instructor has done to a run that has not started, to do again
+ *  on another kind of session (`changeSession`). */
+let setup: (() => unknown)[] = [];
+/** How the run stood before any of it. */
+let atFirst: SetupStand | null = null;
+/** Something was done before a reload that cannot be done again: `setup` does not have it. */
+let setupBefore = false;
+/** The key this attempt's stations join by, kept while the station is off:
+ *  one that has joined is still joined when it is turned on again. */
+let attemptSecret: string | null = null;
+/** Set while a session takes another's place before the start: the displays
+ *  and the screen are told once, when it stands as the old one did. */
+let changing = false;
+/** Set while a setup is tried on a session nobody sees: nothing is told to
+ *  a screen, a display or a station, and refusals are counted. */
+let trying: { engine: SimulationEngine; refused: number } | null = null;
+/** How many controls the session has refused: one that was is not part of
+ *  the setup, and is not to be done after all on another kind of session. */
+let refusals = 0;
+
+const standOf = (engine: SimulationEngine): SetupStand => ({
+  snapshot: engine.snapshot(),
+  events: engine.getEvents(),
+  nextEventId: engine.getPinnedNextEventId(),
+  machine: { shown: engine.getVentShown(), ...Object.fromEntries(VENT_KEYS.map((key) => [key, engine.getVentTarget(key)])) },
+});
+
 /** The half second of session time a snapshot stands in, and its status. */
 const moment = (snapshot: SimSnapshot) => `${snapshot.status}:${Math.floor(snapshot.elapsedSec / (TICK_MS / 1000))}`;
 
 export const useControllerStore = create<ControllerState>((set, get) => {
   const publish = () => {
+    if (changing) return;
     if (run) {
       const snapshot = run.snapshot();
       set({
@@ -397,6 +458,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   };
 
   const withEngine = (fn: (engine: SimulationEngine) => void) => {
+    if (trying) return fn(trying.engine);
     const { engine } = get();
     if (!engine) return;
     fn(engine);
@@ -440,12 +502,25 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...place,
       stationSeen: Object.fromEntries(stationSeen),
       ...(padSeen > 0 ? { padSeen } : {}),
+      ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
   };
   keepNow = keepRun;
+
+  /**
+   * The session took something: kept at once. What a learner did is kept
+   * with its number before the sender is told, because once told it does not
+   * send it again: a page that died in between would have lost it. Where the
+   * tab keeps nothing the sender is told all the same, as the run could not
+   * come back either.
+   */
+  const taken = () => {
+    dirty = true;
+    keepRun();
+  };
 
   /** Tell the stations the clock: each second of session time, and when
    *  the session starts, holds or ends. */
@@ -469,10 +544,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       tickStations(true);
       return;
     }
+    if (message.seq > (stationSeen.get(message.device) ?? 0)) {
+      stationSeen.set(message.device, message.seq);
+      if (run.post(message.actions, message.device) > 0) taken();
+    }
     stationLine.send({ t: 'ack', device: message.device, seq: message.seq });
-    if (message.seq <= (stationSeen.get(message.device) ?? 0)) return;
-    stationSeen.set(message.device, message.seq);
-    if (run.post(message.actions, message.device) > 0) dirty = true;
   };
 
   /**
@@ -487,21 +563,29 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       toPad({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
       return;
     }
+    if (message.seq > padSeen) {
+      padSeen = message.seq;
+      if (run.post(message.actions, run.instructor, 'voice') > 0) taken();
+    }
     toPad({ t: 'ack', device: message.device, seq: message.seq });
-    if (message.seq <= padSeen) return;
-    padSeen = message.seq;
-    if (run.post(message.actions, run.instructor, 'voice') > 0) dirty = true;
   };
 
   /** Send the session what the instructor did. */
   const sendRun = (...inputs: RunInput[]) => {
     if (!run || run.state === 'ended') return;
-    heard(run.send(inputs));
+    if (trying) {
+      trying.refused += run.send(inputs).filter((out) => out.type === 'override_refused').length;
+      return;
+    }
+    const outs = run.send(inputs);
+    refusals += outs.filter((out) => out.type === 'override_refused').length;
+    heard(outs);
     publish();
     tickStations();
     // While the clock runs the session carries a control out on its next
-    // step: the tick after this one tells the screen and the displays.
-    dirty = true;
+    // step: the tick after this one tells the screen and the displays. It
+    // is kept now, so that a page that dies before then does not lose it.
+    taken();
   };
   const command = (c: InstructorCommand) => sendRun({ type: 'command', command: c });
 
@@ -520,8 +604,123 @@ export const useControllerStore = create<ControllerState>((set, get) => {
 
   /** One control: on the engine when faculty run the case by hand, sent to
    *  the session when the rules are on. */
-  const control = (direct: (engine: SimulationEngine) => void, withRules: () => void) =>
-    run ? withRules() : withEngine(direct);
+  const control = (direct: (engine: SimulationEngine) => void, withRules: () => void) => {
+    const again = () => (run ? withRules() : withEngine(direct));
+    const before = refusals;
+    again();
+    if (refusals === before) remember(again);
+  };
+
+  /** What a run without rules has nothing for: counted while a setup is
+   *  tried, so that it is said before it is lost. */
+  const notByHand = () => {
+    if (trying) trying.refused += 1;
+  };
+
+  /** Told to the instructor, but not again as a setup is done again. */
+  const say = (what: string) => {
+    if (!trying) toast(what, 'error');
+  };
+
+  const waiting = () => (run ? run.state === 'waiting' : get().engine?.getStatus() === 'idle');
+  /** Before the start, what is done is kept to be done again. */
+  const remember = (again: () => unknown) => {
+    if (!trying && waiting()) setup.push(again);
+  };
+
+  /** What the instructor did before a reload, as the run's own record has
+   *  it, to do again: by the same controls, so it comes to the same and what
+   *  was undone stays undone. Null for what no control here does. */
+  const againFrom = (done: FacultyAction): (() => unknown) | null => {
+    const to = get();
+    if (done.type === 'set_phase') return () => to.setPhase(done.phaseId);
+    if (done.type === 'signal') return () => to.signalPatient(done.name, done.value);
+    if (done.type !== 'command') return null;
+    const c = done.command;
+    switch (c.name) {
+      case 'set_vital':
+      case 'hold_vital':
+        return () => to.setVital(c.key, c.value, c.overSec ?? 0);
+      case 'release_vital':
+        return () => to.releaseVital(c.key, c.overSec ?? 0);
+      case 'set_rhythm':
+        return () => to.setRhythm(c.rhythm);
+      case 'set_capno_shape':
+        return () => to.setCapnoShape(c.shape);
+      case 'set_pvc_frequency':
+        return () => to.setPvcFrequency(c.frequency);
+      case 'set_ecg':
+        return () => to.setEcg(c.patch, c.overSec ?? 0);
+      case 'set_pulseless':
+        return () => to.setPulseless(c.on);
+      case 'set_fico2':
+        return () => to.setFico2(c.value, c.overSec ?? 0);
+      case 'return_to_start':
+        return () => to.returnToStart(c.overSec ?? 0);
+      case 'set_vent':
+        return () => to.setVent(c.patch, c.overSec ?? 0);
+      case 'set_fio2_held':
+        return () => to.setFio2Held(c.held);
+      case 'set_vent_shown':
+        return () => to.setVentShown(c.on);
+      case 'set_agent':
+        return () => to.setAgent(c.agent);
+      case 'set_nmb':
+        return () => to.setNmb(c.patch, c.overSec ?? 0);
+      case 'set_tof_attached':
+        return () => to.setTofAttached(c.on);
+      case 'measure_tof':
+        return () => to.measureTof();
+      case 'cycle_nibp':
+        return () => to.cycleNibp();
+      case 'set_art_line':
+        return () => to.setArtLine(c.on);
+      case 'set_v5_lead':
+        return () => to.setV5Lead(c.on);
+      case 'set_alarm_profile':
+        return () => to.setAlarmProfile(c.profile);
+      case 'step_alarm_limit':
+        return () => to.stepAlarmLimit(c.vital, c.side, c.direction);
+      case 'set_alarm_off':
+        return () => to.setAlarmOff(c.vital, c.off);
+      case 'set_alarms_silenced':
+        return () => to.setAlarmsSilenced(c.on);
+      case 'acknowledge_alarms':
+        return () => to.acknowledgeAlarms();
+      case 'set_learner_alarm_setup':
+        return () => to.setLearnerAlarmSetup(c.on);
+      case 'add_event':
+        return () => to.addAdhocEvent(c.event);
+      case 'pin_next_event':
+        return () => to.pinNextEvent(c.eventId);
+      case 'add_note':
+        return () => to.addNote(c.text);
+      case 'set_auto_events':
+        return () => to.setAutoEvents(c.on);
+      case 'set_pre_brief':
+        return () => to.setPreBrief(c.on);
+      case 'release_result':
+        return () => to.releaseResult(c.resultId);
+      case 'add_result':
+        return () => to.addAdhocResult(c.panel);
+      case 'retract_result':
+        return () => to.retractResult(c.releaseId);
+    }
+  };
+
+  /** Does the setup again on a session, telling nobody; returns how much of it was refused. */
+  const setUp = (engine: SimulationEngine, on: RulesRun | null): number => {
+    const was = run;
+    run = on;
+    trying = { engine, refused: 0 };
+    try {
+      for (const again of setup) again();
+      return trying.refused;
+    } finally {
+      trying = null;
+      run = was;
+    }
+  };
 
   /** Keep a finished session: on this device, and in the institution
    *  archive when there is one. */
@@ -572,6 +771,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     resumed: false,
     returnsToStart: true,
 
+    sessionLog: () => run?.log() ?? get().engine?.getFullLog() ?? [],
+
     learnerPad: () => {
       if (!stationLine || !run) return null;
       const mine = new Set<(message: HostMessage) => void>();
@@ -592,7 +793,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       };
     },
 
-    loadScenario: (scenario, code, rules) => {
+    loadScenario: (scenario, code, rules, attempt) => {
       // The instructor's settings carry over from the run this replaces (a
       // Reset, a scenario switch): read before teardown, which drops it.
       // Auto-fire defaults off in the controller (the instructor is the
@@ -605,12 +806,20 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // A run that takes a station cannot offer it, and has no word on it.
         learnerAlarmSetup: run ? alarmSetupLiked : (was?.getLearnerAlarmSetup() ?? true),
       };
-      alarmSetupLiked = carried.learnerAlarmSetup;
+      alarmSetupLiked = rules?.resume ? rules.resume.learnerAlarmsOff !== true : carried.learnerAlarmSetup;
+      // On the same attempt what the instructor did is done again, these
+      // among it; what a case's own timeline had set is the case's.
+      if (attempt) carried.autoEvents = carried.preBrief = false;
       get().teardown();
+      attemptSecret = attempt?.stationSecret ?? null;
+      if (!rules || (rules.pack.byHand && !rules.resume)) {
+        if (carried.autoEvents) setup.push(() => get().setAutoEvents(true));
+        if (carried.preBrief) setup.push(() => get().setPreBrief(true));
+      }
       // The sessionId (archive key) is always fresh; a passed code reuses the
       // sync channel so student displays from the previous run reconnect on
       // the next snapshot without re-joining ("Run next student").
-      const freshSessionId = generateSessionId();
+      const freshSessionId = attempt?.sessionId ?? generateSessionId();
       const trimmed = code?.trim().toUpperCase() ?? '';
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.
@@ -623,7 +832,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         const kept = rules.resume;
         const sessionId = kept?.sessionId ?? freshSessionId;
         const sessionCode = kept?.sessionCode ?? freshSessionCode;
-        displayTag = kept?.displayTag ?? attemptTag();
+        displayTag = kept?.displayTag ?? attempt?.displayTag ?? attemptTag();
         const session = new RulesRun(
           rules.pack,
           sessionId,
@@ -636,6 +845,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           kept ? (kept.mode ?? 'practice') : (rules.mode ?? 'practice'),
         );
         run = session;
+        // How it stood at first, and, brought back before its start, what
+        // was done to it, to be done again elsewhere.
+        atFirst = standOf(kept ? new RulesRun(rules.pack, sessionId, rules.level, 'faculty').engine : session.engine);
+        for (const entry of kept && !kept.started ? session.setup : []) {
+          if (!('override' in entry) || entry.override.type === 'set_rules') continue;
+          const again = againFrom(entry.override);
+          if (again) setup.push(again);
+          else setupBefore = true;
+        }
         if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
         padSeen = kept?.padSeen ?? 0;
         // A run brought back tells its monitor where it did: a reload does
@@ -655,7 +873,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         const here = kept ? kept.stationsHere === true : rules.stationsHere === true;
         let secret: string | null = null;
         if (session.view) {
-          secret = kept?.stationSecret ?? newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
+          secret =
+            kept?.stationSecret ?? attemptSecret ?? newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
+          attemptSecret = secret;
           stationLine = hostEnd(sessionCode, secret, here);
           stationLine.onMessage(fromStation);
         }
@@ -678,7 +898,10 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         }
         // Said in the record, as an input like any other, so that the
         // record still replays.
-        if (kept) heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
+        if (kept) {
+          heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
+          if (!kept.started) setup.push(() => get().addNote(RESUMED_NOTE));
+        }
         keepRun();
         if (typeof window !== 'undefined') window.addEventListener('pagehide', keepRunForReload);
         lastAdvanceMs = Date.now();
@@ -704,8 +927,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       }
       const sessionId = freshSessionId;
       const sessionCode = freshSessionCode;
-      displayTag = attemptTag();
+      displayTag = attempt?.displayTag ?? attemptTag();
       const engine = new SimulationEngine(scenario, sessionId, carried);
+      atFirst = standOf(engine);
       channel = createSyncChannels(sessionCode);
       const freshRequest = createRequestGate();
       // Late-joining student displays send 'hello' to get an immediate snapshot.
@@ -725,6 +949,47 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       publish();
     },
 
+    changeSession: (scenario, next, agreed = []) => {
+      const { engine, sessionId, sessionCode, stationsHere, displaysHere } = get();
+      if (!engine || !atFirst || !waiting()) return [];
+      // A run kept to this machine stays kept to it, from rules to rules.
+      const rules = next && run ? { ...next, stationsHere, displaysHere } : next;
+      const session = rules ? new RulesRun(rules.pack, sessionId, rules.level, 'faculty', rules.view ?? null) : null;
+      const on = session?.engine ?? new SimulationEngine(scenario, sessionId, { autoEvents: false });
+      const fresh = standOf(on);
+      const refused = setUp(on, session);
+      const now = standOf(engine);
+      const then = standOf(on);
+      // A case's rules take a phase chosen before the start as it starts.
+      if (session && now.snapshot.phaseId !== atFirst.snapshot.phaseId) {
+        session.send([{ type: 'start' }]);
+        session.advance(RULES_TICK_MS / 1000);
+        then.snapshot = { ...then.snapshot, phaseId: on.snapshot().phaseId };
+      }
+      // And a phase one of them is still holding for its start is not lost:
+      // the next session has been given it too.
+      if (run && !run.pack.byHand) now.snapshot = { ...now.snapshot, phaseId: then.snapshot.phaseId };
+      const lost = setupLost(atFirst, now, fresh, then);
+      if (setupBefore) lost.push('what you set before the page was reloaded');
+      if (refused > 0) lost.push('a change this kind of run does not take');
+      if (lost.some((part) => !agreed.includes(part))) return lost;
+
+      const done = setup;
+      const attempt = { sessionId, displayTag, stationSecret: attemptSecret };
+      changing = true;
+      try {
+        get().loadScenario(scenario, sessionCode, rules, attempt);
+        setup = done;
+        const { engine: built } = get();
+        if (built) setUp(built, run);
+      } finally {
+        changing = false;
+      }
+      publish();
+      keepRun();
+      return [];
+    },
+
     start: () =>
       control(
         (e) => e.start(),
@@ -733,7 +998,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           else if (run?.state === 'paused') sendRun({ type: 'resume' });
         },
       ),
-    pause: () => control((e) => e.pause(), () => sendRun({ type: 'pause' })),
+    pause: () =>
+      control(
+        (e) => e.pause(),
+        () => {
+          sendRun({ type: 'pause' });
+          // The session takes what was waiting before it holds the clock.
+          clearing.clear();
+        },
+      ),
     // Reset on a hand-run case discards the attempt and restarts the case:
     // a new session (a new archive id, so nothing of the attempt reaches a
     // record, and everything kept by session id starts empty: the ratings,
@@ -813,7 +1086,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         () => command({ name: 'step_alarm_limit', vital, side, direction }),
       ),
     setLearnerAlarmSetup: (on) =>
-      control((e) => e.setLearnerAlarmSetup(on), () => toast(notHere().learnerAlarms, 'error')),
+      control((e) => e.setLearnerAlarmSetup(on), () => say(notHere().learnerAlarms)),
     setAlarmOff: (vital, off) =>
       control((e) => e.setAlarmOff(vital, off), () => command({ name: 'set_alarm_off', vital, off })),
     setTofAttached: (on) => control((e) => e.setTofAttached(on), () => command({ name: 'set_tof_attached', on })),
@@ -832,7 +1105,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         () => live({ type: 'fire_event', eventId }),
       ),
     addAdhocEvent: (event) => {
-      const { engine } = get();
+      const engine = trying?.engine ?? get().engine;
       if (!engine) return null;
       const id = adhocEventId(engine.getEvents());
       const candidate = { ...event, id };
@@ -845,11 +1118,14 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         if (run.state === 'ended') return null;
         // The id the session will give it: the next free one, by the same
         // rule, which is the rule the session uses.
+        const before = refusals;
         command({ name: 'add_event', event });
+        if (refusals === before) remember(() => get().addAdhocEvent(event));
         return id;
       }
       if (!engine.addEvent(candidate)) return null;
-      publish();
+      if (!trying) publish();
+      remember(() => get().addAdhocEvent(event));
       return id;
     },
     pinNextEvent: (eventId) =>
@@ -866,7 +1142,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           // An instructor's mark is one of the four. "pending" takes a mark
           // back, and is not live-session work: it is sent as it is, so it
           // does not start a waiting case or let a held clock run.
-          if (status !== 'pending') return live({ type: 'mark_action', actionId, status });
+          if (status !== 'pending') {
+            // A clearing after this is of this mark, not the last one again.
+            clearing.delete(actionId);
+            return live({ type: 'mark_action', actionId, status });
+          }
           if (!run || run.state === 'ended') return;
           // A clearing sent while the clock ran and not carried out yet: the
           // row still shows the mark, so a second tap (a double click) is
@@ -894,7 +1174,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ),
     releaseResult: (resultId) =>
       control((e) => e.releaseResult(resultId), () => command({ name: 'release_result', resultId })),
-    addAdhocResult: (panel) => control((e) => e.addAdhocResult(panel), () => command({ name: 'add_result', panel })),
+    addAdhocResult: (panel) => control((e) => e.addAdhocResult(panel), () => {
+        // Without the rows left empty, as the engine sends it.
+        const sent = typedResult(panel);
+        if (sent) command({ name: 'add_result', panel: sent });
+      }),
     retractResult: (releaseId) =>
       control((e) => e.retractResult(releaseId), () => command({ name: 'retract_result', releaseId })),
     setAlarmsSilenced: (silenced) =>
@@ -902,7 +1186,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     acknowledgeAlarms: () => control((e) => e.acknowledgeAlarms(), () => command({ name: 'acknowledge_alarms' })),
     setAutoEvents: (on) => control((e) => e.setAutoEvents(on), () => command({ name: 'set_auto_events', on })),
     setPreBrief: (on) => control((e) => e.setPreBrief(on), () => command({ name: 'set_pre_brief', on })),
-    skipAhead: (sec) => control((e) => e.skipAhead(sec), () => toast(notHere().skip, 'error')),
+    skipAhead: (sec) => control((e) => e.skipAhead(sec), () => say(notHere().skip)),
     returnToStart: (overSec = 0) =>
       control((e) => e.returnToStart(overSec), () => command({ name: 'return_to_start', overSec })),
     cycleNibp: () => control((e) => e.cycleNibp(), () => command({ name: 'cycle_nibp' })),
@@ -911,11 +1195,12 @@ export const useControllerStore = create<ControllerState>((set, get) => {
 
     setRulesLevel: (level) => sendRun({ type: 'set_rules', level }),
     answerSuggestion: (id, accept) => sendRun({ type: accept ? 'accept_suggestion' : 'dismiss_suggestion', id }),
-    signalPatient: (name, value) => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) }),
-    // Nothing is held on a run without rules: its numbers are set.
-    releaseVital: (key, overSec = 3) => {
-      if (run) command({ name: 'release_vital', key, overSec });
-    },
+    signalPatient: (name, value) =>
+      control(notByHand, () => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) })),
+    // Nothing is held on a run without rules: its numbers are set. Done
+    // again there, after the hold it lets go, it sets the number back.
+    releaseVital: (key, overSec = 3) =>
+      control((e) => trying && e.setVital(key, e.scenario.baselineVitals[key], overSec), () => command({ name: 'release_vital', key, overSec })),
 
     teardown: () => {
       if (tickHandle) {
@@ -923,11 +1208,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         tickHandle = null;
       }
       if (channel) {
-        channel.send({ type: 'bye' });
+        if (!changing) channel.send({ type: 'bye' });
         channel.close();
         channel = null;
       }
       run = null;
+      setup = [];
+      atFirst = null;
+      setupBefore = false;
+      attemptSecret = null;
       dirty = false;
       lastTold = '';
       if (stationLine) {

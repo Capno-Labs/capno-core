@@ -125,12 +125,16 @@ The canonical smoke flow:
    panel. Set up is chosen before the start (connect the display, the
    pre-brief, the case's rules and the station's link, the solo link, or
    on a case with no rules `[data-testid="station-choice"]` with
-   `[data-station="on"]`, what the run is set to; on a run with rules, `[data-testid="rules-panel"]` at
+   `[data-station="on"]`, what the run is set to, and `[data-testid="restart-setup"]`
+   under either when a change would lose something of the setup; on a run with rules, `[data-testid="rules-panel"]` at
    its top) and Run from the start on. The Run tab
    has a row of its own: `Now`, `Script` (on a case with a script; the
    twelve bundled cases have none) and `All events`. Before the start it is
    on `Script`, or `All events` where there is none.
    `[data-tour="flow"]` is only ever on the Run tab's visible view.
+   `Learners` has the last entry (`[data-feed-last]`) over the pad
+   (`[data-run-learners]`) and the list of what the learners did under it
+   (`[data-run-feed]`, one `[data-feed-line]` per entry).
    `Patient` holds the chart and the results (`Type a result…`); `Record`
    (`[data-run-record]`) has `Log`, `Notes` and, on a case with one,
    `Rating scale`. The bar's menu `summary[aria-label="More session

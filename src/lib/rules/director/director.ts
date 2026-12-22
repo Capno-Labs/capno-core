@@ -181,13 +181,64 @@ export class Director {
    */
   evaluate(facts: Facts, nowSec: number, pendingSinceSec?: number): void {
     if (this.ended) return;
-    const awaited = (cutoffSec: number) => pendingSinceSec !== undefined && pendingSinceSec <= cutoffSec;
 
     for (const t of this.spec.transitions) {
       if (t.from === this.host.phaseId() && this.test(t.when, facts, nowSec, START, `t:${t.from}>${t.to}`)) {
         this.host.setPhase(t.to);
       }
     }
+
+    this.judge(facts, nowSec, pendingSinceSec);
+
+    for (const action of this.unanswered.splice(0, this.unanswered.length)) {
+      this.spec.reactions.forEach((reaction, i) => {
+        if (reaction.modes && !reaction.modes.includes(this.mode)) return;
+        if (!matches(action, reaction.on)) return;
+        if (reaction.when && !this.test(reaction.when, facts, nowSec, START, `x${i}`)) return;
+        for (const effect of reaction.do) this.apply(effect);
+      });
+    }
+
+    for (const rule of this.spec.rules) {
+      const now = this.test(rule.when, facts, nowSec, START, `r:${rule.id}`);
+      const rose = now && !this.ruleWasTrue.get(rule.id);
+      this.ruleWasTrue.set(rule.id, now);
+      if (!rose) continue;
+      if (rule.once && this.rulesFired.has(rule.id)) continue;
+      if (rule.modes && !rule.modes.includes(this.mode)) continue;
+      this.rulesFired.add(rule.id);
+      for (const effect of rule.do) this.apply(effect);
+    }
+
+    for (const e of this.spec.end) {
+      if (this.test(e.when, facts, nowSec, START, `e:${e.outcome}`)) {
+        this.ended = true;
+        this.host.end(e.outcome);
+        return;
+      }
+    }
+  }
+
+  /**
+   * Call as the session ends, before `finalize`: what the learners did
+   * since the last evaluation is judged as the next one would have judged
+   * it. Verdicts only. The case is over, so no event is fired, nothing is
+   * said, the phase stays and the case comes to no outcome. With nothing
+   * done since, there is nothing to judge.
+   */
+  judgeLast(facts: Facts, nowSec: number): void {
+    if (this.ended || this.unanswered.length === 0) return;
+    this.judge(facts, nowSec, undefined, true);
+    this.unanswered.length = 0;
+  }
+
+  /**
+   * Look at every expected action not yet judged: open its window, and
+   * reach a verdict on it, or hint at it. `last`: the session is ending, so
+   * nothing is done but reach verdicts.
+   */
+  private judge(facts: Facts, nowSec: number, pendingSinceSec?: number, last = false): void {
+    const awaited = (cutoffSec: number) => pendingSinceSec !== undefined && pendingSinceSec <= cutoffSec;
 
     this.detectors.forEach(({ spec, state }, i) => {
       if (state.resolved) return;
@@ -202,7 +253,7 @@ export class Director {
           state.from = this.opening(spec.opens, facts, nowSec, `${key}:opens`);
         }
         state.openedAtSec = nowSec;
-        if (spec.openEventId) {
+        if (spec.openEventId && !last) {
           if (state.overruled) state.owesOpening = true;
           else this.host.fireEvent(spec.openEventId);
         }
@@ -240,7 +291,7 @@ export class Director {
         this.resolve(state, spec, spec.onDeadline ?? 'missed', nowSec);
       } else if (lateAt !== null) {
         this.resolve(state, spec, 'missed', nowSec);
-      } else {
+      } else if (!last) {
         spec.hints?.forEach((hint, h) => {
           if (state.hintsFired.has(h) || !hintAllowed(this.mode, hint.tier)) return;
           // A hint for one situation waits in it: from when the situation
@@ -264,34 +315,6 @@ export class Director {
         });
       }
     });
-
-    for (const action of this.unanswered.splice(0, this.unanswered.length)) {
-      this.spec.reactions.forEach((reaction, i) => {
-        if (reaction.modes && !reaction.modes.includes(this.mode)) return;
-        if (!matches(action, reaction.on)) return;
-        if (reaction.when && !this.test(reaction.when, facts, nowSec, START, `x${i}`)) return;
-        for (const effect of reaction.do) this.apply(effect);
-      });
-    }
-
-    for (const rule of this.spec.rules) {
-      const now = this.test(rule.when, facts, nowSec, START, `r:${rule.id}`);
-      const rose = now && !this.ruleWasTrue.get(rule.id);
-      this.ruleWasTrue.set(rule.id, now);
-      if (!rose) continue;
-      if (rule.once && this.rulesFired.has(rule.id)) continue;
-      if (rule.modes && !rule.modes.includes(this.mode)) continue;
-      this.rulesFired.add(rule.id);
-      for (const effect of rule.do) this.apply(effect);
-    }
-
-    for (const e of this.spec.end) {
-      if (this.test(e.when, facts, nowSec, START, `e:${e.outcome}`)) {
-        this.ended = true;
-        this.host.end(e.outcome);
-        return;
-      }
-    }
   }
 
   /**

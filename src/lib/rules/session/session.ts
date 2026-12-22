@@ -156,6 +156,8 @@ export class BrainSession {
   private readonly queue: Queued[] = [];
   private readonly inputLog: InputLogEntry[] = [];
   private readonly spokenLines: SpokenLine[] = [];
+  /** The line of the engine's log each of the learners' inputs wrote. */
+  private readonly lines: { input: number; line: number }[] = [];
   private readonly trace: TraceSample[] = [];
   private hostSec = 0;
   private steps = 0;
@@ -370,9 +372,28 @@ export class BrainSession {
     return [...this.inputLog];
   }
 
+  /**
+   * Every input still waiting for the next step, in order: a phase chosen
+   * before the start, or what came in while the clock was held. None of it
+   * is among `inputs` yet, so a host that keeps a session keeps these too.
+   */
+  waiting(): InputLogEntry[] {
+    return this.queue.map((queued) => ({ step: this.steps, ...queued }));
+  }
+
   /** How many inputs have been accepted so far. */
   get inputCount(): number {
     return this.inputLog.length;
+  }
+
+  /**
+   * The lines of the session log that are what the learners did, by their
+   * place in it, each with where its input came from. It is read off the
+   * inputs, so a session put back from them gives it again; the log itself
+   * is the same whoever sent them.
+   */
+  learnerLines(): ({ line: number } & InputFrom)[] {
+    return this.lines.map(({ input, line }) => ({ line, ...sender(this.inputLog[input]) }));
   }
 
   /** The director has ended the case (the host should now call `end`). */
@@ -438,6 +459,16 @@ export class BrainSession {
   replay(entry: InputLogEntry): void {
     if ('override' in entry) this.override([entry.override], entry.by);
     else this.post([entry.action], entry);
+  }
+
+  /** Put one entry back that was still `waiting`: it waits for the next
+   *  step again, whatever the clock is doing. */
+  wait(entry: InputLogEntry): void {
+    if ('override' in entry) {
+      const parsed = facultyActionSchema.safeParse(entry.override);
+      if (!parsed.success || parsed.data.type === 'pause' || parsed.data.type === 'resume') return;
+      this.queue.push({ override: parsed.data, ...sender({ by: entry.by }) });
+    } else this.post([entry.action], entry);
   }
 
   /** Advance by the host's frame time. Runs zero or more whole steps. */
@@ -541,6 +572,11 @@ export class BrainSession {
   end(endedAtIso: string): ArchivedSession {
     if (this.archived) throw new Error('session already ended');
     this.archived = true;
+    // What no step has taken yet: the screens said it was done, so it is in
+    // the record, in its order, and is marked as a step would have marked
+    // it. The case is over, so the rules do nothing else about it.
+    if (this.engine.getStatus() !== 'idle') this.takeWaiting();
+    this.director.judgeLast(this.facts(), this.engine.getElapsedSec());
     this.director.finalize();
     this.engine.end();
     const snapshot = this.engine.snapshot();
@@ -563,7 +599,12 @@ export class BrainSession {
     return archive;
   }
 
-  private stepOnce(): void {
+  /**
+   * Take what was accepted since the last step, in its order. A step begins
+   * with this. So does a pause: what was done before it is done, and
+   * nothing given on the held clock goes ahead of it.
+   */
+  private takeWaiting(): void {
     const nowSec = this.engine.getElapsedSec();
     for (const queued of this.queue.splice(0, this.queue.length)) {
       this.inputLog.push({ step: this.steps, ...queued });
@@ -577,13 +618,18 @@ export class BrainSession {
         else if (!this.speaking.has(action.id)) this.speaking.set(action.id, nowSec);
         continue;
       }
-      const seen = this.interpret(action, nowSec);
+      const seen = this.interpret(action, nowSec, this.inputLog.length - 1);
       if (!seen) continue;
       // Something said counts from when the learner began to say it.
       const saidAt = 'utteranceId' in action && action.utteranceId !== undefined ? this.speaking.get(action.utteranceId) : undefined;
       if (saidAt !== undefined) seen.saidAtSec = saidAt;
       this.director.observe(seen);
     }
+  }
+
+  private stepOnce(): void {
+    const nowSec = this.engine.getElapsedSec();
+    this.takeWaiting();
     const holdSec = this.options.utteranceHoldSec ?? UTTERANCE_HOLD_SEC;
     let pendingSince: number | undefined;
     for (const [id, beganSec] of this.speaking) {
@@ -623,6 +669,7 @@ export class BrainSession {
       });
       return;
     }
+    if (pausing) this.takeWaiting();
     this.inputLog.push({ step: this.steps, override, ...(origin.by === undefined ? {} : { by: origin.by }) });
     if (pausing) this.engine.pause();
     else this.engine.start();
@@ -965,7 +1012,7 @@ export class BrainSession {
    * drug the patient has no numbers for, a topic the pack does not list):
    * nothing happened, so nothing is logged and the director is told nothing.
    */
-  private interpret(action: Exclude<LearnerAction, { type: 'utterance' }>, atSec: number): ObservedAction | null {
+  private interpret(action: Exclude<LearnerAction, { type: 'utterance' }>, atSec: number, input: number): ObservedAction | null {
     // With no rules, what the learners enter is all a station adds to the
     // record: lines of their own, and only what its tray and its call for
     // help send. Nothing else is taken, whoever sends it.
@@ -975,7 +1022,11 @@ export class BrainSession {
     if (this.pack.byHand && !onTray) {
       return this.refuse(action, atSec, 'this run takes what is on the tray and a call for help');
     }
-    const log = (label: string) => (this.pack.byHand ? this.engine.noteLearner(label) : this.engine.applyNamedEffect(label, {}));
+    const log = (label: string) => {
+      if (this.pack.byHand) this.engine.noteLearner(label);
+      else this.engine.applyNamedEffect(label, {});
+      this.lines.push({ input, line: this.engine.getFullLog().length - 1 });
+    };
     // What a learner says or asks is the session's: the patient is not involved.
     if (action.type === 'state') {
       const topic = listed(this.pack.topics ?? {}, action.topic);

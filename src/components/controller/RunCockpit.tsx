@@ -5,6 +5,7 @@ import { FitMonitor } from '@/components/controller/FitMonitor';
 import { FlowRail, type FlowView } from '@/components/controller/FlowRail';
 import { FITTED_WINDOW } from '@/components/controller/fitScale';
 import { fireNext } from '@/components/controller/fireOnce';
+import { LearnersFeed, LearnersLast } from '@/components/controller/LearnersFeed';
 import { NextBar } from '@/components/controller/NextBar';
 import { nextEventOf } from '@/components/controller/nextEvent';
 import { NoteBox } from '@/components/controller/NotesPanel';
@@ -131,7 +132,8 @@ const SCROLLS = 'fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px
  *  - **Controls**: the vital controls, with the host's panels over and
  *    under them;
  *  - **Learners**, on a run that takes learner stations: the instructor's
- *    own pad, for what the learners were seen or heard to do;
+ *    own pad, for what the learners were seen or heard to do, with the last
+ *    thing they did in a line over it and all of it in a list under it;
  *  - **Patient**: the host's panel, the chart, and results to send;
  *  - **Record**: the log, the notes taken, the rating scale;
  *  - **Set up**, where there is something to set: how much the rules do,
@@ -526,10 +528,12 @@ export function RunCockpit({
               </div>
             </TabPanel>
             {takesLearners && (
-              <TabPanel {...panel('learners')} className={SCROLLS}>
+              <TabPanel {...panel('learners')} className={`space-y-2 ${SCROLLS}`}>
+                <LearnersLast />
                 <div className="overflow-hidden rounded-xl ring-1 ring-line" data-run-learners>
                   <Station key={sessionId} code={sessionId} secret="" device={PAD_DEVICE} pad={learnerPad} judged={!rules?.byHand} />
                 </div>
+                <LearnersFeed />
               </TabPanel>
             )}
             <TabPanel {...panel('patient')} className={`space-y-3 ${SCROLLS}`}>

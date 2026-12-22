@@ -1,4 +1,4 @@
-import type { ArchivedSession, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
+import type { ArchivedSession, LogEntry, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
 import type { LearnerView } from '../rules/case/view';
 import type { Facts } from '../rules/director';
 import {
@@ -44,7 +44,10 @@ export const MAX_STATION_MESSAGES = 5000;
 export interface RunPlace {
   started: boolean;
   steps: number;
+  /** What it had carried out, then what was still waiting for a step. */
   inputLog: InputLogEntry[];
+  /** How many of them, the last ones, were still waiting. Absent for none. */
+  waiting?: number;
   /** How many messages it had taken from its learner stations. */
   stationMessages: number;
 }
@@ -84,6 +87,10 @@ export class RulesRun {
   private owedSec = 0;
   private archive: ArchivedSession | null = null;
   private stationMessages = 0;
+  /** What was set up before the start, on a run brought back that has not
+   *  started: every input it carried out or still has waiting, and none that
+   *  it refused. */
+  readonly setup: InputLogEntry[] = [];
 
   constructor(
     readonly pack: Pack,
@@ -119,16 +126,32 @@ export class RulesRun {
    * replayed is dropped: it was said the first time.
    */
   private replay(place: RunPlace): void {
-    const log = place.inputLog;
+    const carriedOut = place.inputLog.length - (place.waiting ?? 0);
+    const log = place.inputLog.slice(0, carriedOut);
+    // What was waiting waits again, in its order. Handed in as new, on a
+    // clock that is held, some of it would go ahead of the rest.
+    const waitAgain = () => {
+      for (const entry of place.inputLog.slice(carriedOut)) this.session.wait(entry);
+    };
     let next = 0;
     // What an instructor set up before the start goes back in before it.
     for (; next < log.length; next++) {
       const entry = log[next];
       if (!('override' in entry) || entry.beforeStart !== true) break;
       this.session.replay(entry);
+      if (!this.session.drain().some((out) => out.type === 'override_refused')) this.setup.push(entry);
     }
     this.stationMessages = place.stationMessages;
-    if (!place.started) return;
+    if (!place.started) {
+      // A phase chosen for the start waits for it again.
+      for (; next < log.length; next++) {
+        this.session.replay(log[next]);
+        this.setup.push(log[next]);
+      }
+      waitAgain();
+      this.setup.push(...place.inputLog.slice(carriedOut));
+      return;
+    }
     this.started = true;
     this.session.start();
     const putBack = () => {
@@ -144,22 +167,25 @@ export class RulesRun {
     }
     // What was done on the last step it reached, a hold of the clock included.
     putBack();
+    waitAgain();
   }
 
-  /** How many inputs the session has accepted: it changes when there is
-   *  something new to keep. */
+  /** How many inputs the session has accepted, those waiting for a step
+   *  among them: it changes when there is something new to keep. */
   get inputCount(): number {
-    return this.session.inputCount;
+    return this.session.inputCount + this.session.waiting().length;
   }
 
   /** Where the run stands, to be kept for a reload. Null once it has ended:
    *  a finished run is in the archive, not waiting to be resumed. */
   place(): RunPlace | null {
     if (this.archive) return null;
+    const waiting = this.session.waiting();
     return {
       started: this.started,
       steps: this.session.stepCount,
-      inputLog: this.session.inputs(),
+      inputLog: [...this.session.inputs(), ...waiting],
+      ...(waiting.length > 0 ? { waiting: waiting.length } : {}),
       stationMessages: this.stationMessages,
     };
   }
@@ -228,6 +254,17 @@ export class RulesRun {
     return this.archive ? this.archive.snapshot : this.session.snapshot();
   }
 
+  /**
+   * The session's whole log, with who it came from on each line that is
+   * what the learners did. The run screen and the record both read this
+   * one, so they cannot say it differently.
+   */
+  log(): LogEntry[] {
+    const log = this.session.engine.getFullLog();
+    for (const { line, ...from } of this.session.learnerLines()) log[line] = { ...log[line], from };
+    return log;
+  }
+
   /** Session time, seconds: the steps taken, not the snapshot's whole seconds. */
   get elapsedSec(): number {
     return this.session.stepCount * STEP_SEC;
@@ -294,6 +331,8 @@ export class RulesRun {
    *  with every input it accepted: what it takes to run it again. */
   end(endedAtIso: string): ArchivedSession {
     if (!this.archive) {
+      // First: what waited for a step is among the inputs once it has ended.
+      const ended = this.session.end(endedAtIso);
       const replay: SessionReplay = {
         caseId: this.pack.id,
         caseVersion: this.pack.version,
@@ -305,7 +344,7 @@ export class RulesRun {
         ...(this.mode === 'practice' ? {} : { mode: this.mode }),
         inputLog: this.session.inputs() as ReplayInput[],
       };
-      this.archive = { ...this.session.end(endedAtIso), replay };
+      this.archive = { ...ended, snapshot: { ...ended.snapshot, log: this.log() }, replay };
       this.session.drain();
     }
     return this.archive;

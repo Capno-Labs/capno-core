@@ -180,6 +180,7 @@ type StoreMethod = { [K in keyof Store]: Store[K] extends (...args: never[]) => 
  */
 const STORE: Record<StoreMethod, { command: string } | { action: string } | { host: string }> = {
   loadScenario: { host: 'a host builds the session from its pack' },
+  changeSession: { host: 'a host builds another session, and gives it the same inputs again' },
   start: { host: 'a host starts the session; a held clock is let go by `resume`' },
   pause: { action: 'pause' },
   reset: { host: 'a session is not wound back: a host ends it and builds another' },
@@ -231,6 +232,7 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   signalPatient: { action: 'signal' },
   releaseVital: { command: 'release_vital' },
   learnerPad: { host: 'what an instructor enters for the learners is posted as learner actions, `via: voice`, not given as a faculty action' },
+  sessionLog: { host: 'reading the log changes nothing' },
 };
 
 describe('a control of the instructor’s run screen', () => {
