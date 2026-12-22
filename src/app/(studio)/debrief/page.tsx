@@ -8,6 +8,7 @@ import { Menu, MenuItem } from '@/components/ui/Menu';
 import { PageHead } from '@/components/ui/PageHead';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/lib/cloud/authStore';
+import { pushSaved } from '@/lib/cloud/saveUnsaved';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import {
   deleteCloudSession,
@@ -17,7 +18,7 @@ import {
   type CloudSessionSummary,
 } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { deleteSession, listSessions, replaceAllSessions, unsaved } from '@/lib/store/sessionArchive';
+import { deleteSession, listSessions, replaceAllSessions, unsaved, type UnsavedKind } from '@/lib/store/sessionArchive';
 import { downloadJson } from '@/lib/download';
 import { confirmDialog } from '@/lib/store/dialogStore';
 import { toast } from '@/lib/store/toastStore';
@@ -28,6 +29,13 @@ type SortKey = 'date' | 'duration';
 const SORTERS: Record<SortKey, (a: ArchivedSession, b: ArchivedSession) => number> = {
   date: (a, b) => b.endedAtIso.localeCompare(a.endedAtIso),
   duration: (a, b) => b.snapshot.elapsedSec - a.snapshot.elapsedSec,
+};
+
+const NOT_SAVED: Record<UnsavedKind, string> = {
+  new: 'Not saved on this device: open it to export it or save it again',
+  changes: 'Its latest changes are not saved: open it to save them again',
+  'changed-elsewhere': 'Also changed in another tab: open it to choose which copy to keep',
+  'deleted-elsewhere': 'The saved copy is gone: open it to save this one',
 };
 
 /** List of completed sessions stored on this device. */
@@ -93,7 +101,7 @@ export default function DebriefListPage() {
       tone: 'danger',
     });
     if (!ok) return;
-    deleteSession(s.sessionId);
+    pushSaved(deleteSession(s.sessionId));
     setSessions(listSessions());
     if (!archived) {
       toast('Debrief deleted', 'success');
@@ -138,10 +146,13 @@ export default function DebriefListPage() {
         return;
       }
       const { merged, added, skipped } = mergeImported(listSessions(), parsed.sessions);
+      const waiting = merged.map((s) => s.sessionId).filter((id) => unsaved(id));
       if (!replaceAllSessions(merged)) {
         toast('Device storage is full — nothing was imported. Delete old sessions and retry.', 'error');
         return;
       }
+      // One the device had no room for before may be saved with them.
+      pushSaved(waiting.filter((id) => !unsaved(id)));
       setSessions(listSessions());
       toast(
         `Imported ${added} session${added === 1 ? '' : 's'}${skipped > 0 ? ` (${skipped} skipped — already on this device or over the 50-session cap)` : ''}.`,
@@ -259,7 +270,7 @@ export default function DebriefListPage() {
                   {Math.floor(s.snapshot.elapsedSec / 60)} min
                 </p>
                 {unsaved(s.sessionId) && (
-                  <p className="text-xs font-semibold text-red">Not saved on this device: open it to export it or save it again</p>
+                  <p className="text-xs font-semibold text-red">{NOT_SAVED[unsaved(s.sessionId)!.kind]}</p>
                 )}
               </div>
               <div className="flex items-center gap-2">

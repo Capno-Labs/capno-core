@@ -3,6 +3,7 @@
 import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
+import { EndedRecord } from '@/components/station/EndedRecord';
 import { OpeningBlock } from '@/components/station/Opening';
 import { Station } from '@/components/station/Station';
 import { SafetyLine } from '@/components/station/StationNotice';
@@ -112,8 +113,8 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
       <Centered>
         <h1 className="text-2xl font-bold tracking-tight text-ink">The case has ended.</h1>
         <p className="text-sm text-ink-2" data-testid="solo-ended">
-          {rules?.endedBy ? 'It ran to its end' : 'You ended it'} at {formatClock(snapshot.elapsedSec)}. The record is kept on
-          this device.
+          {rules?.endedBy ? 'It ran to its end' : 'You ended it'} at {formatClock(snapshot.elapsedSec)}.{' '}
+          <EndedRecord sessionId={snapshot.sessionId} saved="The record is kept on this device." />
         </p>
         <button className="btn-secondary" onClick={runAgain} data-testid="solo-again">
           Run this case again

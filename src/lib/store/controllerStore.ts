@@ -41,6 +41,7 @@ import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
+import { holdInTab } from './unsavedSessions';
 import { toast } from './toastStore';
 
 /**
@@ -542,7 +543,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     set({
       archiveWarning: result.ok
         ? null
-        : 'Not saved on this device: there was no room. Open the debrief to export it or save it again.',
+        : 'Not saved: this device could not store it. Open the debrief to export it or save it again.',
     });
     // Cloud is additive and non-blocking: the debrief navigation must not wait.
     if (cloudEligible()) {
@@ -551,6 +552,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     }
     // A finished run is in the archive: there is nothing left to resume.
     clearKeptRun();
+    // It gave up its room in the tab, which the record may need.
+    if (!result.ok) holdInTab();
     return archive.sessionId;
   };
 

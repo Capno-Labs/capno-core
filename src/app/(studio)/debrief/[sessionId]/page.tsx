@@ -4,11 +4,11 @@ import { useParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { Button } from '@/components/ui/Button';
-import { Callout } from '@/components/ui/Callout';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { DebriefDeck } from '@/components/debrief/DebriefDeck';
 import { DebriefReport, type DebriefAmend } from '@/components/debrief/DebriefReport';
+import { NotSaved } from '@/components/debrief/NotSaved';
 import { Eyebrow } from '@/components/ui/PageHead';
 import { cloudEligible, drain, enqueue } from '@/lib/cloud/outbox';
 import '@/lib/cloud/sessionCloud'; // registers the session push handler
@@ -16,9 +16,8 @@ import { DECK_COPY } from '@/lib/debrief/deckCopy';
 import { downloadJson } from '@/lib/download';
 import { scoreSession } from '@/lib/engine/scoring';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { getSession, saveUnsaved, unsaved, updateSession } from '@/lib/store/sessionArchive';
+import { getSession, updateSession } from '@/lib/store/sessionArchive';
 import { serializeSessions } from '@/lib/store/sessionExport';
-import { toast } from '@/lib/store/toastStore';
 
 export default function DebriefSessionPage() {
   const params = useParams<{ sessionId: string }>();
@@ -28,16 +27,6 @@ export default function DebriefSessionPage() {
   useEffect(() => {
     setSession(getSession(params.sessionId) ?? null);
   }, [params.sessionId]);
-
-  // Read as the page draws: a change made here can also fail to be saved.
-  const where = session ? unsaved(session.sessionId) : null;
-  const [, setTried] = useState(0);
-  const saveAgain = () => {
-    const ok = saveUnsaved();
-    setTried((n) => n + 1);
-    if (ok) toast('Saved on this device', 'success');
-    else toast('Still no room on this device. Export it, or delete old sessions first.', 'error');
-  };
 
   if (session === undefined) return <PageSkeleton kind="report" />;
 
@@ -119,27 +108,7 @@ export default function DebriefSessionPage() {
   return (
     <FacultyGate>
       <div className="mx-auto max-w-4xl space-y-4">
-        {where && (
-          <Callout
-            tone="danger"
-            title="This session is not saved on this device"
-            className="no-print"
-            actions={
-              <Button variant="secondary" onClick={saveAgain}>
-                Save again
-              </Button>
-            }
-          >
-            <span data-unsaved={where}>
-              The device had no room for it.{' '}
-              {where === 'tab'
-                ? 'It is kept in this tab: a reload keeps it, and closing the tab loses it.'
-                : 'It is on this page only: a reload or closing the tab loses it.'}{' '}
-              Export it as JSON now. To make room, delete old sessions under Debriefs; this one is then saved by
-              itself. You can run the next student meanwhile, in this tab.
-            </span>
-          </Callout>
-        )}
+        <NotSaved sessionId={session.sessionId} onChange={() => setSession(getSession(session.sessionId) ?? null)} />
         <header className="no-print card flex flex-wrap items-center justify-between gap-x-6 gap-y-4 !p-5">
           <div className="min-w-0">
             <div className="mb-1.5">

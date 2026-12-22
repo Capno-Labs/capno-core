@@ -2,6 +2,7 @@
 
 import type { ArchivedSession } from '../engine/types';
 import { migrateLegacyKey } from '../legacyStorage';
+import { heldInTab, markOf, readAside, setAside, type Aside } from './unsavedSessions';
 
 /**
  * Session archive — completed sessions saved for debriefing.
@@ -14,23 +15,22 @@ import { migrateLegacyKey } from '../legacyStorage';
  * Quota handling: localStorage writes can fail (~5 MB ceiling, and archived
  * sessions embed the full snapshot + vitals history). A failed write retries
  * with progressively pruned data, and as a last resort the new session is
- * put aside, unsaved: in the tab's own storage, which has its own room, so
- * that a reload keeps it, and in the page's memory. The debrief that follows
- * says so (`unsaved`) and offers to save it again (`saveUnsaved`).
+ * put aside, unsaved (`unsavedSessions.ts`). The debrief that follows says so
+ * (`unsaved`) and offers to save it again (`saveUnsaved`).
  */
 
 const KEY = 'capno:sessions:v1';
-const UNSAVED_KEY = 'capno:sessions-unsaved:v1';
 const MAX_SESSIONS = 50;
 
 /**
  * Progressively smaller candidate lists to retry a quota-failed write with.
  * Pure so it can be unit-tested in Node. Sessions must be newest-first.
+ * One of `whole` keeps its history wherever it is in the list.
  */
-export function quotaFallbacks(sessions: ArchivedSession[]): ArchivedSession[][] {
+export function quotaFallbacks(sessions: ArchivedSession[], whole: ReadonlySet<string> = new Set()): ArchivedSession[][] {
   const stripHistory = (list: ArchivedSession[], keepNewest: number): ArchivedSession[] =>
     list.map((s, i) => {
-      if (i < keepNewest || (s.history === undefined && s.replay === undefined)) return s;
+      if (i < keepNewest || whole.has(s.sessionId) || (s.history === undefined && s.replay === undefined)) return s;
       // The inputs of a session run by rules go with the history: both are
       // for looking closely at a recent session, and the record stands
       // without them.
@@ -48,44 +48,6 @@ export function quotaFallbacks(sessions: ArchivedSession[]): ArchivedSession[][]
   ];
 }
 
-/** Sessions the device had no room for, newest first, once read from the tab. */
-let aside: ArchivedSession[] | null = null;
-/** The tab's storage has them too, so a reload keeps them. */
-let asideInTab = false;
-
-function readAside(): ArchivedSession[] {
-  if (aside) return aside;
-  if (typeof window === 'undefined') return [];
-  try {
-    const kept: unknown = JSON.parse(window.sessionStorage.getItem(UNSAVED_KEY) ?? '[]');
-    aside = Array.isArray(kept) ? (kept as ArchivedSession[]) : [];
-    asideInTab = aside.length > 0;
-  } catch {
-    aside = [];
-  }
-  return aside;
-}
-
-function setAside(sessions: ArchivedSession[]): void {
-  aside = sessions;
-  asideInTab = false;
-  try {
-    if (sessions.length === 0) window.sessionStorage.removeItem(UNSAVED_KEY);
-    else {
-      window.sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(sessions));
-      asideInTab = true;
-    }
-  } catch {
-    // No room there either: they are in the page's memory. What the tab
-    // still holds is older than they are, and must not come back.
-    try {
-      window.sessionStorage.removeItem(UNSAVED_KEY);
-    } catch {
-      // No such storage: nothing to take out.
-    }
-  }
-}
-
 function readStored(): ArchivedSession[] {
   if (typeof window === 'undefined') return [];
   migrateLegacyKey(KEY);
@@ -97,19 +59,46 @@ function readStored(): ArchivedSession[] {
   }
 }
 
+const without = (sessions: ArchivedSession[], sessionId: string) => sessions.filter((s) => s.sessionId !== sessionId);
+const find = (sessions: ArchivedSession[], sessionId: string) => sessions.find((s) => s.sessionId === sessionId);
+
+/**
+ * How a session that was put aside stands to the archive now:
+ * - `new`: never saved; `changes`: saved, without its latest changes.
+ * - `changed-elsewhere`, `deleted-elsewhere`: the saved copy is not the one
+ *   it was put aside from. Another tab changed or deleted it (or the
+ *   browser's data was cleared), so saving this one is for the instructor
+ *   to choose, never done by itself.
+ */
+export type UnsavedKind = 'new' | 'changes' | 'changed-elsewhere' | 'deleted-elsewhere';
+
+function standing({ session, base }: Aside, stored: ArchivedSession[]): UnsavedKind {
+  const now = markOf(find(stored, session.sessionId));
+  // The same copy saved by another tab: saving it again changes nothing.
+  if (now === base || now === markOf(session)) return base === null ? 'new' : 'changes';
+  return now === null ? 'deleted-elsewhere' : 'changed-elsewhere';
+}
+
+/** What is still aside: a copy the archive has in full by now is not. */
+function stillAside(stored: ArchivedSession[]): Aside[] {
+  return readAside().filter(({ session }) => {
+    const saved = find(stored, session.sessionId);
+    return !saved || markOf(saved) !== markOf(session) || Boolean((session.history && !saved.history) || (session.replay && !saved.replay));
+  });
+}
+
 function readAll(): ArchivedSession[] {
-  const unsavedNow = readAside();
   const stored = readStored();
-  if (unsavedNow.length === 0) return stored;
-  const asideIds = new Set(unsavedNow.map((s) => s.sessionId));
-  return [...unsavedNow, ...stored.filter((s) => !asideIds.has(s.sessionId))];
+  const aside = stillAside(stored).map((e) => e.session);
+  if (aside.length === 0) return stored;
+  return [...aside, ...stored.filter((s) => !find(aside, s.sessionId))];
 }
 
 /** Write the archive, pruned as far as it has to be, but never of a session
- *  in `keeping`. */
+ *  in `keeping`, nor of anything in one. */
 function writeAll(sessions: ArchivedSession[], keeping: ArchivedSession[] = []): boolean {
-  for (const candidate of quotaFallbacks(sessions)) {
-    if (!keeping.every((s) => candidate.some((c) => c.sessionId === s.sessionId))) continue;
+  for (const candidate of quotaFallbacks(sessions, new Set(keeping.map((s) => s.sessionId)))) {
+    if (!keeping.every((s) => find(candidate, s.sessionId))) continue;
     try {
       window.localStorage.setItem(KEY, JSON.stringify(candidate));
       return true;
@@ -127,13 +116,13 @@ export interface ArchiveResult {
 }
 
 export function archiveSession(session: ArchivedSession): ArchiveResult {
-  const others = readAside().filter((s) => s.sessionId !== session.sessionId);
-  const rest = readStored().filter((s) => s.sessionId !== session.sessionId);
-  if (writeAll([session, ...rest])) {
+  const others = readAside().filter((e) => e.session.sessionId !== session.sessionId);
+  const stored = readStored();
+  if (writeAll([session, ...without(stored, session.sessionId)])) {
     if (others.length !== readAside().length) setAside(others);
     return { ok: true, memoryOnly: false };
   }
-  setAside([session, ...others]);
+  setAside([{ session, base: markOf(find(stored, session.sessionId)) }, ...others]);
   return { ok: false, memoryOnly: true };
 }
 
@@ -143,41 +132,72 @@ export function listSessions(): ArchivedSession[] {
 
 /** Replace the whole archive (import flow). Returns false when storage is full. */
 export function replaceAllSessions(sessions: ArchivedSession[]): boolean {
-  const ok = writeAll(sessions, readAside().filter((s) => sessions.some((other) => other.sessionId === s.sessionId)));
-  if (ok) {
-    const persisted = new Set(sessions.map((s) => s.sessionId));
-    if (readAside().length > 0) setAside(readAside().filter((s) => !persisted.has(s.sessionId)));
-  }
+  const stored = readStored();
+  const aside = stillAside(stored);
+  // One that another tab has changed or deleted stays aside, and the archive
+  // keeps what it has of it.
+  const toChoose = aside.filter((e) => standing(e, stored).endsWith('elsewhere')).map((e) => e.session.sessionId);
+  const list = sessions.flatMap((s) => {
+    if (!toChoose.includes(s.sessionId)) return [s];
+    const saved = find(stored, s.sessionId);
+    return saved ? [saved] : [];
+  });
+  const written = aside.filter((e) => !toChoose.includes(e.session.sessionId) && find(list, e.session.sessionId));
+  const ok = writeAll(
+    list,
+    written.map((e) => e.session),
+  );
+  if (ok && readAside().length > 0) setAside(aside.filter((e) => !written.includes(e)));
   return ok;
 }
 
 export function getSession(sessionId: string): ArchivedSession | undefined {
-  return readAll().find((s) => s.sessionId === sessionId);
+  return find(readAll(), sessionId);
 }
 
-/** Where a session is that is not saved on this device: in the tab, which a
- *  reload keeps and closing it does not, or in this page only. Null: saved. */
-export function unsaved(sessionId: string): 'tab' | 'page' | null {
-  if (!readAside().some((s) => s.sessionId === sessionId)) return null;
-  return asideInTab ? 'tab' : 'page';
+/** What of a session is not saved on this device, or null: it is saved.
+ *  `where` it is instead: in the tab, which a reload keeps and closing it
+ *  does not, or in this page only. */
+export function unsaved(sessionId: string): { kind: UnsavedKind; where: 'tab' | 'page' } | null {
+  const stored = readStored();
+  const entry = stillAside(stored).find((e) => e.session.sessionId === sessionId);
+  return entry ? { kind: standing(entry, stored), where: heldInTab(sessionId) ? 'tab' : 'page' } : null;
 }
 
-/** Save what the device had no room for, each once, in its place by time.
- *  False when there is still no room: nothing has changed then. */
-export function saveUnsaved(): boolean {
-  const waiting = readAside();
-  if (waiting.length === 0) return true;
-  const all = [...readAll()].sort((a, b) => (a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0));
-  if (!writeAll(all, waiting)) return false;
-  setAside([]);
-  return true;
+/**
+ * Save what was put aside, as much of it as there is room for, each once and
+ * in its place by time; `first` before the others. Returns what was saved.
+ * What another tab has changed or deleted is left, unless it is `first` and
+ * the instructor chose this copy `over` the saved one.
+ */
+export function saveUnsaved(first?: string, { over = false } = {}): string[] {
+  const saved: ArchivedSession[] = [];
+  const aside = stillAside(readStored());
+  if (aside.length === 0) return [];
+  const isFirst = (e: Aside) => e.session.sessionId === first;
+  for (const entry of [...aside.filter(isFirst), ...aside.filter((e) => !isFirst(e))]) {
+    const stored = readStored();
+    if (standing(entry, stored).endsWith('elsewhere') && !(over && isFirst(entry))) continue;
+    const { session } = entry;
+    const all = [session, ...without(stored, session.sessionId)].sort((a, b) =>
+      a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0,
+    );
+    if (writeAll(all, [session, ...saved])) saved.push(session);
+  }
+  if (saved.length > 0) setAside(aside.filter((e) => !saved.includes(e.session)));
+  return saved.map((s) => s.sessionId);
 }
 
-export function deleteSession(sessionId: string): void {
-  if (unsaved(sessionId)) setAside(readAside().filter((s) => s.sessionId !== sessionId));
-  writeAll(readStored().filter((s) => s.sessionId !== sessionId));
-  // It may have made room for one that had none.
-  saveUnsaved();
+/** Let go of the copy put aside: the saved one, if there is one, stands. */
+export function dropUnsaved(sessionId: string): void {
+  setAside(readAside().filter((e) => e.session.sessionId !== sessionId));
+}
+
+/** Returns what was put aside before and is saved now, in the room it made. */
+export function deleteSession(sessionId: string): string[] {
+  if (readAside().some((e) => e.session.sessionId === sessionId)) dropUnsaved(sessionId);
+  writeAll(without(readStored(), sessionId));
+  return saveUnsaved();
 }
 
 /**
@@ -188,20 +208,25 @@ export function updateSession(
   sessionId: string,
   patch: Partial<ArchivedSession>,
 ): ArchivedSession | undefined {
-  const waiting = readAside().find((s) => s.sessionId === sessionId);
+  const stored = readStored();
+  const waiting = stillAside(stored).find((e) => e.session.sessionId === sessionId);
   if (waiting) {
-    const updated = { ...waiting, ...patch, sessionId };
-    setAside(readAside().map((s) => (s === waiting ? updated : s)));
+    const updated = { ...waiting.session, ...patch, sessionId };
+    setAside(readAside().map((e) => (e === waiting ? { ...e, session: updated } : e)));
     return updated;
   }
-  const sessions = readStored();
-  const idx = sessions.findIndex((s) => s.sessionId === sessionId);
-  if (idx === -1) return undefined;
-  const updated = { ...sessions[idx], ...patch, sessionId };
-  sessions[idx] = updated;
-  if (!writeAll(sessions)) {
+  const saved = find(stored, sessionId);
+  if (!saved) return undefined;
+  const updated = { ...saved, ...patch, sessionId };
+  const others = readAside().filter((e) => e.session.sessionId !== sessionId);
+  if (
+    !writeAll(
+      stored.map((s) => (s === saved ? updated : s)),
+      [updated],
+    )
+  ) {
     // Persisting the amendment failed — keep it aside rather than lose it.
-    setAside([updated, ...readAside()]);
+    setAside([{ session: updated, base: markOf(saved) }, ...others]);
   }
   return updated;
 }

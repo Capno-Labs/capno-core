@@ -904,12 +904,16 @@ debrief.
 > — clearing browser data deletes them. The Debrief page has **⬇ Export all
 > (JSON)** / per-session **Export** and **⬆ Import JSON** to back up session
 > history or move it to another machine; each report also has its own
-> **⬇ Export JSON** next to Export PDF. If the device has no room when a
-> session ends, the report says **This session is not saved on this device**.
-> It is kept in that tab: a reload keeps it, and closing the tab loses it.
-> Export it as JSON, or delete old sessions under Debriefs, which saves it by
-> itself; **Save again** tries at any time. You can go on to the next student
-> in the same tab meanwhile. On installations with institution
+> **⬇ Export JSON** next to Export PDF. If the browser cannot
+> store a session as it ends (its storage is full, or blocked), the report
+> says **This session is not saved on this device**. It is kept in that tab:
+> a reload keeps it, and closing the tab loses it. Export it as JSON. To make
+> room, delete old sessions under Debriefs in the same tab; what fits is then
+> saved by itself, and **Save again** tries at any time. You can go on to the
+> next student in the same tab meanwhile. The same is said when only your
+> latest changes to a report could not be stored. If another tab changed or
+> deleted the session since, you choose which copy to keep. A room screen or
+> a solo run says so where the case ends. On installations with institution
 > accounts, ended sessions also sync to the shared **Institution archive** on
 > the Debrief page (read-only from other devices; amendments happen on the
 > device that ran the session and re-sync automatically).
