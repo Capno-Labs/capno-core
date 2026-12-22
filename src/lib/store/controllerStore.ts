@@ -338,8 +338,8 @@ export const PAD_DEVICE = 'instructor';
 /**
  * Marks taken back while the clock runs and not carried out yet, by
  * action: the session time each was sent at. Such a clearing waits for
- * the session's next step (and, if the clock is held first, for the step
- * after it runs again); until then the row still shows the mark.
+ * the session's next step, or for the clock to be held; until then the
+ * row still shows the mark.
  */
 const clearing = new Map<string, number>();
 /** What stations were last told of the clock: the second, and the state. */
@@ -880,7 +880,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           // row still shows the mark, so a second tap (a double click) is
           // the same tap again. Sent too, it would clear whatever the first
           // brings back, with nothing said.
-          if (clearing.get(actionId) === run.elapsedSec) return;
+          if (run.state === 'running' && clearing.get(actionId) === run.elapsedSec) return;
           const marked = run.snapshot().actions.some((a) => a.actionId === actionId && a.status !== 'pending');
           if (marked && run.judged(actionId)) {
             const label = run.pack.scenario.expectedActions.find((a) => a.id === actionId)?.label ?? actionId;

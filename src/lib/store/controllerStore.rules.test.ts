@@ -425,7 +425,7 @@ describe('a run with rules: a mark taken back', () => {
     expect(checkReplayOf(archive, rules)).toEqual({ state: 'same' });
   });
 
-  it('a clearing tapped, the clock held, and tapped again while held: one clearing, carried out when the clock runs again', () => {
+  it('a clearing tapped and the clock held: carried out before it holds, and the next tap is a tap of its own', () => {
     load();
     store().start();
     pass(1);
@@ -433,21 +433,18 @@ describe('a run with rules: a mark taken back', () => {
     pass(FIRST_AT + 1);
     store().markAction(FIRST, 'pending');
     store().pause();
-    store().markAction(FIRST, 'pending');
-    pass(1);
-    // It waits for a step, and a held clock takes none.
+    // The row shows what the clearing brought back while the clock is held.
     expect(store().snapshot?.status).toBe('paused');
-    expect(status(FIRST)).toBe('missed');
-    store().start();
-    pass(0.2);
     expect(status(FIRST)).toBe('done');
     expect(toasts()).toEqual([]);
     expect(lines(FIRST)).toEqual(['missed', 'mark cleared (was missed)', 'done']);
-    // Carried out, the next tap is a tap of its own: the rules' mark is cleared.
+    // So a tap on it is about that: the rules' mark is cleared.
     store().markAction(FIRST, 'pending');
-    pass(0.2);
     expect(status(FIRST)).toBe('pending');
     expect(toasts()).toEqual([said(FIRST)]);
+    store().start();
+    pass(0.2);
+    expect(status(FIRST)).toBe('pending');
   });
 
   it('says so too when the instructor’s mark stood on an action the rules had already judged', () => {

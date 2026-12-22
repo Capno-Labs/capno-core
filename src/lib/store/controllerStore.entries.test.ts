@@ -466,6 +466,26 @@ describe.each([
     });
   });
 
+  describe('a clock held on what was just done', () => {
+    const first = scenario.expectedActions[0].id;
+    const status = (a: ArchivedSession, id: string) => a.snapshot.actions.find((x) => x.actionId === id)?.status;
+    it.each([false, true])('leaves a mark that was made, taken back and paused on taken back once the case goes on (reloaded: %s)', (reloaded) => {
+      begin();
+      pass(5);
+      store().markAction(first, 'done');
+      pass(0.01);
+      store().markAction(first, 'pending');
+      pass(0.01);
+      store().pause();
+      if (reloaded) reload();
+      store().start();
+      pass(1);
+      const ended = end();
+      expect(status(ended, first)).toBe('missed');
+      expect(checkReplay(ended, scenario)).toEqual({ state: 'same' });
+    });
+  });
+
   describe('real repeats', () => {
     it('keeps the same drug and dose given twice on purpose as two, at a station, at the pad, and one at each', () => {
       begin();
