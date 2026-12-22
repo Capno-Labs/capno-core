@@ -1,4 +1,4 @@
-import type { ActionStatus, ExpectedAction, Scenario, SimSnapshot } from '../engine/types';
+import type { ActionStatus, ExpectedAction, LogEntry, Scenario, ScenarioEvent, SimSnapshot } from '../engine/types';
 
 /**
  * What became of each expected action, read straight from the archive: the
@@ -25,7 +25,29 @@ export interface ActionOutcome {
 /** Structural subset of ArchivedSession so tests stay light. */
 export interface ActionOutcomeInput {
   scenario: Pick<Scenario, 'expectedActions' | 'events' | 'phases'>;
-  snapshot: Pick<SimSnapshot, 'actions' | 'log'>;
+  snapshot: Pick<SimSnapshot, 'actions' | 'log' | 'firedEventIds'>;
+}
+
+/** Whether a line of the log can be this event's: its label, and beside it
+ *  what the engine writes there when it fires. */
+const canBe = (event: ScenarioEvent, entry: LogEntry): boolean =>
+  entry.label === event.label &&
+  (entry.detail === event.description || (event.autoAtSec !== undefined && entry.detail === 'automatic'));
+
+/**
+ * When an event first fired. The log names an event by its label, and
+ * others that fired may have the same one (`namesakes`: all of them, this
+ * one included, in the order they first fired). The first line is the
+ * first one's. With a line for each, the rest follow in order; with more,
+ * some were fired again, and the line beside the label tells them apart.
+ * Where that does not either, no time is given in place of a wrong one.
+ */
+function firstFiredAt(event: ScenarioEvent, namesakes: readonly ScenarioEvent[], log: readonly LogEntry[]): number | undefined {
+  const named = log.filter((entry) => entry.kind === 'event' && entry.label === event.label);
+  const place = namesakes.indexOf(event);
+  if (place === 0 || named.length === namesakes.length) return named[place]?.t;
+  const own = named.slice(place).find((entry) => canBe(event, entry));
+  return own && !namesakes.some((e) => e !== event && canBe(e, own)) ? own.t : undefined;
 }
 
 export function deriveActionOutcomes(session: ActionOutcomeInput): ActionOutcome[] {
@@ -33,30 +55,21 @@ export function deriveActionOutcomes(session: ActionOutcomeInput): ActionOutcome
   const recordById = new Map(snapshot.actions.map((r) => [r.actionId, r]));
   const phaseLabelById = new Map(scenario.phases.map((p) => [p.id, p.label]));
 
-  // First time each event label reached the log (events are logged by label).
-  const firedAtByLabel = new Map<string, number>();
-  for (const entry of snapshot.log) {
-    if (entry.kind === 'event' && !firedAtByLabel.has(entry.label)) {
-      firedAtByLabel.set(entry.label, entry.t);
-    }
-  }
-  const triggerByActionId = new Map<string, { t: number; label: string }>();
-  for (const event of scenario.events) {
-    const firedAt = firedAtByLabel.get(event.label);
-    if (firedAt === undefined) continue;
-    for (const actionId of event.actionIds ?? []) {
-      const prior = triggerByActionId.get(actionId);
-      if (prior === undefined || firedAt < prior.t) {
-        triggerByActionId.set(actionId, { t: firedAt, label: event.label });
-      }
-    }
-  }
+  // In the order they first fired, as the record keeps them: the first of
+  // an action's events to fire is the one that called for it.
+  const fired = snapshot.firedEventIds.flatMap((id) => scenario.events.find((e) => e.id === id) ?? []);
+  const triggerFor = (actionId: string): { t: number; label: string } | undefined => {
+    const event = fired.find((e) => e.actionIds?.includes(actionId));
+    if (!event) return undefined;
+    const t = firstFiredAt(event, fired.filter((e) => e.label === event.label), snapshot.log);
+    return t === undefined ? undefined : { t, label: event.label };
+  };
 
   return scenario.expectedActions.map((action) => {
     const record = recordById.get(action.id);
     const status: OutcomeStatus = !record || record.status === 'pending' ? 'missed' : record.status;
     const phaseLabel = action.phase ? phaseLabelById.get(action.phase) : undefined;
-    const trigger = triggerByActionId.get(action.id);
+    const trigger = triggerFor(action.id);
     return {
       action,
       status,

@@ -22,7 +22,7 @@ const session = (over: {
   learnerNames?: string[];
 }): DeckInput => ({
   scenario: over.scenario ?? scenario,
-  snapshot: { actions: over.actions ?? [], log: over.log ?? [] } as unknown as SimSnapshot,
+  snapshot: { actions: over.actions ?? [], log: over.log ?? [], firedEventIds: scenario.events.filter((e) => over.log?.some((l) => l.label === e.label)).map((e) => e.id) } as unknown as SimSnapshot,
   ...(over.learnerNames ? { learnerNames: over.learnerNames } : {}),
 });
 

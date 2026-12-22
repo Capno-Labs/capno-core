@@ -34,7 +34,7 @@ export function AssessmentRail() {
           assessment={assessment}
           record={record}
           events={engine.getEvents()}
-          log={engine.getFullLog()}
+          firedAtSec={(eventId) => engine.getFirings().find((f) => f.eventId === eventId)?.atSec}
           actions={snapshot.actions}
           nowSec={live ? snapshot.elapsedSec : undefined}
           onRate={rate}

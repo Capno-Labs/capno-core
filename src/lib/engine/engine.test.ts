@@ -32,6 +32,31 @@ function newEngine() {
 }
 
 describe('SimulationEngine', () => {
+  it('keeps each firing by the event\'s id, tapped, automatic or again, though two share a label', () => {
+    const check = (id: string, over: Partial<ScenarioEvent> = {}): ScenarioEvent => ({ id, label: 'Check', category: 'other', effects: [], ...over });
+    const e = new SimulationEngine(
+      { ...scenario(), events: [check('one'), check('two', { autoAtSec: 3, effects: [{ vitals: { hr: 75 } }] })] },
+      'TEST',
+    );
+    expect(e.getFirings()).toEqual([]);
+    e.start();
+    e.tick(1);
+    e.triggerEvent('one');
+    e.tick(2);
+    e.tick(4);
+    e.triggerEvent('one');
+    expect(e.getFirings()).toEqual([
+      { eventId: 'one', atSec: 1 },
+      { eventId: 'two', atSec: 3 },
+      { eventId: 'one', atSec: 7 },
+    ]);
+    // The record is as it was: ids where each first fired, and nothing new in it.
+    expect(e.snapshot().firedEventIds).toEqual(['one', 'two']);
+    expect(Object.keys(e.snapshot().log.at(-1)!).sort()).toEqual(['detail', 'kind', 'label', 't']);
+    e.reset();
+    expect(e.getFirings()).toEqual([]);
+  });
+
   it('starts idle at baseline vitals', () => {
     const e = newEngine();
     expect(e.getStatus()).toBe('idle');

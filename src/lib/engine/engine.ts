@@ -192,6 +192,12 @@ const MAX_HISTORY_SAMPLES = 2880;
  *  The full log stays in the engine (`getFullLog()`) for the archive. */
 const SNAPSHOT_LOG_TAIL = 100;
 
+/** One firing of an event. */
+export interface EventFiring {
+  readonly eventId: string;
+  readonly atSec: number;
+}
+
 export class SimulationEngine {
   readonly scenario: Scenario;
   readonly sessionId: string;
@@ -266,6 +272,9 @@ export class SimulationEngine {
   private notes: FacultyNote[] = [];
   private actions: ActionRecord[];
   private firedEventIds = new Set<string>();
+  /** Every firing, oldest first, by event id: the log names an event by its
+   *  label, which two events may share. Kept here, not in the snapshot. */
+  private firings: EventFiring[] = [];
   /** Results sent to the displays this run, oldest first. */
   private releasedResults: ReleasedResult[] = [];
   private releaseCount = 0;
@@ -483,6 +492,7 @@ export class SimulationEngine {
     this.log = [];
     this.notes = [];
     this.firedEventIds.clear();
+    this.firings = [];
     this.releasedResults = [];
     this.releaseCount = 0;
     this.releaseSources.clear();
@@ -543,8 +553,7 @@ export class SimulationEngine {
       if (p.fromAuto && p.eventId !== undefined && !this.firedEventIds.has(p.eventId)) {
         const autoEvent = this.events.find((e) => e.id === p.eventId);
         if (autoEvent) {
-          this.firedEventIds.add(autoEvent.id);
-          this.addLog('event', autoEvent.label, 'automatic');
+          this.recordFiring(autoEvent, 'automatic');
         }
       }
       this.applyEffectNow(p.effect);
@@ -1069,6 +1078,17 @@ export class SimulationEngine {
     }
   }
 
+  private recordFiring(event: ScenarioEvent, detail?: string): void {
+    this.firedEventIds.add(event.id);
+    this.firings.push({ eventId: event.id, atSec: Math.floor(this.elapsedSec) });
+    this.addLog('event', event.label, detail);
+  }
+
+  /** Every firing so far, oldest first; an event fired again is there again. */
+  getFirings(): readonly EventFiring[] {
+    return [...this.firings];
+  }
+
   /** Fire a scenario-defined or live-added event by id (faculty trigger). */
   triggerEvent(eventId: string): ScenarioEvent | undefined {
     const ev = this.events.find((e) => e.id === eventId);
@@ -1077,8 +1097,7 @@ export class SimulationEngine {
     // may not be unique) — otherwise queued effects would re-apply at
     // autoAtSec and stomp later adjustments.
     this.pendingEffects = this.pendingEffects.filter((p) => p.eventId !== ev.id);
-    this.firedEventIds.add(ev.id);
-    this.addLog('event', ev.label, ev.description);
+    this.recordFiring(ev, ev.description);
     for (const effect of ev.effects) {
       const delay = effect.afterSec ?? 0;
       if (delay > 0) {
