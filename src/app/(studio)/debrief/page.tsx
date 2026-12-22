@@ -17,7 +17,7 @@ import {
   type CloudSessionSummary,
 } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { deleteSession, listSessions, replaceAllSessions } from '@/lib/store/sessionArchive';
+import { deleteSession, listSessions, replaceAllSessions, unsaved } from '@/lib/store/sessionArchive';
 import { downloadJson } from '@/lib/download';
 import { confirmDialog } from '@/lib/store/dialogStore';
 import { toast } from '@/lib/store/toastStore';
@@ -258,6 +258,9 @@ export default function DebriefListPage() {
                   {new Date(s.endedAtIso).toLocaleString()} · session {s.sessionId} ·{' '}
                   {Math.floor(s.snapshot.elapsedSec / 60)} min
                 </p>
+                {unsaved(s.sessionId) && (
+                  <p className="text-xs font-semibold text-red">Not saved on this device: open it to export it or save it again</p>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="primary" href={`/debrief/${s.sessionId}`} arrow>

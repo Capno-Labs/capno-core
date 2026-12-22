@@ -14,11 +14,13 @@ import { migrateLegacyKey } from '../legacyStorage';
  * Quota handling: localStorage writes can fail (~5 MB ceiling, and archived
  * sessions embed the full snapshot + vitals history). A failed write retries
  * with progressively pruned data, and as a last resort the new session is
- * parked in an in-memory fallback so the debrief that immediately follows a
- * session still renders — callers surface that state to the faculty.
+ * put aside, unsaved: in the tab's own storage, which has its own room, so
+ * that a reload keeps it, and in the page's memory. The debrief that follows
+ * says so (`unsaved`) and offers to save it again (`saveUnsaved`).
  */
 
 const KEY = 'capno:sessions:v1';
+const UNSAVED_KEY = 'capno:sessions-unsaved:v1';
 const MAX_SESSIONS = 50;
 
 /**
@@ -46,8 +48,43 @@ export function quotaFallbacks(sessions: ArchivedSession[]): ArchivedSession[][]
   ];
 }
 
-/** Sessions that could not be persisted this page load (storage full). */
-let memoryFallback: ArchivedSession[] = [];
+/** Sessions the device had no room for, newest first, once read from the tab. */
+let aside: ArchivedSession[] | null = null;
+/** The tab's storage has them too, so a reload keeps them. */
+let asideInTab = false;
+
+function readAside(): ArchivedSession[] {
+  if (aside) return aside;
+  if (typeof window === 'undefined') return [];
+  try {
+    const kept: unknown = JSON.parse(window.sessionStorage.getItem(UNSAVED_KEY) ?? '[]');
+    aside = Array.isArray(kept) ? (kept as ArchivedSession[]) : [];
+    asideInTab = aside.length > 0;
+  } catch {
+    aside = [];
+  }
+  return aside;
+}
+
+function setAside(sessions: ArchivedSession[]): void {
+  aside = sessions;
+  asideInTab = false;
+  try {
+    if (sessions.length === 0) window.sessionStorage.removeItem(UNSAVED_KEY);
+    else {
+      window.sessionStorage.setItem(UNSAVED_KEY, JSON.stringify(sessions));
+      asideInTab = true;
+    }
+  } catch {
+    // No room there either: they are in the page's memory. What the tab
+    // still holds is older than they are, and must not come back.
+    try {
+      window.sessionStorage.removeItem(UNSAVED_KEY);
+    } catch {
+      // No such storage: nothing to take out.
+    }
+  }
+}
 
 function readStored(): ArchivedSession[] {
   if (typeof window === 'undefined') return [];
@@ -61,14 +98,18 @@ function readStored(): ArchivedSession[] {
 }
 
 function readAll(): ArchivedSession[] {
+  const unsavedNow = readAside();
   const stored = readStored();
-  if (memoryFallback.length === 0) return stored;
-  const memoryIds = new Set(memoryFallback.map((s) => s.sessionId));
-  return [...memoryFallback, ...stored.filter((s) => !memoryIds.has(s.sessionId))];
+  if (unsavedNow.length === 0) return stored;
+  const asideIds = new Set(unsavedNow.map((s) => s.sessionId));
+  return [...unsavedNow, ...stored.filter((s) => !asideIds.has(s.sessionId))];
 }
 
-function writeAll(sessions: ArchivedSession[]): boolean {
+/** Write the archive, pruned as far as it has to be, but never of a session
+ *  in `keeping`. */
+function writeAll(sessions: ArchivedSession[], keeping: ArchivedSession[] = []): boolean {
   for (const candidate of quotaFallbacks(sessions)) {
+    if (!keeping.every((s) => candidate.some((c) => c.sessionId === s.sessionId))) continue;
     try {
       window.localStorage.setItem(KEY, JSON.stringify(candidate));
       return true;
@@ -81,15 +122,18 @@ function writeAll(sessions: ArchivedSession[]): boolean {
 
 export interface ArchiveResult {
   ok: boolean;
-  /** True when the session only exists in memory and dies with the tab. */
+  /** True when the session is not on the device: it dies with the tab. */
   memoryOnly: boolean;
 }
 
 export function archiveSession(session: ArchivedSession): ArchiveResult {
-  memoryFallback = memoryFallback.filter((s) => s.sessionId !== session.sessionId);
+  const others = readAside().filter((s) => s.sessionId !== session.sessionId);
   const rest = readStored().filter((s) => s.sessionId !== session.sessionId);
-  if (writeAll([session, ...rest])) return { ok: true, memoryOnly: false };
-  memoryFallback = [session, ...memoryFallback];
+  if (writeAll([session, ...rest])) {
+    if (others.length !== readAside().length) setAside(others);
+    return { ok: true, memoryOnly: false };
+  }
+  setAside([session, ...others]);
   return { ok: false, memoryOnly: true };
 }
 
@@ -99,10 +143,10 @@ export function listSessions(): ArchivedSession[] {
 
 /** Replace the whole archive (import flow). Returns false when storage is full. */
 export function replaceAllSessions(sessions: ArchivedSession[]): boolean {
-  const ok = writeAll(sessions);
+  const ok = writeAll(sessions, readAside().filter((s) => sessions.some((other) => other.sessionId === s.sessionId)));
   if (ok) {
     const persisted = new Set(sessions.map((s) => s.sessionId));
-    memoryFallback = memoryFallback.filter((s) => !persisted.has(s.sessionId));
+    if (readAside().length > 0) setAside(readAside().filter((s) => !persisted.has(s.sessionId)));
   }
   return ok;
 }
@@ -111,14 +155,29 @@ export function getSession(sessionId: string): ArchivedSession | undefined {
   return readAll().find((s) => s.sessionId === sessionId);
 }
 
-/** True when this session survived only in the in-memory fallback. */
-export function isMemoryOnly(sessionId: string): boolean {
-  return memoryFallback.some((s) => s.sessionId === sessionId);
+/** Where a session is that is not saved on this device: in the tab, which a
+ *  reload keeps and closing it does not, or in this page only. Null: saved. */
+export function unsaved(sessionId: string): 'tab' | 'page' | null {
+  if (!readAside().some((s) => s.sessionId === sessionId)) return null;
+  return asideInTab ? 'tab' : 'page';
+}
+
+/** Save what the device had no room for, each once, in its place by time.
+ *  False when there is still no room: nothing has changed then. */
+export function saveUnsaved(): boolean {
+  const waiting = readAside();
+  if (waiting.length === 0) return true;
+  const all = [...readAll()].sort((a, b) => (a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0));
+  if (!writeAll(all, waiting)) return false;
+  setAside([]);
+  return true;
 }
 
 export function deleteSession(sessionId: string): void {
-  memoryFallback = memoryFallback.filter((s) => s.sessionId !== sessionId);
+  if (unsaved(sessionId)) setAside(readAside().filter((s) => s.sessionId !== sessionId));
   writeAll(readStored().filter((s) => s.sessionId !== sessionId));
+  // It may have made room for one that had none.
+  saveUnsaved();
 }
 
 /**
@@ -129,10 +188,10 @@ export function updateSession(
   sessionId: string,
   patch: Partial<ArchivedSession>,
 ): ArchivedSession | undefined {
-  const memIdx = memoryFallback.findIndex((s) => s.sessionId === sessionId);
-  if (memIdx !== -1) {
-    const updated = { ...memoryFallback[memIdx], ...patch, sessionId };
-    memoryFallback[memIdx] = updated;
+  const waiting = readAside().find((s) => s.sessionId === sessionId);
+  if (waiting) {
+    const updated = { ...waiting, ...patch, sessionId };
+    setAside(readAside().map((s) => (s === waiting ? updated : s)));
     return updated;
   }
   const sessions = readStored();
@@ -141,8 +200,8 @@ export function updateSession(
   const updated = { ...sessions[idx], ...patch, sessionId };
   sessions[idx] = updated;
   if (!writeAll(sessions)) {
-    // Persisting the amendment failed — keep it in memory rather than lose it.
-    memoryFallback = [updated, ...memoryFallback];
+    // Persisting the amendment failed — keep it aside rather than lose it.
+    setAside([updated, ...readAside()]);
   }
   return updated;
 }

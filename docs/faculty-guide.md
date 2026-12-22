@@ -904,9 +904,12 @@ debrief.
 > — clearing browser data deletes them. The Debrief page has **⬇ Export all
 > (JSON)** / per-session **Export** and **⬆ Import JSON** to back up session
 > history or move it to another machine; each report also has its own
-> **⬇ Export JSON** next to Export PDF. If the device's storage is full when a
-> session ends, the report shows an orange "held in memory only" warning —
-> export it before closing the tab. On installations with institution
+> **⬇ Export JSON** next to Export PDF. If the device has no room when a
+> session ends, the report says **This session is not saved on this device**.
+> It is kept in that tab: a reload keeps it, and closing the tab loses it.
+> Export it as JSON, or delete old sessions under Debriefs, which saves it by
+> itself; **Save again** tries at any time. You can go on to the next student
+> in the same tab meanwhile. On installations with institution
 > accounts, ended sessions also sync to the shared **Institution archive** on
 > the Debrief page (read-only from other devices; amendments happen on the
 > device that ran the session and re-sync automatically).
@@ -1060,5 +1063,5 @@ session record shows your marks beside each row's descriptors.
 | HR tile is a beat off the slider, or bounces in AF | The monitor counts rate from the beats it draws (§5). Alarms and the debrief use the slider value. |
 | SpO₂ or NIBP shows dashes | No pulse to measure (VF, PEA, asystole), or the cuff cycled at a systolic under 30 mmHg (§5). |
 | PIN screen on a machine that shouldn't have one | `NEXT_PUBLIC_FACULTY_PIN` is set for this installation; the PIN is advisory only. Signed-in faculty accounts bypass it. |
-| "Device storage is full" when saving or ending a session | The browser's storage quota is exhausted — export scenarios/sessions as JSON, delete old ones, and save again. A memory-only debrief must be exported before the tab closes. |
+| "Device storage is full" when saving or ending a session | The browser's storage quota is exhausted — export scenarios/sessions as JSON, delete old ones, and save again. A debrief that says it is not saved must be saved again or exported before the tab closes. |
 | Past sessions missing | Archives are per-device browser storage — check the machine the session was run on, restore from a JSON export, or (with institution accounts) open the Institution archive. |

@@ -542,7 +542,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     set({
       archiveWarning: result.ok
         ? null
-        : 'Device storage is full — this debrief is held in memory only and will be lost when the tab closes. Export it as JSON from the debrief page.',
+        : 'Not saved on this device: there was no room. Open the debrief to export it or save it again.',
     });
     // Cloud is additive and non-blocking: the debrief navigation must not wait.
     if (cloudEligible()) {

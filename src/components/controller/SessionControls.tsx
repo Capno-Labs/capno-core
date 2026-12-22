@@ -34,6 +34,7 @@ export function SessionControls() {
     endAndArchive,
     skipAhead,
     setAutoEvents,
+    archiveWarning,
   } = useControllerStore();
   if (!snapshot) return null;
 
@@ -116,6 +117,12 @@ export function SessionControls() {
             onConfirm={handleEnd}
             className="btn-danger"
           />
+        </span>
+      )}
+      {/* A case can end by itself: nobody is on the debrief yet to read it. */}
+      {status === 'ended' && archiveWarning && (
+        <span role="alert" className="max-w-72 text-xs font-semibold leading-tight text-red" data-archive-warning>
+          {archiveWarning}
         </span>
       )}
       {status === 'ended' && (
