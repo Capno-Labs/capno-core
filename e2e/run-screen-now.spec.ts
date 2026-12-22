@@ -797,7 +797,7 @@ for (const target of ['same point', 'new card'] as const) {
   });
 }
 
-test('with rules on, the last event fired and the case paused at once: N lets it fire, and nothing passed over', async ({ page }) => {
+test('with rules on, the last event fired and the case paused at once: it has fired, and N fires nothing passed over', async ({ page }) => {
   await page.goto('/faculty/run/induction-hypotension');
   await page.locator('[data-rules="automatic"]').click();
   await page.locator('[data-tour="start"]').click();
@@ -810,11 +810,14 @@ test('with rules on, the last event fired and the case paused at once: N lets it
     [...document.querySelectorAll('button')].find((b) => b.textContent!.includes('⏸ Pause'))!.click();
     return [cards[0].dataset.flowCard!, cards.at(-1)!.dataset.flowCard!];
   });
-  // Not carried out yet: the case is held.
-  await expect(page.getByRole('button', { name: /Resume/ })).toBeVisible();
+  // Fired before the case was held, and the bar knows it.
+  const resume = page.getByRole('button', { name: /Resume/ });
+  await expect(resume).toBeVisible();
+  await expect(review(page)).toBeVisible();
   await aMoment(page);
-  await expect(page.locator(`[data-next-bar="${first}"]`)).toBeVisible();
   await page.keyboard.press('n');
+  await aMoment(page);
+  await expect(resume).toBeVisible();
   await expect(review(page)).toBeVisible();
   await tab(page, 'Now').click();
   await expect(page.locator(`[data-now-latest="${last}"]`)).toBeVisible();
