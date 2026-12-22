@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { Button } from '@/components/ui/Button';
+import { Callout } from '@/components/ui/Callout';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Menu, MenuItem } from '@/components/ui/Menu';
 import { PageHead } from '@/components/ui/PageHead';
@@ -18,7 +19,17 @@ import {
   type CloudSessionSummary,
 } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { deleteSession, getSession, listSessions, listUnsaved, replaceAllSessions, unsaved, type UnsavedKind } from '@/lib/store/sessionArchive';
+import {
+  archiveReadable,
+  BACKUP_REMINDER_AT,
+  deleteSession,
+  getSession,
+  listSessions,
+  listUnsaved,
+  replaceAllSessions,
+  unsaved,
+  type UnsavedKind,
+} from '@/lib/store/sessionArchive';
 import { downloadJson } from '@/lib/download';
 import { confirmDialog } from '@/lib/store/dialogStore';
 import { toast } from '@/lib/store/toastStore';
@@ -106,7 +117,12 @@ export default function DebriefListPage() {
       tone: 'danger',
     });
     if (!ok) return;
-    pushSaved(deleteSession(s.sessionId));
+    const recovered = deleteSession(s.sessionId);
+    if (recovered === null) {
+      toast('Not deleted: this browser refused the change. The debrief is still on this device.', 'error');
+      return;
+    }
+    pushSaved(recovered);
     setSessions(listSessions());
     if (!archived) {
       toast('Debrief deleted', 'success');
@@ -153,14 +169,17 @@ export default function DebriefListPage() {
       const { merged, added, skipped } = mergeImported(listSessions(), parsed.sessions);
       const waiting = listUnsaved();
       if (!replaceAllSessions(merged)) {
-        toast('Device storage is full — nothing was imported. Delete old sessions and retry.', 'error');
+        toast(
+          'Nothing was imported: this device could not store all of it. The debriefs already here are unchanged. To make room, delete ones you no longer need.',
+          'error',
+        );
         return;
       }
       // One the device had no room for before may be saved with them.
       pushSaved(waiting.filter((id) => getSession(id) && !unsaved(id)));
       setSessions(listSessions());
       toast(
-        `Imported ${added} session${added === 1 ? '' : 's'}${skipped > 0 ? ` (${skipped} skipped — already on this device or over the 50-session cap)` : ''}.`,
+        `Imported ${added} session${added === 1 ? '' : 's'}${skipped > 0 ? ` (${skipped} skipped — already on this device)` : ''}.`,
         'success',
       );
     };
@@ -217,6 +236,20 @@ export default function DebriefListPage() {
           }
         />
 
+        {sessions !== null && !archiveReadable() && (
+          <Callout tone="danger" title="The debriefs saved on this device cannot be read">
+            They have not been changed or deleted. Reload the page to try again. Until they can be read, a session that ends
+            is kept in its tab only: export it as JSON before you close the tab.
+          </Callout>
+        )}
+
+        {sessions !== null && sessions.length >= BACKUP_REMINDER_AT && (
+          <p className="text-sm text-muted" data-testid="backup-reminder">
+            {sessions.length} debriefs are listed here. <strong>Export all</strong> makes a backup file. They stay on this
+            device until you delete them.
+          </p>
+        )}
+
         {sessions === null && (
           <div className="space-y-2" role="status">
             <span className="sr-only">Loading sessions…</span>
@@ -226,7 +259,7 @@ export default function DebriefListPage() {
           </div>
         )}
 
-        {sessions !== null && sessions.length === 0 && (
+        {sessions !== null && sessions.length === 0 && archiveReadable() && (
           <EmptyState
             icon="debrief"
             title="No debriefs yet."

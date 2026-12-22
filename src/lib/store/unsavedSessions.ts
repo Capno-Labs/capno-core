@@ -9,6 +9,11 @@ import type { ArchivedSession } from '../engine/types';
 
 const KEY = 'capno:sessions-unsaved:v1';
 
+/** Characters of the tab's storage that what is put aside leaves free: the
+ *  run that is on keeps itself there for a reload (`keptRun.ts`), and an
+ *  ended session must not cost the next learner's that. */
+export const ROOM_FOR_A_RUN = 256_000;
+
 export interface Aside {
   session: ArchivedSession;
   /** What the archive held of it as it was put aside (`markOf`), or null for
@@ -34,10 +39,16 @@ function fromTab(): Aside[] {
   }
 }
 
-function toTab(list: Aside[]): boolean {
+/** `adding`: it has one the tab did not have, which may not take the last of
+ *  the room. */
+function toTab(list: Aside[], adding = false): boolean {
   try {
     if (list.length === 0) window.sessionStorage.removeItem(KEY);
-    else window.sessionStorage.setItem(KEY, JSON.stringify(list));
+    else {
+      const text = JSON.stringify(list);
+      if (adding) window.sessionStorage.setItem(KEY, text + ' '.repeat(ROOM_FOR_A_RUN));
+      window.sessionStorage.setItem(KEY, text);
+    }
     return true;
   } catch {
     return false;
@@ -55,18 +66,18 @@ export function readAside(): Aside[] {
 export function setAside(next: Aside[]): void {
   const before = fromTab();
   entries = next;
-  if (toTab(next)) {
+  const had = (entry: Aside) => before.find((e) => idOf(e) === idOf(entry));
+  if (toTab(next, next.some((e) => !had(e)))) {
     inTab = new Set(next.map(idOf));
     return;
   }
   // Not all of them fit. Those the tab had stay in it, and of one whose
   // latest change is what does not fit, the tab keeps it as it was.
-  const had = (entry: Aside) => before.find((e) => idOf(e) === idOf(entry));
   const fit: Aside[] = [];
   inTab = new Set();
   for (const entry of [...next].sort((a, b) => Number(!had(a)) - Number(!had(b)))) {
     const older = had(entry);
-    if (toTab([...fit, entry])) {
+    if (toTab([...fit, entry], !older)) {
       fit.push(entry);
       inTab.add(idOf(entry));
     } else if (older && toTab([...fit, older])) fit.push(older);
@@ -86,9 +97,9 @@ export const heldInTab = (sessionId: string) => inTab.has(sessionId);
 
 /**
  * A short mark of what a session says, to tell whether two copies are the
- * same. Its vitals history and inputs are left out: the archive drops them
- * from older sessions to make room, and nobody changes them. The order of
- * its fields says nothing: an imported copy has them in the schema's.
+ * same. Its vitals history and inputs are left out: nobody changes them, and
+ * earlier versions dropped them from older sessions to make room. The order
+ * of its fields says nothing: an imported copy has them in the schema's.
  */
 export function markOf(session: ArchivedSession | undefined): string | null {
   if (!session) return null;

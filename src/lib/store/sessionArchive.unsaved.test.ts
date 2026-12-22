@@ -123,15 +123,14 @@ describe('a session the device had no room for', () => {
     expect(archive.getSession('A')).toBeUndefined();
   });
 
-  it('is not dropped for being old when the archive is cut down to fit', () => {
+  it('can save an old pending session after 60 newer ones', () => {
     for (let n = 0; n < 60; n++) archive.archiveSession({ ...session(`S${n}`, 5) } as ArchivedSession);
     localFull = true;
     archive.archiveSession(session('A', 1));
     localFull = false;
-    expect(archive.saveUnsaved()).toEqual([]);
-    expect(archive.unsaved('A')).toEqual({ kind: 'new', where: 'tab' });
-    archive.deleteSession('S59');
-    expect(saved()).toHaveLength(50);
+    expect(archive.saveUnsaved()).toEqual(['A']);
+    expect(archive.unsaved('A')).toBeNull();
+    expect(saved()).toHaveLength(61);
     expect(saved()).toContain('A');
   });
 
@@ -147,7 +146,7 @@ describe('a session the device had no room for', () => {
     expect(archive.getSession('B')?.learnerNames).toEqual(['Next Learner']);
   });
 
-  it('keeps its own vitals history and inputs when older ones give theirs up for it', () => {
+  it('waits for enough space for new and old vitals history together', () => {
     const history = [{ tSec: 0, vitals: 'h'.repeat(200) }];
     const recent = (id: string, minute: number) => ({ ...session(id, minute), history }) as unknown as ArchivedSession;
     for (let n = 0; n < 12; n++) archive.archiveSession(recent(`S${n}`, 5));
@@ -155,6 +154,11 @@ describe('a session the device had no room for', () => {
     archive.archiveSession(recent('A', 1));
     localFull = false;
     localRoom = local.get(KEY)!.length + 40;
+    const before = local.get(KEY);
+    expect(archive.saveUnsaved('A')).toEqual([]);
+    expect(local.get(KEY)).toBe(before);
+    expect(archive.unsaved('A')?.where).toBe('tab');
+    localRoom = Infinity;
     expect(archive.saveUnsaved('A')).toEqual(['A']);
     expect(archive.getSession('A')?.history).toEqual(history);
     expect(saved()).toHaveLength(13);
@@ -229,6 +233,23 @@ describe('when the tab has little room either', () => {
     expect(archive.getSession('A')?.learnerNames?.[0]).toMatch(/^A name/);
     await reload();
     expect(archive.getSession('A')?.learnerNames).toEqual(['Test Learner']);
+  });
+
+  it('leaves the room a live run needs to be kept for a reload', async () => {
+    const { ROOM_FOR_A_RUN } = await import('./unsavedSessions');
+    localFull = true;
+    archive.archiveSession(session('A', 1));
+    const one = tab.get('capno:sessions-unsaved:v1')!.length;
+    tabRoom = 2 * one + ROOM_FOR_A_RUN - 10;
+    archive.archiveSession(session('B', 2));
+    expect(archive.unsaved('B')?.where).toBe('page');
+    // A change to one the tab has may use it: it is little, and else lost.
+    archive.updateSession('A', { learnerNames: ['Changed here'] });
+    expect(archive.unsaved('A')?.where).toBe('tab');
+    tabRoom = 3 * one + ROOM_FOR_A_RUN;
+    (await import('./unsavedSessions')).holdInTab();
+    expect(archive.unsaved('B')?.where).toBe('tab');
+    expect(tab.get('capno:sessions-unsaved:v1')).not.toMatch(/\s$/);
   });
 
   it('does not bring back one that was let go when the other does not fit', async () => {
@@ -372,7 +393,7 @@ describe('a duplicate of the tab, which has the unsaved session too', () => {
 });
 
 describe('a change to an old session', () => {
-  it('does not cost the session its place when the archive is cut down to fit', () => {
+  it('keeps the original and the pending edit when the change does not fit', () => {
     for (let n = 0; n < 30; n++) archive.archiveSession(session(`S${n}`, 5));
     localRoom = local.get(KEY)!.length;
     archive.updateSession('S0', { learnerNames: ['A longer name than before'] });

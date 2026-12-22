@@ -7,7 +7,7 @@ import type { SessionMode } from '@/lib/rules/protocol';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { resumable } from '@/lib/store/resumeRun';
-import { useBeforeUnload } from './useBeforeUnload';
+import { useBeforeUnload, useUnsavedSessionsGuard } from './useBeforeUnload';
 import { useWakeLock } from './useWakeLock';
 
 /** Whether the case a page was asked to run is here and can run by itself. */
@@ -90,6 +90,7 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
 
   useWakeLock(Boolean(snapshot));
   useBeforeUnload(status === 'running' || status === 'paused');
+  useUnsavedSessionsGuard();
 
   return {
     found,

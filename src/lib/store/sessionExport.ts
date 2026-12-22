@@ -150,8 +150,6 @@ export function parseSessionExport(text: string): ParseExportResult {
   return { ok: true, sessions: result.data.sessions as unknown as ArchivedSession[] };
 }
 
-const MAX_SESSIONS = 50;
-
 export interface MergeResult {
   merged: ArchivedSession[];
   added: number;
@@ -161,7 +159,7 @@ export interface MergeResult {
 /**
  * Merge imported sessions into the existing archive. The device that ran a
  * session is authoritative: on sessionId collision the existing local record
- * wins. Result is newest-first and capped, preferring local entries.
+ * wins. Result is newest-first, and all of both.
  */
 export function mergeImported(
   existing: ArchivedSession[],
@@ -179,13 +177,8 @@ export function mergeImported(
     seen.add(s.sessionId);
     fresh.push(s);
   }
-  // Local entries always survive the cap; imported ones fill remaining slots.
-  const slots = Math.max(0, MAX_SESSIONS - existing.length);
-  const admitted = fresh
-    .sort((a, b) => (a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0))
-    .slice(0, slots);
-  const merged = [...existing, ...admitted].sort((a, b) =>
+  const merged = [...existing, ...fresh].sort((a, b) =>
     a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0,
   );
-  return { merged, added: admitted.length, skipped: skipped + (fresh.length - admitted.length) };
+  return { merged, added: fresh.length, skipped };
 }

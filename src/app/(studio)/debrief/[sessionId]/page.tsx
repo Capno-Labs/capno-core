@@ -18,6 +18,7 @@ import { scoreSession } from '@/lib/engine/scoring';
 import type { ArchivedSession } from '@/lib/engine/types';
 import { getSession, updateSession } from '@/lib/store/sessionArchive';
 import { serializeSessions } from '@/lib/store/sessionExport';
+import { toast } from '@/lib/store/toastStore';
 
 export default function DebriefSessionPage() {
   const params = useParams<{ sessionId: string }>();
@@ -39,6 +40,17 @@ export default function DebriefSessionPage() {
     }
   };
 
+  /** Show the session as amended. The archive no longer having it, or not
+   *  being readable, is the one way a change is not kept at all. */
+  const amended = (updated: ArchivedSession | undefined, push = true) => {
+    if (!updated) {
+      toast('Not changed: this session could not be read from this device. It may have been deleted in another tab.', 'error');
+      return;
+    }
+    setSession(updated);
+    if (push) repush(updated.sessionId);
+  };
+
   // Post-hoc amendments: statuses are re-marked in debrief and the archive
   // record is updated. The score is no longer shown in the studio, but it is
   // still recomputed with the same policy so the stored record (JSON export,
@@ -49,35 +61,16 @@ export default function DebriefSessionPage() {
           const actions = session.snapshot.actions.map((a) =>
             a.actionId === actionId ? { ...a, status } : a,
           );
-          const updated = updateSession(session.sessionId, {
-            snapshot: { ...session.snapshot, actions },
-            score: scoreSession(session.scenario, actions),
-          });
-          if (updated) {
-            setSession(updated);
-            repush(updated.sessionId);
-          }
+          amended(
+            updateSession(session.sessionId, {
+              snapshot: { ...session.snapshot, actions },
+              score: scoreSession(session.scenario, actions),
+            }),
+          );
         },
-        setLearners: (names) => {
-          const updated = updateSession(session.sessionId, { learnerNames: names });
-          if (updated) {
-            setSession(updated);
-            repush(updated.sessionId);
-          }
-        },
-        setAssessment: (assessment) => {
-          const updated = updateSession(session.sessionId, { assessment });
-          if (updated) setSession(updated);
-        },
-        setNotes: (notes) => {
-          const updated = updateSession(session.sessionId, {
-            snapshot: { ...session.snapshot, notes },
-          });
-          if (updated) {
-            setSession(updated);
-            repush(updated.sessionId);
-          }
-        },
+        setLearners: (names) => amended(updateSession(session.sessionId, { learnerNames: names })),
+        setAssessment: (assessment) => amended(updateSession(session.sessionId, { assessment }), false),
+        setNotes: (notes) => amended(updateSession(session.sessionId, { snapshot: { ...session.snapshot, notes } })),
       }
     : undefined;
 

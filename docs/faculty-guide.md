@@ -285,8 +285,8 @@ controller, each with its moment. That record is saved with the debrief
 on this device, travels in the session's JSON export, and goes to the
 institution archive where its database has the column for it (migration
 `0006`, see [DEPLOYMENT.md](DEPLOYMENT.md)). From it the session can be run
-again exactly. When this device's storage fills, the inputs of older
-sessions are let go along with their vitals history; the debriefs stay. Reset is not
+again exactly. The record keeps its inputs and its vitals history
+for as long as it is on the device. Reset is not
 available with rules on; the controller says so if you press it. Skipping
 ahead and letting learners set the alarms from their display are not
 offered.
@@ -904,16 +904,25 @@ debrief.
 > — clearing browser data deletes them. The Debrief page has **⬇ Export all
 > (JSON)** / per-session **Export** and **⬆ Import JSON** to back up session
 > history or move it to another machine; each report also has its own
-> **⬇ Export JSON** next to Export PDF. If the browser cannot
-> store a session as it ends (its storage is full, or blocked), the report
-> says **This session is not saved on this device**. It is kept in that tab:
-> a reload keeps it, and closing the tab loses it. Export it as JSON. To make
-> room, delete old sessions under Debriefs in the same tab; what fits is then
-> saved by itself, and **Save again** tries at any time. You can go on to the
-> next student in the same tab meanwhile. The same is said when only your
-> latest changes to a report could not be stored. If another tab changed or
-> deleted the session since, you choose which copy to keep. A room screen or
-> a solo run says so where the case ends. On installations with institution
+> **⬇ Export JSON** next to Export PDF. A session leaves
+> the device only when you delete it: nothing is dropped to make room. From
+> 50 sessions the page reminds you to make a backup. Exporting leaves the
+> originals where they are.
+>
+> **When the device is full.** If the browser cannot store a session as it
+> ends (its storage is full, or blocked), the report says **This session is
+> not saved on this device**. You do not have to deal with it between
+> learners: it waits in that tab, and the next student can start there. A
+> reload keeps it, unless the report says it is on that page only; closing
+> the tab loses it, and the browser asks first. When you have time, export
+> it as JSON, or delete debriefs you no longer need under Debriefs in the
+> same tab: what then fits is saved by itself, and **Save again** tries at
+> any time. The same is said when only your latest changes to a report could
+> not be stored. If another tab changed or deleted the session since, you
+> choose which copy to keep. A room screen or a solo run says so where the
+> case ends.
+>
+> On installations with institution
 > accounts, ended sessions also sync to the shared **Institution archive** on
 > the Debrief page (read-only from other devices; amendments happen on the
 > device that ran the session and re-sync automatically).
