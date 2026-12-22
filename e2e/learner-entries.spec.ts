@@ -47,7 +47,7 @@ for (const { name, id, on } of CASES) {
       const before = (await last.boundingBox())!.height;
       await give(pad(page), 'propofol');
       await expect(feed(page)).toHaveCount(1);
-      await expect(last).toContainText(/Propofol.*Entered by instructor/);
+      await expect(last).toContainText(/Entered by instructor.*Propofol/);
       expect((await last.boundingBox())!.height).toBe(before);
 
       await station.bringToFront();
@@ -58,7 +58,7 @@ for (const { name, id, on } of CASES) {
 
       await page.bringToFront();
       await expect(feed(page)).toHaveCount(2);
-      await expect(last).toContainText(/Phenylephrine.*Station 1/);
+      await expect(last).toContainText(/Station 1.*Phenylephrine/);
       // What the instructor does as the instructor is not the learners'.
       await page.getByLabel('New note').fill('A note for the record');
       await page.locator('[data-note-box]').getByRole('button', { name: 'Add' }).click();
@@ -154,3 +154,44 @@ for (const { name, id, on } of CASES) {
     });
   });
 }
+
+test('the last entry is never cut short: a name that ends in its strength keeps the amount after it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 700 });
+  await page.goto('/faculty/run/laryngospasm-lma');
+  await page.locator('[data-station="on"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await tab(page, 'Learners').click();
+  const last = page.locator('[data-feed-last]');
+  const text = page.locator('[data-feed-last-text]');
+  // Read out as it changes, and on the page before the first entry is.
+  await expect(last).toHaveAttribute('aria-live', 'polite');
+  await expect(text).toHaveText('None yet');
+  const height = (await last.boundingBox())!.height;
+  await pad(page).getByRole('tab', { name: 'Emergency' }).click();
+  await give(pad(page), 'epinephrine_100');
+  await expect(text).toHaveText(/^Epinephrine 100 mcg\/mL [\d.]+ mcg IV$/);
+  /** Whether all of the text is drawn inside its own box, and on how many lines. */
+  const drawn = () =>
+    text.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const words = range.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return {
+        inside: words.left >= box.left - 1 && words.right <= box.right + 1 && words.bottom <= box.bottom + 1,
+        cut: el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight,
+        lines: Math.round(box.height / parseFloat(getComputedStyle(el).lineHeight)),
+      };
+    });
+  expect(await drawn()).toEqual({ inside: true, cut: false, lines: 1 });
+  expect((await last.boundingBox())!.height).toBe(height);
+  // The longest the bundled trays can write.
+  await pad(page).getByRole('tab', { name: 'Pumps' }).click();
+  await pad(page).getByRole('button', { name: 'Raise Lipid emulsion infusion' }).click();
+  await expect(text).toHaveText('Lipid emulsion infusion set to 0.25 mL/kg/min');
+  expect(await drawn()).toEqual({ inside: true, cut: false, lines: 1 });
+  expect((await last.boundingBox())!.height).toBe(height);
+  // Longer than its line, it goes on to another.
+  await last.evaluate((el) => void (el.style.width = '200px'));
+  expect(await drawn()).toEqual({ inside: true, cut: false, lines: 2 });
+});

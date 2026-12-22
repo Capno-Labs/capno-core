@@ -14,26 +14,37 @@ function useFeed(most: number) {
 }
 
 /**
- * The last thing the learners did, in one line over the pad: what a station
- * sent is seen without leaving the tray. One line and no more, there from
- * the start, so the tray stays in reach and an entry that arrives does not
- * move what is about to be pressed.
+ * The last thing the learners did, over the pad: what a station sent is
+ * seen without leaving the tray. When and from whom on one line, what on
+ * the next, both there from the start, so the tray stays in reach and an
+ * entry that arrives does not move what is about to be pressed.
+ *
+ * What was given is never cut short, for the reason a station's own strip
+ * does not cut it: a name can end in its strength, which would then be read
+ * as the amount given. Too long for the line, it goes on to another.
+ *
+ * Read out as it changes, whole. Nothing else says an entry was made: the
+ * pad's strip is not read out.
  */
 export function LearnersLast() {
   const [last] = useFeed(1);
   return (
-    <p className="flex items-baseline gap-2 px-1 text-sm" data-feed-last>
-      <span className="shrink-0 text-xs font-bold uppercase tracking-wider text-muted">Last entry</span>
-      {last ? (
-        <>
-          <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{formatClock(last.atSec)}</span>
-          <span className="min-w-0 flex-1 truncate font-medium text-ink">{last.text}</span>
-          <span className="shrink-0 text-xs text-muted">{last.from}</span>
-        </>
-      ) : (
-        <span className="text-faint">None yet</span>
-      )}
-    </p>
+    <div className="px-1" aria-live="polite" aria-atomic="true" data-feed-last>
+      <p className="flex items-baseline gap-2 text-xs text-muted">
+        <span className="font-bold uppercase tracking-wider">Last entry</span>
+        {last && (
+          <>
+            <span className="font-mono tabular-nums">{formatClock(last.atSec)}</span>
+            <span className="ml-auto">{last.from}</span>
+          </>
+        )}
+      </p>
+      {/* Keyed by the entry: the same thing given again in the same second
+          is a new line to read out too. */}
+      <p key={last?.n} className={`text-sm leading-5 [overflow-wrap:anywhere] ${last ? 'font-medium text-ink' : 'text-faint'}`} data-feed-last-text>
+        {last ? last.text : 'None yet'}
+      </p>
+    </div>
   );
 }
 
