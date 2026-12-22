@@ -461,6 +461,30 @@ describe('a run with rules: a mark taken back', () => {
     expect(toasts()).toEqual([said(FIRST)]);
   });
 
+  it.each([
+    ['at once', () => {}],
+    [
+      'after the clock was held and let go',
+      () => {
+        store().pause();
+        store().start();
+      },
+    ],
+  ])('a mark made again and taken back again, %s, is taken back: only a second tap on one mark is the same tap', (_when, between) => {
+    load();
+    store().start();
+    pass(1);
+    store().markAction(FIRST, 'missed');
+    store().markAction(FIRST, 'pending');
+    between();
+    store().markAction(FIRST, 'missed');
+    store().markAction(FIRST, 'pending');
+    store().markAction(FIRST, 'pending');
+    pass(0.2);
+    expect(status(FIRST)).toBe('pending');
+    expect(lines(FIRST)).toEqual(['missed', 'mark cleared (was missed)', 'missed', 'mark cleared (was missed)']);
+  });
+
   it('does not start a case that is waiting: there is nothing to clear, and the session says so', () => {
     load();
     store().markAction(FIRST, 'pending');
