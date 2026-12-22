@@ -268,7 +268,8 @@ instead of guessing in either direction.
   The Run tab's Now view and the bar with the next event (`NowPanel.tsx`,
   `NextBar.tsx`) follow the events that have fired (`nowView` in
   `src/lib/engine/flow.ts`), and what is offered to be fired goes through
-  `fireOnce.ts`: a control that fires the next event uses it too.
+  `fireOnce.ts`: a control that fires an event for the first time uses it
+  too.
   What the screen remembers between runs is one key,
   `capno:run-layout:v1` (`src/components/controller/runLayout.ts`): how the
   instructor likes the screen, never anything about a case.

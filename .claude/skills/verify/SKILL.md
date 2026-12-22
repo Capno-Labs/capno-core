@@ -72,11 +72,13 @@ The canonical smoke flow:
    `[data-fire="<event id>"]` fires, and on a rated case `[data-rate]` opens
    the scale and (then marked `data-back`) goes back. The Run tab opens on
    `Now` (`[data-now]`) at the start: `[data-now-latest="<event id>"]`,
-   `[data-now-group="now|earlier|soon"]`, `[data-soon="<event id>"]` (a tap
+   `[data-now-group="now|ahead|earlier|soon"]` (`ahead` is folded
+   while `now` has rows), `[data-soon="<event id>"]` (a tap
    fires it) and `[data-now-marked] > button` (`aria-expanded`). A mark
-   leaves its group about 2.5 s after the last one. A pointer's click within
-   0.4 s of the lists or the bar changing is ignored, so wait for that; a
-   second press for the same event is ignored for 1.5 s.
+   leaves its group about 2.5 s after the last one. A pointer's click on a
+   row that moved in the last 0.4 s, and Fire or N within 0.4 s of the next
+   event changing, are ignored, so wait for that; a second press for the
+   same event is ignored for 1.5 s, and a second on Rate for 0.4 s.
    Flow rail (`All events`; choose that tab first once the case runs): each event is `[data-flow-card="<event id>"]` with
    `data-flow-state` = `next | upcoming | watching | done`. An unfired
    event's fire button is the one whose `title` is the event description

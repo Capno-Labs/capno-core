@@ -725,6 +725,10 @@ up even if you never press the phase button. From the top:
 - **Learners should**: the actions that belong to this moment. Many events
   are the patient's response to a treatment, so an action shows before the
   event that answers it: mark the action, then fire the response;
+- **They may go on to**: the actions of the next phase, so that a team that
+  treats the crisis before the case expects it can be marked. Folded to one
+  line while there is something under Learners should, and open when there is
+  not;
 - **Earlier, still to mark**: what was passed over and has no mark yet;
 - **After the next one**: the events that follow. A tap fires one, so you
   can pass over the next or run the case out of order;
@@ -732,9 +736,10 @@ up even if you never press the phase button. From the top:
   mark.
 
 What you mark stays where it is for a moment, so a slip is corrected in
-place, and then folds away. Marking never fires an event. If an event fires
-by itself just as you tap, the tap is not taken: it was meant for what stood
-there before.
+place, and then folds away. Marking never fires an event. When an event
+fires, Now goes back to its top. If one fires by itself just as you tap, a tap
+on a row that has just moved is not taken: it was meant for what stood there
+before. A quick second press of Fire or N is not taken either.
 
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with

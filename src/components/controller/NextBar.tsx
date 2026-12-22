@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { eventTiming } from '@/components/controller/eventTiming';
-import { fireOnce } from '@/components/controller/fireOnce';
+import { fireNext, nextHasChanged } from '@/components/controller/fireOnce';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { nextUnfiredEvent } from '@/lib/engine/flow';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
-/** A tap this soon after the bar changed was meant for the event it showed before. */
-const CHANGED_MS = 400;
+/** The second tap of a doubled one on Rate, which is by then the way back. */
+const DOUBLED_MS = 400;
 
 /**
  * A button pressed by a finger or a mouse gives up the focus: it stays on
@@ -46,11 +46,11 @@ export function NextBar({
       : undefined;
   const nextId = next?.id;
   const shownId = useRef(nextId);
-  const changedAt = useRef(-Infinity);
+  const ratedAt = useRef(-Infinity);
   useEffect(() => {
     if (shownId.current === nextId) return;
     shownId.current = nextId;
-    changedAt.current = performance.now();
+    nextHasChanged();
   }, [nextId]);
 
   if (!engine || !snapshot) return null;
@@ -79,6 +79,9 @@ export function NextBar({
           title={rate.backTo === null ? 'Open the rating scale' : `Back to ${rate.backTo}`}
           onClick={(e) => {
             letGo(e);
+            const at = performance.now();
+            if (at - ratedAt.current < DOUBLED_MS) return;
+            ratedAt.current = at;
             rate.onPress();
           }}
         >
@@ -113,8 +116,7 @@ export function NextBar({
             }}
             onClick={(e) => {
               letGo(e);
-              if (performance.now() - changedAt.current < CHANGED_MS) return;
-              fireOnce(next.id);
+              fireNext(next.id);
             }}
           >
             Fire <kbd className="ml-1.5 font-mono text-xs opacity-80">N</kbd>

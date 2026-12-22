@@ -203,7 +203,12 @@ test('the event list keeps its place behind a tab, and catches up with what fire
   // well (to stay on a card while others are put away above it), and this
   // test would then meet that or miss it by the speed of the machine.
   await tab(page, 'Script').click();
-  for (let fired = 0; fired < 6; fired++) await page.keyboard.press('n');
+  // One at a time: a press in the instant after the next event changes is not taken.
+  for (const event of scenario.events.slice(0, 6)) {
+    await expect(page.locator(`[data-next-bar="${event.id}"]`)).toBeVisible();
+    await page.waitForTimeout(500);
+    await page.keyboard.press('n');
+  }
   await expect(list.locator(`[data-flow-card="${scenario.events[4].id}"]`)).toHaveCount(0);
   await tab(page, 'All events').click();
   const place = () =>
@@ -404,6 +409,9 @@ async function pressTwiceInPlace(page: Page, button: Locator, labels: [string, s
   await expect(button).toHaveText(labels[1]);
   expect((await place()).box, `${labels[1]} is where ${labels[0]} was, the same size`).toEqual(before);
   // The same point, as the finger has it: in the window, or in its card where the card moved.
+  // A row added to the monitor can push it under the bar at the window's foot
+  // on a small phone: it is scrolled back to, as a person would.
+  if (within && !(await inReach(button))) await button.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const again = within ? await centre() : first;
   await page.mouse.click(again.x, again.y);
   await expect(button).toHaveText(labels[0]);
@@ -797,6 +805,8 @@ for (const size of [
       await pressTwiceInPlace(page, button, [...labels], row);
     }
   }
+  // None of those presses was the bar's.
+  await expect(page.locator('[data-next-bar="cefazolin-given"]')).toBeVisible();
 });
 
 test('turned on its side and back, the screen keeps the drafts, the tab, one monitor and one clock', async ({ page }) => {

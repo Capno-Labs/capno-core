@@ -5,6 +5,7 @@ import {
   flowProgressPhaseIndex,
   nextPhase,
   nextUnfiredEvent,
+  inFiringOrder,
   nowView,
   paceAgainst,
   phaseHintLabel,
@@ -232,12 +233,12 @@ describe('nowView', () => {
   const ids = (xs: readonly { id: string }[]) => xs.map((x) => x.id);
   const see = (fired: string[], selected = 'one', pinned?: string) => {
     const v = nowView(scenario, list, fired, selected, pinned);
-    return { phase: v.phase?.id, latest: v.latest?.id, next: v.next?.id, soon: ids(v.soon), now: ids(v.now), earlier: ids(v.earlier) };
+    return { phase: v.phase?.id, latest: v.latest?.id, next: v.next?.id, soon: ids(v.soon), now: ids(v.now), earlier: ids(v.earlier), ahead: ids(v.ahead) };
   };
 
   it('opens on the first phase and the first event', () => {
     expect(see([])).toEqual({
-      phase: 'one', latest: undefined, next: 'begin', soon: ['trouble', 'worse', 'better'], now: ['check', 'any-time'], earlier: [],
+      phase: 'one', latest: undefined, next: 'begin', soon: ['trouble', 'worse', 'better'], now: ['check', 'any-time'], earlier: [], ahead: ['notice', 'call', 'treat'],
     });
   });
 
@@ -278,6 +279,67 @@ describe('nowView', () => {
     const v = nowView({ phases: [], expectedActions: [act('any-time')] }, [], [], 'gone');
     expect(v).toMatchObject({ phase: undefined, latest: undefined, next: undefined, soon: [], earlier: [] });
     expect(ids(v.now)).toEqual(['any-time']);
+  });
+
+  it('in a bundled crisis, its treatment is listed from the moment it starts, whatever may still go wrong first', () => {
+    for (const [id, event, treatments] of [
+      ['malignant-hyperthermia', 'fulminant-mh', ['give-dantrolene', 'discontinue-volatile', 'call-for-help']],
+      ['last-nerve-block', 'cardiovascular-toxicity', ['lipid-bolus', 'cpr-if-pulseless']],
+      ['myocardial-ischemia', 'ischemic-ectopy', ['oxygen-and-depth', 'rate-control', 'defend-perfusion-pressure', 'nitroglycerin-when-safe']],
+      ['difficult-airway-cico', 'cico-mask-fail', ['perform-fona']],
+      ['laryngospasm-lma', 'partial-laryngospasm', ['remove-stimulus-deepen', 'give-succinylcholine']],
+    ] as const) {
+      const s = BUILT_IN_SCENARIOS.find((x) => x.id === id)!;
+      const fired = ids(s.events).slice(0, ids(s.events).indexOf(event) + 1);
+      const v = nowView(s, s.events, fired, s.phases[0].id);
+      expect(ids([...v.now, ...v.ahead]), id).toEqual(expect.arrayContaining([...treatments]));
+    }
+  });
+
+  it('at every step of every bundled case, in order or with any one event passed over, the next thing to mark is listed', () => {
+    for (const s of BUILT_IN_SCENARIOS) {
+      const all = ids(s.events);
+      for (let n = 0; n <= all.length; n++) {
+        for (const skipped of [undefined, ...all.slice(0, n)]) {
+          const fired = all.slice(0, n).filter((id) => id !== skipped);
+          const v = nowView(s, s.events, fired, s.phases[0].id);
+          const listed = new Set(ids([...v.now, ...v.ahead, ...v.earlier]));
+          const left = s.expectedActions.filter((a) => !listed.has(a.id));
+          const at = `${s.id} after ${fired.at(-1)}`;
+          // What is not listed belongs to a later phase than what is offered as ahead.
+          const order = (phase?: string) => s.phases.findIndex((p) => p.id === phase);
+          if (left.length > 0) expect(v.ahead.length, at).toBeGreaterThan(0);
+          for (const a of left) expect(order(a.phase), at).toBeGreaterThan(order(v.ahead[0].phase));
+        }
+      }
+    }
+  });
+
+  it('has the script’s lines for the phase reached, and those of a new phase that come before the event that opens it', () => {
+    const say = (id: string, kind: 'say' | 'sim' = 'say', eventId?: string) => ({ id, kind, text: id, ...(eventId ? { eventId } : {}) });
+    const scripted = {
+      ...scenario,
+      anytime: [say('whenever')],
+      phases: [
+        { ...phases[0], script: [say('hello'), say('go', 'sim', 'begin')] },
+        { ...phases[1], script: [say('before'), say('turn', 'sim', 'trouble'), say('after')] },
+        phases[2],
+        phases[3],
+      ],
+    };
+    const lines = (fired: string[]) => ids(nowView(scripted, list, fired, 'one').lines);
+    expect(lines([])).toEqual(['hello', 'whenever']);
+    expect(lines(['begin'])).toEqual(['hello', 'before', 'whenever']);
+    expect(lines(['begin', 'trouble'])).toEqual(['before', 'after', 'whenever']);
+  });
+
+  it('what fired last is last, though it had fired before', () => {
+    const log = (labels: string[]) => labels.map((label, t) => ({ t, kind: 'event' as const, label }));
+    const label = (id: string) => list.find((e) => e.id === id)!.label;
+    const fired = ['begin', 'trouble'];
+    expect(inFiringOrder(list, fired, log([label('begin'), label('trouble')]))).toEqual(fired);
+    expect(inFiringOrder(list, fired, log([label('begin'), label('trouble'), label('begin')]))).toEqual(['trouble', 'begin']);
+    expect(inFiringOrder(list, [], [])).toEqual([]);
   });
 
   it('in every bundled case, no action is lost by the time every event has fired', () => {

@@ -1,4 +1,4 @@
-import type { ExpectedAction, Phase, Scenario, ScenarioEvent, SimSnapshot } from './types';
+import type { Cue, ExpectedAction, LogEntry, Phase, Scenario, ScenarioEvent, SimSnapshot } from './types';
 
 /**
  * The session's pacing budget in seconds: the authored hard slot budget when
@@ -173,6 +173,10 @@ export interface NowView {
   now: ExpectedAction[];
   /** What earlier phases and events asked of them. */
   earlier: ExpectedAction[];
+  /** What they may already go on to: the next phase that asks anything of them. */
+  ahead: ExpectedAction[];
+  /** The script's lines to say or do now, those for any time last. */
+  lines: Cue[];
 }
 
 /**
@@ -186,11 +190,19 @@ export interface NowView {
  * response to a treatment, so the learners act before it fires); those of
  * the phase reached; those of the next event's phase; and those with no
  * phase. `earlier` is what is left of the phases passed and of the events
- * fired. An action of a later phase is in neither. Whether an action has
- * been marked is not looked at here: the lists do not change under a mark.
+ * fired. `ahead` is the first phase after it that has actions left: a
+ * case often has more ways to get worse, some of them optional, between
+ * the crisis and the event that answers its treatment, and learners who
+ * treat it at once must find their treatment here. What is later still is
+ * in none of them. Whether an action has been marked is not looked at
+ * here: the lists do not change under a mark.
+ *
+ * `lines` are what the script has to say, do, or do if, in the phase
+ * reached; and where the next event opens a later phase, that phase's
+ * lines that come before it.
  */
 export function nowView(
-  scenario: Pick<Scenario, 'phases' | 'expectedActions'>,
+  scenario: Pick<Scenario, 'phases' | 'expectedActions' | 'anytime'>,
   events: readonly ScenarioEvent[],
   /** In the order they fired. */
   firedIds: readonly string[],
@@ -222,7 +234,40 @@ export function nowView(
   const firedLinks = new Set(events.filter((e) => fired.has(e.id)).flatMap((e) => e.actionIds ?? []));
   const earlier = take(expectedActions.filter((a) => phaseOf(a.phase) < reached || firedLinks.has(a.id)));
 
+  // From the phase reached and not from the next event's: that event may be
+  // a turn for the worse that skips the phase the treatment is in.
+  const aheadPhase = phases.find(
+    (p, i) => i > reached && expectedActions.some((a) => a.phase === p.id && !taken.has(a.id)),
+  );
+  const ahead = take(expectedActions.filter((a) => aheadPhase !== undefined && a.phase === aheadPhase.id));
+
+  const nextScript = nextPhaseIndex > reached ? (phases[nextPhaseIndex].script ?? []) : [];
+  const lines = [
+    ...(phases[reached]?.script ?? []),
+    ...nextScript.slice(0, Math.max(0, nextScript.findIndex((cue) => cue.eventId === next?.id))),
+    ...(scenario.anytime ?? []),
+  ].filter((cue) => cue.kind !== 'sim');
+
   const waiting = events.filter((e) => !fired.has(e.id) && e.id !== next?.id);
   // A pinned event is out of its place: what follows is still the author's order.
-  return { phase: phases[reached], latest, next, soon: waiting.slice(0, soonCount), now, earlier };
+  return { phase: phases[reached], latest, next, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
+}
+
+/**
+ * The fired events' ids, the one that fired last at the end: the engine
+ * lists each where it fired first, and an event can be fired again. The
+ * log says which was last, by its label; where two events share a label,
+ * the one that fired first more recently is meant.
+ */
+export function inFiringOrder(
+  events: readonly ScenarioEvent[],
+  firedIds: readonly string[],
+  log: readonly LogEntry[],
+): string[] {
+  let label: string | undefined;
+  for (let i = log.length - 1; i >= 0 && label === undefined; i--) {
+    if (log[i].kind === 'event') label = log[i].label;
+  }
+  const last = firedIds.findLast((id) => events.find((e) => e.id === id)?.label === label);
+  return last === undefined ? [...firedIds] : [...firedIds.filter((id) => id !== last), last];
 }

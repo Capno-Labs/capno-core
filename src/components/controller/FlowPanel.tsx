@@ -10,6 +10,7 @@ import {
 import { AddEventForm } from '@/components/controller/AddEventForm';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { criticalOnlyAtStart, keepsChoices, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
+import { fireOnce } from '@/components/controller/fireOnce';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
@@ -306,7 +307,9 @@ export function FlowPanel() {
     const now = performance.now();
     if (now - lastFireAt.current < FIRE_LOCKOUT_MS) return;
     lastFireAt.current = now;
-    triggerEvent(id);
+    // Again is on purpose; the first time is once.
+    if (fired.has(id)) triggerEvent(id);
+    else fireOnce(id);
   };
 
   const q = filter.trim().toLowerCase();

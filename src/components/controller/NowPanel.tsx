@@ -1,22 +1,27 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { ActionMarkRow, STATUS_GLYPH, STATUS_TEXT } from '@/components/controller/ActionMarkRow';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { fireOnce } from '@/components/controller/fireOnce';
+import { bringBelowBar } from '@/components/controller/runBar';
 import { ScriptLine } from '@/components/controller/ScriptPanel';
 import { useKeptScroll } from '@/components/controller/useKeptScroll';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
-import { nowView } from '@/lib/engine/flow';
+import { useTabPanel } from '@/components/ui/Tabs';
+import { inFiringOrder, nowView } from '@/lib/engine/flow';
 import type { ActionStatus, ExpectedAction } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /** What was marked or ticked stays where it is until nothing has been for this long. */
 const QUIET_MS = 2500;
-/** A tap this soon after the lists moved was meant for what stood there before. */
+/** A tap this soon after a row moved was meant for what stood there before. */
 const MOVED_MS = 400;
+
+/** What stands in the list and can be moved under a finger. */
+const ROW = 'li, [data-now-marked], [data-now-ahead]';
 
 const HEADING = 'px-0.5 text-[11px] font-bold uppercase tracking-wider text-muted';
 
@@ -27,7 +32,9 @@ type Place = 'open' | 'marked';
  * Now: what one instructor running the case needs in front of them at this
  * moment, and no more. What happened last; on a case with a script, the
  * lines still to say or do; what the learners should be doing, with the
- * marks; what earlier moments asked of them and is not marked yet; and the
+ * marks; what they may go on to, for a team that is ahead of the case
+ * (open when nothing else is left to mark, a tap away otherwise); what
+ * earlier moments asked of them and is not marked yet; and the
  * next few events after the one in the bar under the panel (`NextBar`), so
  * that one can be passed over in a tap. What is marked is folded away at
  * the end, where any of it can be changed.
@@ -37,9 +44,10 @@ type Place = 'open' | 'marked';
  *
  * Nothing moves under a finger. A row that is marked and a line that is
  * ticked stay where they are until nothing has been for a moment, then
- * leave together. When the lists do move (an event fires by itself as a
- * finger comes down) a tap or a click in the next instant is not taken, since it was
- * meant for the row that stood there.
+ * leave together. When rows do move (an event fires by itself as a finger
+ * comes down) a tap on one that has just moved is not taken, since it was
+ * meant for what stood there. What happens in the case brings the list
+ * back to its top, where what it calls for is.
  */
 export function NowPanel({
   ticked,
@@ -53,9 +61,10 @@ export function NowPanel({
   const [held, setHeld] = useState<Record<string, Place>>({});
   const [markedOpen, setMarkedOpen] = useState(false);
   const quiet = useRef<number | undefined>(undefined);
-  const movedAt = useRef(-Infinity);
+  const [aheadChoice, setAheadChoice] = useState<{ phase: string | undefined; open: boolean } | null>(null);
+  const { active } = useTabPanel();
+  const panel = useRef<HTMLElement | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
-  const onScroll = useKeptScroll(box);
   useEffect(() => () => window.clearTimeout(quiet.current), []);
 
   const hold = useCallback((id: string, place: Place) => {
@@ -73,37 +82,80 @@ export function NowPanel({
 
   const view =
     engine && snapshot
-      ? nowView(engine.scenario, engine.getEvents(), snapshot.firedEventIds, snapshot.phaseId, engine.getPinnedNextEventId())
+      ? nowView(
+          engine.scenario,
+          engine.getEvents(),
+          inFiringOrder(engine.getEvents(), snapshot.firedEventIds, engine.getFullLog()),
+          snapshot.phaseId,
+          engine.getPinnedNextEventId(),
+        )
       : null;
+  const latest = view?.latest;
+  // The last time it fired: an event can be fired again.
+  const latestAt =
+    latest && engine?.getFullLog().findLast((entry) => entry.kind === 'event' && entry.label === latest.label)?.t;
+  const happened = `${latest?.id ?? ''}@${latestAt ?? ''}`;
+  const onScroll = useKeptScroll(box, happened);
   const statusOf = (id: string): ActionStatus => snapshot?.actions.find((a) => a.actionId === id)?.status ?? 'pending';
   const placeOf = (a: ExpectedAction): Place => held[a.id] ?? (statusOf(a.id) === 'pending' ? 'open' : 'marked');
   const events = new Map((engine?.getEvents() ?? []).map((e) => [e.id, e]));
   const fired = new Set(snapshot?.firedEventIds);
-  // The script's lines for the phase the case has reached, and those for any
-  // time. Changes to the patient are the bar's and the list's below.
-  const lines = [...(view?.phase?.script ?? []), ...(engine?.scenario.anytime ?? [])].filter(
-    (cue) =>
-      (cue.kind === 'say' || cue.kind === 'do' || cue.kind === 'if') &&
-      !(cue.eventId && fired.has(cue.eventId)) &&
-      (!ticked.has(cue.id) || held[cue.id] !== undefined),
+  const lines = (view?.lines ?? []).filter(
+    (cue) => !(cue.eventId && fired.has(cue.eventId)) && (!ticked.has(cue.id) || held[cue.id] !== undefined),
   );
   const now = view?.now.filter((a) => placeOf(a) === 'open') ?? [];
   const earlier = view?.earlier.filter((a) => placeOf(a) === 'open') ?? [];
+  const ahead = view?.ahead.filter((a) => placeOf(a) === 'open') ?? [];
+  const aheadPhase = ahead[0]?.phase;
+  const aheadOpen = aheadChoice?.phase === aheadPhase && aheadChoice ? aheadChoice.open : now.length === 0;
   const soon = view?.soon ?? [];
 
-  // Everything that stands in the lists, in order: when it changes, things
-  // have moved.
-  const standing = [lines, now, earlier, soon].map((list) => list.map((x) => x.id).join(',')).join('|');
-  const stood = useRef(standing);
-  useEffect(() => {
-    if (stood.current === standing) return;
-    stood.current = standing;
-    movedAt.current = performance.now();
-  }, [standing]);
+  // What happens brings the list back to its top (`useKeptScroll`), and
+  // where the page scrolls, the page to the panel's.
+  const shownFor = useRef(happened);
+  const pageMovedAt = useRef(-Infinity);
+  useLayoutEffect(() => {
+    if (shownFor.current === happened) return;
+    shownFor.current = happened;
+    if (!active) return;
+    pageMovedAt.current = performance.now();
+    if (panel.current) bringBelowBar(panel.current);
+  }, [happened, active]);
+
+  // Where each row stands, and when it last moved: looked at after every
+  // draw, while the panel is on screen.
+  const stands = useRef(new WeakMap<Element, { top: number; movedAt: number }>());
+  const drawn = useRef(false);
+  // The instructor's own opening or folding of a list surprises nobody.
+  const byHand = useRef(false);
+  // The control that has the focus, by name. A row that goes to another
+  // list is drawn anew there, and would leave the focus on nothing.
+  const focusOn = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!box.current || !active) return;
+    const at = performance.now();
+    for (const row of box.current.querySelectorAll<HTMLElement>(ROW)) {
+      const was = stands.current.get(row);
+      const top = row.offsetTop;
+      if (!was || was.top !== top) stands.current.set(row, { top, movedAt: drawn.current && !byHand.current ? at : -Infinity });
+    }
+    byHand.current = false;
+    drawn.current = true;
+    if (focusOn.current !== null && document.activeElement === document.body) {
+      const again = [...box.current.querySelectorAll<HTMLElement>('button[aria-label]')].find(
+        (b) => b.getAttribute('aria-label') === focusOn.current,
+      );
+      if (again) again.focus();
+      else focusOn.current = null;
+    }
+  });
   // A key goes to the row that has the focus, wherever that has moved to, so
   // only a finger or a mouse can miss (a click made by key has no detail).
   const notWhatItWas = (e: MouseEvent) => {
-    if (e.detail === 0 || performance.now() - movedAt.current >= MOVED_MS) return;
+    if (e.detail === 0) return;
+    const row = (e.target as Element).closest(ROW);
+    const movedAt = Math.max(pageMovedAt.current, (row && stands.current.get(row)?.movedAt) ?? -Infinity);
+    if (performance.now() - movedAt >= MOVED_MS) return;
     e.preventDefault();
     e.stopPropagation();
   };
@@ -117,14 +169,7 @@ export function NowPanel({
     );
   }
 
-  const { latest, phase } = view;
-  // The last time it fired: an event can be fired again.
-  const latestAt =
-    latest &&
-    engine
-      .getFullLog()
-      .filter((entry) => entry.kind === 'event' && entry.label === latest.label)
-      .at(-1)?.t;
+  const { phase } = view;
   const marked = engine.scenario.expectedActions.filter((a) => placeOf(a) === 'marked');
 
   const rows = (actions: readonly ExpectedAction[], place: Place) => (
@@ -151,7 +196,7 @@ export function NowPanel({
   );
 
   return (
-    <section className="card flex flex-col gap-2 fit:h-full fit:min-h-0 fit:p-3" data-now>
+    <section ref={panel} className="card flex flex-col gap-2 fit:h-full fit:min-h-0 fit:p-3" data-now>
       <div className="flex items-baseline gap-2" data-now-latest={latest?.id ?? ''}>
         {latest ? (
           <>
@@ -174,7 +219,13 @@ export function NowPanel({
         ref={box}
         onScroll={onScroll}
         onClickCapture={notWhatItWas}
-        className="space-y-3 fit:-m-0.5 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-0.5"
+        onFocus={(e) => {
+          focusOn.current = e.target.getAttribute('aria-label');
+        }}
+        onBlur={() => {
+          focusOn.current = null;
+        }}
+        className="relative space-y-3 fit:-m-0.5 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-0.5"
         data-now-list
       >
         {lines.length > 0 && (
@@ -187,7 +238,7 @@ export function NowPanel({
                 fired={false}
                 ticked={ticked.has(cue.id)}
                 onTick={(id) => {
-                        hold(id, 'open');
+                  hold(id, 'open');
                   onTick(id);
                 }}
                 onFire={fireOnce}
@@ -197,8 +248,29 @@ export function NowPanel({
         )}
 
         {now.length > 0 && group('Learners should', rows(now, 'open'), 'now')}
+        {ahead.length > 0 && (
+          <div className="space-y-1" data-now-group="ahead" data-now-ahead>
+            <button
+              type="button"
+              aria-expanded={aheadOpen}
+              onClick={() => {
+                byHand.current = true;
+                setAheadChoice({ phase: aheadPhase, open: !aheadOpen });
+              }}
+              className="flex min-h-11 w-full items-center gap-2 rounded-ctl px-0.5 text-left hover:bg-panel-2"
+            >
+              <span className={`min-w-0 flex-1 ${HEADING}`}>They may go on to: {ahead.length}</span>
+              <Icon
+                name="chevron-down"
+                size={13}
+                className={`text-faint transition-transform duration-150 ${aheadOpen ? '' : '-rotate-90'}`}
+              />
+            </button>
+            {aheadOpen && rows(ahead, 'open')}
+          </div>
+        )}
         {earlier.length > 0 && group('Earlier, still to mark', rows(earlier, 'open'), 'earlier')}
-        {now.length === 0 && earlier.length === 0 && (
+        {now.length === 0 && ahead.length === 0 && earlier.length === 0 && (
           <p className="px-0.5 text-[13px] text-muted">Nothing to mark right now.</p>
         )}
 
@@ -244,7 +316,10 @@ export function NowPanel({
             <button
               type="button"
               aria-expanded={markedOpen}
-              onClick={() => setMarkedOpen(!markedOpen)}
+              onClick={() => {
+                byHand.current = true;
+                setMarkedOpen(!markedOpen);
+              }}
               className="flex min-h-11 w-full items-center gap-2 rounded-ctl px-0.5 text-left hover:bg-panel-2"
             >
               <span className={`min-w-0 flex-1 ${HEADING}`}>Marked {marked.length}</span>

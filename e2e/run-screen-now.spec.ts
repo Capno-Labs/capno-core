@@ -56,6 +56,11 @@ const mark = (page: Page, id: string, word = 'Observed') =>
   page.getByRole('button', { name: `${actionLabel(id)}: ${word}`, exact: true });
 /** A tap in the instant after the lists move is not taken: a person is never this quick. */
 const aMoment = (page: Page) => page.waitForTimeout(500);
+/** Rate, pressed at a person's pace: the second of two in an instant is not taken. */
+async function pressRate(page: Page) {
+  await aMoment(page);
+  await rate(page).click();
+}
 
 async function open(page: Page, extra: object = {}, start = true) {
   const scenario = { ...bundled, ...extra };
@@ -121,11 +126,12 @@ test('before the start the case is laid out to read; from it Run opens on Now, a
 test('the next event is in view on every tab, and one tap or one key fires it once, never while typing', async ({ page }) => {
   await open(page);
   const names = await page.getByRole('tablist', { name: 'Run screen' }).getByRole('tab').allInnerTexts();
-  const at: number[] = [];
+  const at: string[] = [];
   for (const name of names) {
     await tab(page, name).click();
     expect(await inReach(fire(page)), `Fire is in reach on ${name}`).toBe(true);
-    at.push((await fire(page).boundingBox())!.x);
+    const box = (await fire(page).boundingBox())!;
+    at.push(`${Math.round(box.x)},${Math.round(box.y)}`);
   }
   expect(new Set(at).size, 'in the same place').toBe(1);
 
@@ -148,6 +154,10 @@ test('the next event is in view on every tab, and one tap or one key fires it on
   await expect(bar(page)).toContainText(SECOND.label);
   await note.fill('');
   await note.blur();
+  await aMoment(page);
+  // A doubled press is one, and the second is not the event after.
+  await page.keyboard.press('n');
+  await expect(bar(page)).toContainText(THIRD.label);
   await page.keyboard.press('n');
   await expect(bar(page)).toContainText(THIRD.label);
 
@@ -191,9 +201,89 @@ test('an event that fires by itself moves the bar and Now, and a tap meant for i
   await expect(bar(page)).toContainText(SECOND.label);
 });
 
+test('the treatment of what is happening is there before the case has asked for it, and a fired event brings Now back to its top', async ({ page }) => {
+  await open(page);
+  await page.locator(`[data-soon="${TROUBLE.id}"]`).click();
+  await expect(latest(page)).toContainText(TROUBLE.label);
+  // Folded while there is something else to mark, and one tap away.
+  const ahead = page.locator('[data-now-group="ahead"]');
+  await expect(mark(page, 'give-succinylcholine')).toHaveCount(0);
+  await aMoment(page);
+  await ahead.getByRole('button').click();
+  await expect(mark(page, 'give-succinylcholine')).toBeVisible();
+
+  // An event picked from the foot of the list: what it calls for is in reach.
+  await aMoment(page);
+  const later = page.locator('[data-soon]').last();
+  await later.scrollIntoViewIfNeeded();
+  await later.click();
+  const first = page.locator('[data-now-group="now"] li').first();
+  await expect.poll(() => inReach(first)).toBe(true);
+});
+
+test('a tap on a row that has just moved is not taken, and one on a row that stayed is', async ({ page }) => {
+  await open(page);
+  await aMoment(page);
+  // In the page, on the frame after the event: the rows under it are new.
+  const press = (name: string) =>
+    page.evaluate(
+      (label) =>
+        new Promise<void>((done) => {
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => {
+              const button = document.querySelector(`button[aria-label=${JSON.stringify(label)}]`)!;
+              button.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+              done();
+            }),
+          );
+        }),
+      name,
+    );
+  await page.keyboard.press('n');
+  await press(`${actionLabel('assess-airway-risk')}: Observed`);
+  await expect(latest(page)).toContainText(FIRST.label);
+  await expect(mark(page, 'assess-airway-risk')).toHaveAttribute('aria-pressed', 'false');
+  // The list’s first row stays where it is as those below it settle.
+  await aMoment(page);
+  await mark(page, 'assess-airway-risk').click();
+  await expect(page.locator('[data-now-marked]')).toContainText('Marked 1', { timeout: 6000 });
+  await press(`${actionLabel('confirm-lma-ventilation')}: Observed`);
+  await expect(mark(page, 'confirm-lma-ventilation')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('working by key, the focus stays on its row when an event sends the row to another list', async ({ page }) => {
+  await open(page);
+  await mark(page, 'assess-airway-risk').focus();
+  await page.keyboard.press('n');
+  await expect(bar(page)).toContainText(SECOND.label);
+  await aMoment(page);
+  await page.keyboard.press('n');
+  await expect(page.locator('[data-now-group="earlier"]')).toContainText(actionLabel('assess-airway-risk'));
+  await expect(mark(page, 'assess-airway-risk')).toBeFocused();
+  // Space there marks, and does not pause the case.
+  await page.keyboard.press('Space');
+  await expect(mark(page, 'assess-airway-risk')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
+});
+
+test('on a run with a case’s rules on, a doubled press fires the event once and Now follows it', async ({ page }) => {
+  await page.goto('/faculty/run/induction-hypotension');
+  await page.locator('[data-rules="automatic"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await expect(fire(page)).toBeVisible();
+  const first = (await fire(page).getAttribute('data-fire'))!;
+  const label = (await fire(page).getAttribute('aria-label'))!.replace('Fire next: ', '');
+  await fire(page).evaluate((el: HTMLElement) => el.click());
+  await page.keyboard.press('n');
+  await expect(page.locator(`[data-now-latest="${first}"]`)).toBeVisible();
+  expect(await timesFired(page, label)).toBe(1);
+});
+
 test('with nothing left to fire the bar says so, and what is not marked can still be', async ({ page }) => {
   await open(page, { events: bundled.events.slice(0, 2) });
   await page.keyboard.press('n');
+  await expect(bar(page)).toContainText(SECOND.label);
+  await aMoment(page);
   await page.keyboard.press('n');
   await expect(bar(page)).toContainText('Every event has fired');
   await expect(fire(page)).toHaveCount(0);
@@ -250,7 +340,8 @@ test('Rate is one tap to the scale and one back, to the tab, the view and the pl
   await expect.poll(place).toBeGreaterThan(100);
   const was = await place();
 
-  await rate(page).click();
+  // A doubled tap opens the scale, and does not close it again.
+  await rate(page).dblclick();
   const row = page.getByRole('group', { name: 'Rate: Calls for help early' });
   await expect(row).toBeVisible();
   await expect(tab(page, 'Record')).toHaveAttribute('aria-selected', 'true');
@@ -261,22 +352,27 @@ test('Rate is one tap to the scale and one back, to the tab, the view and the pl
   await row.getByRole('button', { name: 'Met', exact: true }).click();
   // The same button goes back, and says where.
   await expect(rate(page)).toHaveText('← Run');
-  await rate(page).click();
+  await pressRate(page);
   await expect(tab(page, 'All events')).toHaveAttribute('aria-selected', 'true');
   await expect.poll(place).toBe(was);
 
   // From another tab, back to that tab; the rating is as it was made.
   await tab(page, 'Patient').click();
-  await rate(page).click();
+  await pressRate(page);
   await expect(row.getByRole('button', { name: 'Met', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(rate(page)).toHaveText('← Patient');
-  await rate(page).click();
+  await pressRate(page);
   await expect(tab(page, 'Patient')).toHaveAttribute('aria-selected', 'true');
+  // Left by a tab instead: that is no longer where they were.
+  await pressRate(page);
+  await tab(page, 'Set up').or(tab(page, 'Run')).first().click();
+  await tab(page, 'Record').click();
+  await expect(rate(page)).toHaveText('← Run');
   // From the record's log, back to the log.
   await tab(page, 'Record').click();
   await tab(page, 'Log').click();
-  await rate(page).click();
-  await rate(page).click();
+  await pressRate(page);
+  await pressRate(page);
   await expect(tab(page, 'Log')).toHaveAttribute('aria-selected', 'true');
   // Rating marked no action and fired nothing.
   await tab(page, 'Run').click();
@@ -287,7 +383,7 @@ test('Rate is one tap to the scale and one back, to the tab, the view and the pl
 
 test('a scale for the whole team has Rate too', async ({ page }) => {
   await open(page, scale('team'));
-  await rate(page).click();
+  await pressRate(page);
   await expect(page.getByRole('group', { name: 'Rate: Calls for help early' })).toBeVisible();
 });
 
@@ -344,9 +440,9 @@ for (const size of [
       expect(await inReach(rate(page)), `and Rate, scrolled to ${to}`).toBe(true);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'no wider than the window').toBe(true);
-    await rate(page).click();
+    await pressRate(page);
     await expect(page.getByRole('group', { name: 'Rate: Calls for help early' })).toBeVisible();
-    await rate(page).click();
+    await pressRate(page);
     await expect(tab(page, 'Now')).toHaveAttribute('aria-selected', 'true');
   });
 }

@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { ACTION_LEGEND, ActionMarkRow } from '@/components/controller/ActionMarkRow';
 import { useKeptScroll } from '@/components/controller/useKeptScroll';
+import { fireOnce } from '@/components/controller/fireOnce';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { nextPhase } from '@/lib/engine/flow';
@@ -171,7 +172,9 @@ export function ScriptPanel({
     const now = performance.now();
     if (now - lastFireAt.current < FIRE_LOCKOUT_MS) return;
     lastFireAt.current = now;
-    triggerEvent(id);
+    // Again is on purpose; the first time is once.
+    if (fired.has(id)) triggerEvent(id);
+    else fireOnce(id);
   };
 
   const fireButton = (event: ScenarioEvent) => <FireButton event={event} fired={fired.has(event.id)} onFire={fire} />;

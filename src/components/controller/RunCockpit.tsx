@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } f
 import { FitMonitor } from '@/components/controller/FitMonitor';
 import { FlowRail } from '@/components/controller/FlowRail';
 import { FITTED_WINDOW } from '@/components/controller/fitScale';
-import { fireOnce } from '@/components/controller/fireOnce';
+import { fireNext } from '@/components/controller/fireOnce';
 import { NextBar } from '@/components/controller/NextBar';
 import { NoteBox } from '@/components/controller/NotesPanel';
 import { PatientDetails } from '@/components/controller/PatientCard';
@@ -12,6 +12,7 @@ import { PhaseStepper } from '@/components/controller/PhaseStepper';
 import { ResultsList } from '@/components/controller/ResultsPanel';
 import { RulesLevel, RulesSuggestions } from '@/components/controller/RulesPanel';
 import { RunRecord, type RecordView } from '@/components/controller/RunRecord';
+import { bringBelowBar } from '@/components/controller/runBar';
 import { SessionControls } from '@/components/controller/SessionControls';
 import { VitalControls } from '@/components/controller/VitalControls';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
@@ -229,8 +230,9 @@ export function RunCockpit({
     }
     // The scale starts at the panel's top: brought into the window only if
     // it is out of it, so that the monitor above stays in view if it was.
-    const top = panelTop.current?.getBoundingClientRect().top ?? 0;
-    if (top < 0 || top > window.innerHeight * 0.75) panelTop.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    const panel = panelTop.current;
+    if (!panel || bringBelowBar(panel)) return;
+    if (panel.getBoundingClientRect().top > window.innerHeight * 0.75) panel.scrollIntoView({ block: 'start', behavior: 'instant' });
   });
 
   useBeforeUnload(snapshot?.status === 'running' || snapshot?.status === 'paused');
@@ -242,9 +244,9 @@ export function RunCockpit({
 
   // Space = start/pause; N = fire the next event in narrative order (or the
   // instructor's pinned "make next" override, when one is set). N is
-  // the only event-firing key, it always matches the Flow panel's visible
-  // "Next up" highlight (the panel pins that card even when a filter would
-  // hide it), it only works while the session is live, and the hook guards
+  // the only event-firing key, it always matches the bar under the panel
+  // and the Flow panel's "Next up" highlight (that card is pinned even when
+  // a filter would hide it), it only works while the session is live, and the hook guards
   // against key repeat and focused inputs — a grid of number keys would be
   // a stray-keypress hazard, one deliberate key is a pacing tool.
   useKeyboardShortcuts(
@@ -258,7 +260,7 @@ export function RunCockpit({
           new Set(snapshot.firedEventIds),
           engine.getPinnedNextEventId(),
         );
-        if (next) fireOnce(next.id);
+        if (next) fireNext(next.id);
       },
     },
     !!snapshot && snapshot.status !== 'ended',
@@ -266,8 +268,8 @@ export function RunCockpit({
 
   if (!engine || !snapshot) return null;
 
-  // The old script rail flashed imminent autos in the sticky bar; keep that
-  // safety net when auto events are on and the Flow panel may be scrolled away.
+  // The soonest automatic event is not always the next in order, so it is
+  // named in the top bar as its time comes.
   const imminentAuto =
     snapshot.autoEventsEnabled && snapshot.status === 'running'
       ? engine
@@ -296,6 +298,12 @@ export function RunCockpit({
     { id: 'record', label: 'Record' },
     ...(hasSetup ? [{ id: 'setup' as const, label: 'Set up' }] : []),
   ];
+  // A tab the instructor chose themself is where they are now: Rate's way
+  // back is to where Rate was pressed, and that is no longer it.
+  const chooseTab = (next: PanelTab) => {
+    cameFrom.current = null;
+    setTab(next);
+  };
   // What each of the panel's tabs hands its panel. A panel stays mounted
   // while another tab is open.
   const panel = (id: Exclude<PanelTab, 'controls'>) => ({
@@ -303,7 +311,7 @@ export function RunCockpit({
     id,
     label: tabs.find((t) => t.id === id)?.label ?? id,
     active: shown === id,
-    onShow: () => setTab(id),
+    onShow: () => chooseTab(id),
   });
 
   // Rate: to the scale, and from it back to where the instructor was.
@@ -348,7 +356,10 @@ export function RunCockpit({
           (still fully supported, just no longer the primary device). It
           sticks under the shell's top bar, whose height the shell gives as
           `--topbar-h`; with no shell that is the top of the window. */}
-      <div className="sticky top-[var(--topbar-h,0px)] z-20 -mx-4 space-y-2 border-b border-line bg-surface px-4 py-2 md:-mx-7 md:px-7 fit:static fit:shrink-0">
+      <div
+        data-run-bar
+        className="sticky top-[var(--topbar-h,0px)] z-20 -mx-4 space-y-2 border-b border-line bg-surface px-4 py-2 md:-mx-7 md:px-7 fit:static fit:shrink-0"
+      >
         {/* One row at the three-column width: a long title truncates rather
             than pushing the controls onto a second line (every line here
             is height the monitor and dock lose). */}
@@ -484,7 +495,7 @@ export function RunCockpit({
               label="Run screen"
               tabs={tabs}
               value={shown}
-              onChange={setTab}
+              onChange={chooseTab}
               panels={panels}
               // Six tabs fit one line on a panel 360px wide (a window 1024
               // wide, a run that takes learner stations): each name on one
