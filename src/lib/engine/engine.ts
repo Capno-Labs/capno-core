@@ -198,6 +198,17 @@ export interface EventFiring {
   readonly atSec: number;
 }
 
+/** A typed result as it is sent: trimmed, without the rows left empty; nothing if nothing is left. */
+export function typedResult(panel: Omit<ResultPanel, 'id'>): Omit<ResultPanel, 'id'> | undefined {
+  const items = panel.items
+    .map((item) => ({ ...item, name: item.name.trim(), value: item.value.trim(), unit: item.unit?.trim() || undefined }))
+    .filter((item) => item.name && item.value);
+  const label = panel.label.trim();
+  if (!label || items.length === 0) return undefined;
+  const note = panel.note?.trim();
+  return { label, items, ...(note ? { note } : {}) };
+}
+
 export class SimulationEngine {
   readonly scenario: Scenario;
   readonly sessionId: string;
@@ -1149,13 +1160,8 @@ export class SimulationEngine {
 
   /** Send a result typed during the session (not in the scenario). */
   addAdhocResult(panel: Omit<ResultPanel, 'id'>): ReleasedResult | undefined {
-    const items = panel.items
-      .map((item) => ({ ...item, name: item.name.trim(), value: item.value.trim(), unit: item.unit?.trim() || undefined }))
-      .filter((item) => item.name && item.value);
-    const label = panel.label.trim();
-    if (!label || items.length === 0) return undefined;
-    const note = panel.note?.trim();
-    return this.pushResult({ label, items, ...(note ? { note } : {}) });
+    const sent = typedResult(panel);
+    return sent && this.pushResult(sent);
   }
 
   /** Take a released result off the displays (sent by mistake). */

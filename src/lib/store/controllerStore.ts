@@ -1,8 +1,9 @@
 'use client';
 
 import { create } from 'zustand';
-import { generateSessionId, isValidSessionCode, SimulationEngine } from '../engine/engine';
+import { generateSessionId, isValidSessionCode, SimulationEngine, typedResult } from '../engine/engine';
 import { adhocEventId } from '../engine/flow';
+import { VENT_KEYS } from '../engine/types';
 import { eventSchema } from '../engine/schema';
 import { scoreSession } from '../engine/scoring';
 import type {
@@ -199,7 +200,7 @@ interface ControllerState {
     code?: string,
     rules?: HostedRules,
     /** The attempt this carries on, before its start (`changeSession`); a new one otherwise. */
-    attempt?: { sessionId: string; displayTag: string },
+    attempt?: { sessionId: string; displayTag: string; stationSecret: string | null },
   ) => void;
   /**
    * Before the start, load the same case on another kind of session (with a
@@ -208,9 +209,9 @@ interface ControllerState {
    * ratings and what is half written on the screen; and every control used
    * so far, given again to the new session. Returns what that session would
    * not take, as the instructor would call it, and does nothing if there is
-   * any, unless told to go ahead (`anyway`).
+   * any that has not been `agreed` to: what was said last time, handed back.
    */
-  changeSession: (scenario: Scenario, rules: HostedRules | undefined, anyway?: boolean) => string[];
+  changeSession: (scenario: Scenario, rules: HostedRules | undefined, agreed?: readonly string[]) => string[];
   start: () => void;
   pause: () => void;
   reset: () => void;
@@ -395,6 +396,12 @@ let setup: (() => unknown)[] = [];
 let atFirst: SetupStand | null = null;
 /** Something was done that `setup` does not have: before a reload. */
 let setupBefore = false;
+/** The key this attempt's stations join by, kept while the station is off:
+ *  one that has joined is still joined when it is turned on again. */
+let attemptSecret: string | null = null;
+/** Set while a session takes another's place before the start: the displays
+ *  and the screen are told once, when it stands as the old one did. */
+let changing = false;
 /** Set while a setup is tried on a session nobody sees: nothing is told to
  *  a screen, a display or a station, and refusals are counted. */
 let trying: { engine: SimulationEngine; refused: number } | null = null;
@@ -403,6 +410,7 @@ const standOf = (engine: SimulationEngine): SetupStand => ({
   snapshot: engine.snapshot(),
   events: engine.getEvents(),
   nextEventId: engine.getPinnedNextEventId(),
+  machine: { shown: engine.getVentShown(), ...Object.fromEntries(VENT_KEYS.map((key) => [key, engine.getVentTarget(key)])) },
 });
 
 /** The half second of session time a snapshot stands in, and its status. */
@@ -410,6 +418,7 @@ const moment = (snapshot: SimSnapshot) => `${snapshot.status}:${Math.floor(snaps
 
 export const useControllerStore = create<ControllerState>((set, get) => {
   const publish = () => {
+    if (changing) return;
     if (run) {
       const snapshot = run.snapshot();
       set({
@@ -480,6 +489,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...place,
       stationSeen: Object.fromEntries(stationSeen),
       ...(padSeen > 0 ? { padSeen } : {}),
+      ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
     });
     keptInputs = place.inputLog.length;
@@ -568,6 +578,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     const again = () => (run ? withRules() : withEngine(direct));
     again();
     remember(again);
+  };
+
+  /** Told to the instructor, but not again as a setup is done again. */
+  const say = (what: string) => {
+    if (!trying) toast(what, 'error');
   };
 
   const waiting = () => (run ? run.state === 'waiting' : get().engine?.getStatus() === 'idle');
@@ -672,8 +687,16 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // A run that takes a station cannot offer it, and has no word on it.
         learnerAlarmSetup: run ? alarmSetupLiked : (was?.getLearnerAlarmSetup() ?? true),
       };
-      alarmSetupLiked = carried.learnerAlarmSetup;
+      alarmSetupLiked = rules?.resume ? rules.resume.learnerAlarmsOff !== true : carried.learnerAlarmSetup;
+      // On the same attempt what the instructor did is done again, these
+      // among it; what a case's own timeline had set is the case's.
+      if (attempt) carried.autoEvents = carried.preBrief = false;
       get().teardown();
+      attemptSecret = attempt?.stationSecret ?? null;
+      if (!rules || (rules.pack.byHand && !rules.resume)) {
+        if (carried.autoEvents) setup.push(() => get().setAutoEvents(true));
+        if (carried.preBrief) setup.push(() => get().setPreBrief(true));
+      }
       // The sessionId (archive key) is always fresh; a passed code reuses the
       // sync channel so student displays from the previous run reconnect on
       // the next snapshot without re-joining ("Run next student").
@@ -710,7 +733,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           if (!('override' in entry) || entry.override.type === 'set_rules') continue;
           const done = entry.override.type === 'command' ? entry.override.command : null;
           if (done?.name === 'add_note') setup.push(() => get().addNote(done.text));
-          else if (done?.name !== 'set_auto_events' && done?.name !== 'set_pre_brief') setupBefore = true;
+          else if (done?.name === 'set_auto_events') setup.push(() => get().setAutoEvents(done.on));
+          else if (done?.name === 'set_pre_brief') setup.push(() => get().setPreBrief(done.on));
+          else setupBefore = true;
         }
         if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
         padSeen = kept?.padSeen ?? 0;
@@ -731,7 +756,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         const here = kept ? kept.stationsHere === true : rules.stationsHere === true;
         let secret: string | null = null;
         if (session.view) {
-          secret = kept?.stationSecret ?? newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
+          secret =
+            kept?.stationSecret ?? attemptSecret ?? newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
+          attemptSecret = secret;
           stationLine = hostEnd(sessionCode, secret, here);
           stationLine.onMessage(fromStation);
         }
@@ -805,28 +832,41 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       publish();
     },
 
-    changeSession: (scenario, rules, anyway = false) => {
-      const { engine, sessionId, sessionCode } = get();
-      if (!engine || !waiting()) return [];
-      if (!anyway && atFirst) {
-        const next = rules ? new RulesRun(rules.pack, sessionId, rules.level, 'faculty', rules.view ?? null) : null;
-        const on = next?.engine ?? new SimulationEngine(scenario, sessionId);
-        const refused = setUp(on, next);
-        const lost = setupLost(atFirst, standOf(engine), standOf(on));
-        if (setupBefore) lost.push('what you set before the page was reloaded');
-        if (refused > 0 && lost.length === 0) lost.push('a change this kind of run does not take');
-        if (lost.length > 0) return lost;
+    changeSession: (scenario, next, agreed = []) => {
+      const { engine, sessionId, sessionCode, stationsHere, displaysHere } = get();
+      if (!engine || !atFirst || !waiting()) return [];
+      // A run kept to this machine stays kept to it.
+      const rules = next && run ? { ...next, stationsHere, displaysHere } : next;
+      const session = rules ? new RulesRun(rules.pack, sessionId, rules.level, 'faculty', rules.view ?? null) : null;
+      const on = session?.engine ?? new SimulationEngine(scenario, sessionId, { autoEvents: false });
+      const fresh = standOf(on);
+      const refused = setUp(on, session);
+      const now = standOf(engine);
+      const then = standOf(on);
+      // A case's rules take a phase chosen before the start as it starts.
+      if (session && now.snapshot.phaseId !== atFirst.snapshot.phaseId) {
+        session.send([{ type: 'start' }]);
+        session.advance(RULES_TICK_MS / 1000);
+        then.snapshot = { ...then.snapshot, phaseId: on.snapshot().phaseId };
       }
+      const lost = setupLost(atFirst, now, fresh, then);
+      if (setupBefore) lost.push('what you set before the page was reloaded');
+      if (refused > 0 && lost.length === 0) lost.push('a change this kind of run does not take');
+      if (lost.some((part) => !agreed.includes(part))) return lost;
+
       const done = setup;
-      const attempt = { sessionId, displayTag };
-      get().loadScenario(scenario, sessionCode, rules, attempt);
-      setup = done;
-      const { engine: now } = get();
-      if (now && setup.length > 0) {
-        setUp(now, run);
-        dirty = true;
-        publish();
+      const attempt = { sessionId, displayTag, stationSecret: attemptSecret };
+      changing = true;
+      try {
+        get().loadScenario(scenario, sessionCode, rules, attempt);
+        setup = done;
+        const { engine: built } = get();
+        if (built) setUp(built, run);
+      } finally {
+        changing = false;
       }
+      publish();
+      keepRun();
       return [];
     },
 
@@ -918,7 +958,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         () => command({ name: 'step_alarm_limit', vital, side, direction }),
       ),
     setLearnerAlarmSetup: (on) =>
-      control((e) => e.setLearnerAlarmSetup(on), () => trying ? undefined : toast(notHere().learnerAlarms, 'error')),
+      control((e) => e.setLearnerAlarmSetup(on), () => say(notHere().learnerAlarms)),
     setAlarmOff: (vital, off) =>
       control((e) => e.setAlarmOff(vital, off), () => command({ name: 'set_alarm_off', vital, off })),
     setTofAttached: (on) => control((e) => e.setTofAttached(on), () => command({ name: 'set_tof_attached', on })),
@@ -1001,7 +1041,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ),
     releaseResult: (resultId) =>
       control((e) => e.releaseResult(resultId), () => command({ name: 'release_result', resultId })),
-    addAdhocResult: (panel) => control((e) => e.addAdhocResult(panel), () => command({ name: 'add_result', panel })),
+    addAdhocResult: (panel) => control((e) => e.addAdhocResult(panel), () => {
+        // Without the rows left empty, as the engine sends it.
+        const sent = typedResult(panel);
+        if (sent) command({ name: 'add_result', panel: sent });
+      }),
     retractResult: (releaseId) =>
       control((e) => e.retractResult(releaseId), () => command({ name: 'retract_result', releaseId })),
     setAlarmsSilenced: (silenced) =>
@@ -1009,7 +1053,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     acknowledgeAlarms: () => control((e) => e.acknowledgeAlarms(), () => command({ name: 'acknowledge_alarms' })),
     setAutoEvents: (on) => control((e) => e.setAutoEvents(on), () => command({ name: 'set_auto_events', on })),
     setPreBrief: (on) => control((e) => e.setPreBrief(on), () => command({ name: 'set_pre_brief', on })),
-    skipAhead: (sec) => control((e) => e.skipAhead(sec), () => toast(notHere().skip, 'error')),
+    skipAhead: (sec) => control((e) => e.skipAhead(sec), () => say(notHere().skip)),
     returnToStart: (overSec = 0) =>
       control((e) => e.returnToStart(overSec), () => command({ name: 'return_to_start', overSec })),
     cycleNibp: () => control((e) => e.cycleNibp(), () => command({ name: 'cycle_nibp' })),
@@ -1018,11 +1062,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
 
     setRulesLevel: (level) => sendRun({ type: 'set_rules', level }),
     answerSuggestion: (id, accept) => sendRun({ type: accept ? 'accept_suggestion' : 'dismiss_suggestion', id }),
-    signalPatient: (name, value) => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) }),
+    signalPatient: (name, value) =>
+      control(() => undefined, () => sendRun({ type: 'signal', name, ...(value === undefined ? {} : { value }) })),
     // Nothing is held on a run without rules: its numbers are set.
-    releaseVital: (key, overSec = 3) => {
-      if (run) command({ name: 'release_vital', key, overSec });
-    },
+    releaseVital: (key, overSec = 3) =>
+      control(() => undefined, () => command({ name: 'release_vital', key, overSec })),
 
     teardown: () => {
       if (tickHandle) {
@@ -1030,7 +1074,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         tickHandle = null;
       }
       if (channel) {
-        channel.send({ type: 'bye' });
+        if (!changing) channel.send({ type: 'bye' });
         channel.close();
         channel = null;
       }
@@ -1038,6 +1082,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       setup = [];
       atFirst = null;
       setupBefore = false;
+      attemptSecret = null;
       dirty = false;
       lastTold = '';
       if (stationLine) {

@@ -12,12 +12,12 @@ import type { SyncChannel } from '../sync/types';
  */
 
 const kept = vi.hoisted(() => ({ archives: [] as unknown[] }));
-const wire = vi.hoisted(() => ({ handlers: new Set<(m: unknown) => void>() }));
+const wire = vi.hoisted(() => ({ handlers: new Set<(m: unknown) => void>(), sent: [] as { type: string }[] }));
 
 vi.mock('../sync/broadcast', () => ({
   createBroadcastChannel: (): SyncChannel => ({
     kind: 'broadcast',
-    send: () => {},
+    send: (m) => void wire.sent.push(m as { type: string }),
     onMessage: (handler) => {
       wire.handlers.add(handler as (m: unknown) => void);
       return () => wire.handlers.delete(handler as (m: unknown) => void);
@@ -139,7 +139,7 @@ describe('turning a learner station on or off before the start', () => {
     expect(store().changeSession(plain, station)).toEqual(['alarm settings']);
     expect(store().engine).toBe(engine);
     expect(stand()).toEqual(before);
-    expect(store().changeSession(plain, station, true)).toEqual([]);
+    expect(store().changeSession(plain, station, ['alarm settings'])).toEqual([]);
     expect(store().rules?.byHand).toBe(true);
     expect(store().snapshot!.notes.map((n) => n.text)).toEqual(['First note']);
     expect(store().snapshot!.alarmLimits).not.toEqual(before.snapshot.alarmLimits);
@@ -179,6 +179,125 @@ describe('turning a learner station on or off before the start', () => {
     store().loadScenario(plain);
     expect(store().changeSession(plain, station)).toEqual([]);
     expect(store().snapshot!.notes).toEqual([]);
+  });
+});
+
+describe('nothing is lost without a word, and nothing kept is said to be lost', () => {
+  it('Auto events and the pre-brief, carried over a Reset or a reload', () => {
+    const on = () => [store().engine!.getAutoEventsEnabled(), store().engine!.getPreBriefEnabled()];
+    store().loadScenario(ruled);
+    store().setAutoEvents(true);
+    store().setPreBrief(true);
+    store().start();
+    store().reset();
+    for (const to of [rules, undefined, rules]) {
+      expect(store().changeSession(ruled, to)).toEqual([]);
+      expect(on()).toEqual([true, true]);
+    }
+    keepRunForReload();
+    store().teardown();
+    store().loadScenario(ruled, undefined, resumable(ruled)!);
+    expect(store().changeSession(ruled, undefined)).toEqual([]);
+    expect(on()).toEqual([true, true]);
+  });
+
+  it('a case’s own timeline is not taken for the instructor’s choice', () => {
+    store().loadScenario(ruled);
+    store().changeSession(ruled, { ...rules, pack: { ...rules.pack, autoEvents: true } });
+    expect(store().engine!.getAutoEventsEnabled()).toBe(true);
+    store().changeSession(ruled, undefined);
+    expect(store().engine!.getAutoEventsEnabled()).toBe(false);
+  });
+
+  it('an added event, in whatever order its fields were written', () => {
+    store().loadScenario(plain);
+    store().addAdhocEvent({ effects: [{ overSec: 5, vitals: { spo2: 80, hr: 140 }, rhythm: 'sinus_tach' }], label: 'Surprise', category: 'airway' });
+    expect(store().changeSession(plain, station)).toEqual([]);
+    expect(store().engine!.getEvents().some((e) => e.label === 'Surprise')).toBe(true);
+  });
+
+  it('a typed result with a row left empty, sent by either kind of run', () => {
+    const typed = { label: 'ABG', items: [{ name: 'pH', value: '7.2' }, { name: '', value: '' }] };
+    store().loadScenario(plain);
+    store().addAdhocResult(typed);
+    expect(store().changeSession(plain, station)).toEqual([]);
+    store().addAdhocResult(typed);
+    expect(store().snapshot!.results).toHaveLength(2);
+  });
+
+  it('what has been set up since it asked is asked about too', () => {
+    store().loadScenario(plain);
+    store().setVital('spo2', 70, 0);
+    const press = (request: object, id: string) => {
+      for (const h of [...wire.handlers]) h({ type: 'monitor', id, request });
+    };
+    press({ kind: 'alarmLimitStep', vital: 'spo2', side: 'low', direction: -1 }, 'a');
+    const asked = store().changeSession(plain, station);
+    expect(asked).toEqual(['alarm settings']);
+    const { engine } = store();
+    engine!.addNote('Written past the store');
+    expect(store().changeSession(plain, station, asked)).toEqual(['faculty notes', 'alarm settings']);
+    expect(store().engine).toBe(engine);
+  });
+
+  it('an alarm a learner silenced at a display', () => {
+    store().loadScenario(plain);
+    store().setVital('spo2', 70, 0);
+    for (const h of [...wire.handlers]) h({ type: 'monitor', id: 'a', request: { kind: 'silence' } });
+    expect(store().changeSession(plain, station)).toEqual(['alarm settings']);
+  });
+
+  it('a phase chosen before a case with rules takes effect as it starts', () => {
+    store().loadScenario(ruled);
+    const phase = ruled.phases[1].id;
+    store().setPhase(phase);
+    expect(store().changeSession(ruled, rules)).toEqual([]);
+    store().start();
+    vi.advanceTimersByTime(500);
+    expect(store().snapshot!.phaseId).toBe(phase);
+  });
+
+  it('learners kept from the alarm setup, over a reload with a station on', () => {
+    store().loadScenario(plain);
+    store().setLearnerAlarmSetup(false);
+    store().changeSession(plain, station);
+    keepRunForReload();
+    store().teardown();
+    store().loadScenario(plain, undefined, resumable(plain)!);
+    expect(store().changeSession(plain, undefined)).toEqual([]);
+    expect(store().engine!.getLearnerAlarmSetup()).toBe(false);
+  });
+
+  it('a machine setting, though a run by hand does not show the machine', () => {
+    store().loadScenario(ruled, undefined, rules);
+    store().setVent({ pip: 35 });
+    expect(store().changeSession(ruled, undefined)).toEqual([]);
+    expect(store().engine!.getVentTarget('pip')).toBe(35);
+  });
+
+  it('a station that has joined, when it is turned off and on again', () => {
+    store().loadScenario(plain, undefined, station);
+    const key = store().stationSecret;
+    store().changeSession(plain, undefined);
+    expect(store().stationSecret).toBeNull();
+    store().changeSession(plain, station);
+    expect(store().stationSecret).toBe(key);
+    // The next learner's run has a key of its own.
+    store().loadScenario(plain, store().sessionCode, station);
+    expect(store().stationSecret).not.toBe(key);
+  });
+
+  it('the displays are told once, of the run as it stands, and never that it has gone', () => {
+    store().loadScenario(plain);
+    prepare();
+    const before = wire.sent.at(-1);
+    wire.sent.length = 0;
+    store().skipAhead(60);
+    wire.sent.length = 0;
+    store().changeSession(plain, station);
+    expect(wire.sent).toHaveLength(1);
+    expect(wire.sent[0]).toMatchObject({ type: 'snapshot', snapshot: { results: (before as unknown as { snapshot: { results: unknown } }).snapshot.results } });
+    expect(useToastStore.getState().toasts).toEqual([]);
   });
 });
 

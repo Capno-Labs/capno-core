@@ -65,6 +65,9 @@ const keptRunSchema = z
       .string()
       .regex(/^[0-9a-f]{8}$/)
       .optional(),
+    /** The instructor does not let learners operate the alarm setup, which
+     *  this run cannot offer: for the next one that can. */
+    learnerAlarmsOff: z.literal(true).optional(),
   })
   .strict();
 
@@ -73,7 +76,7 @@ export type KeptRun = Omit<z.infer<typeof keptRunSchema>, 'inputLog'> & { inputL
 const prints = new WeakMap<Scenario, string>();
 
 /** The same value with every object's keys in one order. */
-const ordered = (value: unknown): unknown =>
+export const ordered = (value: unknown): unknown =>
   Array.isArray(value)
     ? value.map(ordered)
     : value && typeof value === 'object'

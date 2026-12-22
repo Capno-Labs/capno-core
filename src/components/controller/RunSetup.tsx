@@ -38,9 +38,14 @@ export function RunSetup() {
   const tray = useMemo(() => (authored ? stationCaseFor(authored) : null), [authored]);
 
   /** A change that would lose some of the setup, waiting for a yes. */
-  const [asked, setAsked] = useState<{ sessionId: string; at: 'rules' | 'station'; rules: HostedRules | undefined; lost: string[] } | null>(
-    null,
-  );
+  const [asked, setAsked] = useState<{
+    sessionId: string;
+    /** How much the rules did when it was asked: the answer is for that run. */
+    level: RulesLevel | undefined;
+    at: 'rules' | 'station';
+    rules: HostedRules | undefined;
+    lost: string[];
+  } | null>(null);
 
   if (!engine || !snapshot) return null;
 
@@ -70,16 +75,19 @@ export function RunSetup() {
   // is loaded again on the same code with what was set up given to it
   // again, and it asks first where some of that would be lost. Once rules
   // are on, how much they do is chosen at the top of this tab.
-  const change = (at: 'rules' | 'station', next: HostedRules | undefined) => {
+  // Said yes to, it looks once more: what has been set up since it asked
+  // is asked about too.
+  const change = (at: 'rules' | 'station', next: HostedRules | undefined, agreed?: string[]) => {
     if (!authored) return;
-    const lost = changeSession(authored, next);
-    setAsked(lost.length > 0 ? { sessionId: snapshot.sessionId, at, rules: next, lost } : null);
+    const lost = changeSession(authored, next, agreed);
+    setAsked(lost.length > 0 ? { sessionId: snapshot.sessionId, level: rules?.level, at, rules: next, lost } : null);
   };
   const question = (at: 'rules' | 'station') =>
     idle &&
     authored &&
     asked?.at === at &&
-    asked.sessionId === snapshot.sessionId && (
+    asked.sessionId === snapshot.sessionId &&
+    asked.level === rules?.level && (
       <div className="space-y-2 rounded-ctl bg-panel-2 p-2.5" role="alertdialog" aria-label="Restart setup" data-testid="restart-setup">
         <p className="text-ink">
           This changes the kind of run, and cannot carry over: <strong>{asked.lost.join(', ')}</strong>. Everything else you
@@ -92,10 +100,7 @@ export function RunSetup() {
           <button
             type="button"
             className="btn-danger btn-sm"
-            onClick={() => {
-              setAsked(null);
-              changeSession(authored, asked.rules, true);
-            }}
+            onClick={() => change(at, asked.rules, asked.lost)}
           >
             Restart setup
           </button>

@@ -147,3 +147,34 @@ test('a station turned on before Start is first opened after it, and takes the l
   await tab(page, 'Log').click();
   await expect(page.locator('[data-run-record]').getByRole('listitem').filter({ hasText: /Called for help/ })).toHaveCount(1);
 });
+
+test('a station that has joined is still joined when it is turned off and on again', async ({ page, context }) => {
+  await page.goto('/faculty/run/laryngospasm-lma');
+  await press(page, 'on');
+  const [station] = await Promise.all([context.waitForEvent('page'), page.getByTestId('open-station').click()]);
+  await expect(station.getByTestId('station-status')).toHaveText(/Waiting/);
+  await page.bringToFront();
+  await press(page, 'off');
+  await isSet(page, 'off');
+  await press(page, 'on');
+  await isSet(page, 'on');
+  await page.locator('[data-tour="start"]').click();
+  await station.bringToFront();
+  await expect(station.getByTestId('station-status')).toHaveText('Running');
+});
+
+test('an event added from a template is kept without a question', async ({ page }) => {
+  await page.goto('/faculty/run/laryngospasm-lma');
+  const list = page.locator('[data-flow-list]');
+  await tab(page, 'Run').click();
+  await page.getByRole('button', { name: '+ Add event' }).click();
+  await list.getByLabel('Start from a template').selectOption('tpl-hypotension');
+  await list.getByRole('button', { name: 'Add event', exact: true }).click();
+  await expect(list.getByText('Hypotension', { exact: true })).toBeVisible();
+  await tab(page, 'Set up').click();
+  await press(page, 'on');
+  await isSet(page, 'on');
+  await expect(page.getByTestId('restart-setup')).toHaveCount(0);
+  await tab(page, 'Run').click();
+  await expect(list.getByText('Hypotension', { exact: true })).toBeVisible();
+});
