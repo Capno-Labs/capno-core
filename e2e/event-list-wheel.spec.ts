@@ -59,6 +59,31 @@ for (const how of ['back from Now', 'after Fire'] as const) {
         [how, when] as const,
       );
       expect(at, 'the list went to the event that fired').not.toBeNull();
+      // What came of the turn, told if it fails: what was under the pointer,
+      // each turn the page heard, and each place the list then took.
+      const box = (await list.boundingBox())!;
+      const pointer = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+      await list.evaluate((el, { x, y }) => {
+        const name = (on: EventTarget | null) => {
+          const node = on as HTMLElement | null;
+          return node ? `${node.tagName} ${el.contains(node) ? 'in the list' : 'outside the list'}: ${(node.textContent ?? '').trim().slice(0, 40)}` : 'nothing';
+        };
+        const told: string[] = [`under the pointer: ${name(document.elementFromPoint(x, y))}`, `at ${el.scrollTop} of ${el.scrollHeight - el.clientHeight}`];
+        (window as unknown as { told: string[] }).told = told;
+        const from = performance.now();
+        const at = () => `${Math.round(performance.now() - from)} ms`;
+        window.addEventListener('wheel', (e) => told.push(`${at()}: wheel ${e.deltaY} on ${name(e.target)}, list at ${el.scrollTop}`), { capture: true, passive: true });
+        let last = el.scrollTop;
+        let high = el.scrollHeight;
+        const look = () => {
+          if (el.scrollTop !== last || el.scrollHeight !== high) told.push(`${at()}: list at ${el.scrollTop}, ${el.scrollHeight} high`);
+          last = el.scrollTop;
+          high = el.scrollHeight;
+          requestAnimationFrame(look);
+        };
+        look();
+      }, pointer);
+      const told = () => page.evaluate(() => (window as unknown as { told: string[] }).told.join('\n'));
       // What the instructor reads after the turn keeps its place on the
       // screen from then on, through the put-away of the last card.
       await page.mouse.wheel(0, turn);
@@ -72,12 +97,18 @@ for (const how of ['back from Now', 'after Fire'] as const) {
           return { top: el.scrollTop, card: card.getBoundingClientRect().top };
         });
       const put = await reading();
-      if (turn === -900) expect(put.top).toBeLessThan(3);
-      else expect(put.top).toBeLessThan(at!.top - 10);
+      if (Math.abs(put.top - at!.top) < 3) {
+        // Is it this turn that was lost, or does the list not turn at all?
+        await page.mouse.wheel(0, turn);
+        await page.waitForTimeout(600);
+        throw new Error(`the first turn did not move the list; a second was sent\n${await told()}`);
+      }
+      if (turn === -900) expect(put.top, await told()).toBeLessThan(3);
+      else expect(put.top, await told()).toBeLessThan(at!.top - 10);
       await page.waitForTimeout(2600);
       const after = await reading();
-      if (turn === -900) expect(after.top).toBeLessThan(3);
-      else expect(Math.abs(after.card - put.card)).toBeLessThan(3);
+      if (turn === -900) expect(after.top, await told()).toBeLessThan(3);
+      else expect(Math.abs(after.card - put.card), await told()).toBeLessThan(3);
     });
   }
 }

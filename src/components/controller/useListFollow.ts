@@ -50,8 +50,8 @@ export function useListFollow({
   const busyRef = useRef(busy);
   busyRef.current = busy;
 
-  /** A finger is on the list. */
-  const held = useRef(false);
+  /** The fingers that came down on the list and are still there. */
+  const held = useRef(new Set<number>());
 
   const forget = useCallback(() => {
     followed.current = null;
@@ -93,7 +93,7 @@ export function useListFollow({
   const bring = useCallback(
     (id: string, orNext: boolean) => {
       const el = box.current;
-      if (!el || el.scrollHeight <= el.clientHeight + 1 || held.current || busyRef.current()) return;
+      if (!el || el.scrollHeight <= el.clientHeight + 1 || held.current.size > 0 || busyRef.current()) return;
       const cards = [...el.querySelectorAll<HTMLElement>('[data-flow-card]')].filter(
         (card) => !card.closest('[data-flow-done-group]'),
       );
@@ -174,11 +174,14 @@ export function useListFollow({
     // anew because it fired, is no longer in the list, and the list would
     // hear it neither move nor lifted.
     const down = (e: TouchEvent) => {
-      held.current = true;
       const on = e.target;
+      const fingers = (of: TouchEvent) => Array.from(of.changedTouches, (touch) => touch.identifier);
+      const mine = fingers(e);
+      for (const id of mine) held.current.add(id);
       const lifted = (up: Event) => {
-        if ((up as unknown as TouchEvent).touches.length > 0) return;
-        held.current = false;
+        // Not another finger's, on this card or elsewhere on the screen.
+        for (const id of fingers(up as unknown as TouchEvent)) held.current.delete(id);
+        if (mine.some((id) => held.current.has(id))) return;
         on.removeEventListener('touchmove', forget);
         on.removeEventListener('touchend', lifted);
         on.removeEventListener('touchcancel', lifted);

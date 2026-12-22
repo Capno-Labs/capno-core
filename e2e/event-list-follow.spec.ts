@@ -358,9 +358,9 @@ test('the list is not sent anywhere under a finger, nor once the finger has move
       await wait(over);
       await rest();
       const card = list.querySelector('[data-flow-state="next"]')!;
-      const finger = (type: string, touches: number) => {
+      const finger = (type: string, identifier: number) => {
         const e = new Event(type, { bubbles: true, cancelable: true });
-        Object.defineProperty(e, 'touches', { value: Array(touches).fill({}) });
+        Object.defineProperty(e, 'changedTouches', { value: [{ identifier }] });
         card.dispatchEvent(e);
       };
       const from = list.scrollTop;
@@ -371,9 +371,9 @@ test('the list is not sent anywhere under a finger, nor once the finger has move
       n();
       await wait(600);
       const under = Math.abs(list.scrollTop - from);
-      finger('touchmove', 1);
+      finger('touchmove', 2);
       list.scrollTop = 20;
-      finger('touchend', 0);
+      finger('touchend', 2);
       await wait(over);
       const after = list.scrollTop;
       // Lifted: what fires is followed again.
@@ -388,6 +388,39 @@ test('the list is not sent anywhere under a finger, nor once the finger has move
   expect(at.again).toBe(true);
 });
 
+test('a finger lifted from the list while another rests elsewhere on the screen is lifted: what fires is followed', async ({ page }) => {
+  await open(page);
+  const seen = await page.evaluate(
+    async ([apart, over]) => {
+      const { list, n, wait, rest, seen } = window.run;
+      for (let i = 0; i < 4; i++) {
+        n();
+        await wait(apart);
+      }
+      await wait(over);
+      await rest();
+      const touch = (type: string, on: Element, identifier: number, touches: number[]) => {
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        const as = (ids: number[]) => ids.map((id) => ({ identifier: id }));
+        Object.defineProperty(e, 'changedTouches', { value: as([identifier]) });
+        Object.defineProperty(e, 'touches', { value: as(touches) });
+        on.dispatchEvent(e);
+      };
+      const card = list.querySelector('[data-flow-state="next"]')!;
+      touch('touchstart', document.body, 7, [7]);
+      touch('touchstart', card, 8, [7, 8]);
+      touch('touchend', card, 8, [7]);
+      touch('touchend', document.body, 7, []);
+      const from = list.scrollTop;
+      n();
+      await wait(300);
+      return { next: seen('next'), moved: list.scrollTop !== from };
+    },
+    [APART, OVER] as const,
+  );
+  expect(seen).toEqual({ next: true, moved: true });
+});
+
 test('a finger that moves on a card that has just fired stops the following, though the card is drawn anew under it', async ({ page }) => {
   await open(page);
   const at = await page.evaluate(
@@ -400,16 +433,16 @@ test('a finger that moves on a card that has just fired stops the following, tho
       await wait(over);
       await rest();
       const card = list.querySelector('[data-flow-state="next"]')!;
-      const finger = (type: string, touches: number) => {
+      const finger = (type: string, identifier: number) => {
         const e = new Event(type, { bubbles: true, cancelable: true });
-        Object.defineProperty(e, 'touches', { value: Array(touches).fill({}) });
+        Object.defineProperty(e, 'changedTouches', { value: [{ identifier }] });
         card.dispatchEvent(e);
       };
       finger('touchstart', 1);
       n();
       await drawn(3);
       finger('touchmove', 1);
-      finger('touchend', 0);
+      finger('touchend', 1);
       const from = list.scrollTop;
       await wait(over);
       return { anew: !card.isConnected, moved: Math.abs(list.scrollTop - from) };
