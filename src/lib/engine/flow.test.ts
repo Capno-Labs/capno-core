@@ -216,7 +216,7 @@ describe('nowView', () => {
     at('trouble', 'two', ['notice']),
     at('worse', 'two'),
     at('better', 'three', ['treat']),
-    at('done', 'four', ['plan']),
+    at('done', 'four', ['hand-over']),
   ];
   const scenario = {
     phases,
@@ -226,7 +226,7 @@ describe('nowView', () => {
       act('call', 'two'),
       act('treat', 'two'),
       act('also-treat', 'three'),
-      act('plan', 'four'),
+      act('hand-over', 'four'),
       act('any-time'),
     ],
   };
@@ -267,7 +267,7 @@ describe('nowView', () => {
 
   it('with nothing left to fire there is no next, and every action is still in one list, once', () => {
     const v = see(['begin', 'trouble', 'worse', 'better', 'done'], 'four');
-    expect(v).toMatchObject({ next: undefined, soon: [], now: ['plan', 'any-time'] });
+    expect(v).toMatchObject({ next: undefined, soon: [], now: ['hand-over', 'any-time'] });
     expect([...v.now, ...v.earlier].sort()).toEqual(ids(scenario.expectedActions).sort());
   });
 
