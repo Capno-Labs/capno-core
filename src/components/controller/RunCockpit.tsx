@@ -523,7 +523,7 @@ export function RunCockpit({
             {takesLearners && (
               <TabPanel {...panel('learners')} className={SCROLLS}>
                 <div className="overflow-hidden rounded-xl ring-1 ring-line" data-run-learners>
-                  <Station key={sessionId} code={sessionId} secret="" device={PAD_DEVICE} pad={learnerPad} />
+                  <Station key={sessionId} code={sessionId} secret="" device={PAD_DEVICE} pad={learnerPad} judged={!rules?.byHand} />
                 </div>
               </TabPanel>
             )}

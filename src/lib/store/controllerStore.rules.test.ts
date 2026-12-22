@@ -116,7 +116,7 @@ describe('a run without rules', () => {
 describe('a run with rules', () => {
   it('says how the rules stand, and hands out the engine for reading only', () => {
     store().loadScenario(scenario(), undefined, { pack: pack(), level: 'automatic' });
-    expect(store().rules).toEqual({ level: 'automatic', suggestions: [], endedBy: null });
+    expect(store().rules).toEqual({ level: 'automatic', byHand: false, suggestions: [], endedBy: null });
     expect(store().snapshot?.status).toBe('idle');
     expect(store().engine!.getStatus()).toBe('idle');
     expect(() => store().engine!.setRhythm('sinus_brady')).toThrow(/send the session a command/);

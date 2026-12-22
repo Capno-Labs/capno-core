@@ -189,7 +189,7 @@ export class BrainSession {
     // The director paces the case; nothing fires on the authored timeline
     // unless the pack asks for it.
     this.engine = new SimulationEngine(pack.scenario, options.sessionId, { autoEvents: pack.autoEvents ?? false });
-    this.engine.setVentShown(true);
+    if (!pack.byHand) this.engine.setVentShown(true);
     this.patient = pack.kind.create({
       scenario: pack.scenario,
       spec: pack.physiology,

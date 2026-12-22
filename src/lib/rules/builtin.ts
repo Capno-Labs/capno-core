@@ -92,3 +92,52 @@ export function caseFor(scenario: Scenario): BuiltInCase | null {
   }
   return compiled.get(scenario) ?? null;
 }
+
+/** What a learner station is given on a case with no rules: the whole
+ *  standard tray, every item of it recorded and nothing more. */
+export const STATION_TRAY = ['shelves/standard', 'shelves/emergency', 'shelves/other', 'shelves/fluids', 'shelves/pumps'] as const;
+
+/** Raised whenever what is on that tray changes: a kept run and a saved
+ *  record are put back only onto the tray they had. A test holds it to
+ *  the library. */
+export const STATION_TRAY_VERSION = 1;
+
+const byHand = new WeakMap<Scenario, BuiltInCase | null>();
+
+/**
+ * A learner station for a scenario with no rules to turn on: the standard
+ * tray and the call for help, no machine and no steps. Nothing in it acts
+ * on the patient, marks an action or moves the case. The instructor does
+ * all of that, as on any run by hand; what learners enter is written in
+ * the record. Null for a scenario that has rules, whose station is the
+ * case's own.
+ *
+ * It needs somebody at the controls, so it is offered on the faculty run
+ * screen only: a room screen or a solo run asks `caseFor`.
+ */
+export function stationCaseFor(scenario: Scenario): BuiltInCase | null {
+  if (!byHand.has(scenario)) byHand.set(scenario, caseFor(scenario) ? null : trayAlone(scenario));
+  return byHand.get(scenario) ?? null;
+}
+
+function trayAlone(scenario: Scenario): BuiltInCase | null {
+  const file = {
+    id: `${scenario.id}-station`.slice(0, 64),
+    version: String(STATION_TRAY_VERSION),
+    scenario: scenario.id,
+    patient: 'scripted',
+    use: STATION_TRAY,
+  };
+  const built = compileCase(file, scenario, { library: BUILT_IN_LIBRARY });
+  const loaded = built.ok ? loadCase(built.case) : built;
+  if (!loaded.ok) return null;
+  const { pack, layout } = loaded.loaded;
+  return {
+    pack: { ...pack, version: `${scenario.version.slice(0, 40)} tray ${STATION_TRAY_VERSION}`, byHand: true },
+    view: learnerViewSchema.parse(learnerView(pack, layout)),
+  };
+}
+
+/** What a run of this scenario that took a learner station ran as: its
+ *  rules, or the tray alone. For putting a run or a record back. */
+export const hostedCaseFor = (scenario: Scenario): BuiltInCase | null => caseFor(scenario) ?? stationCaseFor(scenario);

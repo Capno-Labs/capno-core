@@ -16,7 +16,8 @@ import { toast } from '@/lib/store/toastStore';
  * what is used now and then, and End. Elapsed time is the bar's own.
  *
  * In the menu: copying the code and the display's join link, Auto events,
- * skipping ahead, and Reset. A run with a case's rules on offers neither
+ * skipping ahead, and Reset. A run with a case's rules on, or with a
+ * learner station and no rules, offers neither
  * skipping nor Reset, so they are not drawn there.
  */
 export function SessionControls() {

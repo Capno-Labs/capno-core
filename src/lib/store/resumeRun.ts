@@ -1,5 +1,5 @@
 import type { Scenario } from '../engine/types';
-import { caseFor, type BuiltInCase } from '../rules/builtin';
+import { hostedCaseFor, type BuiltInCase } from '../rules/builtin';
 import type { RulesLevel } from '../rules/protocol';
 import { readKeptRun, type KeptRun } from './keptRun';
 
@@ -14,7 +14,7 @@ export function resumable(
 ): (BuiltInCase & { level: RulesLevel; resume: KeptRun }) | null {
   const kept = readKeptRun();
   if (!kept || kept.scenarioId !== scenario.id) return null;
-  const shipped = caseFor(scenario);
+  const shipped = hostedCaseFor(scenario);
   if (!shipped || shipped.pack.id !== kept.packId || shipped.pack.version !== kept.packVersion) return null;
   // The level it stands at comes back with its inputs; this one is not used.
   return { ...shipped, level: 'automatic', resume: kept };
