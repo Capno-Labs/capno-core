@@ -219,7 +219,7 @@ for (const from of ['Patient', 'All events']) {
       await open(page);
       const at = await page.evaluate(
         async ([from, pressed, apart, over]) => {
-          const { list, n, tab, wait, rest } = window.run;
+          const { list, n, tab, wait, rest, drawn } = window.run;
           for (let i = 0; i < 7; i++) {
             n();
             await wait(apart);
@@ -235,6 +235,7 @@ for (const from of ['Patient', 'All events']) {
             return top >= box.top - 1 && bottom <= box.bottom + 1;
           };
           await wait(300);
+          await drawn(4);
           const soon = inView();
           await wait(over);
           await rest();
@@ -315,23 +316,34 @@ test('marking a card above the one that fired last does not move that one on the
   expect(moved).toBeLessThan(3);
 });
 
-for (const into of [120, 200, 350]) {
-  test(`moved ${into} ms into the way back from another tab, once it is seen to move, the list stays where the instructor put it`, async ({ page }) => {
+// With the wheel, while the cards of the last events are still being put
+// away, which sends the list on again. And by something the list hears
+// nothing of (a key, a screen reader), told only by where the list goes:
+// that needs the list well under way, and nothing sending it on meanwhile.
+for (const [into, by, waits] of [
+  [120, 'the wheel', 1200],
+  [200, 'the wheel', 1200],
+  [350, 'the wheel', 1200],
+  [0, 'something it does not hear', OVER],
+] as const) {
+  test(`moved by ${by} ${into} ms into the way back from another tab, the list stays where the instructor put it`, async ({ page }) => {
     await open(page);
     const at = await page.evaluate(
-      async ([into, apart, over]) => {
+      async ([into, by, waits, apart, over]) => {
         const { list, n, tab, wait, drawn } = window.run;
         tab('Now');
         await wait(apart);
         for (let i = 1; i <= 6; i++) {
           n();
-          await wait(i < 6 ? apart : 1200);
+          await wait(i < 6 ? apart : waits);
         }
         tab('All events');
-        // Before the glide is first drawn the list is at 0 already, and
-        // putting it there would move nothing.
-        while (list.scrollTop === 0) await drawn(1);
+        // Counted from when it is seen to move: on a slow machine the glide
+        // has not been drawn at all by a set time.
+        while (list.scrollTop < 40) await drawn(1);
+        await drawn(2);
         await wait(into);
+        if (by === 'the wheel') list.dispatchEvent(new WheelEvent('wheel', { deltaY: -400, bubbles: true }));
         list.scrollTop = 0;
         // A frame of the glide it stopped may still come.
         await wait(100);
@@ -340,7 +352,7 @@ for (const into of [120, 200, 350]) {
         await wait(over);
         return { put, after: list.scrollTop };
       },
-      [into, APART, OVER] as const,
+      [into, by, waits, APART, OVER] as const,
     );
     // Where the glide was taking it is 294 down.
     expect(at.put).toBeLessThan(150);
