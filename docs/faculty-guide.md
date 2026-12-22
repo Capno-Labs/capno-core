@@ -270,6 +270,8 @@ Post-Induction Hypotension* is the first. For such a scenario the
 otherwise, and Off is the controller exactly as described in this guide.
 Once they are on, **The rules** at the top of the Set up tab sets how much
 they do (and **Turn off**, before the start, turns them off again).
+Turning them on or off keeps what you have set up, and asks before it
+would lose any of it.
 
 - **Automatic**: the case fires events, marks actions and moves the phase
   by its rules. You can overrule any of it.
