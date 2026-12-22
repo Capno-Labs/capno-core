@@ -56,7 +56,9 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
     }
     // A run this tab was already hosting comes here as it stands: set up
     // on the controller and handed over, or this page reloaded.
-    const kept = again === 0 ? resumable(scenario) : null;
+    // Not one with a station and no rules: somebody has to run that case.
+    const left = again === 0 ? resumable(scenario) : null;
+    const kept = left?.pack.byHand ? null : left;
     const back = kept && (!alone || (kept.resume.stationsHere === true && kept.resume.displaysHere === true)) ? kept : null;
     const shipped = back ?? caseFor(scenario);
     if (!shipped) {

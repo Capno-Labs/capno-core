@@ -341,7 +341,9 @@ export function VitalControls() {
   const setV5Lead = useControllerStore((s) => s.setV5Lead);
   const returnToStart = useControllerStore((s) => s.returnToStart);
   const returnsToStart = useControllerStore((s) => s.returnsToStart);
-  const rulesOn = useControllerStore((s) => s.rules !== null);
+  /** The run takes a learner station, by a case's rules or with none. */
+  const takesStation = useControllerStore((s) => s.rules !== null);
+  const rulesOn = useControllerStore((s) => s.rules !== null && !s.rules.byHand);
   // The ramp is the instructor's own setting and is remembered on this
   // device (runLayout.ts). It is read as the card mounts: the card is drawn
   // only once a run has loaded in the browser, never by the server, so the
@@ -914,9 +916,9 @@ export function VitalControls() {
                 Select a number on the monitor preview to set its high and low limit or switch its alarm
                 off.
               </span>
-              {/* Not on a run with rules: a display is not offered the alarm
+              {/* Not on a run with rules or a station: a display is not offered the alarm
                   setup there, so there is nothing to switch. */}
-              {!rulesOn && (
+              {!takesStation && (
                 <label className="flex basis-full cursor-pointer items-center gap-2 text-xs text-ink-2">
                   <input
                     type="checkbox"

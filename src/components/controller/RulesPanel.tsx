@@ -8,11 +8,11 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * On a run with a case's rules on: how much the rules do by themselves.
  * Changing the level is the instructor's own input: logged and kept with
  * the session. It stands in the run screen's Set up tab (`RunCockpit`).
- * Not shown on a run without rules.
+ * Not shown on a run without rules, with a learner station or not.
  */
 export function RulesLevel() {
   const { rules, snapshot, setRulesLevel } = useControllerStore();
-  if (!rules || !snapshot) return null;
+  if (!rules || rules.byHand || !snapshot) return null;
   const { level } = rules;
   const over = snapshot.status === 'ended';
   return (

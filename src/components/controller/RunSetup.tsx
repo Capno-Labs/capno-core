@@ -9,7 +9,7 @@ import { StationLink } from '@/components/controller/StationLink';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
-import { caseFor } from '@/lib/rules/builtin';
+import { caseFor, stationCaseFor } from '@/lib/rules/builtin';
 import { coaches } from '@/lib/rules/director';
 import type { RulesLevel, SessionMode } from '@/lib/rules/protocol';
 import { COACHING_ORDER, COACHING_TEXT, RULES_TEXT } from '@/lib/rules/words';
@@ -34,6 +34,8 @@ export function RunSetup() {
   const scenarioId = engine?.scenario.id;
   const authored = useMemo(() => (scenarioId ? getScenario(scenarioId) : undefined), [scenarioId]);
   const shipped = useMemo(() => (authored ? caseFor(authored) : null), [authored]);
+  // A case with no rules can take a learner station all the same.
+  const tray = useMemo(() => (authored ? stationCaseFor(authored) : null), [authored]);
 
   if (!engine || !snapshot) return null;
 
@@ -73,10 +75,21 @@ export function RunSetup() {
     if (!idle || !authored || !shipped || level === chosen) return;
     loadScenario(authored, sessionCode, level === 'off' ? undefined : { ...shipped, level, mode: coached });
   };
+  const withStation = rules?.byHand === true;
+  const chooseStation = (on: boolean) => {
+    if (!idle || !authored || !tray || on === withStation) return;
+    loadScenario(authored, sessionCode, on ? { ...tray, level: 'manual' } : undefined);
+  };
   const chooseCoaching = (mode: SessionMode) => {
     if (!idle || !authored || !shipped || chosen === 'off' || mode === coached) return;
     loadScenario(authored, sessionCode, { ...shipped, level: chosen, mode });
   };
+
+  const stationHow = `${
+    crossDevice && !stationsHere
+      ? 'Open it on the learners’ device with the link or the QR code, or in another window here.'
+      : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'
+  } The link carries this run’s key, so give it to the learners’ screen only.`;
 
   return (
     <div className="space-y-3" data-testid="run-setup">
@@ -187,11 +200,7 @@ export function RunSetup() {
               <span className="font-semibold text-ink">Learner station</span>
               <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} />
               <span className="basis-full text-xs text-faint">
-                Where learners give the drugs, turn the controls and report each step.{' '}
-                {crossDevice && !stationsHere
-                  ? 'Open it on the learners’ device with the link or the QR code, or in another window here.'
-                  : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'}{' '}
-                The link carries this run’s key, so give it to the learners’ screen only.
+                Where learners give the drugs, turn the controls and report each step. {stationHow}
               </span>
               {idle && (
                 <span className="basis-full text-xs text-faint">
@@ -220,6 +229,45 @@ export function RunSetup() {
         </section>
       )}
 
+      {tray && (
+        <section className="card space-y-2 !p-3 text-sm" data-testid="station-choice" aria-label="Learner station">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="label">Learner station</h3>
+            {idle && (
+              <span className="flex gap-1" role="group" aria-label="Learner station">
+                {[false, true].map((on) => (
+                  <button
+                    key={String(on)}
+                    type="button"
+                    className={`btn-sm ${on === withStation ? 'btn-primary' : 'btn-ghost'}`}
+                    aria-pressed={on === withStation}
+                    data-station={on ? 'on' : 'off'}
+                    onClick={() => chooseStation(on)}
+                  >
+                    {on ? 'On' : 'Off'}
+                  </button>
+                ))}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-faint">
+            {withStation
+              ? 'On: what learners give, and a call for help, is written in the log with its time. It marks nothing and changes nothing on the monitor: you run the case, as always. Not available on this run: Reset, skipping ahead and learners’ alarm setup.'
+              : idle
+                ? 'Off: learners say what they give, as always. Turn it on to give them a touch screen with a tray of drugs and fluids and a call for help. Choose now: a station cannot join once the case has started.'
+                : 'Off for this run. It is chosen before the start.'}
+          </p>
+          {withStation && stationSecret && !over && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
+              <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} />
+              <span className="basis-full text-xs text-faint">
+                {stationHow} When learners tell you instead, enter it in the Learners tab.
+              </span>
+            </div>
+          )}
+        </section>
+      )}
+
       <section className="card space-y-1.5 !p-3" aria-label="This run">
         <h3 className="label">This run</h3>
         <ul className="space-y-1 text-sm text-ink-2">
@@ -234,7 +282,7 @@ export function RunSetup() {
               ? ` ${ALARM_PROFILE_LABELS[snapshot.alarmProfile]} alarm limits.`
               : ''}
             {scenario.monitoring?.alarmLimits ? ' This case sets some limits of its own.' : ''}
-            {/* On a run with rules a display is never offered the alarm
+            {/* On a run with rules or a station a display is never offered the alarm
                 setup, whatever the session's own flag reads. */}
             {snapshot.learnerAlarmSetup && rules === null
               ? ' Learners can silence alarms, set limits and switch alarms off on their display.'

@@ -1233,6 +1233,12 @@ export class SimulationEngine {
     return { ...this.scenario, events: [...this.events] };
   }
 
+  /** Something the learners entered at a station: a line in the log, and
+   *  nothing else comes of it. */
+  noteLearner(label: string): void {
+    this.addLog('learner', label);
+  }
+
   /**
    * Apply a named ad-hoc vitals bundle as one logged change. Unlike a series
    * of setVital calls, this writes a single log entry so the bundle reads as

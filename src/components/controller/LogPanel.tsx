@@ -13,6 +13,7 @@ const KIND_COLORS: Record<LogEntry['kind'], string> = {
   note: 'text-violet',
   alarm: 'text-red',
   result: 'text-cyan',
+  learner: 'text-brand-strong',
 };
 
 /**

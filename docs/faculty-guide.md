@@ -414,13 +414,29 @@ beside a station, not instead of one: the learners' station carries on
 as before, and nothing you enter is shown on it except what the case says
 back. It needs no network and no second window.
 
-**If the controller's page is reloaded.** A run with rules on comes back
+**A learner station on a case without rules.** Every scenario without rules
+offers a **Learner station** too, in **Set up**, before you press Start. It
+is off unless you turn it on, and it cannot join after the start. Turn it on
+first: a slider, an alarm limit or a note from before is not carried over. The
+station then has the standard tray (five shelves of drugs, fluids and
+infusions) and **Call for help**, and no machine and no steps. What the
+learners give is written in the log once, with its time, and is in the
+debrief's timeline under **Learners**. Nothing on the
+monitor changes because of it and no action is marked: you run the case and
+mark it, as always. The **Learners** tab is there as well, for what they say
+aloud. On such a run **Reset**, skipping ahead and learners' alarm setup are
+not available, so to start again, end the session and open a new one. The
+room screen and a solo run still need a case with rules.
+
+**If the controller's page is reloaded.** A run with rules on, or with a
+learner station, comes back
 where it stood: the same session code, the same station link, the same
 marks and events, with a line over the case flow saying so and a note in the
 record. The clock does not run while the page is away. The learner station
 and the student display carry on by themselves. This works in the same
 browser tab only (a reload, or leaving the page and coming back to this
-scenario): closing the tab ends it. A run with rules off is still lost by
+scenario): closing the tab ends it, and a scenario edited since starts
+afresh. A run with neither is still lost by
 a reload, as before. A learner station that is reloaded also comes back,
 and sends again anything it had not got through.
 

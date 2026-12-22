@@ -949,7 +949,9 @@ export type LogKind =
   | 'action'
   | 'note'
   | 'alarm'
-  | 'result';
+  | 'result'
+  /** What learners entered at a station on a case with no rules. */
+  | 'learner';
 
 export interface LogEntry {
   /** Elapsed scenario seconds at which this occurred. */

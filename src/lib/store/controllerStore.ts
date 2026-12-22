@@ -37,7 +37,7 @@ import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, SessionMod
 import { listed, type Pack } from '../rules/session';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { forStation, type HostMessage, type StationMessage } from '../station/wire';
-import { clearKeptRun, placeOf, writeKeptRun, type KeptRun } from './keptRun';
+import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
 import { archiveSession } from './sessionArchive';
@@ -67,6 +67,9 @@ const RULES_TICK_MS = 100;
 /** How the case's rules stand, for the controller's rules panel. */
 export interface RulesView {
   level: RulesLevel;
+  /** The case has no rules: the instructor runs it, with a learner station
+   *  beside it. The session is what takes the station's actions. */
+  byHand: boolean;
   /** What the rules are offering, while they only suggest. */
   suggestions: Suggestion[];
   /** Set once the case's rules have ended it. */
@@ -101,6 +104,12 @@ const WITH_RULES = {
   reset: 'Reset is not available while the rules are on. End this session and start a new one.',
   skip: 'Skipping ahead is not available while the rules are on: the rules run on the clock.',
   learnerAlarms: 'Letting learners operate the alarm setup from a display is not available while the rules are on.',
+};
+/** The same, on a run that has no rules but takes a learner station. */
+const WITH_STATION: typeof WITH_RULES = {
+  reset: 'Reset is not available on a run with a learner station. End this session and start a new one.',
+  skip: 'Skipping ahead is not available on a run with a learner station.',
+  learnerAlarms: 'Letting learners operate the alarm setup from a display is not available on a run with a learner station.',
 };
 
 /** Said when a mark is cleared on an action the rules have judged: they do
@@ -342,6 +351,8 @@ let keepNow: () => void = () => {};
 export function keepRunForReload(): void {
   keepNow();
 }
+/** Whether learners could operate the alarm setup on the last run that could offer it. */
+let alarmSetupLiked = true;
 let lastAdvanceMs = 0;
 let lastPublishMs = 0;
 /** What was last told on a run with rules: the half second, and the status. */
@@ -362,7 +373,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const snapshot = run.snapshot();
       set({
         snapshot,
-        rules: { level: run.level, suggestions: run.suggestions(), endedBy: run.endedBy },
+        rules: { level: run.level, byHand: run.pack.byHand === true, suggestions: run.suggestions(), endedBy: run.endedBy },
         patient: { facts: run.facts(), held: run.heldVitals() },
         returnsToStart: run.returnsToStart,
       });
@@ -417,6 +428,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       scenarioId: run.pack.scenario.id,
       packId: run.pack.id,
       packVersion: run.pack.version,
+      scenarioPrint: scenarioPrint(run.pack.scenario),
       sessionId,
       sessionCode,
       stationSecret,
@@ -494,6 +506,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   /** Firing an event or marking an action is live-session work on a run
    *  with rules too: it starts a case that has not started and lets a held
    *  clock run. */
+  /** What such a run does not offer, in its own words. */
+  const notHere = () => (run?.pack.byHand ? WITH_STATION : WITH_RULES);
+
   const live = (action: FacultyAction) => {
     if (!run) return;
     if (run.state === 'waiting') sendRun({ type: 'start' }, action);
@@ -585,8 +600,10 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const carried = {
         autoEvents: was?.getAutoEventsEnabled() ?? false,
         preBrief: was?.getPreBriefEnabled() ?? false,
-        learnerAlarmSetup: was?.getLearnerAlarmSetup() ?? true,
+        // A run that takes a station cannot offer it, and has no word on it.
+        learnerAlarmSetup: run ? alarmSetupLiked : (was?.getLearnerAlarmSetup() ?? true),
       };
+      alarmSetupLiked = carried.learnerAlarmSetup;
       get().teardown();
       // The sessionId (archive key) is always fresh; a passed code reuses the
       // sync channel so student displays from the previous run reconnect on
@@ -651,6 +668,12 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           coaching: session.mode,
           resumed: Boolean(kept),
         });
+        // Taking a station does not change how the instructor likes to run
+        // a case by hand. They are inputs too, so the record replays.
+        if (!kept && rules.pack.byHand) {
+          if (carried.autoEvents) heard(session.send([{ type: 'command', command: { name: 'set_auto_events', on: true } }]));
+          if (carried.preBrief) heard(session.send([{ type: 'command', command: { name: 'set_pre_brief', on: true } }]));
+        }
         // Said in the record, as an input like any other, so that the
         // record still replays.
         if (kept) heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
@@ -719,7 +742,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     // attempt is kept. A run with rules offers no Reset (3.3B, separate).
     reset: () => {
       if (run) {
-        toast(WITH_RULES.reset, 'error');
+        toast(notHere().reset, 'error');
         return;
       }
       const { engine, sessionId, sessionCode } = get();
@@ -788,7 +811,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         () => command({ name: 'step_alarm_limit', vital, side, direction }),
       ),
     setLearnerAlarmSetup: (on) =>
-      control((e) => e.setLearnerAlarmSetup(on), () => toast(WITH_RULES.learnerAlarms, 'error')),
+      control((e) => e.setLearnerAlarmSetup(on), () => toast(notHere().learnerAlarms, 'error')),
     setAlarmOff: (vital, off) =>
       control((e) => e.setAlarmOff(vital, off), () => command({ name: 'set_alarm_off', vital, off })),
     setTofAttached: (on) => control((e) => e.setTofAttached(on), () => command({ name: 'set_tof_attached', on })),
@@ -877,7 +900,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     acknowledgeAlarms: () => control((e) => e.acknowledgeAlarms(), () => command({ name: 'acknowledge_alarms' })),
     setAutoEvents: (on) => control((e) => e.setAutoEvents(on), () => command({ name: 'set_auto_events', on })),
     setPreBrief: (on) => control((e) => e.setPreBrief(on), () => command({ name: 'set_pre_brief', on })),
-    skipAhead: (sec) => control((e) => e.skipAhead(sec), () => toast(WITH_RULES.skip, 'error')),
+    skipAhead: (sec) => control((e) => e.skipAhead(sec), () => toast(notHere().skip, 'error')),
     returnToStart: (overSec = 0) =>
       control((e) => e.returnToStart(overSec), () => command({ name: 'return_to_start', overSec })),
     cycleNibp: () => control((e) => e.cycleNibp(), () => command({ name: 'cycle_nibp' })),
