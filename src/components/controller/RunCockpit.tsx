@@ -5,6 +5,7 @@ import { FitMonitor } from '@/components/controller/FitMonitor';
 import { FlowRail, type FlowView } from '@/components/controller/FlowRail';
 import { FITTED_WINDOW } from '@/components/controller/fitScale';
 import { fireNext } from '@/components/controller/fireOnce';
+import { LearnersFeed, LearnersLast } from '@/components/controller/LearnersFeed';
 import { NextBar } from '@/components/controller/NextBar';
 import { nextEventOf } from '@/components/controller/nextEvent';
 import { NoteBox } from '@/components/controller/NotesPanel';
@@ -14,6 +15,7 @@ import { ResultsList } from '@/components/controller/ResultsPanel';
 import { RulesLevel, RulesSuggestions } from '@/components/controller/RulesPanel';
 import { RunRecord, type RecordView } from '@/components/controller/RunRecord';
 import { bringBelowBar } from '@/components/controller/runBar';
+import { SayNow, SayNowAloud } from '@/components/controller/SayNow';
 import { SessionControls } from '@/components/controller/SessionControls';
 import { VitalControls } from '@/components/controller/VitalControls';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
@@ -130,7 +132,8 @@ const SCROLLS = 'fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px
  *  - **Controls**: the vital controls, with the host's panels over and
  *    under them;
  *  - **Learners**, on a run that takes learner stations: the instructor's
- *    own pad, for what the learners were seen or heard to do;
+ *    own pad, for what the learners were seen or heard to do, with the last
+ *    thing they did in a line over it and all of it in a list under it;
  *  - **Patient**: the host's panel, the chart, and results to send;
  *  - **Record**: the log, the notes taken, the rating scale;
  *  - **Set up**, where there is something to set: how much the rules do,
@@ -340,19 +343,22 @@ export function RunCockpit({
     setTab(backTab);
   };
   const nextBar = (className: string) => (
-    <NextBar
-      className={className}
-      onReview={() => {
-        setFlowView('events');
-        setReview((n) => n + 1);
-        chooseTab('run');
-      }}
-      rate={
-        rated
-          ? { backTo: rating ? (tabs.find((t) => t.id === backTab)?.label ?? 'Run') : null, onPress: pressRate }
-          : undefined
-      }
-    />
+    <div className={`flex flex-col gap-1.5 empty:hidden ${className}`} data-run-foot>
+      <SayNow />
+      <NextBar
+        className="rounded-xl"
+        onReview={() => {
+          setFlowView('events');
+          setReview((n) => n + 1);
+          chooseTab('run');
+        }}
+        rate={
+          rated
+            ? { backTo: rating ? (tabs.find((t) => t.id === backTab)?.label ?? 'Run') : null, onPress: pressRate }
+            : undefined
+        }
+      />
+    </div>
   );
 
   // In a host's frame the screen is a box of the frame's `<main>`. Alone
@@ -376,6 +382,7 @@ export function RunCockpit({
             than pushing the controls onto a second line (every line here
             is height the monitor and dock lose). */}
         <header className="flex flex-wrap items-center justify-between gap-3 fit:flex-nowrap">
+          <SayNowAloud />
           <div className="flex min-w-0 items-baseline gap-3 fit:flex-1">
             <div className="min-w-0">
               <div className="text-[10px] font-extrabold uppercase tracking-[0.11em] text-brand-strong">
@@ -523,10 +530,12 @@ export function RunCockpit({
               </div>
             </TabPanel>
             {takesLearners && (
-              <TabPanel {...panel('learners')} className={SCROLLS}>
+              <TabPanel {...panel('learners')} className={`space-y-2 ${SCROLLS}`}>
+                <LearnersLast />
                 <div className="overflow-hidden rounded-xl ring-1 ring-line" data-run-learners>
                   <Station key={sessionId} code={sessionId} secret="" device={PAD_DEVICE} pad={learnerPad} judged={!rules?.byHand} />
                 </div>
+                <LearnersFeed />
               </TabPanel>
             )}
             <TabPanel {...panel('patient')} className={`space-y-3 ${SCROLLS}`}>

@@ -24,7 +24,7 @@ npm test            # vitest: engine, scoring, schema + every scenario file
 npm run lint        # CI runs it too
 npm run typecheck   # tsc --noEmit
 npm run build       # production build must pass
-npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` job)
+npm run test:e2e    # Playwright: the built app in Chromium and WebKit (CI's `browser` jobs)
 ```
 
 Never commit with failing checks. The browser tests (`e2e/`) run the
@@ -131,7 +131,11 @@ maintainer instead of working around it.
 
    A case with no rules can take a station too (`stationCaseFor` in
    `src/lib/rules/builtin.ts`): chosen before the start, off unless
-   chosen, on the faculty run screen only. It offers the standard tray
+   chosen, on the faculty run screen only. Turning it (or a case's rules)
+   on or off goes through `changeSession`, which gives the new session
+   everything the instructor had set up and refuses, naming it, what it
+   cannot: a control added to the store that is used before the start goes
+   through `control` there, or it is lost. It offers the standard tray
    and a call for help, and its actions are recorded and no more: no
    mark, no event and no vital comes of one. Such a run is still the rules
    session's (`Pack.byHand`), which is what takes the actions; the
@@ -145,6 +149,11 @@ maintainer instead of working around it.
    learner actions (`via: 'voice'`, `by` the instructor) and is judged as
    a station's press would be. It never sends on the stations' line, and
    a station that takes its name is still a station (`touch`).
+   The list under the pad is not a second record: it is the session's log,
+   read by `src/lib/station/feed.ts`, less every line without a `from`.
+   The controller's side adds `from` out of the inputs
+   (`RulesRun.log`); the session's own log never holds it, so who sent an
+   entry decides nothing. It is not sent to a display or a station.
 4. **Snapshots stay JSON-serializable.** No Dates, Maps, functions, or class
    instances in `SimSnapshot` — a test enforces round-tripping, and both the
    sync channel and localStorage archive depend on it.
@@ -280,6 +289,10 @@ instead of guessing in either direction.
   `src/lib/engine/flow.ts`), and what is offered to be fired goes through
   `fireOnce.ts`: a control that fires an event for the first time uses it
   too.
+  A line the case gives one of its cast (`told` with a speaker) stands over
+  that bar until it is ticked as said (`SayNow.tsx`, from `rules.spoken`):
+  one at a time, oldest first, and it takes its room from the panel's foot
+  so nothing moves. Ticks are the tab's (`keptTicks.ts`), never the record's.
   What the screen remembers between runs is one key,
   `capno:run-layout:v1` (`src/components/controller/runLayout.ts`): how the
   instructor likes the screen, never anything about a case.

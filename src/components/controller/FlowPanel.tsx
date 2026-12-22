@@ -168,20 +168,24 @@ export function FlowPanel({
       (at instanceof HTMLInputElement && !!bodyRef.current?.closest('section')?.contains(at))
     );
   };
-  const { follow, settle, forget, land, hands } = useListFollow({ box: bodyRef, active, busy });
+  const { follow, settle, forget, land, turning, hands } = useListFollow({ box: bodyRef, active, busy });
 
   const hold = useCallback((id: string) => {
     const until = Date.now() + HOLD_MS;
     setHeld((h) => ({ ...h, [id]: until }));
-    window.setTimeout(() => {
+    const letGo = () => {
+      // Not while the wheel is turning: the turn would be lost.
+      const wait = turning();
+      if (wait > 0) return void window.setTimeout(letGo, wait);
       setHeld((h) => {
         if (h[id] !== until) return h;
         const rest = { ...h };
         delete rest[id];
         return rest;
       });
-    }, HOLD_MS);
-  }, []);
+    };
+    window.setTimeout(letGo, HOLD_MS);
+  }, [turning]);
 
   // Once drawn: a card that has just fired is held, so it is in the list to
   // be followed; one no longer held may have left for the Done line.
@@ -245,7 +249,7 @@ export function FlowPanel({
         const edge = (bar: string) => document.querySelector(bar)?.getBoundingClientRect();
         const { top, bottom } = first.getBoundingClientRect();
         const from = (edge('[data-run-bar]')?.bottom ?? 0) + 8;
-        const to = (edge('[data-next-bar]')?.top ?? window.innerHeight) - 8;
+        const to = (edge('[data-run-foot]:not(:empty)')?.top ?? window.innerHeight) - 8;
         if (top < from || bottom > to) window.scrollBy({ top: top - from, behavior: 'instant' });
       }
     });

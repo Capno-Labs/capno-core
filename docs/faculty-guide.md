@@ -193,6 +193,15 @@ panel with one row of tabs, the same at every size:
   case with a script has **Script** too (the run sheet, phase by phase).
   Before the start the script, or the events where there is none, is open
   for reading the case through. See §6.
+- **Say now**: on a case that gives people in the room lines (a surgeon, a
+  nurse), a line that is due stands over the next event, whichever tab is
+  open, with who says it. Say it aloud and press **✓ Said**. If more are
+  due they follow one at a time, oldest first; the same words due more than
+  once are said once. A press in the instant a line appears does not count,
+  so a line is not ticked before it is seen. What you ticked stays ticked
+  if the page is reloaded, and the next learner starts with none. A learner
+  station shows the same line by itself, and a display never does. The line
+  is in the log either way.
 - **Controls**: the sliders, then rhythm and CO₂ waveform, then the monitor
   setup (machine readings, agent, alarm limits, twitch monitor, V5 lead).
   Everything after the sliders is folded into groups, each showing what it
@@ -270,6 +279,8 @@ Post-Induction Hypotension* is the first. For such a scenario the
 otherwise, and Off is the controller exactly as described in this guide.
 Once they are on, **The rules** at the top of the Set up tab sets how much
 they do (and **Turn off**, before the start, turns them off again).
+Turning them on or off keeps what you have set up, and asks before it
+would lose any of it.
 
 - **Automatic**: the case fires events, marks actions and moves the phase
   by its rules. You can overrule any of it.
@@ -414,10 +425,30 @@ beside a station, not instead of one: the learners' station carries on
 as before, and nothing you enter is shown on it except what the case says
 back. It needs no network and no second window.
 
+**Last entry**, over the tray, is the latest thing the learners did. Under
+the tray, **What the learners did** lists each entry once, newest first,
+with its time and where it came from: **Station 1** (numbered in the
+order they first enter something) or **Entered by instructor**. It has only
+what the learners did: a mark you make, an event you fire or a vital you
+change is not in it. The log in **Record** and the debrief's timeline show
+the same entries with the same time and source. The time is when the entry
+counted, after the two seconds for **Undo**; one made while the clock is
+paused is listed when it runs again. When you end the session, every entry
+that had counted is in the record, and judged where the case has rules.
+One still inside its two seconds of **Undo** as you confirm the end is
+not in the record: let the two seconds pass first. If a station loses its
+connection or is reloaded, or this page is, nothing is listed twice. The
+same drug given twice is two entries.
+
 **A learner station on a case without rules.** Every scenario without rules
 offers a **Learner station** too, in **Set up**, before you press Start. It
-is off unless you turn it on, and it cannot join after the start. Turn it on
-first: a slider, an alarm limit or a note from before is not carried over. The
+is off unless you turn it on. Turn on the station before Start; once it is on,
+learners can open its link before the start or at any time during the run.
+Turning it on or off keeps what you have set up: notes, learners' names,
+sliders, alarm limits, results and events you added, also when the page was
+reloaded in between. Where something cannot be kept (an alarm a learner changed
+at the display), it names it and asks: **Cancel** changes nothing, **Restart
+setup** goes ahead without it. The
 station then has the standard tray (five shelves of drugs, fluids and
 infusions) and **Call for help**, and no machine and no steps. What the
 learners give is written in the log once, with its time, and is in the
