@@ -2,9 +2,9 @@
 
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { eventTiming } from '@/components/controller/eventTiming';
-import { fireNext, nextHasChanged } from '@/components/controller/fireOnce';
+import { fireNext, nextHasChanged, nextJustChanged } from '@/components/controller/fireOnce';
+import { nextEventOf } from '@/components/controller/nextEvent';
 import { CATEGORY_DOT } from '@/components/eventCategories';
-import { nextUnfiredEvent } from '@/lib/engine/flow';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /** The second tap of a doubled one on Rate, which is by then the way back. */
@@ -22,8 +22,10 @@ const letGo = (e: MouseEvent<HTMLButtonElement>) => {
 /**
  * The next event, in one steady place whichever of the run screen's tabs is
  * open: what it is, when it is due, and Fire. It is the event the N key
- * fires and the event list calls next (`nextUnfiredEvent`), a "make next"
- * included.
+ * fires and the event list calls next (`nextEventOf`), a "make next"
+ * included. Once the case's last event has fired nothing is next: where
+ * earlier ones were passed over, the bar has Review in Fire's place, which
+ * opens the event list and fires nothing.
  *
  * On a case with a rating scale it also holds Rate, at the other end from
  * Fire: one tap to the scale in the Record tab, and one more, on the same
@@ -32,18 +34,18 @@ const letGo = (e: MouseEvent<HTMLButtonElement>) => {
  */
 export function NextBar({
   rate,
+  onReview,
   className = '',
 }: {
   /** Left out on a case with no rating scale. `backTo` is set while the
    *  scale is what is on screen: the tab the button goes back to. */
   rate?: { backTo: string | null; onPress: () => void };
+  /** To the event list, where an event that was passed over can be chosen. */
+  onReview: () => void;
   className?: string;
 }) {
   const { engine, snapshot } = useControllerStore();
-  const next =
-    engine && snapshot
-      ? nextUnfiredEvent(engine.getEvents(), snapshot.firedEventIds, engine.getPinnedNextEventId())
-      : undefined;
+  const next = engine && snapshot ? nextEventOf(engine, snapshot) : undefined;
   const nextId = next?.id;
   const shownId = useRef(nextId);
   const ratedAt = useRef(-Infinity);
@@ -55,7 +57,9 @@ export function NextBar({
 
   if (!engine || !snapshot) return null;
   if (snapshot.status !== 'running' && snapshot.status !== 'paused') return null;
-  const hasEvents = engine.getEvents().length > 0;
+  const events = engine.getEvents();
+  const hasEvents = events.length > 0;
+  const passedOver = next ? 0 : events.filter((e) => !snapshot.firedEventIds.includes(e.id)).length;
   if (!hasEvents && !rate) return null;
 
   const timing = next && eventTiming(next, engine.scenario.phases, snapshot);
@@ -120,6 +124,28 @@ export function NextBar({
             }}
           >
             Fire <kbd className="ml-1.5 font-mono text-xs opacity-80">N</kbd>
+          </button>
+        </>
+      ) : passedOver > 0 ? (
+        <>
+          <p className="min-w-0 flex-1 px-1 text-sm leading-tight text-muted">
+            The last event has fired. {passedOver} {passedOver === 1 ? 'other has' : 'others have'} not.
+          </p>
+          <button
+            type="button"
+            data-review-events
+            aria-label="Review the events that have not fired"
+            className="btn-secondary h-11 min-w-24 shrink-0 px-3"
+            onKeyDown={(e) => {
+              if (e.repeat) e.preventDefault();
+            }}
+            onClick={(e) => {
+              letGo(e);
+              // The second press of a doubled Fire is not one of this.
+              if (!nextJustChanged()) onReview();
+            }}
+          >
+            Review
           </button>
         </>
       ) : (

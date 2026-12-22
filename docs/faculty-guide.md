@@ -208,7 +208,11 @@ panel with one row of tabs, the same at every size:
 
 **The next event stays in view.** Once the case has started, a bar under
 the panel names the next event and when it is due, with **Fire** beside it,
-whichever tab is open. **N** does the same. On a case with a rating scale
+whichever tab is open. **N** does the same. Once the case's last event has
+fired, nothing is next: an earlier event you passed over (an optional
+complication, say) does not come back under **Fire** or **N**. The bar says
+how many have not fired, and **Review** opens the event list at the first of
+them without firing anything. On a case with a rating scale
 the bar also has **Rate**: one tap opens the scale, and the same button
 then takes you back to where you were. In a window where the page scrolls,
 the bar stays at the foot of the window.
@@ -731,7 +735,8 @@ up even if you never press the phase button. From the top:
   not;
 - **Earlier, still to mark**: what was passed over and has no mark yet;
 - **After the next one**: the events that follow. A tap fires one, so you
-  can pass over the next or run the case out of order;
+  can pass over the next or run the case out of order. It is empty once the
+  case's last event has fired: what you passed over is in All events;
 - **Marked**: folded, with everything you have marked. Open it to change a
   mark.
 
@@ -748,7 +753,11 @@ event's category. It reads as done / now / later:
 
 - **Next up** — the first unfired event is the large card, with its
   description and the actions to watch for. Tap it or press **N** to fire it,
-  so the whole sequence is one press after another.
+  so the whole sequence is one press after another. An event you pass over
+  stays next until you fire it, or until the case's last event has fired;
+  after that there is no Next up, unless you choose one with **⤒**. An event
+  you add live is then not next either, unless you add it with **Add & make
+  next**.
 - **Later** — every other unfired event is a one-line row. A tap still fires
   it, so you can run the case out of order; **⤒** makes it the next event
   (the one N fires) instead, and the small arrow opens its description and
