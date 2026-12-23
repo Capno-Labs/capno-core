@@ -59,7 +59,8 @@ function apart(entry: Aside, others: ArchivedSession[]): Aside {
   moved.set(was, sessionId);
   // It can come back to an id it had: the way ends there.
   moved.delete(runKey(sessionId, session.endedAtIso));
-  return { session: { ...session, sessionId, snapshot: { ...session.snapshot, sessionId } }, base: entry.base };
+  const firstId = session.firstId ?? session.sessionId;
+  return { session: { ...session, sessionId, firstId, snapshot: { ...session.snapshot, sessionId } }, base: entry.base };
 }
 
 /** The id by now of a run that was kept under this one, for a screen that
