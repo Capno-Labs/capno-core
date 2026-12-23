@@ -11,7 +11,7 @@ import {
   type SessionMode,
   type Suggestion,
 } from '../rules/protocol';
-import { BrainSession, STEP_SEC, type Pack } from '../rules/session';
+import { BrainSession, STEP_SEC, type Pack, type SpokenLine } from '../rules/session';
 
 /**
  * A run of the faculty controller with a case's rules on: the session the
@@ -203,6 +203,12 @@ export class RulesRun {
   /** What the rules are offering, while they only suggest. */
   suggestions(): Suggestion[] {
     return this.archive ? [] : this.session.suggestions();
+  }
+
+  /** What the case gave its cast to say so far, in order. For an
+   *  instructor's screen: a station is told each line as it is said. */
+  spoken(): readonly SpokenLine[] {
+    return this.session.spoken();
   }
 
   /**
