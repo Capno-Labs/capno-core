@@ -39,6 +39,8 @@ test('once the case has ended nothing is offered that can no longer be done', as
   await expect(now.locator('[data-soon], [data-script-fire]')).toHaveCount(0);
   // Nobody marked anything: it does not say that ten were.
   await expect(now.locator('[data-now-marked] > button')).toContainText('Expected actions 10');
+  // A tap in the instant after the list moves is not taken: a person is never this quick.
+  await page.waitForTimeout(500);
   await now.locator('[data-now-marked] > button').click();
   await expect(now.getByText('Missed').first()).toBeVisible();
   await expect(marks(page)).toHaveCount(0);
