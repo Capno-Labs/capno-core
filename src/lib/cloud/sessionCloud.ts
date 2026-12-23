@@ -175,9 +175,10 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
   } else {
     let { error } = await supabase.from('sessions').upsert({ id: rowId, ...fields, ...replay });
     if (error && lacksReplayColumn(error)) ({ error } = await supabase.from('sessions').upsert({ id: rowId, ...fields }));
-    if (error) return classifyError(error, sessionId);
     // Deleted while this was on its way, by a tab that did not wait for it.
+    // It can have landed although no answer came.
     if (rowWasDeleted(session)) await supabase.from('sessions').delete().eq('id', rowId).select('id');
+    if (error) return classifyError(error, sessionId);
   }
   markPushed('session', rowId, { cloudRowId: rowId });
   return { ok: true };

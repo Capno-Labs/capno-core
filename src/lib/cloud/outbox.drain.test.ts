@@ -14,7 +14,7 @@ interface Write {
   kind: 'upsert' | 'update' | 'delete';
   id: string;
   /** Let it reach the table (or be lost), and be answered. */
-  land: (how?: 'offline' | 'refused') => void;
+  land: (how?: 'offline' | 'refused' | 'no answer') => void;
 }
 const world = vi.hoisted(() => ({
   rows: new Map<string, { names?: string[]; title?: string }>(),
@@ -36,7 +36,8 @@ vi.mock('../sync/supabase', () => {
   const write = <T,>(kind: Write['kind'], id: string, apply: () => T, none: T) =>
     new Promise<{ data: T; error: { code?: string; message: string } | null }>((answer) => {
       const land: Write['land'] = (how) => {
-        if (how ?? (world.user ? undefined : 'refused')) answer({ data: none, error: how === 'offline' ? { message: 'Failed to fetch' } : { code: '42501', message: 'row-level security' } });
+        if (how === 'no answer') answer({ data: (apply(), none), error: { message: 'Failed to fetch' } });
+        else if (how ?? (world.user ? undefined : 'refused')) answer({ data: none, error: how === 'offline' ? { message: 'Failed to fetch' } : { code: '42501', message: 'row-level security' } });
         else answer({ data: apply(), error: null });
       };
       if (world.open) land();
@@ -418,7 +419,7 @@ describe('an upload that lands after its turn was taken from it', () => {
     expect(one.queue.queuedCount()).toBe(0);
   });
 
-  it('of a session deleted meanwhile: it stays deleted', async () => {
+  it.each([undefined, 'no answer'] as const)('of a session deleted meanwhile: it stays deleted (%s)', async (how) => {
     const one = await openTab();
     const two = await openTab();
     void one.end('AAAA');
@@ -428,7 +429,7 @@ describe('an upload that lands after its turn was taken from it', () => {
     world.rows.set(row('AAAA'), { names: [] }); // another device has put it there
     await land();
     expect(await deleted).toEqual({ ok: true, outcome: 'deleted' });
-    slow.land();
+    slow.land(how);
     await settle();
     await landAll();
     expect(world.rows.size).toBe(0);
