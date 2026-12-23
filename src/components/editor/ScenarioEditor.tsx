@@ -423,7 +423,7 @@ export function ScenarioEditor({
       setCloudState('syncing');
       const id = doc.id;
       void drain().then((r) => {
-        if (r.dropped.length > 0) setErrors((prev) => [...prev, ...r.dropped]);
+        if (r.dropped.length > 0) setErrors((prev) => [...new Set([...prev, ...r.dropped])]);
         setCloudState(getPushedAt('scenario', id) ? 'synced' : 'failed');
         setCloudStatus(getSyncMeta('scenario', id)?.cloudStatus ?? null);
       });

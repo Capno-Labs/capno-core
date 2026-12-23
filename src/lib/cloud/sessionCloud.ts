@@ -176,6 +176,8 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
     let { error } = await supabase.from('sessions').upsert({ id: rowId, ...fields, ...replay });
     if (error && lacksReplayColumn(error)) ({ error } = await supabase.from('sessions').upsert({ id: rowId, ...fields }));
     if (error) return classifyError(error, sessionId);
+    // Deleted while this was on its way, by a tab that did not wait for it.
+    if (rowWasDeleted(session)) await supabase.from('sessions').delete().eq('id', rowId).select('id');
   }
   markPushed('session', rowId, { cloudRowId: rowId });
   return { ok: true };
@@ -261,6 +263,12 @@ export type CloudDeleteResult =
    */
   | { ok: false; reason: 'refused' | 'unavailable' | 'error'; error: string };
 
+const SIGNED_OUT: CloudDeleteResult = {
+  ok: false,
+  reason: 'unavailable',
+  error: 'Sign in with a faculty account to delete from the institution archive.',
+};
+
 /**
  * Delete one session from the institution archive. The database decides who
  * may (the account that ran the session, or an administrator; a hosted
@@ -275,15 +283,9 @@ export type CloudDeleteResult =
  */
 export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteResult> {
   const supabase = getSupabase();
-  if (!supabase || !cloudEligible()) {
-    return {
-      ok: false,
-      reason: 'unavailable',
-      error: 'Sign in with a faculty account to delete from the institution archive.',
-    };
-  }
+  if (!supabase || !cloudEligible()) return SIGNED_OUT;
   try {
-    return await inTurn(() => deleteRow(supabase, cloudId));
+    return await inTurn(async () => (cloudEligible() ? deleteRow(supabase, cloudId) : SIGNED_OUT));
   } catch (e) {
     return { ok: false, reason: 'error', error: e instanceof Error ? e.message : 'unknown error' };
   }

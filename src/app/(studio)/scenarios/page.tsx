@@ -136,6 +136,7 @@ export default function ScenarioLibraryPage() {
     void pullScenarios().then((pulled) => {
       if (cancelled) return;
       mergeCloudScenarios(pulled);
+      void drain(); // a local one that is newer
       setScenarios(listAllScenarios());
     });
     return () => {

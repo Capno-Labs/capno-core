@@ -1,5 +1,6 @@
 'use client';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { validateScenario, parseScenario } from '../engine/schema';
 import type { Scenario } from '../engine/types';
 import {
@@ -11,7 +12,9 @@ import { getSupabase } from '../sync/supabase';
 import { useAuthStore } from './authStore';
 import {
   cloudEligible,
+  drain,
   enqueue,
+  inTurn,
   isCloudScenarioStatus,
   isQueued,
   markPushed,
@@ -225,17 +228,38 @@ export function mergeCloudScenarios(pulled: CloudScenario[]): { updated: number 
 
 export type ApproveResult = { ok: true; versionId: number } | PushFailure;
 
+const SIGNED_OUT: PushFailure = { ok: false, permanent: false, error: 'Sign in with a faculty account to approve.' };
+
 /**
  * Approve and publish the local head of a scenario: push it (so a version row
  * equal to the head exists), then pin that version as approved. The database
  * trigger checks the approver's permission and the pin; a refusal comes back
- * as a permanent failure carrying APPROVAL_DENIED_MESSAGE.
+ * as a permanent failure carrying APPROVAL_DENIED_MESSAGE. An upload under way
+ * is waited for: landing after the approval it would undo it.
  */
 export async function approveScenario(id: string): Promise<ApproveResult> {
   const supabase = getSupabase();
-  if (!supabase || !cloudEligible()) {
-    return { ok: false, permanent: false, error: 'Sign in with a faculty account to approve.' };
+  if (!supabase || !cloudEligible()) return SIGNED_OUT;
+  const asked = getVersionHistory(id)[0]?.savedAtIso;
+  const approve = async (): Promise<ApproveResult> => {
+    if (!cloudEligible()) return SIGNED_OUT;
+    // Only what was on screen when it was asked for is approved.
+    if (getVersionHistory(id)[0]?.savedAtIso !== asked) {
+      return { ok: false, permanent: false, error: 'the case was saved again meanwhile. Approve it once more.' };
+    }
+    return approveHead(supabase, id);
+  };
+  try {
+    return await inTurn(approve, () => {
+      enqueue('scenario', id);
+      void drain();
+    });
+  } catch (e) {
+    return { ok: false, permanent: false, error: e instanceof Error ? e.message : 'unknown error' };
   }
+}
+
+async function approveHead(supabase: SupabaseClient, id: string): Promise<ApproveResult> {
   const pushed = await pushScenarioById(id);
   if (!pushed.ok) return pushed;
   const { data, error } = await supabase

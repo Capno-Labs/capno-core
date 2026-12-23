@@ -95,6 +95,8 @@ export function registerPushHandler(
 /** What a push is of, whatever id that has by now. */
 const subject = (op: Pick<OutboxOp, 'id' | 'rowId'>) => op.rowId ?? op.id;
 
+const newMark = () => Math.random().toString(36).slice(2);
+
 /** Which change of it: queued again since, it is another. */
 const changeOf = (op: OutboxOp) => `${op.kind} ${subject(op)} ${op.change ?? op.queuedAtIso}`;
 
@@ -215,7 +217,7 @@ export function enqueue(kind: OutboxKind, id: string): void {
   const ops = readOutbox();
   const rowId = rowIdOf.get(kind)?.(id);
   const own = rowId === undefined ? { id } : { id, rowId };
-  const now = { change: Math.random().toString(36).slice(2), queuedAtIso: new Date().toISOString() };
+  const now = { change: newMark(), queuedAtIso: new Date().toISOString() };
   const queued = ops.find((op) => op.kind === kind && subject(op) === subject(own));
   // Once each. Of two copies of one session, the one changed last.
   if (queued) Object.assign(queued, { id }, now);
@@ -257,7 +259,7 @@ async function sendAll(): Promise<DrainResult> {
       if (!op || !cloudEligible()) return result;
       tried.add(changeOf(op));
       try {
-        await inTurn(() => send(op, result));
+        await inTurn(() => send(op, result), () => sendAgain(op));
       } catch {
         result.failed += 1; // its turn was taken from it: it stays queued
       }
@@ -268,13 +270,31 @@ async function sendAll(): Promise<DrainResult> {
   }
 }
 
+/** It landed after others had their turn: what they sent of the same thing
+ *  may be newer, and has to be the last. */
+function sendAgain(op: OutboxOp): void {
+  const rowId = rowIdOf.get(op.kind);
+  if (rowId && !rowId(op.id)) return; // deleted here since
+  if (getSyncMeta(op.kind, subject(op))?.cloudDeletedRowId) return;
+  const others = readOutbox().filter((o) => o.kind !== op.kind || subject(o) !== subject(op));
+  writeOutbox([...others, { ...op, change: newMark() }]);
+  // Not at once: on a slow line two tabs would take each other's turn for good.
+  if (!running) retryLater(true);
+}
+
 async function send(op: OutboxOp, result: DrainResult): Promise<void> {
   const handler = pushHandlers.get(op.kind);
+  // Signed out while it waited. Sent now it would be refused, and let go.
+  if (!cloudEligible()) {
+    result.failed += 1;
+    return;
+  }
   // Sent from another tab, changed or deleted, while it waited for its turn.
   if (!handler || !readOutbox().some((o) => changeOf(o) === changeOf(op))) return;
   // A network or an unexpected error keeps it queued.
   const pushed = await handler(op.id, op).catch(() => ({ ok: false, permanent: false, error: '' }) as const);
-  if (!pushed.ok && !pushed.permanent) {
+  // Nor is a refusal the last word when the account signed out meanwhile.
+  if (!pushed.ok && (!pushed.permanent || !cloudEligible())) {
     result.failed += 1;
     writeOutbox(readOutbox().map((o) => (subject(o) === subject(op) && o.kind === op.kind ? { ...o, attempts: o.attempts + 1 } : o)));
     return;
@@ -317,26 +337,40 @@ let lastTurn: Promise<unknown> = Promise.resolve();
  * tabs: of two at once the older could land last, and one under way could
  * put back a row that is being deleted. Without Web Locks (an old browser, a
  * page not on HTTPS) it holds for this tab only.
+ *
+ * A turn that takes too long is taken away, and the promise rejects. What the
+ * task had begun can still land: `late` is called when it has ended.
  */
-export async function inTurn<T>(task: () => Promise<T>): Promise<T> {
+export async function inTurn<T>(task: () => Promise<T>, late?: () => void): Promise<T> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
   if (!locks) {
     const mine = lastTurn.then(task);
     lastTurn = mine.catch(() => {});
     return mine;
   }
-  let begun = false;
+  let work: Promise<T> | undefined;
+  let ended = false;
   const begin = () => {
-    begun = true;
-    return task();
+    work = task().finally(() => {
+      ended = true;
+    });
+    return work;
+  };
+  const request = async (options: LockOptions) => {
+    try {
+      return await locks.request(TURN, options, begin);
+    } catch (error) {
+      if (work && !ended && late) void work.then(late, late);
+      throw error;
+    }
   };
   const waited = new AbortController();
   const timer = setTimeout(() => waited.abort(), WAIT_FOR_TURN_MS);
   try {
-    return await locks.request(TURN, { signal: waited.signal }, begin);
+    return await request({ signal: waited.signal });
   } catch (error) {
-    if (begun || !waited.signal.aborted) throw error;
-    return await locks.request(TURN, { steal: true }, begin);
+    if (work || !waited.signal.aborted) throw error;
+    return await request({ steal: true });
   } finally {
     clearTimeout(timer);
   }

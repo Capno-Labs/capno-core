@@ -22,25 +22,27 @@ const world = vi.hoisted(() => ({
   net: [] as unknown[],
   /** Writes land at once. */
   open: false,
+  user: 'ana' as string | null,
+  signedIn: [] as (() => void)[],
 }));
 const net = world.net as Write[];
 
 vi.mock('./authStore', () => ({
-  isCloudFaculty: () => true,
-  onSignedIn: () => () => {},
-  useAuthStore: { getState: () => ({ user: { id: 'ana' } }) },
+  isCloudFaculty: () => world.user !== null,
+  onSignedIn: (listener: () => void) => void world.signedIn.push(listener),
+  useAuthStore: { getState: () => ({ user: world.user && { id: world.user } }) },
 }));
 vi.mock('../sync/supabase', () => {
   const write = <T,>(kind: Write['kind'], id: string, apply: () => T, none: T) =>
     new Promise<{ data: T; error: { code?: string; message: string } | null }>((answer) => {
       const land: Write['land'] = (how) => {
-        if (how) answer({ data: none, error: how === 'offline' ? { message: 'Failed to fetch' } : { code: '42501', message: 'row-level security' } });
+        if (how ?? (world.user ? undefined : 'refused')) answer({ data: none, error: how === 'offline' ? { message: 'Failed to fetch' } : { code: '42501', message: 'row-level security' } });
         else answer({ data: apply(), error: null });
       };
       if (world.open) land();
       else world.net.push({ kind, id, land });
     });
-  type Row = { id: string; learner_names?: string[]; title?: string };
+  type Row = { id: string; learner_names?: string[]; title?: string; status?: string };
   const say = (row: Row) => ({ ...(row.learner_names ? { names: row.learner_names } : {}), ...(row.title ? { title: row.title } : {}) });
   return {
     supabaseConfigured: () => true,
@@ -49,7 +51,7 @@ vi.mock('../sync/supabase', () => {
         upsert: (row: Row) => write('upsert', row.id, () => void world.rows.set(row.id, say(row)), undefined),
         update: (row: Row) => ({
           eq: (_: string, id: string) => ({
-            select: () => write('update', id, () => (world.rows.has(id) ? (world.rows.set(id, say(row)), [{ id }]) : []), []),
+            select: () => write('update', id, () => (world.rows.has(id) ? (world.rows.set(id, { ...world.rows.get(id), ...say(row) }), [{ id }]) : []), []),
           }),
         }),
         delete: () => ({
@@ -110,8 +112,9 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { locks: webLocks() });
   vi.useFakeTimers();
   world.rows.clear();
-  world.versions.length = net.length = 0;
+  world.versions.length = net.length = world.signedIn.length = 0;
   world.open = false;
+  world.user = 'ana';
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -163,6 +166,23 @@ const land = async (how?: 'offline' | 'refused') => {
 const quiet = async () => {
   await settle();
   expect(net).toEqual([]);
+};
+const signOut = () => void (world.user = null);
+const signIn = () => {
+  world.user = 'ana';
+  world.signedIn.forEach((listener) => listener());
+};
+/** All there is to send, until nothing more comes by itself. */
+const landAll = async () => {
+  for (let i = 0; i < 20; i++) {
+    await settle();
+    while (net.length > 0) {
+      net.shift()!.land();
+      await settle();
+    }
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+  }
+  await quiet();
 };
 const names = (id: string) => world.rows.get(row(id))?.names;
 
@@ -327,10 +347,91 @@ describe('two tabs', () => {
     while (net.length > 0) await land();
     expect(world.rows.has(row('BBBB'))).toBe(true);
     asleep.land();
-    await settle();
-    while (net.length > 0) await land();
+    await landAll();
     expect(world.rows.size).toBe(2);
     expect(one.queue.queuedCount()).toBe(0);
+  });
+});
+
+describe('signed out meanwhile', () => {
+  it('a change that waits for its turn is sent after the next sign-in', async () => {
+    const one = await openTab();
+    const two = await openTab();
+    void one.end('AAAA');
+    const first = await sending();
+    const waited = two.name('AAAA', 'Sam');
+    await settle();
+    first.land();
+    signOut(); // before the other has its turn
+    await settle();
+    await quiet();
+    expect(await waited).toEqual({ pushed: 0, failed: 1, dropped: [] });
+    signIn();
+    await landAll();
+    expect(names('AAAA')).toEqual(['Sam']);
+    expect(one.queue.queuedCount()).toBe(0);
+  });
+
+  it('one refused because of it is sent after the next sign-in', async () => {
+    const tab = await openTab();
+    const sent = tab.end('AAAA');
+    const first = await sending();
+    signOut();
+    first.land();
+    expect(await sent).toEqual({ pushed: 0, failed: 1, dropped: [] });
+    signIn();
+    await landAll();
+    expect(names('AAAA')).toEqual([]);
+  });
+
+  it('a delete that waits says so, not that the session is gone', async () => {
+    const tab = await openTab();
+    world.rows.set(row('BBBB'), { names: [] });
+    void tab.end('AAAA');
+    const first = await sending();
+    const deleted = tab.cloud.deleteCloudSession(row('BBBB'));
+    first.land();
+    signOut();
+    expect(await deleted).toMatchObject({ ok: false, reason: 'unavailable' });
+    expect(world.rows.has(row('BBBB'))).toBe(true);
+  });
+});
+
+describe('an upload that lands after its turn was taken from it', () => {
+  it('older than what was sent meanwhile: the newer is sent once more', async () => {
+    const one = await openTab();
+    const two = await openTab();
+    void one.end('AAAA');
+    await land();
+    void one.name('AAAA', 'Sam');
+    const slow = await sending();
+    void two.name('AAAA', 'Sam', 'Lee');
+    await vi.advanceTimersByTimeAsync(60_000);
+    await land();
+    expect(names('AAAA')).toEqual(['Sam', 'Lee']);
+    await quiet();
+    slow.land();
+    await settle();
+    expect(names('AAAA')).toEqual(['Sam']);
+    await landAll();
+    expect(names('AAAA')).toEqual(['Sam', 'Lee']);
+    expect(one.queue.queuedCount()).toBe(0);
+  });
+
+  it('of a session deleted meanwhile: it stays deleted', async () => {
+    const one = await openTab();
+    const two = await openTab();
+    void one.end('AAAA');
+    const slow = await sending();
+    const deleted = two.cloud.deleteCloudSession(row('AAAA'));
+    await vi.advanceTimersByTimeAsync(60_000);
+    world.rows.set(row('AAAA'), { names: [] }); // another device has put it there
+    await land();
+    expect(await deleted).toEqual({ ok: true, outcome: 'deleted' });
+    slow.land();
+    await settle();
+    await landAll();
+    expect(world.rows.size).toBe(0);
   });
 });
 
@@ -386,6 +487,36 @@ describe('a case', () => {
     expect(world.versions).toEqual(['One', 'Two']);
     const head = tab.custom.getVersionHistory('mine')[0];
     expect(tab.queue.pinnedVersionId('mine', head.savedAtIso)).toBe(2);
+  });
+
+  it('approved and saved again meanwhile: the later version is the last', async () => {
+    const tab = await openTab();
+    void save(tab, 'One');
+    await land();
+    const approved = tab.scenarios.approveScenario('mine');
+    const first = await sending();
+    vi.advanceTimersByTime(1000);
+    void save(tab, 'Two');
+    await quiet(); // it waits for the approval
+    first.land();
+    await settle();
+    expect(await land()).toBe('update mine');
+    expect(await approved).toMatchObject({ ok: true });
+    await landAll();
+    expect(world.rows.get('mine')?.title).toBe('Two');
+  });
+
+  it('saved again while its approval waits: what was not on screen is not approved', async () => {
+    const tab = await openTab();
+    void save(tab, 'One');
+    const first = await sending();
+    const approved = tab.scenarios.approveScenario('mine');
+    vi.advanceTimersByTime(1000);
+    void save(tab, 'Two');
+    first.land();
+    expect(await approved).toMatchObject({ ok: false, permanent: false, error: expect.stringMatching(/saved again/) });
+    await landAll();
+    expect(world.rows.get('mine')?.title).toBe('Two');
   });
 
   it('seen to be older in the library while it is being sent is not sent twice', async () => {
