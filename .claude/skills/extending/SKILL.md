@@ -155,7 +155,9 @@ A `sessions` row is created once. The first push from a device inserts it and
 records its id (`SyncMetaEntry.cloudRowId`); every later push is an update
 that never inserts, so a session deleted from the archive is not put back by
 a device that still holds the debrief. Keep that when touching
-`pushSessionById`. `deleteCloudSession()` is the only cloud delete: it is
+`pushSession`. A session's four-character code is not its identity: a run can
+be given another (`ArchivedSession.firstId`), and another run can come to have
+the one it had. Queue, push record and deletion go by `sessionCloudId()`. `deleteCloudSession()` is the only cloud delete: it is
 never queued, and it reads the outcome from the rows returned, because a
 delete that row-level security refuses comes back as no rows and no error.
 
