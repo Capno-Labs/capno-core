@@ -165,10 +165,14 @@ describe('opened with no connection', () => {
     vi.setSystemTime(Date.now() + later);
     const page = await openPage();
     await page.end('AAAA');
+    // It is given up for now, and the account is still signed in.
+    await pass(5 * 60_000);
+    expect(page.status()).toBe('signed_in');
+    await page.end('BBBB');
     await pass(HOUR);
     server.reach = 'all';
     await pass(HOUR);
-    expect(by('AAAA')).toBe('ana');
+    expect([by('AAAA'), by('BBBB')]).toEqual(['ana', 'ana']);
   });
 
   it('and another account comes next: not under that one', async () => {

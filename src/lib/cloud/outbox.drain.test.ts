@@ -583,6 +583,14 @@ describe('two accounts on one device', () => {
     await landAll();
     expect([by(row('AAAA')), by(row('BBBB'))]).toEqual([undefined, 'ben']);
     expect(tab.queue.notMine().unowned.map((op) => op.id)).toEqual(['AAAA']);
+    // Uploaded, it is the account's that claimed it.
+    signIn('ana');
+    void tab.name('BBBB', 'Sam');
+    await landAll();
+    expect(tab.queue.notMine().others).toBe(1);
+    signIn('ben');
+    await landAll();
+    expect(world.rows.get(row('BBBB'))).toEqual({ names: ['Sam'], by: 'ben' });
   });
 
   it('a case: saved or approved by another, one that waits stays its account’s', async () => {
@@ -713,8 +721,11 @@ describe('two accounts on one device', () => {
     save(two, 'By Ana');
     await vi.advanceTimersByTimeAsync(60_001);
     const hers = net.shift()!; // her turn, taken
+    expect(device.get('capno:cloud-outbox:v1')).toMatch(/"owner":"ana"/);
     slow.land();
     await settle();
+    // His is queued once more, and hers is still hers.
+    expect(JSON.parse(device.get('capno:cloud-outbox:v1')!).map((op: { owner: string }) => op.owner).sort()).toEqual(['ana', 'ben']);
     hers.land('offline');
     await landAll();
     signIn('ben');
