@@ -1,118 +1,114 @@
 import type { ArchivedSession } from '../engine/types';
-import { find, runIdOf } from './archiveStorage';
+import { hasSeen, isMine, lastWrite, sawMine, seenOf, writersOf, type Change, type Mark } from './archiveStamp';
+import { find, runIdOf, writeAll } from './archiveStorage';
 import { markOf } from './unsavedSessions';
 
 /**
- * What this page has just written to the archive, in case another tab writes
- * over it.
+ * What this page has written to the archive, in case a tab that had not seen
+ * it writes over it.
  *
  * The archive is written whole, and what one tab writes reaches another a
- * few milliseconds later: no lock changes that. A tab that writes in that
- * time writes the list as it was, without the other's change, and both
- * writes succeed. The one written over is told of the other's (`storage`),
- * finds its own gone and writes it again (`putBack` in sessionArchive.ts).
- *
- * Gone, and not changed since by someone who had seen it: each write leaves
- * a note beside the archive of what it was made from, and that tells the two
- * apart.
+ * little later: no lock changes that. A tab that writes before then writes
+ * the list as it was, without the other's change, and both writes succeed.
+ * The one written over is told of the other's (`storage`), finds its own
+ * gone, and writes it again (`putBack` in sessionArchive.ts), unless whoever
+ * wrote had seen it (`archiveStamp.ts`): then it was meant.
  */
 
-/** For how long a page answers for what it wrote, and notes are kept. */
-const WATCHED_MS = 10_000;
-const NOTE = 'capno:session-written:v1:';
-/** Two tabs that write at once each leave their own. */
-const tab = Math.random().toString(36).slice(2, 10);
-
-/** By `markOf`; null for not being there. */
-type Mark = string | null;
+/** A text that no stamp is left of, as by an older version of this app, is
+ *  taken for one that had not seen this page's change for this long. */
+const UNKNOWN_MS = 10_000;
+/** Of what a session was before, this many are told to the other tabs. */
+const STEPS = 8;
 
 interface Written {
   /** As it was written, or as it was before it was deleted. */
   session: ArchivedSession;
   /** What the archive has of it since. */
   now: Mark;
-  /** What it had before, over the last while. */
+  /** What it had before. */
   before: Mark[];
+  /** The write it was in. */
+  n: number;
   at: number;
 }
-/** Of one session, by the tab that wrote it. */
-type Note = Pick<Written, 'now' | 'before' | 'at'>;
 
+/** The last change this page made to each. */
 let written: Written[] = [];
 
-const lately = () => (written = written.filter((w) => Date.now() - w.at < WATCHED_MS));
-
-function readNote(key: string): Note | null {
-  try {
-    const note = JSON.parse(window.localStorage.getItem(key) ?? 'null') as Note | null;
-    return note && Array.isArray(note.before) && typeof note.at === 'number' ? note : null;
-  } catch {
-    return null;
-  }
+/** Write the archive, in which these are new, changed or (`gone`) deleted. */
+export function writeChanged(list: ArchivedSession[], stored: ArchivedSession[], changed: ArchivedSession[], gone: ArchivedSession[] = []): boolean {
+  const changes = [...changed.map((session) => ({ session, now: markOf(session) })), ...gone.map((session) => ({ session, now: null }))].map((c) => {
+    const run = runIdOf(c.session);
+    const mine = written.find((w) => runIdOf(w.session) === run);
+    // What another tab made of this page's own is what it was made from.
+    const before = [...(mine ? [...mine.before, mine.now] : []), markOf(sameRun(stored, c.session))];
+    return { ...c, run, before: before.slice(-STEPS) };
+  });
+  if (!writeAll(list, changes.map(({ run, now, before }): Change => ({ run, now, before })))) return false;
+  const runs = new Set(changes.map((c) => c.run));
+  const at = { n: lastWrite(), at: Date.now() };
+  written = [...written.filter((w) => !runs.has(runIdOf(w.session))), ...changes.map(({ session, now, before }) => ({ session, now, before, ...at }))];
+  return true;
 }
 
-function note(session: ArchivedSession, was: ArchivedSession | undefined, now: Mark): void {
-  const run = runIdOf(session);
-  const last = lately().find((w) => runIdOf(w.session) === run);
-  // What another tab made of this page's own is what it was made from.
-  const before = [...(last ? [...last.before, last.now] : []), markOf(was)];
-  written = [...written.filter((w) => w !== last), { session, now, before, at: Date.now() }];
-  try {
-    for (const key of Object.keys(window.localStorage)) {
-      if (key.startsWith(NOTE) && !(Date.now() - (readNote(key)?.at ?? 0) < WATCHED_MS)) window.localStorage.removeItem(key);
-    }
-    window.localStorage.setItem(`${NOTE}${run}:${tab}`, JSON.stringify({ now, before, at: Date.now() } satisfies Note));
-  } catch {
-    // No room for it: only a tab that wrote the same session just now would ask.
-  }
+/** The id can be another run's by now: that is not the one to look at. */
+function sameRun(list: ArchivedSession[], session: ArchivedSession): ArchivedSession | undefined {
+  const found = find(list, session.sessionId);
+  return found && runIdOf(found) === runIdOf(session) ? found : undefined;
 }
 
-/** Before the archive is written: a tab that finds its own gone looks for
- *  the note of whoever wrote. */
-export const noteWriting = (session: ArchivedSession, was: ArchivedSession | undefined) => note(session, was, markOf(session));
-export const noteDeleting = (session: ArchivedSession) => note(session, session, null);
-
-/** The archive was not written after all. */
-export function noteRefused(session: ArchivedSession): void {
-  written = written.filter((w) => runIdOf(w.session) !== runIdOf(session));
-  try {
-    window.localStorage.removeItem(`${NOTE}${runIdOf(session)}:${tab}`);
-  } catch {
-    // Not there then.
-  }
+export interface Over {
+  write: ArchivedSession[];
+  remove: ArchivedSession[];
+  clash: ArchivedSession[];
 }
 
-/** The notes of other tabs on a session. */
-function others(session: ArchivedSession): Note[] {
-  const mine = `${NOTE}${runIdOf(session)}:`;
-  try {
-    return Object.keys(window.localStorage).flatMap((key) => (key.startsWith(mine) && key !== mine + tab ? (readNote(key) ?? []) : []));
-  } catch {
-    return [];
-  }
-}
-
-/** What of it is not in the archive as another tab has just written it:
+/** What of this page's is not in the archive, which is `text`:
  *  - `write`, `remove`: written over by a tab that had not seen it.
  *  - `clash`: both changed the same session, neither having seen the other. */
-export function writtenOver(stored: ArchivedSession[]): { write: ArchivedSession[]; remove: ArchivedSession[]; clash: ArchivedSession[] } {
-  const over = { write: [] as ArchivedSession[], remove: [] as ArchivedSession[], clash: [] as ArchivedSession[] };
-  for (const { session, now, before, at } of lately()) {
-    const found = find(stored, session.sessionId);
-    // The id is another run's by now: ours is not the one to look at.
-    const there = found && runIdOf(found) === runIdOf(session) ? markOf(found) : null;
-    if (there === now) continue;
-    const theirs = others(session);
-    // Made from ours, so later than ours: the same may have been there before,
-    // and not being there is how every session begins.
-    if (theirs.some((n) => n.before.includes(now) && n.at > at)) continue;
+export function writtenOver(text: string, stored: ArchivedSession[]): Over {
+  const over: Over = { write: [], remove: [], clash: [] };
+  written = written.filter((w) => {
+    const { session, now, before } = w;
+    const there = markOf(sameRun(stored, session));
+    if (there === now) return true;
+    const saw = sawMine(text, w.n);
+    // It was meant, or nobody can say: what is there stands.
+    if (saw || (saw === null && Date.now() - w.at >= UNKNOWN_MS)) return false;
     // What ours was made from is the older, whoever wrote it.
     if (before.includes(there)) (now === null ? over.remove : over.write).push(session);
-    else if (theirs.some((n) => n.before.some((mark) => before.includes(mark)))) {
-      // Changed there and deleted here, or the other way: the change stays.
-      if (there === null) over.write.push(session);
-      else if (now !== null) over.clash.push(session);
+    else if (saw === null) return false;
+    // Changed there and deleted here, or the other way: the change stays.
+    else if (there === null) over.write.push(session);
+    else if (now !== null) over.clash.push(session);
+    return true;
+  });
+  return over;
+}
+
+/**
+ * Another tab's write, `theirs`, that came to be known here only after this
+ * page had written over it: what it changed, to be written again. The other
+ * tab does the same if it is still there; it may have been closed. Both
+ * having changed the same session is left to it, as `clash`.
+ */
+export function wroteOver(theirs: string, list: ArchivedSession[], text: string, stored: ArchivedSession[]): Over {
+  const over: Over = { write: [], remove: [], clash: [] };
+  if (theirs === text || !isMine(text)) return over;
+  for (const writer of writersOf(theirs)) {
+    if (writer.write.n <= seenOf(writer.by)) continue;
+    let settled = true;
+    for (const { run, now, before } of writer.write.did) {
+      const copy = list.find((s) => runIdOf(s) === run);
+      const here = stored.find((s) => runIdOf(s) === run);
+      if (markOf(copy) !== now || markOf(here) === now) continue;
+      if (now === null) {
+        if (here && before.includes(markOf(here))) over.remove.push(here);
+      } else if (copy && (!here || before.includes(markOf(here)))) over.write.push(copy);
+      else settled = false;
     }
+    if (settled) hasSeen(writer);
   }
   return over;
 }

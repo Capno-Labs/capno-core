@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchivedSession } from '../engine/types';
-import { markOf } from './unsavedSessions';
+import { printOf } from './archiveStamp';
 
 /** A session whose record the device had no room for. */
 
@@ -23,14 +23,18 @@ async function reload() {
   archive = await import('./sessionArchive');
 }
 
-const store = (items: Map<string, string>, full: (value: string) => boolean) => ({
-  getItem: (k: string) => items.get(k) ?? null,
-  setItem: (k: string, v: string) => {
-    if (full(v)) throw new Error('QuotaExceededError');
-    items.set(k, v);
-  },
-  removeItem: (k: string) => void items.delete(k),
-});
+const store = (items: Map<string, string>, full: (value: string) => boolean) =>
+  new Proxy(
+    {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (full(v)) throw new Error('QuotaExceededError');
+        items.set(k, v);
+      },
+      removeItem: (k: string) => void items.delete(k),
+    },
+    { ownKeys: () => [...items.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) },
+  );
 
 beforeEach(async () => {
   local.clear();
@@ -237,8 +241,14 @@ describe('another run that came with the id of one that waits', () => {
     local.set(KEY, JSON.stringify(list));
     onStorage?.({ key: KEY, newValue: local.get(KEY)! });
   };
-  /** What a tab that deletes one leaves, so that no other puts it back. */
-  const deletedThere = (s: ArchivedSession) => local.set(`capno:session-written:v1:${s.sessionId}-${s.endedAtIso}:other`, JSON.stringify({ now: null, before: [markOf(session('A', 2, 'Before'))], at: Date.now() }));
+  /** The same from a tab that had seen what this one wrote, and says so. */
+  const comesKnowing = (...list: ArchivedSession[]) => {
+    const stamps = 'capno:sessions-wrote:v1:';
+    const mine = [...local.keys()].filter((k) => k.startsWith(stamps)).map((k) => [k.slice(stamps.length), 99]);
+    const write = { n: 1, print: printOf(JSON.stringify(list)), saw: Object.fromEntries(mine) as object, maybe: {}, did: [] };
+    local.set(`${stamps}other`, JSON.stringify({ at: Date.now(), wrote: [write] }));
+    comes(...list);
+  };
   const learners = () => (JSON.parse(local.get(KEY)!) as ArchivedSession[]).map((s) => s.learnerNames![0]);
   const first = session('A', 2, 'First Learner');
   const other = session('A', 1, 'Other Learner');
@@ -248,8 +258,7 @@ describe('another run that came with the id of one that waits', () => {
     localFull = true;
     if (how === 'with changes') archive.updateSession('A', () => ({ learnerNames: ['First Learner'] }));
     else archive.archiveSession(first);
-    deletedThere(first);
-    comes(other);
+    comesKnowing(other);
     expect(archive.listSessions().map((s) => s.learnerNames![0]).sort()).toEqual(['First Learner', 'Other Learner']);
     const id = archive.idOfRun('A', first.endedAtIso);
     expect(id).not.toBe('A');
@@ -266,8 +275,7 @@ describe('another run that came with the id of one that waits', () => {
     archive.archiveSession(session('A', 2, 'Before'));
     localFull = true;
     archive.updateSession('A', () => ({ learnerNames: ['First Learner'] }));
-    deletedThere(first);
-    comes();
+    comesKnowing();
     expect(archive.unsaved('A')?.kind).toBe('deleted-elsewhere');
     comes(other);
     expect(archive.archiveSession(session('N', 3, 'Next Learner'))).toEqual({ ok: true, memoryOnly: false });

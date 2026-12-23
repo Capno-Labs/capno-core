@@ -13,6 +13,8 @@ type Archive = typeof import('./sessionArchive');
 
 let writes: { by: Tab; key: string; value: string | null }[] = [];
 let room = Infinity;
+/** What there is no room for, though the archive fits. */
+let refused: (key: string, value: string) => boolean = () => false;
 
 class Tab {
   seen = new Map<string, string>();
@@ -23,7 +25,7 @@ class Tab {
       {
         getItem: (key: string) => this.seen.get(key) ?? null,
         setItem: (key: string, value: string) => {
-          if (value.length > room) throw new Error('QuotaExceededError');
+          if (value.length > room || refused(key, value)) throw new Error('QuotaExceededError');
           this.seen.set(key, value);
           writes.push({ by: this, key, value });
         },
@@ -50,19 +52,22 @@ class Tab {
 
 let a: Tab;
 let b: Tab;
+/** All that are open: `a` and `b`, but for one test. */
+let tabs: Tab[];
 
-/** Every write reaches the other tab, in the order the browser has them. A
+/** Every write reaches the other tabs, in the order the browser has them. A
  *  tab with a later write of its own to the same name keeps seeing that. */
-function settle() {
-  for (let turns = 0; writes.length > 0; turns += 1) {
-    if (turns > 200) throw new Error('the two tabs never agree');
+function settle(most = Infinity) {
+  for (let turns = 0; writes.length > 0 && turns < most; turns += 1) {
+    if (turns > 400) throw new Error('the two tabs never agree');
     const { by, key, value } = writes.shift()!;
-    const other = by === a ? b : a;
-    if (!writes.some((w) => w.by === other && w.key === key)) {
-      if (value === null) other.seen.delete(key);
-      else other.seen.set(key, value);
+    for (const other of tabs.filter((tab) => tab !== by)) {
+      if (!writes.some((w) => w.by === other && w.key === key)) {
+        if (value === null) other.seen.delete(key);
+        else other.seen.set(key, value);
+      }
+      other.do(() => other.heard.forEach((listener) => listener({ key, newValue: value })));
     }
-    other.do(() => other.heard.forEach((listener) => listener({ key, newValue: value })));
   }
 }
 
@@ -88,8 +93,8 @@ beforeEach(async () => {
   vi.useFakeTimers({ now: Date.UTC(2026, 0, 2) });
   writes = [];
   room = Infinity;
-  a = new Tab();
-  b = new Tab();
+  refused = () => false;
+  tabs = [(a = new Tab()), (b = new Tab())];
   await a.open();
   await b.open();
   a.do((archive) => ['OLD1', 'OLD2'].forEach((id, i) => archive.archiveSession(record(id, i))));
@@ -305,6 +310,161 @@ describe('two tabs that have seen each other’s writes', () => {
   });
 });
 
+describe('however late a tab hears of the other, and whatever the clocks say', () => {
+  const HOUR = 3600_000;
+  const newA = () => a.do((archive) => archive.archiveSession(record('NEWA', 10, 'Alpha')));
+  const newB = () => b.do((archive) => archive.archiveSession(record('NEWB', 11, 'Beta')));
+
+  it.each([
+    ['0 ms', 0],
+    ['11 seconds', 11_000],
+    ['three hours', 3 * HOUR],
+    ['two days', 48 * HOUR],
+  ])('two runs are both kept: %s', (_, late) => {
+    newA();
+    newB();
+    vi.advanceTimersByTime(late);
+    settle();
+    expect(both(ids)).toEqual(['NEWA', 'NEWB', 'OLD1', 'OLD2']);
+    expect(both((tab) => tab.do((archive) => archive.listUnsaved()))).toEqual([]);
+  });
+
+  it.each([0, 11_000])('two changes to one session: one is saved, and the other is there to choose, %i ms late', (late) => {
+    a.do((archive) => archive.updateSession('OLD1', named('By A')));
+    b.do((archive) => archive.updateSession('OLD1', named('By B')));
+    vi.advanceTimersByTime(late);
+    settle();
+    expect(nameOf(b, 'OLD1')).toBe('By B');
+    expect(nameOf(a, 'OLD1')).toBe('By A');
+    expect(a.do((archive) => archive.unsaved('OLD1'))?.kind).toBe('changed-elsewhere');
+  });
+
+  it.each([0, 1, 11_000, 3 * HOUR])('what was seen and then deleted stays deleted, %i ms later', (later) => {
+    newA();
+    settle();
+    vi.advanceTimersByTime(later);
+    b.do((archive) => archive.deleteSession('NEWA'));
+    settle();
+    expect(both(ids)).toEqual(['OLD1', 'OLD2']);
+    // Nor does it come back with the next thing either of them writes.
+    newB();
+    settle();
+    a.do((archive) => archive.updateSession('OLD1', named('Edited')));
+    settle();
+    expect(both(ids)).toEqual(['NEWB', 'OLD1', 'OLD2']);
+  });
+
+  it('a deletion that is written over is made again, also hours later', () => {
+    a.do((archive) => archive.deleteSession('OLD1'));
+    newB();
+    vi.advanceTimersByTime(3 * HOUR);
+    settle();
+    expect(both(ids)).toEqual(['NEWB', 'OLD2']);
+  });
+
+  it.each([
+    ['a run', newA, ['NEWA', 'NEWB', 'OLD1', 'OLD2'], undefined],
+    ['a change', () => a.do((archive) => archive.updateSession('OLD1', named('Edited'))), ['NEWB', 'OLD1', 'OLD2'], 'Edited'],
+    ['several changes', () => a.do((archive) => ['One', 'Two', 'Three'].forEach((name) => archive.updateSession('OLD1', named(name)))), ['NEWB', 'OLD1', 'OLD2'], 'Three'],
+    ['a deletion', () => a.do((archive) => archive.deleteSession('OLD1')), ['NEWB', 'OLD2'], undefined],
+  ])('%s of a tab that is closed before it hears of it is not lost', (_, act, there, name) => {
+    act();
+    newB();
+    a.heard = [];
+    vi.advanceTimersByTime(11_000);
+    settle();
+    expect(ids(b)).toEqual(there);
+    expect(nameOf(b, 'OLD1')).toBe(name);
+    // And a page opened then sees the same.
+    settle();
+    expect(JSON.parse(a.seen.get(KEY)!)).toHaveLength(there.length);
+  });
+
+  it('nor when this tab could not write another thing meanwhile', () => {
+    newA();
+    newB();
+    a.heard = [];
+    room = 10;
+    expect(b.do((archive) => archive.deleteSession('OLD1'))).toBeNull();
+    room = Infinity;
+    settle();
+    expect(ids(b)).toEqual(['NEWA', 'NEWB', 'OLD1', 'OLD2']);
+  });
+
+  it('what a tab wrote and then deleted is not brought back from the first it is heard of', () => {
+    newA();
+    const first = a.seen.get(KEY)!;
+    a.do((archive) => archive.deleteSession('NEWA'));
+    writes = [];
+    a.seen.forEach((value, key) => b.seen.set(key, value));
+    b.do(() => b.heard.forEach((listener) => listener({ key: KEY, newValue: first })));
+    expect(ids(b)).toEqual(['OLD1', 'OLD2']);
+  });
+
+  it('what a third tab had from the second, and deletes, stays deleted', async () => {
+    const c = new Tab();
+    newA();
+    settle();
+    newB();
+    settle();
+    b.seen.forEach((value, key) => c.seen.set(key, value));
+    await c.open();
+    tabs.push(c);
+    c.do((archive) => archive.deleteSession('NEWA'));
+    settle();
+    expect(both(ids)).toEqual(['NEWB', 'OLD1', 'OLD2']);
+    expect(ids(c)).toEqual(['NEWB', 'OLD1', 'OLD2']);
+  });
+
+  it('a deletion stands when there is room for no more than its own stamp', () => {
+    newB();
+    settle();
+    a.do((archive) => archive.updateSession('OLD1', named('Edited')));
+    settle();
+    refused = (key, value) => key !== KEY && (JSON.parse(value) as { wrote: unknown[] }).wrote.length > 1;
+    a.do((archive) => archive.deleteSession('NEWB'));
+    settle();
+    expect(both(ids)).toEqual(['OLD1', 'OLD2']);
+  });
+
+  it('with the browser’s data cleared, nothing is brought back', () => {
+    newA();
+    settle();
+    for (const key of [...b.seen.keys()]) b.window.localStorage.removeItem(key);
+    newB();
+    settle();
+    expect(both(ids)).toEqual(['NEWB']);
+  });
+
+  it('a deletion by a tab that had it from an older version of this app, which leaves no stamp, stands', () => {
+    newA();
+    settle();
+    vi.advanceTimersByTime(60_000);
+    // The older version changes another session, and only then is this deleted.
+    const list = JSON.parse(b.seen.get(KEY)!) as ArchivedSession[];
+    b.window.localStorage.setItem(KEY, JSON.stringify(list.map((s) => (s.sessionId === 'OLD2' ? { ...s, learnerNames: ['Older'] } : s))));
+    settle();
+    b.do((archive) => archive.deleteSession('NEWA'));
+    settle();
+    expect(both(ids)).toEqual(['OLD1', 'OLD2']);
+  });
+
+  it('the stamps of tabs that are gone do not pile up', async () => {
+    for (let n = 0; n < 5; n += 1) {
+      vi.advanceTimersByTime(25 * HOUR);
+      await b.open();
+      b.heard = b.heard.slice(-1);
+      b.do((archive) => archive.archiveSession(record(`B${n}`, 20 + n)));
+      settle();
+    }
+    expect([...a.seen.keys()].filter((key) => key !== KEY).length).toBeLessThanOrEqual(2);
+    // A tab that slept through all of it brings nothing back.
+    b.do((archive) => archive.deleteSession('OLD1'));
+    settle();
+    expect(both(ids)).toEqual(['B0', 'B1', 'B2', 'B3', 'B4', 'OLD2']);
+  });
+});
+
 it('whatever two tabs do in whatever order, each run is there unless it was deleted, and both tabs agree', async () => {
   // A small random model with a fixed start, so that a failure repeats.
   let seed = 7;
@@ -338,5 +498,36 @@ it('whatever two tabs do in whatever order, each run is there unless it was dele
     expect(both(ids), `round ${round}`).toEqual([...there].sort());
     expect(both((tab) => tab.do((archive) => archive.listUnsaved()))).toEqual([]);
     vi.advanceTimersByTime(next(4000));
+  }
+});
+
+it.each([1, 2, 3, 4, 5, 6])('with some of it heard in the middle, and no clock moving (%i)', (start) => {
+  let seed = start * 7919;
+  const next = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const there = new Map<string, string | undefined>([['OLD1', undefined], ['OLD2', undefined]]);
+  for (let step = 0; step < 250; step += 1) {
+    const tab = next(2) ? a : b;
+    // Each tab has its own half of them, so that no one session is changed by both.
+    const mine = [...there.keys()].filter((id) => (id.charCodeAt(id.length - 1) % 2 === 0) === (tab === a) && tab.do((archive) => archive.getSession(id)));
+    const pick = mine[next(Math.max(1, mine.length))];
+    const what = there.size > 10 ? 2 : next(3);
+    if (!pick || what === 0) {
+      const id = `R${step}${tab === a ? 'B' : 'A'}`;
+      tab.do((archive) => archive.archiveSession(record(id, 100 + step)));
+      there.set(id, undefined);
+    } else if (what === 1) {
+      tab.do((archive) => archive.updateSession(pick, named(`${step}`)));
+      there.set(pick, `${step}`);
+    } else {
+      tab.do((archive) => archive.deleteSession(pick));
+      there.delete(pick);
+    }
+    settle(next(9));
+    if (step % 10 === 9) {
+      settle();
+      expect(both(ids), `step ${step}`).toEqual([...there.keys()].sort());
+      for (const [id, name] of there) expect(both((t) => nameOf(t, id)), `step ${step}: ${id}`).toBe(name);
+      expect(both((t) => t.do((archive) => archive.listUnsaved()))).toEqual([]);
+    }
   }
 });
