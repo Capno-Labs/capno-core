@@ -34,6 +34,9 @@ export function SessionControls() {
     pause,
     reset,
     endAndArchive,
+    endSession,
+    keepRunning,
+    ending,
     skipAhead,
     setAutoEvents,
     archiveWarning,
@@ -44,19 +47,53 @@ export function SessionControls() {
   const status = snapshot.status;
   const live = status === 'running' || status === 'paused';
 
-  const handleEnd = () => {
-    if (endAndArchive()) openDebrief();
-  };
   /** The record of this run, never another's that has its short id by now. */
   const openDebrief = () => {
     const record = endedRecord();
     if (record) router.push(`/debrief/${record.sessionId}`);
     else toast('The original record of this run is no longer on this device. It may have been deleted in another tab: look under Debriefs.', 'error');
   };
+  const handleEnd = () => endSession(openDebrief);
+  const handleEndNow = () => {
+    const byRules = ending?.byRules;
+    const id = endAndArchive();
+    // Ended by its rules, the run screen stays, as it does without the wait.
+    if (id && !byRules) openDebrief();
+  };
   const copy = async (text: string, done: string) => {
     const ok = await copyText(text);
     toast(ok ? done : 'Copy failed', ok ? 'success' : 'error');
   };
+
+  if (ending) {
+    const who = ending.open.map(({ from, atSec }) => `${from} (begun at ${formatClock(atSec)})`).join(', ');
+    return (
+      <div className="relative flex items-center gap-2">
+        <span className="text-sm font-semibold text-ink-2" role="status" data-ending={ending.overdue ? 'overdue' : 'waiting'}>
+          Ending: waiting for the last entry…
+        </span>
+        {ending.overdue && (
+          <div className="card absolute left-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-7rem)] space-y-2 !p-3 text-sm shadow-lg fit:left-auto fit:right-0" role="alert" data-entry-missing>
+            <p className="font-semibold text-ink">An entry has not arrived</p>
+            <p className="text-ink-2">
+              {who}. The clock is stopped. It is still taken if it comes. If you end without it, the record says that it is
+              missing, and you can correct the marks in the debrief.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-danger" onClick={handleEndNow}>
+                End without it
+              </button>
+              {!ending.byRules && (
+                <button className="btn-secondary" onClick={keepRunning}>
+                  Back to the case
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-wrap items-center gap-2 fit3:flex-nowrap">
