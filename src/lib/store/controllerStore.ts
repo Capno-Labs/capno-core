@@ -113,7 +113,7 @@ export interface PatientView {
 const KEEP_EVERY_MS = 2000;
 
 /** Written in the record when a run is brought back after a reload. */
-const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
+export const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
 
 /** What is not there while the rules are on, as the controller says it.
  *  The run screen does not draw the last two on such a run; they are said

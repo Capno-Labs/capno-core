@@ -467,7 +467,9 @@ record. The clock does not run while the page is away. The learner station
 and the student display carry on by themselves. This works in the same
 browser tab only (a reload, or leaving the page and coming back to this
 scenario): closing the tab ends it, and a scenario edited since starts
-afresh. A run with neither is still lost by
+afresh. **Run next student**, or opening another scenario in that tab, asks
+first: save the unfinished session in Debriefs and start a new one, or go
+back to it. A run with neither is still lost by
 a reload, as before. A learner station that is reloaded also comes back,
 and sends again anything it had not got through.
 
