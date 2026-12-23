@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchivedSession } from '../engine/types';
+import { markOf } from './unsavedSessions';
 
 /** A session whose record the device had no room for. */
 
@@ -236,6 +237,8 @@ describe('another run that came with the id of one that waits', () => {
     local.set(KEY, JSON.stringify(list));
     onStorage?.({ key: KEY, newValue: local.get(KEY)! });
   };
+  /** What a tab that deletes one leaves, so that no other puts it back. */
+  const deletedThere = (s: ArchivedSession) => local.set(`capno:session-written:v1:${s.sessionId}-${s.endedAtIso}:other`, JSON.stringify({ now: null, before: [markOf(session('A', 2, 'Before'))], at: Date.now() }));
   const learners = () => (JSON.parse(local.get(KEY)!) as ArchivedSession[]).map((s) => s.learnerNames![0]);
   const first = session('A', 2, 'First Learner');
   const other = session('A', 1, 'Other Learner');
@@ -245,6 +248,7 @@ describe('another run that came with the id of one that waits', () => {
     localFull = true;
     if (how === 'with changes') archive.updateSession('A', () => ({ learnerNames: ['First Learner'] }));
     else archive.archiveSession(first);
+    deletedThere(first);
     comes(other);
     expect(archive.listSessions().map((s) => s.learnerNames![0]).sort()).toEqual(['First Learner', 'Other Learner']);
     const id = archive.idOfRun('A', first.endedAtIso);
@@ -262,6 +266,7 @@ describe('another run that came with the id of one that waits', () => {
     archive.archiveSession(session('A', 2, 'Before'));
     localFull = true;
     archive.updateSession('A', () => ({ learnerNames: ['First Learner'] }));
+    deletedThere(first);
     comes();
     expect(archive.unsaved('A')?.kind).toBe('deleted-elsewhere');
     comes(other);

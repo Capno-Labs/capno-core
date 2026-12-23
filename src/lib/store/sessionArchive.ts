@@ -2,6 +2,7 @@
 
 import type { ArchivedSession } from '../engine/types';
 import { ARCHIVE_KEY, find, newestFirst, otherId, readStored, removeUnreadable, unreadableArchive, writeAll } from './archiveStorage';
+import { noteDeleting, noteRefused, noteWriting, writtenOver } from './lateWrites';
 import { heldInTab, markOf, readAside, setAside, type Aside } from './unsavedSessions';
 
 /**
@@ -116,13 +117,50 @@ function stillAside(stored: ArchivedSession[]): Aside[] {
 // written again.
 if (typeof window !== 'undefined') {
   window.addEventListener?.('storage', (event) => {
-    if (event.key !== ARCHIVE_KEY || !event.newValue || readAside().length === 0) return;
+    if (event.key !== ARCHIVE_KEY || !event.newValue) return;
     try {
-      stillAside(JSON.parse(event.newValue) as ArchivedSession[]);
+      if (readAside().length > 0) stillAside(JSON.parse(event.newValue) as ArchivedSession[]);
     } catch {
-      // Not an archive: nothing to learn from it.
+      return; // Not an archive: nothing to learn from it.
     }
+    putBack();
   });
+}
+
+/** Write a list in which this one session is new or changed. */
+function writeOne(session: ArchivedSession, stored: ArchivedSession[], list: ArchivedSession[]): boolean {
+  noteWriting(session, find(stored, session.sessionId));
+  if (writeAll(list)) return true;
+  noteRefused(session);
+  return false;
+}
+
+/**
+ * Another tab has written the archive as it was before this page's last
+ * change to it: that change is made again, on what the other one wrote. If
+ * there is no room for it now, or both changed the same session, this
+ * page's copy is put aside, for the instructor to choose.
+ */
+function putBack(): void {
+  const stored = readStored();
+  if (!stored) return;
+  const { write, remove, clash } = writtenOver(stored);
+  const aside = (sessions: ArchivedSession[], base: (s: ArchivedSession) => string | null) => {
+    if (sessions.length === 0) return;
+    const ids = sessions.map((s) => s.sessionId);
+    setAside([...sessions.map((session) => ({ session, base: base(session) })), ...readAside().filter((e) => !ids.includes(e.session.sessionId))]);
+  };
+  if (write.length + remove.length > 0) {
+    // One whose id is another run's by now is aside until it has its own.
+    const taken = write.filter((s) => find(stored, s.sessionId) && find(stored, s.sessionId)?.endedAtIso !== s.endedAtIso);
+    const again = write.filter((s) => !taken.includes(s));
+    const ids = [...again, ...remove].map((s) => s.sessionId);
+    const list = [...again, ...stored.filter((s) => !ids.includes(s.sessionId))].sort(newestFirst);
+    if (!writeAll(list)) aside(again, (s) => markOf(find(stored, s.sessionId)));
+    aside(taken, () => null);
+    if (taken.length > 0) saveUnsaved();
+  }
+  aside(clash, () => SAVED_ELSEWHERE);
 }
 
 function readAll(): ArchivedSession[] {
@@ -144,7 +182,7 @@ export interface ArchiveResult {
 export function archiveSession(session: ArchivedSession): ArchiveResult {
   const others = readAside().filter((e) => e.session.sessionId !== session.sessionId);
   const stored = readStored();
-  if (stored && writeAll([session, ...without(stored, session.sessionId)])) {
+  if (stored && writeOne(session, stored, [session, ...without(stored, session.sessionId)])) {
     if (others.length !== readAside().length) setAside(others);
     const alsoSaved = saveUnsaved();
     return { ok: true, memoryOnly: false, ...(alsoSaved.length > 0 ? { alsoSaved } : {}) };
@@ -189,7 +227,10 @@ export function replaceAllSessions(sessions: ArchivedSession[]): boolean {
     return saved ? [saved] : [];
   });
   const written = aside.filter((e) => !toChoose.includes(e.session.sessionId) && find(list, e.session.sessionId));
+  const changed = list.filter((s) => s !== find(stored, s.sessionId));
+  changed.forEach((s) => noteWriting(s, find(stored, s.sessionId)));
   const ok = writeAll(list);
+  if (!ok) changed.forEach(noteRefused);
   if (ok && readAside().length > 0) setAside(aside.filter((e) => !written.includes(e)));
   return ok;
 }
@@ -237,7 +278,7 @@ export function saveUnsaved(first?: string, { over = false } = {}): string[] {
     if (standing(entry, stored).endsWith('elsewhere') && !(over && isFirst(entry))) continue;
     const { session } = entry;
     const all = [session, ...without(stored, session.sessionId)].sort(newestFirst);
-    if (writeAll(all)) saved.push(session);
+    if (writeOne(session, stored, all)) saved.push(session);
   }
   if (saved.length > 0) setAside(aside.filter((e) => !saved.includes(e.session)));
   return saved.map((s) => s.sessionId);
@@ -261,7 +302,14 @@ export function deleteSession(sessionId: string): string[] | null {
     dropUnsaved(sessionId);
     return [];
   }
-  if (find(stored, sessionId) && !writeAll(without(stored, sessionId))) return null;
+  const saved = find(stored, sessionId);
+  if (saved) {
+    noteDeleting(saved);
+    if (!writeAll(without(stored, sessionId))) {
+      noteRefused(saved);
+      return null;
+    }
+  }
   if (readAside().some((e) => e.session.sessionId === sessionId)) dropUnsaved(sessionId);
   return saveUnsaved();
 }
@@ -290,7 +338,7 @@ export function updateSession(
     return updated;
   }
   const others = readAside().filter((e) => e.session.sessionId !== sessionId);
-  if (!writeAll((stored ?? []).map((s) => (s === saved ? updated : s)))) {
+  if (!writeOne(updated, stored ?? [], (stored ?? []).map((s) => (s === saved ? updated : s)))) {
     // Persisting the amendment failed — keep it aside rather than lose it.
     setAside([{ session: updated, base: markOf(saved) }, ...others]);
   }
