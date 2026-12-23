@@ -56,7 +56,7 @@ const sameWhole = (a: ArchivedSession, b: ArchivedSession) =>
 /** An id for a session whose own is another's. It is worked out from what
  *  the session says, so that it is the same at every read until there is
  *  room to save it. */
-function otherId(session: ArchivedSession, others: ArchivedSession[]): string {
+export function otherId(session: ArchivedSession, others: ArchivedSession[]): string {
   const letters = SESSION_CODE_ALPHABET.length;
   let n = [...(markOf(session) ?? '')].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % letters ** SESSION_CODE_LENGTH, 7);
   for (;;) {

@@ -114,6 +114,7 @@ for (const deaf of [false, true]) {
 
     // A mark is one press: with the newer already shown, it is a change of that.
     await mark(page, 'delayed');
+    if (!deaf) await expect(status(other), 'the other tab shows it').toHaveValue('delayed');
     await mark(other, 'done');
     if (deaf) {
       await expect(other.getByText(/^Not changed: this action was marked in another tab/)).toBeVisible();

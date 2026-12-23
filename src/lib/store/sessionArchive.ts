@@ -1,7 +1,7 @@
 'use client';
 
 import type { ArchivedSession } from '../engine/types';
-import { ARCHIVE_KEY, find, newestFirst, readStored, removeUnreadable, unreadableArchive, writeAll } from './archiveStorage';
+import { ARCHIVE_KEY, find, newestFirst, otherId, readStored, removeUnreadable, unreadableArchive, writeAll } from './archiveStorage';
 import { heldInTab, markOf, readAside, setAside, type Aside } from './unsavedSessions';
 
 /**
@@ -41,6 +41,28 @@ function standing({ session, base }: Aside, stored: ArchivedSession[]): UnsavedK
   return now === null ? 'deleted-elsewhere' : 'changed-elsewhere';
 }
 
+/** The ids that sessions put aside had before (`apart`). */
+const moved = new Map<string, string>();
+const runKey = (sessionId: string, endedAtIso: string) => `${sessionId} ${endedAtIso}`;
+
+/** Ids are short, and an import can bring another run with the id of one that
+ *  waits here. The two are no versions of one session: the one that waits
+ *  gets an id of its own, or saving it would write over the other's record,
+ *  and deleting it would delete both. */
+function apart(entry: Aside, others: ArchivedSession[]): Aside {
+  const { session } = entry;
+  const sessionId = otherId(session, others);
+  moved.set(runKey(session.sessionId, session.endedAtIso), sessionId);
+  return { session: { ...session, sessionId, snapshot: { ...session.snapshot, sessionId } }, base: null };
+}
+
+/** The id by now of a run that was kept under this one, for a screen that
+ *  still shows it. */
+export function idOfRun(sessionId: string, endedAtIso: string): string {
+  if (readAside().length > 0) readAll();
+  return moved.get(runKey(sessionId, endedAtIso)) ?? sessionId;
+}
+
 /**
  * What is still aside. A copy the archive has by now, saved from a duplicate
  * of this tab, is let go: were it kept, it would pass for one never saved
@@ -53,6 +75,10 @@ function stillAside(stored: ArchivedSession[]): Aside[] {
   const still = before.flatMap((entry) => {
     const { session, base } = entry;
     const saved = find(stored, session.sessionId);
+    if (saved && saved.endedAtIso !== session.endedAtIso) {
+      changed = true;
+      return [apart(entry, [...stored, ...before.map((e) => e.session)])];
+    }
     const now = markOf(saved);
     if (!saved || now !== markOf(session)) return [entry];
     const more = Boolean((session.history && !saved.history) || (session.replay && !saved.replay));

@@ -978,6 +978,10 @@ debrief.
 > not reach copies on other devices or exported JSON files: a device that
 > uploaded the session will not upload it again, but a copy imported from a
 > JSON file on another device can be, if it is amended there.
+>
+> Session codes are four characters, so an imported backup can hold another
+> learner's session with the same one. The two stay two records: the one that
+> was waiting gets a new code, and nothing you write goes into the other.
 
 ## 9. Authoring scenarios (brief)
 

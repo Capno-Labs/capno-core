@@ -212,6 +212,61 @@ describe('a session the device had no room for', () => {
   });
 });
 
+describe('another run that came with the id of one that waits', () => {
+  /** Imported in another tab, as this one hears of it, or before a reload. */
+  const comes = (...list: ArchivedSession[]) => {
+    localFull = false;
+    local.set(KEY, JSON.stringify(list));
+    onStorage?.({ key: KEY, newValue: local.get(KEY)! });
+  };
+  const learners = () => (JSON.parse(local.get(KEY)!) as ArchivedSession[]).map((s) => s.learnerNames![0]);
+  const first = session('A', 2, 'First Learner');
+  const other = session('A', 1, 'Other Learner');
+
+  it.each(['never saved', 'with changes'])('is listed beside it, and each is saved as its own: %s', (how) => {
+    if (how === 'with changes') archive.archiveSession(session('A', 2, 'Before'));
+    localFull = true;
+    if (how === 'with changes') archive.updateSession('A', () => ({ learnerNames: ['First Learner'] }));
+    else archive.archiveSession(first);
+    comes(other);
+    expect(archive.listSessions().map((s) => s.learnerNames![0]).sort()).toEqual(['First Learner', 'Other Learner']);
+    const id = archive.idOfRun('A', first.endedAtIso);
+    expect(id).not.toBe('A');
+    expect(archive.idOfRun('A', other.endedAtIso)).toBe('A');
+    expect(archive.getSession(id)?.snapshot.sessionId).toBe(id);
+    expect(archive.unsaved(id)).toEqual({ kind: 'new', where: 'tab' });
+    expect(archive.unsaved('A')).toBeNull();
+    expect(archive.saveUnsaved(id, { over: true })).toEqual([id]);
+    expect(learners()).toEqual(['First Learner', 'Other Learner']);
+    expect(archive.idOfRun('A', first.endedAtIso)).toBe(id);
+  });
+
+  it('deleting either leaves the other', async () => {
+    for (const mine of [true, false]) {
+      local.clear();
+      tab.clear();
+      await reload();
+      localFull = true;
+      archive.archiveSession(first);
+      comes(other);
+      archive.deleteSession(mine ? archive.idOfRun('A', first.endedAtIso) : 'A');
+      expect(archive.listSessions().map((s) => s.learnerNames![0])).toEqual([mine ? 'Other Learner' : 'First Learner']);
+    }
+  });
+
+  it('a tab with little room keeps it, through a reload too', async () => {
+    localFull = true;
+    archive.archiveSession(first);
+    tabRoom = tab.get('capno:sessions-unsaved:v1')!.length + 100;
+    comes(other);
+    const id = archive.idOfRun('A', first.endedAtIso);
+    expect(archive.unsaved(id)).toEqual({ kind: 'new', where: 'tab' });
+    await reload();
+    expect(archive.getSession(id)?.learnerNames).toEqual(['First Learner']);
+    expect(archive.getSession('A')?.learnerNames).toEqual(['Other Learner']);
+  });
+});
+
 describe('when the tab has little room either', () => {
   it('keeps those that fit, the ones it had first', async () => {
     localFull = true;
