@@ -354,6 +354,18 @@ describe('however late a tab hears of the other, and whatever the clocks say', (
     expect(both(ids)).toEqual(['NEWB', 'OLD1', 'OLD2']);
   });
 
+  it('what was seen and then deleted stays deleted when the other tab’s next stamp is there before what it wrote', () => {
+    newA();
+    settle();
+    a.do((archive) => archive.updateSession('OLD1', named('Edited')));
+    expect(writes.map((w) => w.key === KEY)).toEqual([false, true]);
+    settle(1);
+    b.do((archive) => archive.deleteSession('NEWA'));
+    settle();
+    expect(both(ids)).toEqual(['OLD1', 'OLD2']);
+    expect(nameOf(b, 'OLD1')).toBe('Edited');
+  });
+
   it('a deletion that is written over is made again, also hours later', () => {
     a.do((archive) => archive.deleteSession('OLD1'));
     newB();
