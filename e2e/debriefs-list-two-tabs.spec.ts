@@ -112,7 +112,7 @@ test('from a list that was not told, a row of a debrief that is gone exports no 
 });
 
 /** What the report on the page is of, or that there is none. */
-const report = (page: Page) => page.locator('header').filter({ hasText: 'Session report' });
+const report = (page: Page) => page.locator('header.card').filter({ hasText: 'Session report' });
 
 /** In `page`, the debrief is deleted and a backup with another run of the
  *  same short id is imported. Returns the two titles. */
