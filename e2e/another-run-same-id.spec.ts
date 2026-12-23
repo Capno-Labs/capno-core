@@ -143,6 +143,9 @@ test('a debrief open while another comes with its id stays on its own session', 
   await writeLate(page, 'Of the first learner');
   await openDebrief(page).click();
   await expect(page.getByText('This session is not saved on this device')).toBeVisible();
+  await page.getByRole('button', { name: '+ Add note' }).click();
+  const draft = page.getByPlaceholder('Add a debrief note');
+  await draft.fill('Half written');
   const was = new URL(page.url()).pathname;
   const first: Saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('capno:sessions-unsaved:v1')!)[0].session);
   const list = await context.newPage();
@@ -150,10 +153,13 @@ test('a debrief open while another comes with its id stays on its own session', 
   await full(list, false);
   await importOne(list, another(first));
   await expect.poll(() => new URL(page.url()).pathname).not.toBe(was);
+  await expect(draft).toHaveValue('Half written');
+  await draft.press('Enter');
   for (const reloaded of [false, true]) {
     if (reloaded) await page.reload();
     await expect(page.getByText('This session is not saved on this device')).toBeVisible();
     await expect(page.getByText('Of the first learner').first()).toBeVisible();
+    await expect(page.getByText('Half written').first()).toBeVisible();
     await expect(page.getByText('Of the second learner')).toHaveCount(0);
   }
 });

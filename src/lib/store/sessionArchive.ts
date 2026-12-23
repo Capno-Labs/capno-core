@@ -48,12 +48,16 @@ const runKey = (sessionId: string, endedAtIso: string) => `${sessionId} ${endedA
 /** Ids are short, and an import can bring another run with the id of one that
  *  waits here. The two are no versions of one session: the one that waits
  *  gets an id of its own, or saving it would write over the other's record,
- *  and deleting it would delete both. */
+ *  and deleting it would delete both. A duplicate of this tab, with changes
+ *  of its own, gives it the same one: it is one session still. What it was
+ *  put aside from stays known: a saved copy that is gone was deleted, and
+ *  this one does not come back unasked. */
 function apart(entry: Aside, others: ArchivedSession[]): Aside {
   const { session } = entry;
-  const sessionId = otherId(session, others);
-  moved.set(runKey(session.sessionId, session.endedAtIso), sessionId);
-  return { session: { ...session, sessionId, snapshot: { ...session.snapshot, sessionId } }, base: null };
+  const was = runKey(session.sessionId, session.endedAtIso);
+  const sessionId = otherId(was, others.filter((s) => s.endedAtIso !== session.endedAtIso));
+  moved.set(was, sessionId);
+  return { session: { ...session, sessionId, snapshot: { ...session.snapshot, sessionId } }, base: entry.base };
 }
 
 /** The id by now of a run that was kept under this one, for a screen that
