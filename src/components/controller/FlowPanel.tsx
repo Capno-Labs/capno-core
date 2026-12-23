@@ -274,7 +274,10 @@ export function FlowPanel({
   const actionsById = new Map(scenario.expectedActions.map((a) => [a.id, a]));
   const recordFor = (id: string) => snapshot.actions.find((a) => a.actionId === id);
   const statusOf = (id: string): ActionStatus => recordFor(id)?.status ?? 'pending';
-  const next = nextEventOf(engine, snapshot);
+  // Once the session has ended the list is there to read: nothing in it
+  // can be fired, added or marked, and no event is next.
+  const over = snapshot.status === 'ended';
+  const next = over ? undefined : nextEventOf(engine, snapshot);
 
   const fire = (id: string) => {
     // A second tap arriving as the list re-flows must not fire whatever card
@@ -341,14 +344,18 @@ export function FlowPanel({
           action={a}
           record={recordFor(a.id)}
           large={criticalOnly}
-          onMark={(status) => {
-            markAction(a.id, status);
-            // Marking the last pending action would fold the card (and move
-            // it into the Done group) at once; hold it so the row stays
-            // under the finger. A card already in the group isn't going
-            // anywhere, so it needs no hold.
-            if (holdOnMark) hold(cardId);
-          }}
+          onMark={
+            over
+              ? undefined
+              : (status) => {
+                  markAction(a.id, status);
+                  // Marking the last pending action would fold the card (and
+                  // move it into the Done group) at once; hold it so the row
+                  // stays under the finger. A card already in the group isn't
+                  // going anywhere, so it needs no hold.
+                  if (holdOnMark) hold(cardId);
+                }
+          }
         />
       ))}
     </ul>
@@ -508,7 +515,8 @@ export function FlowPanel({
             type="button"
             onClick={() => fire(ev.id)}
             title={ev.description}
-            className="flex min-w-0 flex-1 items-center gap-2 rounded-ctl px-2.5 py-2 text-left text-xs font-semibold text-ink hover:bg-panel-3/60"
+            disabled={over}
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-ctl px-2.5 py-2 text-left text-xs font-semibold text-ink enabled:hover:bg-panel-3/60"
           >
             {dot(ev)}
             <span className="min-w-0 flex-1 truncate">{ev.label}</span>
@@ -534,20 +542,22 @@ export function FlowPanel({
               <Chevron open={open} />
             </button>
           )}
-          <button
-            type="button"
-            className="shrink-0 rounded-ctl px-1.5 py-1 text-xs text-faint hover:bg-panel-3 hover:text-brand-strong"
-            aria-label={`Make ${ev.label} the next event`}
-            title="Make next — the N key will fire this event"
-            onClick={() => {
-              pinNextEvent(ev.id);
-              // The card that fires it takes this row's place: a doubled tap
-              // must not land there.
-              lastFireAt.current = performance.now();
-            }}
-          >
-            ⤒
-          </button>
+          {!over && (
+            <button
+              type="button"
+              className="shrink-0 rounded-ctl px-1.5 py-1 text-xs text-faint hover:bg-panel-3 hover:text-brand-strong"
+              aria-label={`Make ${ev.label} the next event`}
+              title="Make next — the N key will fire this event"
+              onClick={() => {
+                pinNextEvent(ev.id);
+                // The card that fires it takes this row's place: a doubled tap
+                // must not land there.
+                lastFireAt.current = performance.now();
+              }}
+            >
+              ⤒
+            </button>
+          )}
         </div>
       );
     }
@@ -561,7 +571,7 @@ export function FlowPanel({
         </button>,
       );
     }
-    if (isFired) {
+    if (isFired && !over) {
       controls.push(
         <button
           key="refire"
@@ -658,18 +668,20 @@ export function FlowPanel({
           </span>
         </h2>
         <div className="flex items-center gap-2 whitespace-nowrap">
-          <button
-            className={HEADER_TOGGLE(showAddForm)}
-            onClick={() => {
-              forget();
-              setShowAddForm(!showAddForm);
-              bodyRef.current?.scrollTo({ top: 0 });
-            }}
-            aria-pressed={showAddForm}
-            aria-expanded={showAddForm}
-          >
-            + Add event
-          </button>
+          {!over && (
+            <button
+              className={HEADER_TOGGLE(showAddForm)}
+              onClick={() => {
+                forget();
+                setShowAddForm(!showAddForm);
+                bodyRef.current?.scrollTo({ top: 0 });
+              }}
+              aria-pressed={showAddForm}
+              aria-expanded={showAddForm}
+            >
+              + Add event
+            </button>
+          )}
           <button
             className={HEADER_TOGGLE(criticalOnly, 'red')}
             onClick={() => chooseCriticalOnly(!criticalOnly)}
@@ -717,7 +729,7 @@ export function FlowPanel({
         {...hands}
       >
         {/* Inside the scrolling list, so its buttons are always reachable. */}
-        {showAddForm && <AddEventForm onDone={() => setShowAddForm(false)} />}
+        {showAddForm && !over && <AddEventForm onDone={() => setShowAddForm(false)} />}
         {/* The author's line for the phase the case is in. On the phase
             stepper it is a hover title, which a tablet never shows. */}
         {currentPhase?.description && (
