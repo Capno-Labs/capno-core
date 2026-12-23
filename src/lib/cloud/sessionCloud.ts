@@ -1,5 +1,6 @@
 'use client';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
 import { getSession, listSessions } from '../store/sessionArchive';
@@ -10,6 +11,7 @@ import {
   cloudEligible,
   getPushedAt,
   getSyncMeta,
+  inTurn,
   markCloudDeleted,
   markPushed,
   registerPushHandler,
@@ -268,7 +270,8 @@ export type CloudDeleteResult =
  *
  * Needs the network: a delete is never queued. Copies on devices are not
  * touched; the row is marked so that no copy on this device, here now or
- * later, puts it back.
+ * later, puts it back. An upload that is under way is waited for: it could
+ * land after the delete.
  */
 export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteResult> {
   const supabase = getSupabase();
@@ -280,27 +283,31 @@ export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteRe
     };
   }
   try {
-    const { data, error } = await supabase.from('sessions').delete().eq('id', cloudId).select('id');
-    if (error) return { ok: false, reason: 'error', error: error.message ?? 'unknown error' };
-    if (data && data.length > 0) {
-      // Whether or not a copy is seen here: one can wait to be saved in
-      // another tab.
-      markCloudDeleted('session', cloudId);
-      return { ok: true, outcome: 'deleted' };
-    }
-    const still = await supabase.from('sessions').select('id').eq('id', cloudId).maybeSingle();
-    if (still.error) {
-      return { ok: false, reason: 'error', error: still.error.message ?? 'unknown error' };
-    }
-    if (still.data) {
-      return {
-        ok: false,
-        reason: 'refused',
-        error: 'This account is not allowed to delete that session.',
-      };
-    }
-    return { ok: true, outcome: 'not-found' };
+    return await inTurn(() => deleteRow(supabase, cloudId));
   } catch (e) {
     return { ok: false, reason: 'error', error: e instanceof Error ? e.message : 'unknown error' };
   }
+}
+
+async function deleteRow(supabase: SupabaseClient, cloudId: string): Promise<CloudDeleteResult> {
+  const { data, error } = await supabase.from('sessions').delete().eq('id', cloudId).select('id');
+  if (error) return { ok: false, reason: 'error', error: error.message ?? 'unknown error' };
+  if (data && data.length > 0) {
+    // Whether or not a copy is seen here: one can wait to be saved in
+    // another tab.
+    markCloudDeleted('session', cloudId);
+    return { ok: true, outcome: 'deleted' };
+  }
+  const still = await supabase.from('sessions').select('id').eq('id', cloudId).maybeSingle();
+  if (still.error) {
+    return { ok: false, reason: 'error', error: still.error.message ?? 'unknown error' };
+  }
+  if (still.data) {
+    return {
+      ok: false,
+      reason: 'refused',
+      error: 'This account is not allowed to delete that session.',
+    };
+  }
+  return { ok: true, outcome: 'not-found' };
 }

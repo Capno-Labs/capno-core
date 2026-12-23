@@ -160,6 +160,8 @@ the app says so explicitly and keeps everything on the device.
 
 localStorage is always the local source of truth; cloud pushes queue in an
 offline outbox and drain when connectivity and sign-in are available.
+One that fails is tried again by itself while a page is open: after half a
+minute, then less often, up to every ten minutes.
 Faculty can additionally export/import scenarios and session archives as
 JSON files from the library and debrief pages.
 

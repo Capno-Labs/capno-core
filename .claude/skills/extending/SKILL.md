@@ -151,6 +151,12 @@ succeed on its own first — cloud pushes go through the outbox, never
 inline. Validate anything pulled from the cloud with the same zod boundary
 as file imports.
 
+Things are queued while others are being sent, and in other tabs. A push is
+done only with the change it was of (`OutboxOp.change`); the queue is read
+again after every wait, never written back from an earlier read. Pushes and
+the cloud delete take turns over all tabs (`inTurn`), so that an older push
+cannot land after a newer one or after a delete.
+
 A `sessions` row is created once. The first push from a device inserts it and
 records its id (`SyncMetaEntry.cloudRowId`); every later push is an update
 that never inserts, so a session deleted from the archive is not put back by

@@ -13,6 +13,7 @@ import {
   cloudEligible,
   enqueue,
   isCloudScenarioStatus,
+  isQueued,
   markPushed,
   registerPushHandler,
   type CloudScenarioStatus,
@@ -214,8 +215,9 @@ export function mergeCloudScenarios(pulled: CloudScenario[]): { updated: number 
     if (cloudNewer || publishedTie) {
       adopt();
     } else {
-      // Local head is newer than the cloud — push it.
-      enqueue('scenario', scenario.id);
+      // Local head is newer than the cloud — push it. One queued already is
+      // on its way: this is no change of it, to be pushed once more.
+      if (!isQueued('scenario', scenario.id)) enqueue('scenario', scenario.id);
     }
   }
   return { updated };

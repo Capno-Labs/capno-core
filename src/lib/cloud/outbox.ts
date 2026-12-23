@@ -11,7 +11,9 @@ import { migrateLegacyKey } from '../legacyStorage';
  * this device; cloud pushes are queued here and drained opportunistically
  * (app load, sign-in, after each enqueue). Ops reference ids only — the
  * drain re-reads the current local data at push time, so a scenario edited
- * three times while offline pushes once, with the latest state.
+ * three times while offline pushes once, with the latest state. One edited
+ * while it is being pushed stays queued: a push is done with the change it
+ * was of (`OutboxOp.change`), never with a later one.
  *
  * Permission failures (RLS: account lacks the faculty role, or the scenario
  * id belongs to another owner) drop the op with a message; network failures
@@ -29,6 +31,8 @@ export interface OutboxOp {
   /** Session: the `sessions` row it is for. `id` is short, and can be another
    *  run's by the time this is sent. Absent on one queued by an older version. */
   rowId?: string;
+  /** Another each time it is queued. Absent on one queued by an older version. */
+  change?: string;
   queuedAtIso: string;
   attempts: number;
 }
@@ -90,6 +94,9 @@ export function registerPushHandler(
 
 /** What a push is of, whatever id that has by now. */
 const subject = (op: Pick<OutboxOp, 'id' | 'rowId'>) => op.rowId ?? op.id;
+
+/** Which change of it: queued again since, it is another. */
+const changeOf = (op: OutboxOp) => `${op.kind} ${subject(op)} ${op.change ?? op.queuedAtIso}`;
 
 function readOutbox(): OutboxOp[] {
   if (typeof window === 'undefined') return [];
@@ -208,13 +215,11 @@ export function enqueue(kind: OutboxKind, id: string): void {
   const ops = readOutbox();
   const rowId = rowIdOf.get(kind)?.(id);
   const own = rowId === undefined ? { id } : { id, rowId };
+  const now = { change: Math.random().toString(36).slice(2), queuedAtIso: new Date().toISOString() };
   const queued = ops.find((op) => op.kind === kind && subject(op) === subject(own));
-  if (queued) {
-    // Once each. Of two copies of one session, the one changed last.
-    queued.id = id;
-    return writeOutbox(ops);
-  }
-  ops.push({ kind, ...own, queuedAtIso: new Date().toISOString(), attempts: 0 });
+  // Once each. Of two copies of one session, the one changed last.
+  if (queued) Object.assign(queued, { id }, now);
+  else ops.push({ kind, ...own, ...now, attempts: 0 });
   writeOutbox(ops);
 }
 
@@ -225,48 +230,114 @@ export interface DrainResult {
   dropped: string[];
 }
 
-let draining = false;
-
 // Queued ops from a previous offline period drain when the user signs in.
 onSignedIn(() => {
   void drain();
 });
 
-export async function drain(): Promise<DrainResult> {
+let running: Promise<DrainResult> | null = null;
+
+/** Send what is queued. While one is under way, that one takes what is
+ *  queued since, and its result is the answer. */
+export function drain(): Promise<DrainResult> {
+  if (!cloudEligible()) return Promise.resolve({ pushed: 0, failed: 0, dropped: [] });
+  running ??= sendAll();
+  return running;
+}
+
+async function sendAll(): Promise<DrainResult> {
   const result: DrainResult = { pushed: 0, failed: 0, dropped: [] };
-  if (draining || !cloudEligible()) return result;
-  draining = true;
+  const tried = new Set<string>();
+  await null; // `running` is set before this can end
   try {
-    const remaining: OutboxOp[] = [];
-    for (const op of readOutbox()) {
-      const handler = pushHandlers.get(op.kind);
-      if (!handler) {
-        remaining.push(op);
-        continue;
-      }
+    for (;;) {
+      // Read again each time: more can be queued, here or in another tab,
+      // while one is being sent.
+      const op = readOutbox().find((o) => pushHandlers.has(o.kind) && !tried.has(changeOf(o)));
+      if (!op || !cloudEligible()) return result;
+      tried.add(changeOf(op));
       try {
-        const pushed = await handler(op.id, op);
-        if (pushed.ok) {
-          // A session's handler has marked the row it wrote. Its short id
-          // would say it of any run that comes to have it.
-          if (op.kind !== 'session') markPushed(op.kind, op.id);
-          result.pushed += 1;
-        } else if (pushed.permanent) {
-          result.dropped.push(pushed.error);
-        } else {
-          result.failed += 1;
-          remaining.push({ ...op, attempts: op.attempts + 1 });
-        }
-      } catch (e) {
-        // Network or unexpected error — keep queued.
-        result.failed += 1;
-        remaining.push({ ...op, attempts: op.attempts + 1 });
-        void e;
+        await inTurn(() => send(op, result));
+      } catch {
+        result.failed += 1; // its turn was taken from it: it stays queued
       }
     }
-    writeOutbox(remaining);
   } finally {
-    draining = false;
+    running = null;
+    retryLater(result.failed > 0);
   }
-  return result;
+}
+
+async function send(op: OutboxOp, result: DrainResult): Promise<void> {
+  const handler = pushHandlers.get(op.kind);
+  // Sent from another tab, changed or deleted, while it waited for its turn.
+  if (!handler || !readOutbox().some((o) => changeOf(o) === changeOf(op))) return;
+  // A network or an unexpected error keeps it queued.
+  const pushed = await handler(op.id, op).catch(() => ({ ok: false, permanent: false, error: '' }) as const);
+  if (!pushed.ok && !pushed.permanent) {
+    result.failed += 1;
+    writeOutbox(readOutbox().map((o) => (subject(o) === subject(op) && o.kind === op.kind ? { ...o, attempts: o.attempts + 1 } : o)));
+    return;
+  }
+  // This change is done with. One made to the same thing meanwhile is not.
+  writeOutbox(readOutbox().filter((o) => changeOf(o) !== changeOf(op)));
+  if (!pushed.ok) {
+    result.dropped.push(pushed.error);
+    return;
+  }
+  // A session's handler has marked the row it wrote. Its short id would say
+  // it of any run that comes to have it.
+  if (op.kind !== 'session') markPushed(op.kind, op.id);
+  result.pushed += 1;
+}
+
+const RETRY_FIRST_MS = 30_000;
+const RETRY_MOST_MS = 10 * 60_000;
+let retryMs = RETRY_FIRST_MS;
+let retry: ReturnType<typeof setTimeout> | undefined;
+
+/** What could not be sent is tried again by itself, less and less often. */
+function retryLater(failed: boolean): void {
+  clearTimeout(retry);
+  if (!failed) {
+    retryMs = RETRY_FIRST_MS;
+    return;
+  }
+  retry = setTimeout(() => void drain(), retryMs);
+  retryMs = Math.min(retryMs * 2, RETRY_MOST_MS);
+}
+
+const TURN = 'capno-cloud-write';
+/** A tab the browser has put to sleep can keep its turn. */
+const WAIT_FOR_TURN_MS = 60_000;
+let lastTurn: Promise<unknown> = Promise.resolve();
+
+/**
+ * One write to the institution's rows at a time, over all of this browser's
+ * tabs: of two at once the older could land last, and one under way could
+ * put back a row that is being deleted. Without Web Locks (an old browser, a
+ * page not on HTTPS) it holds for this tab only.
+ */
+export async function inTurn<T>(task: () => Promise<T>): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks) {
+    const mine = lastTurn.then(task);
+    lastTurn = mine.catch(() => {});
+    return mine;
+  }
+  let begun = false;
+  const begin = () => {
+    begun = true;
+    return task();
+  };
+  const waited = new AbortController();
+  const timer = setTimeout(() => waited.abort(), WAIT_FOR_TURN_MS);
+  try {
+    return await locks.request(TURN, { signal: waited.signal }, begin);
+  } catch (error) {
+    if (begun || !waited.signal.aborted) throw error;
+    return await locks.request(TURN, { steal: true }, begin);
+  } finally {
+    clearTimeout(timer);
+  }
 }
