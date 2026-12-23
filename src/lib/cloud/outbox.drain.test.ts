@@ -697,9 +697,14 @@ describe('two accounts on one device', () => {
   it('refused although it is this account’s, because requests are not made as it', async () => {
     const tab = await openTab();
     void tab.end('AAAA');
+    const under = await sending();
     world.token = null; // it ran out, and cannot be renewed yet
-    await land('refused');
+    under.land('refused');
+    await settle();
     expect(tab.queue.queuedCount()).toBe(1);
+    // Nor is it sent as nobody's: the refusal could come once it is renewed.
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    await quiet();
     world.token = undefined;
     await landAll();
     expect(by(row('AAAA'))).toBe('ana');
@@ -731,6 +736,57 @@ describe('two accounts on one device', () => {
     signIn('ben');
     await landAll();
     expect(world.rows.get('mine')).toEqual({ title: 'By Ana', by: 'ana' });
+  });
+
+  it('changed or saved late while nobody is signed in: goes when its account is back', async () => {
+    const tab = await openTab();
+    void tab.end('AAAA');
+    await land();
+    tab.archive.archiveSession(session('BBBB', 'ana'));
+    signOut();
+    void tab.name('AAAA', 'Sam');
+    tab.late.pushSaved(['BBBB']);
+    await quiet();
+    signIn('ben');
+    await quiet();
+    signIn('ana');
+    await landAll();
+    expect(world.rows.get(row('AAAA'))).toEqual({ names: ['Sam'], by: 'ana' });
+    expect(by(row('BBBB'))).toBe('ana');
+  });
+
+  it('a backup of another account’s session: a change of it here does not write over theirs later', async () => {
+    const tab = await openTab();
+    world.rows.set(row('AAAA'), { names: ['Corrected since'], by: 'ana' });
+    signIn('ben');
+    const { mergeImported } = await import('../store/sessionExport');
+    expect(tab.archive.replaceAllSessions(mergeImported([], [session('AAAA', 'ana'), session('BBBB', 'ben')]).merged)).toBe(true);
+    void tab.name('AAAA', 'Old');
+    await quiet();
+    expect(tab.queue.queuedCount()).toBe(0);
+    void tab.name('BBBB', 'His own');
+    await landAll();
+    expect(by(row('BBBB'))).toBe('ben');
+    signIn('ana');
+    await landAll();
+    expect(world.rows.get(row('AAAA'))).toEqual({ names: ['Corrected since'], by: 'ana' });
+    // What she changes of it herself is sent.
+    void tab.name('AAAA', 'Hers');
+    await landAll();
+    expect(names('AAAA')).toEqual(['Hers']);
+  });
+
+  it('a case seen in the library is known to be its owner’s, whoever’s change of it waits', async () => {
+    const tab = await openTab();
+    const scenario = { ...BUILT_IN_SCENARIOS[0], id: 'mine', title: 'Zero' };
+    signIn('ben');
+    tab.scenarios.mergeCloudScenarios([{ scenario, updatedAtIso: ENDED, ownerId: 'ana' }]);
+    tab.custom.saveCustomScenario({ ...scenario, title: 'By Ben' });
+    void tab.send('scenario', 'mine');
+    await land('offline');
+    expect([tab.queue.waitsHere('scenario', 'mine'), tab.queue.waitsForOther('mine')]).toEqual([true, false]);
+    signIn('ana');
+    expect([tab.queue.waitsHere('scenario', 'mine'), tab.queue.waitsForOther('mine')]).toEqual([false, false]);
   });
 
   it('asked for by one, an approval or a delete that waits is not done by the other', async () => {

@@ -52,6 +52,7 @@ const archivedSessionSchema = z
     sessionId: z.string().min(1),
     firstId: z.string().min(1).optional(),
     facultyId: z.string().min(1).optional(),
+    imported: z.boolean().optional(),
     scenario: scenarioSchema,
     snapshot: snapshotSchema,
     endedAtIso: z.string().min(1),
@@ -182,7 +183,7 @@ export function mergeImported(
       continue;
     }
     here.set(s.sessionId, s.endedAtIso);
-    fresh.push(s);
+    fresh.push({ ...s, imported: true });
   }
   const merged = [...existing, ...fresh].sort((a, b) =>
     a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0,

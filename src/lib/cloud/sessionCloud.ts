@@ -3,12 +3,14 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
-import { getSession, listSessions } from '../store/sessionArchive';
+import { getSession, listSessions, updateSession } from '../store/sessionArchive';
 import { validateArchivedSession } from '../store/sessionExport';
 import { getSupabase } from '../sync/supabase';
+import { isCloudFaculty, onSignedIn, useAuthStore } from './authStore';
 import {
   account,
   cloudEligible,
+  dropUploadsOf,
   getPushedAt,
   getSyncMeta,
   inTurn,
@@ -187,7 +189,18 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
 
 registerPushHandler('session', pushSession, (id, op) => {
   const session = op ? sessionOf(op) : getSession(id);
-  return session && { rowId: sessionCloudId(session), owner: session.facultyId };
+  return session && { rowId: sessionCloudId(session), owner: session.facultyId, imported: session.imported };
+});
+
+// Opened with no connection, an account can pass for a faculty one until its
+// role is known. What it ran is then nobody's upload, as if run signed out.
+onSignedIn(() => {
+  const { user, profile } = useAuthStore.getState();
+  if (!user || !profile?.role || isCloudFaculty()) return;
+  dropUploadsOf(user.id);
+  for (const { sessionId, facultyId } of listSessions()) {
+    if (facultyId === user.id) updateSession(sessionId, () => ({ facultyId: undefined }));
+  }
 });
 
 export interface CloudSessionSummary {

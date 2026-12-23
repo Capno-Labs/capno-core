@@ -1,7 +1,7 @@
 import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
 import { deleteSession, dropUnsaved, getSession, listSessions, saveUnsaved, unsaved } from '../store/sessionArchive';
-import { drain, enqueue, unqueue, uploadsAs } from './outbox';
+import { drain, enqueue, unqueue } from './outbox';
 import { sessionWasPushed } from './sessionCloud';
 
 /** Sessions saved on this device late go to the institution's archive as any
@@ -9,7 +9,6 @@ import { sessionWasPushed } from './sessionCloud';
  *  with nobody signed in is nobody's upload, and does not become that of
  *  whoever is in by now. */
 export function pushSaved(sessionIds: string[]): void {
-  if (sessionIds.length === 0 || !uploadsAs()) return;
   for (const id of sessionIds) {
     const session = getSession(id);
     if (session && (session.facultyId || sessionWasPushed(session))) enqueue('session', id);

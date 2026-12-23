@@ -1175,6 +1175,8 @@ export interface ArchivedSession {
   /** The institution account signed in when it ended: its upload goes under
    *  that one only. Absent when nobody was, and in older archives. */
   facultyId?: string;
+  /** Read from a backup file on this device, and not run on it. */
+  imported?: boolean;
   /**
    * The code students typed to join (the sync channel name). Usually equals
    * sessionId; differs when the code was reused for back-to-back runs so the

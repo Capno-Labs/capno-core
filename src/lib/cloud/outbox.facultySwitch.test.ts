@@ -99,7 +99,6 @@ describe('who owns an interrupted faculty upload', () => {
         await login(next);
         // Let the app's own sign-in listener run. No manual upload or retry.
         await vi.advanceTimersByTimeAsync(0);
-        console.log({interrupted, next, waiting, sentAs, owner:rows.get(key)?.faculty_id, queued:queuedCount()});
         expect(getSession(record.sessionId)?.snapshot.notes).toEqual(record.snapshot.notes);
         if (next === 'second') {
           expect.soft(sentAs).toEqual(['first']);

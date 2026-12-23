@@ -84,8 +84,10 @@ async function completeSignIn(
     const profile = await fetchProfile(user.id).catch(() => null);
     // Signed out since, or another account is in: not that one's profile.
     if (get().user !== adopted) return;
-    set({ profile: profile ?? { displayName: '', role: null } });
-    if (!profile) setTimeout(() => get().user === adopted && void ask(Math.min(wait * 2, ASK_MOST_MS)), wait);
+    // Every sign-in is told of twice, and each asks: one that failed does not
+    // take back what the other was told.
+    set({ profile: profile ?? get().profile ?? { displayName: '', role: null } });
+    if (!profile && !get().profile?.role) setTimeout(() => get().user === adopted && !get().profile?.role && void ask(Math.min(wait * 2, ASK_MOST_MS)), wait);
     for (const l of signInListeners) l();
   };
   await ask(ASK_FIRST_MS);
@@ -137,7 +139,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       .then(({ data, error }) => apply(data.session?.user ?? (error ? (storedSession()?.user ?? null) : null)));
     // Signed out in another tab that had no connection.
     window.addEventListener?.('storage', (event) => {
-      if (stored && event.key === stored.key && event.newValue === null) set({ status: 'signed_out', user: null, profile: null });
+      if (stored && event.key === stored.key && !storedSession()?.user) set({ status: 'signed_out', user: null, profile: null });
     });
     supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
@@ -193,11 +195,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
   signOut: async () => {
     const supabase = getSupabase();
+    const who = get().user?.id;
     const answer = await supabase?.auth.signOut().catch((error: unknown) => ({ error }));
     // It could not be reached, and supabase-js then keeps the session: the
     // next one to use this device would be signed in as this account.
     const kept = answer?.error ? storedSession() : null;
-    if (kept) window.localStorage.removeItem(kept.key);
+    // It can take a while, and another account be in by then.
+    if (kept && kept.user?.id === who) window.localStorage.removeItem(kept.key);
+    const now = get().user;
+    if (now && now.id !== who) return;
     set({ status: 'signed_out', user: null, profile: null });
   },
 }));

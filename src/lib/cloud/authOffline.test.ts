@@ -8,7 +8,13 @@ import type { ArchivedSession } from '../engine/types';
  */
 const HOUR = 60 * 60_000;
 const ENDED = '2026-05-01T10:00:00.000Z';
-const server = { reach: 'all' as 'all' | 'nothing' | 'all but sign-in', rows: new Map<string, string>(), tokens: 0 };
+const server = {
+  reach: 'all' as 'all' | 'nothing' | 'all but sign-in',
+  rows: new Map<string, string>(),
+  tokens: 0,
+  /** Takes a request's place, or lets it by. */
+  meet: undefined as ((path: string) => Promise<Response> | undefined) | undefined,
+};
 
 const base64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
 function token(id: string) {
@@ -27,6 +33,8 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 
 async function network(input: string | URL | Request, init: RequestInit = {}) {
   const url = new URL(input instanceof Request ? input.url : String(input));
+  const met = server.meet?.(url.pathname);
+  if (met) return met;
   if (server.reach === 'nothing') throw new TypeError('Failed to fetch');
   const body = init.body ? JSON.parse(String(init.body)) : null;
   if (url.pathname.startsWith('/auth')) {
@@ -38,7 +46,7 @@ async function network(input: string | URL | Request, init: RequestInit = {}) {
   const claims = (new Headers(init.headers).get('authorization') ?? '').split('.')[1];
   const { sub, exp } = claims ? JSON.parse(Buffer.from(claims, 'base64url').toString()) : { sub: null, exp: 0 };
   const as: string | null = exp * 1000 > Date.now() ? sub : null;
-  if (url.pathname.endsWith('/profiles')) return as ? json(200, { display_name: as, role: 'faculty' }) : json(406, { code: 'PGRST116', message: 'no rows' });
+  if (url.pathname.endsWith('/profiles')) return as ? json(200, { display_name: as, role: as === 'sam' ? 'student' : 'faculty' }) : json(406, { code: 'PGRST116', message: 'no rows' });
   if (init.method === 'PATCH') {
     const id = url.searchParams.get('id')!.slice(3);
     return json(200, server.rows.get(id) === as ? [{ id }] : []);
@@ -70,7 +78,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   device = new Map();
   stored = [];
-  Object.assign(server, { reach: 'all', rows: new Map(), tokens: 0 });
+  Object.assign(server, { reach: 'all', rows: new Map(), tokens: 0, meet: undefined });
   vi.stubGlobal('window', {
     localStorage: storage(device),
     sessionStorage: storage(new Map()),
@@ -99,14 +107,16 @@ async function openPage() {
   useAuthStore.getState().init();
   await pass();
   const send = async (id: string) => {
-    if (queue.uploadsAs()) {
-      queue.enqueue('session', id);
-      void queue.drain();
-    }
+    queue.enqueue('session', id);
+    void queue.drain();
     await pass();
   };
   return {
     status: () => useAuthStore.getState().status,
+    user: () => useAuthStore.getState().user?.id,
+    role: () => useAuthStore.getState().profile?.role,
+    queued: () => queue.queuedCount(),
+    ranBy: (id: string) => archive.getSession(id)?.facultyId,
     signIn: async (id: string) => {
       expect(await useAuthStore.getState().signIn(`${id}@example.org`, 'fixture')).toEqual({ ok: true });
       await pass();
@@ -203,4 +213,47 @@ it('a token that cannot be renewed for now: what is refused meanwhile is sent la
   server.reach = 'all';
   await pass(HOUR);
   expect(by('AAAA')).toBe('ana');
+});
+
+it('one of two questions for the role fails: what the other was told stands', async () => {
+  const page = await openPage();
+  let asked = 0;
+  server.meet = (path) => {
+    asked += path.endsWith('/profiles') ? 1 : 0;
+    // The first fails, and so would another try.
+    return path.endsWith('/profiles') && asked !== 2 ? Promise.resolve(json(500, { message: 'x' })) : undefined;
+  };
+  await page.signIn('ana');
+  expect([asked, page.role()]).toEqual([2, 'faculty']);
+  await pass(HOUR);
+  expect([asked, page.role()]).toEqual([2, 'faculty']);
+});
+
+it('a learner’s account, opened with no connection: what it ran is nobody’s upload', async () => {
+  await (await openPage()).signIn('sam');
+  server.reach = 'nothing';
+  const page = await openPage();
+  await page.end('AAAA');
+  expect([page.queued(), page.ranBy('AAAA')]).toEqual([1, 'sam']);
+  server.reach = 'all';
+  await pass(HOUR);
+  expect([page.role(), page.queued(), page.ranBy('AAAA')]).toEqual(['student', 0, undefined]);
+});
+
+it('a sign-out that fails late does not sign out the next account', async () => {
+  const page = await openPage();
+  await page.signIn('ana');
+  const fail: (() => void)[] = [];
+  server.meet = (path) => (path.endsWith('/logout') ? new Promise((_, lose) => fail.push(() => lose(new TypeError('Failed to fetch')))) : undefined);
+  void page.signOut(); // pressed twice
+  void page.signOut();
+  await pass();
+  fail[0]();
+  await pass();
+  await page.signIn('ben');
+  fail[1]?.();
+  await pass();
+  expect([page.status(), page.user()]).toEqual(['signed_in', 'ben']);
+  server.meet = undefined;
+  expect((await openPage()).user()).toBe('ben');
 });

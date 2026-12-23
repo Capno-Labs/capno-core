@@ -976,7 +976,8 @@ debrief.
 > account that made it. If you sign out before it is sent, it stays on the
 > device and uploads when you sign in there again, never under a colleague's
 > account; their own sessions upload meanwhile. A change a colleague makes to
-> your session goes with it. Debriefs says when something waits for another
+> your session goes with it. A change they make to a backup of your session,
+> opened on another device, stays on that device. Debriefs says when something waits for another
 > account. After an update it may ask **Whose uploads are these?** about
 > changes that waited since before: press **Upload as mine** only for your own.
 >

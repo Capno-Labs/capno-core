@@ -12,6 +12,7 @@ import {
   getSyncMeta,
   uploadsAs,
   waitsForOther,
+  waitsHere,
   type CloudScenarioStatus,
 } from '@/lib/cloud/outbox';
 import { approveScenario, refreshScenarioStatus } from '@/lib/cloud/scenarioCloud';
@@ -426,7 +427,7 @@ export function ScenarioEditor({
       const id = doc.id;
       void drain().then((r) => {
         if (r.dropped.length > 0) setErrors((prev) => [...new Set([...prev, ...r.dropped])]);
-        setCloudState(waitsForOther(id) ? 'other' : getPushedAt('scenario', id) ? 'synced' : 'failed');
+        setCloudState(waitsForOther(id) ? 'other' : getPushedAt('scenario', id) && !waitsHere('scenario', id) ? 'synced' : 'failed');
         setCloudStatus(getSyncMeta('scenario', id)?.cloudStatus ?? null);
       });
     }

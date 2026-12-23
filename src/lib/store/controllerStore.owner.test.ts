@@ -53,3 +53,25 @@ it.each([
   expect(listSessions().map((s) => s.facultyId)).toEqual([owner]);
   expect(queue().map((op) => op.owner)).toEqual(owner ? [owner] : []);
 });
+
+it('one there was no room for is queued with the next that ends, still as its own account’s', () => {
+  const as = (id: string) => useAuthStore.setState({ status: 'signed_in', user: { ...user, id }, profile: { displayName: '', role: 'faculty' } });
+  const run = () => {
+    const store = useControllerStore.getState();
+    store.loadScenario(BUILT_IN_SCENARIOS[0]);
+    store.start();
+    vi.advanceTimersByTime(2000);
+    store.endAndArchive();
+  };
+  const { setItem } = window.localStorage;
+  window.localStorage.setItem = () => {
+    throw new Error('full');
+  };
+  as('ana');
+  run();
+  window.localStorage.setItem = setItem;
+  expect(queue()).toEqual([]);
+  as('ben');
+  run();
+  expect(queue().map((op) => op.owner).sort()).toEqual(['ana', 'ben']);
+});

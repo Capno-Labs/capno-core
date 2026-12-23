@@ -90,6 +90,8 @@ const pushHandlers = new Map<OutboxKind, PushHandler>();
 export interface PushTarget {
   rowId: string;
   owner?: string;
+  /** From a backup file: the row can hold later changes than this copy. */
+  imported?: boolean;
 }
 /** Of what has this id now, or of what `op` is of. */
 type TargetOf = (id: string, op?: OutboxOp) => PushTarget | undefined;
@@ -226,6 +228,12 @@ export function waitsForOther(scenarioId: string): boolean {
   return ops.length > 0;
 }
 
+/** True while a change to it by the account signed in waits to be uploaded. */
+export function waitsHere(kind: OutboxKind, id: string): boolean {
+  const as = uploadsAs();
+  return as !== null && readOutbox().some((op) => op.kind === kind && (op.id === id || op.rowId === id) && op.owner === as);
+}
+
 /** What waits and is not sent while this account is signed in: that of other
  *  accounts, and that of which it is not known whose it is. */
 export function notMine(): { others: number; unowned: OutboxOp[] } {
@@ -275,14 +283,20 @@ export function uploadsAs(): string | null {
  * that waits keeps its owner. What is in the cloud is its owner's to change,
  * and this device may not know who that is: a change by another account waits
  * apart, so that when it is refused the owner's is not lost with it.
+ *
+ * Nothing is queued with no institution, for nobody, or for a backup of
+ * another account's session that somebody else changes: sent later as its
+ * owner's, it could write over what the owner did since.
  */
 export function enqueue(kind: OutboxKind, id: string, by = uploadsAs() ?? undefined): void {
+  if (!supabaseConfigured()) return;
   const ops = readOutbox();
   const target = targetOf.get(kind)?.(id);
   const own = target ? { id, rowId: target.rowId } : { id };
   const meta = getSyncMeta(kind, subject(own));
   const owner = (kind === 'session' ? (target?.owner ?? meta?.cloudOwnerId) : undefined) ?? by;
   const uploaded = Boolean(meta?.pushedAtIso);
+  if (!owner || (target?.imported && !uploaded && owner !== by)) return;
   const queued = ops.find(
     (op) =>
       op.kind === kind &&
@@ -310,6 +324,14 @@ onSignedIn(() => {
   signIns += 1;
   void drain();
 });
+
+/** An account that turns out not to be faculty's: what it made before that was
+ *  known is not to be uploaded. */
+export function dropUploadsOf(owner: string): void {
+  const ops = readOutbox();
+  const kept = ops.filter((op) => op.owner !== owner);
+  if (kept.length !== ops.length) writeOutbox(kept);
+}
 
 let running: Promise<DrainResult> | null = null;
 
@@ -363,7 +385,7 @@ function sendAgain(op: OutboxOp): void {
 /** Whether requests are made as this account. Its token can have run out with
  *  no way to renew it yet, and another tab can have signed another account in
  *  without this one knowing: a refusal then says nothing of this account. */
-async function requestsAre(as: string): Promise<boolean> {
+async function requestsAre(as: string | undefined): Promise<boolean> {
   try {
     const answer = await getSupabase()?.auth?.getSession?.();
     return !answer || answer.data.session?.user.id === as;
@@ -374,9 +396,10 @@ async function requestsAre(as: string): Promise<boolean> {
 
 async function send(op: OutboxOp, result: DrainResult): Promise<void> {
   const handler = pushHandlers.get(op.kind);
+  const known = await requestsAre(op.owner);
   // Signed out while it waited, or another account is in by now.
   const as = account();
-  if (!as || as !== op.owner) {
+  if (!as || as !== op.owner || !known) {
     result.failed += 1;
     return;
   }
