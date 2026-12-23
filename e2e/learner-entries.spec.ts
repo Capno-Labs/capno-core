@@ -138,9 +138,11 @@ for (const { name, id, on } of CASES) {
       await page.goto('about:blank');
       await station.bringToFront();
       await give(station, 'phenylephrine', true);
-      await expect(station.locator('[data-entry="sent"]')).toHaveCount(2);
+      // Not said to be sent while nobody has it.
+      await expect(station.locator('[data-entry="waiting"]')).toHaveCount(1);
       await page.goto(address);
       await expect(page.getByTestId('resumed')).toBeAttached();
+      await expect(station.locator('[data-entry="sent"]')).toHaveCount(2);
       await tab(page, 'Learners').click();
       await expect(feed(page)).toHaveCount(3);
       // Longer than a station waits before it sends again.

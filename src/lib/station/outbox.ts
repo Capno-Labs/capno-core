@@ -12,8 +12,8 @@ import { MAX_ACTIONS_PER_MESSAGE, type StationMessage } from './wire';
  * each number once (CLAUDE.md, invariant 3), so a message that arrives
  * twice is not a press made twice.
  *
- * The queue is kept in memory only: a page that is reloaded has lost what
- * it had not yet got through.
+ * The queue is kept in memory here; a host that keeps it across a reload
+ * is told of each change (`kept`) and hands it back (`waiting`).
  */
 
 export type StationInput = Extract<StationMessage, { t: 'input' }>;
@@ -35,6 +35,8 @@ export interface OutboxDeps {
   clearTimer(timer: unknown): void;
   /** Something a screen shows has changed. */
   changed(): void;
+  /** The controller has said it has this message. */
+  acknowledged?(message: StationInput): void;
   /**
    * The first number to use. A device counts from 1; a page that was
    * reloaded under the same device name goes on from where it stopped, so
@@ -115,6 +117,7 @@ export class Outbox {
     this.deps.kept?.(this.queue);
     this.stopTimer();
     this.attempts = 0;
+    this.deps.acknowledged?.(head);
     this.sendHead();
     this.deps.changed();
     return true;
