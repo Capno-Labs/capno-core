@@ -234,11 +234,46 @@ describe('another run that came with the id of one that waits', () => {
     expect(id).not.toBe('A');
     expect(archive.idOfRun('A', other.endedAtIso)).toBe('A');
     expect(archive.getSession(id)?.snapshot.sessionId).toBe(id);
-    expect(archive.unsaved(id)).toEqual({ kind: 'new', where: 'tab' });
+    expect(archive.unsaved(id)).toEqual({ kind: how === 'with changes' ? 'deleted-elsewhere' : 'new', where: 'tab' });
     expect(archive.unsaved('A')).toBeNull();
     expect(archive.saveUnsaved(id, { over: true })).toEqual([id]);
     expect(learners()).toEqual(['First Learner', 'Other Learner']);
     expect(archive.idOfRun('A', first.endedAtIso)).toBe(id);
+  });
+
+  it('one whose saved copy was deleted does not come back by itself', () => {
+    archive.archiveSession(session('A', 2, 'Before'));
+    localFull = true;
+    archive.updateSession('A', () => ({ learnerNames: ['First Learner'] }));
+    comes();
+    expect(archive.unsaved('A')?.kind).toBe('deleted-elsewhere');
+    comes(other);
+    expect(archive.archiveSession(session('N', 3, 'Next Learner'))).toEqual({ ok: true, memoryOnly: false });
+    expect(learners()).toEqual(['Next Learner', 'Other Learner']);
+    const id = archive.idOfRun('A', first.endedAtIso);
+    expect(archive.unsaved(id)?.kind).toBe('deleted-elsewhere');
+    expect(archive.saveUnsaved(id, { over: true })).toEqual([id]);
+    expect(learners()).toEqual(['Next Learner', 'First Learner', 'Other Learner']);
+  });
+
+  it.each(['hears of both', 'hears of it late'])('a duplicate of the tab with other changes %s: one session still, and the choice is asked', async (when) => {
+    localFull = true;
+    archive.archiveSession(first);
+    const copyOfTab = new Map(tab);
+    comes(other);
+    const id = archive.idOfRun('A', first.endedAtIso);
+    const late = when === 'hears of it late';
+    if (late) archive.saveUnsaved();
+    // The duplicate: the same tab storage, and a change of its own.
+    const now = local.get(KEY)!;
+    tab.clear();
+    for (const [k, v] of copyOfTab) tab.set(k, v.replace('First Learner', 'Changed There'));
+    await reload();
+    expect(archive.idOfRun('A', first.endedAtIso)).toBe(id);
+    if (!late) comes(...(JSON.parse(now) as ArchivedSession[]), { ...first, sessionId: id });
+    expect(archive.saveUnsaved()).toEqual([]);
+    expect(archive.unsaved(id)?.kind).toBe('changed-elsewhere');
+    expect(learners().sort()).toEqual(['First Learner', 'Other Learner']);
   });
 
   it('deleting either leaves the other', async () => {

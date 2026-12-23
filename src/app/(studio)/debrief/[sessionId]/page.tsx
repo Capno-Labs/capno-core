@@ -1,6 +1,6 @@
 'use client';
 
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { useEffect, useReducer, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { Button } from '@/components/ui/Button';
@@ -32,7 +32,6 @@ const CHANGED_ELSEWHERE: Partial<Record<Amendment['kind'], string>> = {
 
 export default function DebriefSessionPage() {
   const params = useParams<{ sessionId: string }>();
-  const router = useRouter();
   const [session, setSession] = useState<ArchivedSession | null | undefined>(undefined);
   const [presenting, setPresenting] = useState(false);
 
@@ -57,8 +56,9 @@ export default function DebriefSessionPage() {
         const now = asItIs();
         if (now) {
           setSession(now);
-          // It waits to be saved, and another run came with its id.
-          if (now.sessionId !== params.sessionId) router.replace(`/debrief/${now.sessionId}`);
+          // It waits to be saved, and another run came with its id. The address
+          // follows without a new page, which would drop what is being typed.
+          if (now.sessionId !== session?.sessionId) window.history.replaceState(null, '', `/debrief/${now.sessionId}`);
         }
         drawAgain();
       }),
