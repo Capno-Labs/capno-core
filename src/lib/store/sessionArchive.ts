@@ -276,6 +276,13 @@ export function updateSession(
   return updated;
 }
 
+/** What a deletion would remove, in short: the saved copy of a session and
+ *  the one that waits here. It differs once either has changed. */
+export function versionOf(sessionId: string): string {
+  const aside = readAside().find((e) => e.session.sessionId === sessionId);
+  return JSON.stringify([markOf(find(readStored() ?? [], sessionId)), markOf(aside?.session)]);
+}
+
 /** Told when another tab has written the archive. Returns how to stop. */
 export function onArchiveChange(changed: () => void): () => void {
   const listen = (event: StorageEvent) => {

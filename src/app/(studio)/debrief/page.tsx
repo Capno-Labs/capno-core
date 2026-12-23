@@ -24,11 +24,14 @@ import {
   BACKUP_REMINDER_AT,
   deleteSession,
   getSession,
+  idOfRun,
   listSessions,
   listUnsaved,
+  onArchiveChange,
   replaceAllSessions,
   unsaved,
   type UnsavedKind,
+  versionOf,
 } from '@/lib/store/sessionArchive';
 import { downloadJson } from '@/lib/download';
 import { confirmDialog } from '@/lib/store/dialogStore';
@@ -68,7 +71,32 @@ export default function DebriefListPage() {
   useEffect(() => {
     setSessions(listSessions());
     useAuthStore.getState().init();
+    // Another tab wrote it. Not every change is told (a browser can hold back
+    // a tab in the background), so what a press acts on is read again.
+    return onArchiveChange(() => setSessions(listSessions()));
   }, []);
+
+  /** The session of a row as this device has it by now, or undefined, said:
+   *  it is gone, and another run may have its short id. */
+  const asItIs = (row: ArchivedSession): ArchivedSession | undefined => {
+    const now = getSession(idOfRun(row.sessionId, row.endedAtIso));
+    setSessions(listSessions());
+    if (now?.endedAtIso === row.endedAtIso) return now;
+    toast('This debrief is no longer on this device: it was deleted in another tab. The list is shown as it is now.', 'error');
+    return undefined;
+  };
+
+  const exportAll = () => {
+    const now = listSessions();
+    setSessions(now);
+    if (now.length === 0) toast('Nothing to export: the debriefs were deleted in another tab.', 'error');
+    else downloadJson(`capno-sessions-${new Date().toISOString().slice(0, 10)}.json`, serializeSessions(now));
+  };
+
+  const exportOne = (row: ArchivedSession) => {
+    const now = asItIs(row);
+    if (now) downloadJson(`capno-session-${now.sessionId}.json`, serializeSessions([now]));
+  };
 
   useEffect(() => {
     if (!cloudEligible()) return;
@@ -103,7 +131,10 @@ export default function DebriefListPage() {
     toast(`Not deleted from the institution archive: ${result.error}`, 'error');
   };
 
-  const deleteDebrief = async (s: ArchivedSession) => {
+  const deleteDebrief = async (row: ArchivedSession) => {
+    const s = asItIs(row);
+    if (!s) return;
+    const asked = versionOf(s.sessionId);
     const cloudId = sessionCloudId(s);
     const archived =
       cloudEligible() &&
@@ -117,6 +148,12 @@ export default function DebriefListPage() {
       tone: 'danger',
     });
     if (!ok) return;
+    // The question was about the debrief as it was then.
+    if (!asItIs(s)) return;
+    if (versionOf(s.sessionId) !== asked) {
+      toast('Not deleted: this debrief was changed in another tab while the question was open. Look at it again, then delete it if you still want to.', 'error');
+      return;
+    }
     const recovered = deleteSession(s.sessionId);
     if (recovered === null) {
       toast('Not deleted: this browser refused the change, or the saved debriefs cannot be read. Nothing was removed.', 'error');
@@ -218,12 +255,7 @@ export default function DebriefListPage() {
               <Button
                 variant="secondary"
                 icon="download"
-                onClick={() =>
-                  downloadJson(
-                    `capno-sessions-${new Date().toISOString().slice(0, 10)}.json`,
-                    serializeSessions(sessions ?? []),
-                  )
-                }
+                onClick={exportAll}
                 disabled={!sessions || sessions.length === 0}
               >
                 Export all
@@ -328,9 +360,7 @@ export default function DebriefListPage() {
                 <Menu label={`More actions for session ${s.sessionId}`}>
                   <MenuItem
                     icon="download"
-                    onSelect={() =>
-                      downloadJson(`capno-session-${s.sessionId}.json`, serializeSessions([s]))
-                    }
+                    onSelect={() => exportOne(s)}
                   >
                     Export JSON
                   </MenuItem>
