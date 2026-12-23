@@ -88,6 +88,8 @@ beforeEach(() => {
   vi.stubGlobal('localStorage', storage(device));
   vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} });
   vi.stubGlobal('BroadcastChannel', undefined);
+  // supabase-js asks for one as it starts, and Node has none before 22.
+  vi.stubGlobal('WebSocket', class {});
   vi.stubGlobal('fetch', network);
 });
 afterEach(async () => {
