@@ -37,10 +37,14 @@ async function leaveOneUnfinished(page: Page) {
 test('the next learner starts clean, and the unfinished session is in Debriefs', async ({ page }) => {
   const first = await leaveOneUnfinished(page);
   expect(await saved(page)).toHaveLength(1);
+  // Reloaded unanswered, it asks again.
+  await page.reload();
+  await expect(page.getByTestId('unfinished-run')).toBeVisible();
   await page.getByRole('button', { name: 'Save it and start a new session' }).click();
   await expect(page.locator('[data-tour="start"]')).toBeVisible();
   await expect(page.getByTestId('resumed')).toHaveCount(0);
   await expect(page.getByText(NOTE)).toHaveCount(0);
+  expect(new URL(page.url()).search).toBe('');
   await expect(page.getByText(first.sessionCode ?? first.sessionId).first()).toBeVisible();
   const all = await saved(page);
   expect(all).toHaveLength(2);

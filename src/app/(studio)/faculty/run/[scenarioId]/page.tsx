@@ -17,6 +17,11 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 import { leftBehind, resumable, type LeftRun } from '@/lib/store/resumeRun';
 import { toast } from '@/lib/store/toastStore';
 
+/** What the address said has been used, and is not to be used again. */
+const usedAddress = () => {
+  if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+};
+
 /**
  * The studio's host of the run screen. It loads the case named in the
  * address into the controller store, keeps the screen behind the faculty
@@ -51,16 +56,13 @@ export default function FacultyRunPage() {
     // The turnover code reuses the previous session's sync channel so
     // connected student displays pick the new run up without re-joining.
     // It is one-shot state, not addressable state: strip it from the URL
-    // immediately after consumption so a duplicated tab, refresh, or
+    // as the session is opened (`usedAddress`) so a duplicated tab, refresh, or
     // history/bookmark revisit can't spin up a second controller on a
     // channel that is live elsewhere (one authority per session).
     if (turnoverCode.current === undefined) {
       const search = new URLSearchParams(window.location.search);
       turnoverCode.current = search.get('code');
       demoFlag.current = search.get('demo') !== null;
-      if (turnoverCode.current || demoFlag.current) {
-        window.history.replaceState(null, '', window.location.pathname);
-      }
     }
     if (demoFlag.current) {
       setDemoRequested(true);
@@ -71,7 +73,9 @@ export default function FacultyRunPage() {
     // in this tab: neither is given up, or taken for the other, unasked.
     const unfinished = leftBehind(scenario, Boolean(turnoverCode.current));
     setLeft(unfinished);
+    // The address keeps the code meanwhile: reloaded, the page asks again.
     if (unfinished) return;
+    usedAddress();
     // A run with the case's rules on that this tab was hosting comes back
     // where it stood (a reload, or leaving the page and returning).
     const back = turnoverCode.current ? null : resumable(scenario);
@@ -102,6 +106,7 @@ export default function FacultyRunPage() {
         const { archiveWarning } = useControllerStore.getState();
         toast(archiveWarning ?? 'The unfinished session is saved in Debriefs.', archiveWarning ? 'error' : 'success');
       }
+      usedAddress();
       loadScenario(scenario, turnoverCode.current ?? undefined);
       setLeft(null);
     };
@@ -109,6 +114,7 @@ export default function FacultyRunPage() {
       // The code was for the session not opened.
       turnoverCode.current = null;
       if (left.scenario.id !== params.scenarioId) return router.push(`/faculty/run/${left.scenario.id}`);
+      usedAddress();
       loadScenario(left.scenario, undefined, left.back);
       setLeft(null);
     };
