@@ -10,6 +10,7 @@ import {
   enqueue,
   getPushedAt,
   getSyncMeta,
+  uploadsAs,
   waitsForOther,
   type CloudScenarioStatus,
 } from '@/lib/cloud/outbox';
@@ -419,13 +420,13 @@ export function ScenarioEditor({
     setErrors([]);
     toast('Version saved', 'success');
     // Cloud is additive: local save already succeeded, push in the background.
-    if (cloudEligible()) {
+    if (uploadsAs()) {
       enqueue('scenario', doc.id);
       setCloudState('syncing');
       const id = doc.id;
       void drain().then((r) => {
         if (r.dropped.length > 0) setErrors((prev) => [...new Set([...prev, ...r.dropped])]);
-        setCloudState(waitsForOther('scenario', id) ? 'other' : getPushedAt('scenario', id) ? 'synced' : 'failed');
+        setCloudState(waitsForOther(id) ? 'other' : getPushedAt('scenario', id) ? 'synced' : 'failed');
         setCloudStatus(getSyncMeta('scenario', id)?.cloudStatus ?? null);
       });
     }
@@ -741,7 +742,7 @@ export function ScenarioEditor({
             {cloudState === 'syncing' && <span className="text-muted"> · syncing…</span>}
             {cloudState === 'synced' && <span className="text-brand-strong"> · synced to cloud</span>}
             {cloudState === 'other' && (
-              <span className="text-muted"> · uploads with the account whose changes to it wait here</span>
+              <span className="text-muted"> · waits for the account that changed it before (see Debriefs)</span>
             )}
             {cloudState === 'failed' && (
               <span className="text-warn-strong"> · cloud sync pending (will retry)</span>

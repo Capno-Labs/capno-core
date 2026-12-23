@@ -187,7 +187,7 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
 
 registerPushHandler('session', pushSession, (id, op) => {
   const session = op ? sessionOf(op) : getSession(id);
-  return session && sessionCloudId(session);
+  return session && { rowId: sessionCloudId(session), owner: session.facultyId };
 });
 
 export interface CloudSessionSummary {

@@ -51,6 +51,7 @@ const archivedSessionSchema = z
   .object({
     sessionId: z.string().min(1),
     firstId: z.string().min(1).optional(),
+    facultyId: z.string().min(1).optional(),
     scenario: scenarioSchema,
     snapshot: snapshotSchema,
     endedAtIso: z.string().min(1),

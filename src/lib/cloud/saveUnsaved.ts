@@ -1,14 +1,19 @@
 import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
 import { deleteSession, dropUnsaved, getSession, listSessions, saveUnsaved, unsaved } from '../store/sessionArchive';
-import { cloudEligible, drain, enqueue, unqueue } from './outbox';
-import './sessionCloud'; // registers the session push handler
+import { drain, enqueue, unqueue, uploadsAs } from './outbox';
+import { sessionWasPushed } from './sessionCloud';
 
 /** Sessions saved on this device late go to the institution's archive as any
- *  saved session does: the first try may have found nowhere to queue. */
+ *  saved session does: the first try may have found nowhere to queue. One run
+ *  with nobody signed in is nobody's upload, and does not become that of
+ *  whoever is in by now. */
 export function pushSaved(sessionIds: string[]): void {
-  if (sessionIds.length === 0 || !cloudEligible()) return;
-  for (const id of sessionIds) enqueue('session', id);
+  if (sessionIds.length === 0 || !uploadsAs()) return;
+  for (const id of sessionIds) {
+    const session = getSession(id);
+    if (session && (session.facultyId || sessionWasPushed(session))) enqueue('session', id);
+  }
   void drain();
 }
 

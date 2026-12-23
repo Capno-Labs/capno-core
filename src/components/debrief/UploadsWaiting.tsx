@@ -4,12 +4,15 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { useAuthStore } from '@/lib/cloud/authStore';
-import { account, claim, notMine, type OutboxOp } from '@/lib/cloud/outbox';
+import { account, claim, notMine, unqueue, type OutboxOp } from '@/lib/cloud/outbox';
+import '@/lib/cloud/scenarioCloud'; // registers the case push handler
 import { sessionOf } from '@/lib/cloud/sessionCloud';
 import { getScenario } from '@/lib/scenarios';
 
+const isHere = (op: OutboxOp) => Boolean(op.kind === 'scenario' ? getScenario(op.id) : sessionOf(op));
+
 function nameOf(op: OutboxOp): string {
-  if (op.kind === 'scenario') return `Case: ${getScenario(op.id)?.title ?? op.id}`;
+  if (op.kind === 'scenario') return `Case: ${getScenario(op.id)?.title ?? `${op.id}, no longer on this device`}`;
   const session = sessionOf(op);
   if (!session) return `Session ${op.id}, no longer on this device`;
   const learners = session.learnerNames?.join(', ');
@@ -51,13 +54,14 @@ export function UploadsWaiting() {
                 <span>{nameOf(op)}</span>
                 <Button
                   size="sm"
-                  aria-label={`Upload as mine: ${nameOf(op)}`}
+                  aria-label={`${isHere(op) ? 'Upload as mine' : 'Remove'}: ${nameOf(op)}`}
                   onClick={() => {
-                    claim(op);
+                    if (isHere(op)) claim(op);
+                    else unqueue(op.kind, op.rowId ?? op.id);
                     read();
                   }}
                 >
-                  Upload as mine
+                  {isHere(op) ? 'Upload as mine' : 'Remove'}
                 </Button>
               </li>
             ))}

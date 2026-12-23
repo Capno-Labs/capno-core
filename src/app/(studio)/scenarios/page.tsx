@@ -16,7 +16,7 @@ import { PageHead } from '@/components/ui/PageHead';
 import { Pill, type PillTone } from '@/components/ui/Pill';
 import { Poster } from '@/components/ui/Poster';
 import { useAuthStore } from '@/lib/cloud/authStore';
-import { cloudEligible, drain, enqueue, getPushedAt, isQueued } from '@/lib/cloud/outbox';
+import { cloudEligible, drain, enqueue, getPushedAt, isQueued, unqueue, uploadsAs } from '@/lib/cloud/outbox';
 import { mergeCloudScenarios, pullScenarios } from '@/lib/cloud/scenarioCloud';
 import { DISPLAY_COPY } from '@/lib/displayCopy';
 import { downloadJson } from '@/lib/download';
@@ -111,7 +111,7 @@ export default function ScenarioLibraryPage() {
       toast(saved.error, 'error');
       return;
     }
-    if (cloudEligible()) {
+    if (uploadsAs()) {
       enqueue('scenario', copy.id);
       void drain();
     }
@@ -158,7 +158,7 @@ export default function ScenarioLibraryPage() {
       toast(`Import failed: ${saved.error}`, 'error');
       return;
     }
-    if (cloudEligible()) {
+    if (uploadsAs()) {
       enqueue('scenario', parsed.id);
       void drain();
     }
@@ -187,9 +187,9 @@ export default function ScenarioLibraryPage() {
         return;
       }
       // Imported scenarios sync like editor saves for signed-in faculty.
-      if (cloudEligible()) enqueue('scenario', scenario.id);
+      if (uploadsAs()) enqueue('scenario', scenario.id);
     }
-    if (cloudEligible() && plan.scenariosToSave.length > 0) void drain();
+    if (plan.scenariosToSave.length > 0) void drain();
     const saved = saveCollection(plan.collection);
     if (!saved.ok) {
       toast(saved.error, 'error');
@@ -749,6 +749,7 @@ export default function ScenarioLibraryPage() {
                     }).then((ok) => {
                       if (!ok) return;
                       deleteCustomScenario(s.id);
+                      unqueue('scenario', s.id);
                       clearDraft(s.id);
                       refresh();
                       toast('Case deleted', 'success');

@@ -451,7 +451,8 @@ describe('a run whose code comes to be another run’s', () => {
    *  store has it. */
   const end = async (app: App) => {
     localFull = true;
-    expect(app.archive.archiveSession(first).ok).toBe(false);
+    // As the controller store keeps it: with the account that is signed in.
+    expect(app.archive.archiveSession({ ...first, ...(db.faculty ? { facultyId: 'ana' } : {}) }).ok).toBe(false);
     app.queue.enqueue('session', first.sessionId);
     await app.queue.drain();
     localFull = false;

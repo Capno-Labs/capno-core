@@ -10,7 +10,7 @@ import { DebriefDeck } from '@/components/debrief/DebriefDeck';
 import { DebriefReport, type DebriefAmend } from '@/components/debrief/DebriefReport';
 import { NotSaved } from '@/components/debrief/NotSaved';
 import { Eyebrow } from '@/components/ui/PageHead';
-import { cloudEligible, drain, enqueue } from '@/lib/cloud/outbox';
+import { drain, enqueue, uploadsAs } from '@/lib/cloud/outbox';
 import '@/lib/cloud/sessionCloud'; // registers the session push handler
 import { amendment, type Amendment } from '@/lib/debrief/amend';
 import { DECK_COPY } from '@/lib/debrief/deckCopy';
@@ -73,7 +73,7 @@ export default function DebriefSessionPage() {
   // Amended sessions re-push to the institution archive: an update of the row
   // this device created, never a new row (a deleted session stays deleted).
   const repush = (sessionId: string) => {
-    if (cloudEligible()) {
+    if (uploadsAs()) {
       enqueue('session', sessionId);
       void drain();
     }

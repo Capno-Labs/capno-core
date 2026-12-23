@@ -23,6 +23,8 @@ const world = vi.hoisted(() => ({
   /** Writes land at once. */
   open: false,
   user: 'ana' as string | null,
+  /** Whose requests are, when that is not `user`. */
+  token: undefined as string | null | undefined,
   signedIn: [] as (() => void)[],
 }));
 const net = world.net as Write[];
@@ -50,6 +52,12 @@ vi.mock('../sync/supabase', () => {
   return {
     supabaseConfigured: () => true,
     getSupabase: () => ({
+      auth: {
+        getSession: async () => {
+          const id = world.token === undefined ? world.user : world.token;
+          return { data: { session: id && { user: { id } } }, error: null };
+        },
+      },
       from: (table: string) => ({
         upsert: (row: Row) =>
           write('upsert', row.id, () => void world.rows.set(row.id, say(row)), undefined, row.faculty_id ?? row.owner_id ?? 'nobody'),
@@ -119,6 +127,7 @@ beforeEach(() => {
   world.versions.length = net.length = world.signedIn.length = 0;
   world.open = false;
   world.user = 'ana';
+  world.token = undefined;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -140,7 +149,7 @@ async function openTab() {
   return {
     archive, queue, cloud, late, scenarios, custom, send,
     end: (id: string) => {
-      archive.archiveSession(session(id));
+      archive.archiveSession(session(id, world.user ?? undefined));
       return send('session', id);
     },
     name: (id: string, ...learnerNames: string[]) => {
@@ -151,8 +160,8 @@ async function openTab() {
 }
 const ENDED = '2026-05-01T10:00:00.000Z';
 const row = (id: string) => `${id}-${ENDED}`;
-const session = (id: string) =>
-  ({ sessionId: id, scenario: BUILT_IN_SCENARIOS[0], snapshot: { sessionId: id }, endedAtIso: ENDED, score: {} }) as unknown as ArchivedSession;
+const session = (id: string, facultyId?: string) =>
+  ({ sessionId: id, ...(facultyId ? { facultyId } : {}), scenario: BUILT_IN_SCENARIOS[0], snapshot: { sessionId: id }, endedAtIso: ENDED, score: {} }) as unknown as ArchivedSession;
 
 const settle = () => vi.advanceTimersByTimeAsync(0);
 /** The write under way, once there is one. There is never more than one. */
@@ -541,7 +550,7 @@ describe('two accounts on one device', () => {
 
   it('one there was no room to queue is still its account’s when there is', async () => {
     const tab = await openTab();
-    tab.archive.archiveSession(session('AAAA'));
+    tab.archive.archiveSession(session('AAAA', 'ana'));
     const local = window.localStorage as unknown as { setItem: (k: string, v: string) => void };
     const write = local.setItem;
     local.setItem = () => {
@@ -589,7 +598,7 @@ describe('two accounts on one device', () => {
     save('His', 'his');
     expect(await land()).toBe('upsert his');
     await quiet();
-    expect(tab.queue.waitsForOther('scenario', 'mine')).toBe(true);
+    expect(tab.queue.waitsForOther('mine')).toBe(true);
     expect(await tab.scenarios.approveScenario('mine')).toMatchObject({ ok: false, permanent: false });
     signIn('ana');
     await landAll();
@@ -619,6 +628,98 @@ describe('two accounts on one device', () => {
     await land();
     expect((await told).dropped).toEqual([expect.stringMatching(/owned by another faculty member/)]);
     expect(by('mine')).toBe('ana');
+  });
+
+  describe('uploaded, and whose it is was not kept here', () => {
+    const uploaded = (key: string) => device.set('capno:cloud-sync-meta:v1', JSON.stringify({ [key]: { pushedAtIso: ENDED } }));
+
+    it('a session: its owner’s change is sent, whoever changed it before', async () => {
+      const tab = await openTab();
+      tab.archive.archiveSession(session('AAAA'));
+      world.rows.set(row('AAAA'), { names: [], by: 'ana' });
+      uploaded(`session:${row('AAAA')}`);
+      signIn('ben');
+      void tab.name('AAAA', 'By Ben');
+      await land('offline');
+      signIn('ana');
+      void tab.name('AAAA', 'By Ana');
+      await landAll();
+      signIn('ben');
+      await landAll();
+      expect(world.rows.get(row('AAAA'))).toEqual({ names: ['By Ana'], by: 'ana' });
+      expect(tab.queue.queuedCount()).toBe(0);
+    });
+
+    it('a case: the same, and its owner can approve it', async () => {
+      const tab = await openTab();
+      const save = (title: string) => {
+        tab.custom.saveCustomScenario({ ...BUILT_IN_SCENARIOS[0], id: 'mine', title });
+        void tab.send('scenario', 'mine');
+      };
+      world.rows.set('mine', { title: 'Zero', by: 'ana' });
+      uploaded('scenario:mine');
+      signIn('ben');
+      save('By Ben');
+      await land('offline');
+      signIn('ana');
+      save('By Ana');
+      expect(tab.queue.waitsForOther('mine')).toBe(false);
+      await landAll();
+      signIn('ben');
+      await landAll();
+      expect(world.rows.get('mine')).toEqual({ title: 'By Ana', by: 'ana' });
+      expect(tab.queue.queuedCount()).toBe(0);
+    });
+  });
+
+  it('refused for good, then changed by another: not created under that one', async () => {
+    const tab = await openTab();
+    void tab.end('AAAA');
+    await land('refused');
+    expect(tab.queue.queuedCount()).toBe(0);
+    signIn('ben');
+    void tab.name('AAAA', 'Sam');
+    await landAll();
+    expect(world.rows.size).toBe(0);
+    signIn('ana');
+    await landAll();
+    expect(by(row('AAAA'))).toBe('ana');
+  });
+
+  it('refused although it is this account’s, because requests are not made as it', async () => {
+    const tab = await openTab();
+    void tab.end('AAAA');
+    world.token = null; // it ran out, and cannot be renewed yet
+    await land('refused');
+    expect(tab.queue.queuedCount()).toBe(1);
+    world.token = undefined;
+    await landAll();
+    expect(by(row('AAAA'))).toBe('ana');
+  });
+
+  it('a late upload of one does not take the owner’s change with it', async () => {
+    const one = await openTab();
+    const two = await openTab();
+    const save = (tab: typeof one, title: string) => {
+      tab.custom.saveCustomScenario({ ...BUILT_IN_SCENARIOS[0], id: 'mine', title });
+      void tab.send('scenario', 'mine');
+    };
+    save(one, 'One');
+    await land();
+    signIn('ben');
+    save(one, 'By Ben');
+    const slow = await sending();
+    signIn('ana');
+    save(two, 'By Ana');
+    await vi.advanceTimersByTimeAsync(60_001);
+    const hers = net.shift()!; // her turn, taken
+    slow.land();
+    await settle();
+    hers.land('offline');
+    await landAll();
+    signIn('ben');
+    await landAll();
+    expect(world.rows.get('mine')).toEqual({ title: 'By Ana', by: 'ana' });
   });
 
   it('asked for by one, an approval or a delete that waits is not done by the other', async () => {

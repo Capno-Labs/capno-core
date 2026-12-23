@@ -1172,6 +1172,9 @@ export interface ArchivedSession {
    *  ids are short, and another run on the device had come to have that one.
    *  Its row in an institution's archive keeps the first. */
   firstId?: string;
+  /** The institution account signed in when it ended: its upload goes under
+   *  that one only. Absent when nobody was, and in older archives. */
+  facultyId?: string;
   /**
    * The code students typed to join (the sync channel name). Usually equals
    * sessionId; differs when the code was reused for back-to-back runs so the

@@ -8,7 +8,7 @@ import type { ArchivedSession } from '../engine/types';
 const queued = vi.hoisted(() => [] as string[]);
 vi.mock('../cloud/outbox', async (original) => ({
   ...(await original<typeof import('../cloud/outbox')>()),
-  cloudEligible: () => true,
+  uploadsAs: () => 'ana',
   enqueue: (_kind: string, id: string) => void queued.push(id),
   drain: async () => {},
 }));

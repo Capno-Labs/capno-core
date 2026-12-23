@@ -158,7 +158,10 @@ approval and the cloud delete take turns over all tabs (`inTurn`), so that an
 older push does not land after a newer one or after a delete. A turn is taken
 away after a minute; a push that lands after that is sent once more (`late`).
 An op has an `owner`, the account whose work it is, and is sent under no other;
-checks of who is signed in are made again after every wait. One without an
+checks of who is signed in are made again after every wait. A session's owner is
+kept on it (`ArchivedSession.facultyId`), so a refusal or a full device does not
+lose it. Queue behind `uploadsAs()`, not `cloudEligible()`: opened with no
+connection, an account is signed in and its role not known yet. One without an
 owner is from an older version: it waits until somebody claims it.
 
 A `sessions` row is created once. The first push from a device inserts it and

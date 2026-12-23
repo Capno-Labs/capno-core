@@ -148,6 +148,8 @@ export interface CloudScenario {
   status?: CloudScenarioStatus;
   /** Pinned version when `status` is 'published'. */
   approvedVersionId?: number;
+  /** The account whose case it is. */
+  ownerId?: string;
 }
 
 /** Fetch all scenarios visible to this account; invalid definitions are skipped. */
@@ -156,7 +158,7 @@ export async function pullScenarios(): Promise<CloudScenario[]> {
   if (!supabase || !cloudEligible()) return [];
   const { data, error } = await supabase
     .from('scenarios')
-    .select('id, definition, updated_at, status, approved_version_id');
+    .select('id, definition, updated_at, status, approved_version_id, owner_id');
   if (error || !data) return [];
   const valid: CloudScenario[] = [];
   for (const row of data) {
@@ -173,6 +175,7 @@ export async function pullScenarios(): Promise<CloudScenario[]> {
     if (typeof row.approved_version_id === 'number') {
       entry.approvedVersionId = row.approved_version_id;
     }
+    if (typeof row.owner_id === 'string') entry.ownerId = row.owner_id;
     valid.push(entry);
   }
   return valid;
@@ -180,7 +183,7 @@ export async function pullScenarios(): Promise<CloudScenario[]> {
 
 /** What the sync meta should remember about a cloud head the local head now equals. */
 function metaFor(pulled: CloudScenario, headSavedAtIso: string | undefined): SyncMetaPatch {
-  const patch: SyncMetaPatch = { cloudStatus: pulled.status };
+  const patch: SyncMetaPatch = { cloudStatus: pulled.status, ...(pulled.ownerId ? { cloudOwnerId: pulled.ownerId } : {}) };
   // Only a published head tells us which version row it equals (the trigger
   // guarantees approved_version_id matches the head). Drafts keep whatever
   // version id a previous push recorded, if the head is unchanged.
@@ -246,7 +249,7 @@ export async function approveScenario(id: string): Promise<ApproveResult> {
   const asked = getVersionHistory(id)[0]?.savedAtIso;
   const approve = async (): Promise<ApproveResult> => {
     if (account() !== as) return SIGNED_OUT;
-    if (waitsForOther('scenario', id)) {
+    if (waitsForOther(id)) {
       return { ok: false, permanent: false, error: 'it has changes that wait to be uploaded by the account that made them.' };
     }
     // Only what was on screen when it was asked for is approved.

@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { cloudEligible, drain, enqueue } from '../cloud/outbox';
+import { drain, enqueue, uploadsAs } from '../cloud/outbox';
 import { amendment, type Amendment } from '../debrief/amend';
 import type { ArchivedSession, FacultyNote } from '../engine/types';
 import { useControllerStore } from './controllerStore';
@@ -61,7 +61,7 @@ export function amendEnded(change: Amendment): ArchivedSession | null {
       archiveWarning: 'Not saved: this device could not store all of it. Open the debrief to export it or save it again.',
     });
   }
-  if (cloudEligible()) {
+  if (uploadsAs()) {
     enqueue('session', now.sessionId);
     void drain();
   }

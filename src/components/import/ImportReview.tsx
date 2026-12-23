@@ -4,7 +4,7 @@ import { PageSkeleton } from '@/components/ui/Skeleton';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Pill } from '@/components/ui/Pill';
-import { cloudEligible, drain, enqueue, getPushedAt } from '@/lib/cloud/outbox';
+import { drain, enqueue, getPushedAt, uploadsAs } from '@/lib/cloud/outbox';
 import {
   deleteImport,
   finalizeDraft,
@@ -99,7 +99,7 @@ export function ImportReview({ sourceId }: { sourceId: string }) {
       return;
     }
     const { jobId } = draft;
-    if (cloudEligible()) {
+    if (uploadsAs()) {
       enqueue('scenario', id);
       void drain().then((r) => {
         // A refused push (the ID belongs to another program, say) must not

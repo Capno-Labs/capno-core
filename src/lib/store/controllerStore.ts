@@ -27,7 +27,8 @@ import type {
   Ventilation,
 } from '../engine/types';
 import { useAuthStore } from '../cloud/authStore';
-import { cloudEligible, drain, enqueue, pinnedVersionId } from '../cloud/outbox';
+import { cloudEligible, drain, enqueue, pinnedVersionId, uploadsAs } from '../cloud/outbox';
+import { pushSaved } from '../cloud/saveUnsaved';
 import '../cloud/sessionCloud'; // registers the session push handler
 import { getVersionHistory } from '../scenarios/customStore';
 import { createSyncChannels, type SyncChannel, type TransportHealth } from '../sync';
@@ -741,10 +742,12 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     // are on is in the archived scenario.
     const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
     const sessionId = freeSessionId(archive.sessionId);
+    const facultyId = uploadsAs();
     const result = archiveSession({
       ...archive,
       ...(sessionId === archive.sessionId ? {} : { sessionId, snapshot: { ...archive.snapshot, sessionId } }),
       sessionCode: get().sessionCode,
+      ...(facultyId ? { facultyId } : {}),
       ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
       ...(assessment ? { assessment } : {}),
     });
@@ -756,10 +759,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         : 'Not saved: this device could not store it. Open the debrief to export it or save it again.',
     });
     // Cloud is additive and non-blocking: the debrief navigation must not wait.
-    if (cloudEligible()) {
-      for (const id of [sessionId, ...(result.alsoSaved ?? [])]) enqueue('session', id);
+    if (facultyId) {
+      enqueue('session', sessionId);
       void drain();
     }
+    pushSaved(result.alsoSaved ?? []);
     // A finished run is in the archive: there is nothing left to resume.
     clearKeptRun();
     // It gave up its room in the tab, which the record may need.

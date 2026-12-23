@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * signInWithTokenHash is the receiving end of a cross-origin sign-in link.
@@ -105,6 +105,8 @@ describe('signInWithTokenHash', () => {
 describe('another account on the same device', () => {
   type Listener = (event: string, session: { user: { id: string; email: string } } | null) => void;
   const user = (id: string) => ({ user: { id, email: `${id}@example.org` } });
+  beforeEach(() => void vi.stubGlobal('window', {}));
+  afterEach(() => void vi.unstubAllGlobals());
 
   it('signed in from another tab: it is the one here too, with its own profile', async () => {
     let tell: Listener = () => {};
