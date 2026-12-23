@@ -438,8 +438,11 @@ whose it is and when it was begun. **End without it** makes the record with
 a note that the entry is missing; **Back to the case** lets the session run
 on. If the entry arrives meanwhile, the session ends by itself with it. The
 station never says that such an entry was sent: it asks the learner to tell
-you. A case that ends by its own rules waits for the last entry the same
-way.
+you. An entry that comes only after the end is not in the record; you and
+the learner are both told. A case that ends by its own rules waits for the
+last entry the same way, and reloading this page does not take the end back.
+One thing it cannot know of: an entry begun at a station that had already
+lost its connection. The station shows it as waiting to send.
 
 A station's window that is copied (a duplicated tab) is a station of its
 own, with its own number in the list.

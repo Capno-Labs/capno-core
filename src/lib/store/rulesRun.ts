@@ -1,4 +1,5 @@
 import type { ArchivedSession, LogEntry, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
+import type { LogSource } from '../engine/types';
 import type { LearnerView } from '../rules/case/view';
 import type { Facts } from '../rules/director';
 import {
@@ -12,7 +13,7 @@ import {
   type SessionMode,
   type Suggestion,
 } from '../rules/protocol';
-import { BrainSession, STEP_SEC, UTTERANCE_HOLD_SEC, type Pack } from '../rules/session';
+import { BrainSession, STEP_SEC, type Pack } from '../rules/session';
 
 /**
  * A run of the faculty controller with a case's rules on: the session the
@@ -281,8 +282,9 @@ export class RulesRun {
   /**
    * What the learners have begun to enter and the run does not have yet.
    * It is read off the inputs, so a run brought back after a reload has it
-   * too. One that has been open longer than the session waits for is not
-   * coming: its page has gone.
+   * too. However long ago one was begun it is among them: a control can be
+   * moved for as long as someone likes, and a station out of reach still
+   * has what was pressed on it.
    */
   openEntries(): OpenEntry[] {
     if (!this.started || this.archive) return [];
@@ -297,7 +299,15 @@ export class RulesRun {
         open.set(key, { id, ...(by === undefined ? {} : { by }), ...(via === undefined ? {} : { via }), atSec: input.step * STEP_SEC });
       }
     }
-    return [...open.values()].filter((entry) => this.elapsedSec - entry.atSec <= UTTERANCE_HOLD_SEC);
+    return [...open.values()];
+  }
+
+  /** Who the entries came from that the log is to have next, in its order:
+   *  taken, and waiting for a step. */
+  waitingSources(): LogSource[] {
+    return this.session.waiting().flatMap((input) =>
+      'action' in input && input.action.type !== 'utterance' && input.via !== undefined ? [{ via: input.via, ...(input.by === undefined ? {} : { by: input.by }) }] : [],
+    );
   }
 
   /** Stop the clock where it is and take only what was begun, for a run
@@ -381,6 +391,9 @@ export class RulesRun {
     return outs;
   }
 
+  /** What the session said as it ended, of the last it was given. */
+  lastWords: BrainOut[] = [];
+
   /** End the session and give its record, in the app's archive shape,
    *  with every input it accepted: what it takes to run it again. */
   end(endedAtIso: string): ArchivedSession {
@@ -399,7 +412,7 @@ export class RulesRun {
         inputLog: this.session.inputs() as ReplayInput[],
       };
       this.archive = { ...ended, snapshot: { ...ended.snapshot, log: this.log() }, replay };
-      this.session.drain();
+      this.lastWords = this.session.drain();
     }
     return this.archive;
   }

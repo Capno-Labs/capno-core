@@ -203,6 +203,16 @@ describe('a name held by one live window', () => {
     expect(nextSeq(storage)).toBe(9);
   });
 
+  it('is the same station where one page asks twice', async () => {
+    const { page } = browser();
+    const { storage } = tab();
+    const locks = page(1);
+    const name = await claimDevice(storage, random(1), locks);
+    keepNextSeq(storage, 9);
+    expect(await claimDevice(storage, random(2), locks)).toBe(name);
+    expect(nextSeq(storage)).toBe(9);
+  });
+
   it('gives the kept name where the browser has no locks, or refuses them', async () => {
     const { storage } = tab();
     const name = await claimDevice(storage, random(1), null);

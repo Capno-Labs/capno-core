@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
 import { OpeningBlock } from '@/components/station/Opening';
 import { Station } from '@/components/station/Station';
@@ -42,7 +42,11 @@ export default function SoloPage() {
   // Read once the page is in the browser: how much the link asks the run
   // to coach, and this tab's name as a station.
   const [opened, setOpened] = useState<Opened | null>(null);
+  const read = useRef(false);
   useEffect(() => {
+    // Once: a development build runs effects twice.
+    if (read.current) return;
+    read.current = true;
     const mode = soloCoaching(window.location.search);
     void claimDevice(tabStorage(), (bytes) => crypto.getRandomValues(bytes), navigator.locks ?? null).then((device) =>
       setOpened({ mode, device }),

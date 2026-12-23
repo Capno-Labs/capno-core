@@ -154,6 +154,9 @@ export class BrainSession {
   private lastSqueezeSec = Number.NEGATIVE_INFINITY;
   /** Speech that has begun and is not yet finished with: when each began. */
   private readonly speaking = new Map<string, number>();
+  /** What a learner has begun and not finished, however long ago: `speaking`
+   *  lets one go that the marks have waited for long enough. */
+  private readonly begun = new Set<string>();
   /** The cuff interval the learner set, and when the session last cycled it. */
   private cuffEverySec: number | null = null;
   private lastCuffSec = 0;
@@ -597,8 +600,13 @@ export class BrainSession {
       }
       const { action } = queued;
       if (action.type === 'utterance') {
-        if (action.state === 'close') finished = this.speaking.delete(action.id) || finished;
-        else if (!this.speaking.has(action.id)) this.speaking.set(action.id, nowSec);
+        if (action.state === 'close') {
+          this.speaking.delete(action.id);
+          finished = this.begun.delete(action.id) || finished;
+        } else if (!this.speaking.has(action.id)) {
+          this.speaking.set(action.id, nowSec);
+          this.begun.add(action.id);
+        }
         continue;
       }
       const seen = this.interpret(action, nowSec, this.inputLog.length - 1);

@@ -108,6 +108,10 @@ export interface NameLocks {
   ): Promise<unknown>;
 }
 
+/** The names this page itself holds, by the locks it holds them with: a part
+ *  of the page drawn a second time is the same station. */
+const held = new WeakMap<NameLocks, Set<string>>();
+
 /** How long a page waits for the page before it to let its name go. */
 export const NAME_WAIT_MS = 1000;
 
@@ -118,7 +122,9 @@ export const NAME_WAIT_MS = 1000;
  * takes a new name and counts from 1, and what was waiting under the old
  * one stays the first window's to send.
  *
- * A browser without locks gives the kept name, as `deviceId` does.
+ * A browser without locks (an old one, or a page not served over HTTPS)
+ * gives the kept name, as `deviceId` does: a copied tab is then not told
+ * from the first.
  */
 export async function claimDevice(
   storage: TabStorage | null,
@@ -127,10 +133,14 @@ export async function claimDevice(
 ): Promise<string> {
   const name = deviceId(storage, random);
   if (!locks) return name;
+  const ours = held.get(locks) ?? new Set<string>();
+  held.set(locks, ours);
+  if (ours.has(name)) return name;
   const hold = (of: string, options: { ifAvailable?: boolean; signal?: AbortSignal }) =>
     new Promise<boolean>((resolve) => {
       locks
         .request(`capno-station:${of}`, options, (lock) => {
+          if (lock !== null) ours.add(of);
           resolve(lock !== null);
           // Never settled: the browser lets it go with the page.
           return lock === null ? undefined : new Promise<void>(() => {});

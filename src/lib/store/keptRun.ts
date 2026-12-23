@@ -55,6 +55,9 @@ const keptRunSchema = z
      *  step. Absent when none was, and in a run kept before this was. */
     waiting: z.number().int().positive().optional(),
     stationMessages: z.number().int().min(0),
+    /** The instructor had ended it, and it was waiting for an entry that a
+     *  learner had begun: it comes back ending. */
+    ending: z.literal(true).optional(),
     /** The last message taken from each station, by its own count. */
     stationSeen: z.record(z.string().min(1).max(64), z.number().int().positive()),
     /** The last message taken from what the instructor entered for the

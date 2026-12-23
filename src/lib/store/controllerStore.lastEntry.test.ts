@@ -56,7 +56,8 @@ vi.mock('./sessionArchive', () => ({
   },
 }));
 
-import { ANSWER_MS, ENTRY_DUE_MS, PAD_DEVICE, useControllerStore } from './controllerStore';
+import { ANSWER_MS, ENTRY_DUE_MS, keepRunForReload, PAD_DEVICE, useControllerStore } from './controllerStore';
+import { resumable } from './resumeRun';
 import { useToastStore } from './toastStore';
 
 const store = () => useControllerStore.getState();
@@ -307,26 +308,217 @@ describe('a session ended with nothing on its way', () => {
     expect(records()).toHaveLength(3);
   });
 
-  it('does not wait for a station whose page went long ago', async () => {
+});
+
+describe('an entry begun long before the end', () => {
+  const fluid = () => hostedCaseFor(RULES)!.view.fluids[0];
+
+  it.each([
+    ['its station out of reach', false],
+    ['its station gone', true],
+  ])('is not passed over without a word, %s', async (_how, gone) => {
     begin(RULES);
-    const gone = joins();
-    await pass(2);
-    gone.model.callHelp();
-    gone.model.close();
+    const one = joins();
+    await pass(5);
+    one.model.giveFluid(fluid(), 250);
+    one.wire.out = false;
+    if (gone) one.model.close();
     await pass(12);
     store().endSession();
+    expect(records()).toHaveLength(0);
+    await pass(ENTRY_DUE_MS / 1000 + 0.2);
+    expect(store().ending).toMatchObject({ overdue: true, open: [{ from: 'Station 1' }] });
+    store().endAndArchive();
+    expect(records()[0].snapshot.notes.map((n) => n.text)).toEqual([expect.stringMatching(/^Station 1 began an entry at 0:05 that was not received/)]);
+  });
+
+  it.each(['a finger kept on it', 'pressed again and again'])('is in the record where it is a control: %s', async (how) => {
+    begin(RULES);
+    const one = joins();
+    const control = hostedCaseFor(RULES)!.view.controls[0];
+    await pass(2);
+    if (how === 'a finger kept on it') {
+      one.model.setTo(control, control.max, true);
+      await pass(11);
+    } else {
+      for (let i = 0; i < 14; i++) {
+        one.model.adjust(control, i % 3 === 2 ? -1 : 1);
+        await pass(0.8);
+      }
+    }
+    store().endSession();
+    await pass(SETTLE_MS / 1000 + 0.2);
+    expect(one.model.entries.map((e) => e.state)).toEqual(['sent']);
+    expect(records()[0].replay!.inputLog.filter((e) => 'action' in e && (e.action as { type: string }).type === 'set')).toHaveLength(1);
+    expect(records()[0].snapshot.notes).toEqual([]);
+  });
+
+  it('is marked where the case’s own rules had ended it meanwhile', async () => {
+    const pack = begin(RULES, { ...short(), director: { ...short().director, end: [{ outcome: 'over', when: { fact: 'elapsedSec', gte: 18 } }] } } as Pack);
+    const one = joins();
+    await pass(3);
+    one.model.giveFluid(fluid(), 250);
+    one.wire.out = false;
+    await pass(16);
+    one.wire.out = true;
+    await pass(2);
+    expect(records()[0].snapshot.actions.find((a) => a.actionId === 'give-fluid-bolus')!.status).toBe('done');
+    expect(checkReplayOf(records()[0], pack)).toEqual({ state: 'same' });
+  });
+});
+
+describe('a refusal that is lost on its way', () => {
+  it.each([false, true])('is said again with the acknowledgement, the page gone on: %s', async (gone) => {
+    begin(RULES);
+    const one = joins();
+    await pass(5);
+    one.model.callHelp();
+    await pass(0.5);
+    one.wire.out = false;
+    store().endSession();
+    await pass(4);
+    store().endAndArchive();
+    if (gone) store().teardown();
+    one.wire.out = true;
+    one.wire.back = false;
+    await pass(1.1);
+    expect(one.model.entries.map((e) => e.state)).toEqual(['waiting']);
+    one.wire.back = true;
+    await pass(1.5);
+    expect(one.model.entries.map((e) => e.state)).toEqual(['refused']);
+    expect(one.model.notices).toHaveLength(1);
+    expect(one.outbox.waiting).toBe(0);
+    // The instructor is told once.
+    expect(useToastStore.getState().toasts).toHaveLength(1);
+  });
+});
+
+describe('two stations that had entered nothing yet', () => {
+  it.each(['one', 'two'] as const)('are told apart in the notice, the note and the list, with station %s out of reach', async (away) => {
+    begin(RULES);
+    const both = { one: joins('station-one'), two: joins('station-two') };
+    await pass(5);
+    both.one.model.giveFluid(hostedCaseFor(RULES)!.view.fluids[0], 250);
+    await pass(0.3);
+    both.two.model.giveFluid(hostedCaseFor(RULES)!.view.fluids[0], 500);
+    await pass(0.3);
+    both[away].wire.out = false;
+    store().endSession();
+    expect(store().ending!.open.map((e) => e.from)).toEqual(['Station 1', 'Station 2']);
+    await pass(4);
+    // The one that came is in the list first: it is Station 1 there, and here.
+    expect(store().ending!.open.map((e) => e.from)).toEqual(['Station 2']);
+    store().endAndArchive();
+    expect(records()[0].snapshot.notes.map((n) => n.text)).toEqual([expect.stringMatching(/^Station 2 began/)]);
+    expect(learnersFeed(records()[0].snapshot.log).map((l) => l.from)).toEqual(['Station 1']);
+    both[away].wire.out = true;
+    await pass(1.5);
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual([expect.stringMatching(/^An entry from Station 2 came after/)]);
+  });
+});
+
+describe('an entry that comes only as the session is being ended', () => {
+  it('is told to the learner, the instructor and the record', async () => {
+    begin(RULES);
+    const one = joins();
+    await pass(5);
+    one.model.callHelp();
+    await pass(0.1);
+    // What it does next is held up behind this one, whose answer is lost once.
+    one.wire.back = false;
+    one.model.undo(one.model.undoable!.ref);
+    one.wire.back = true;
+    await pass(0.1);
+    const other = joins('station-two');
+    other.model.callHelp();
+    await pass(0.2);
+    one.model.giveFluid(hostedCaseFor(RULES)!.view.fluids[0], 250);
+    store().endSession();
+    await pass(4);
     expect(records()).toHaveLength(1);
+    expect(one.model.entries).toEqual([expect.objectContaining({ state: 'refused' })]);
+    const said = expect.stringMatching(/^An entry from Station \d came as the session was being ended/);
+    expect(records()[0].snapshot.notes.map((n) => n.text)).toEqual([said]);
+    expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual([said]);
+  });
+});
+
+describe('a page reloaded while its session is being ended', () => {
+  it('goes on ending it, at the time it was ended', async () => {
+    const items = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    });
+    try {
+      begin(RULES);
+      const one = joins();
+      await pass(5);
+      one.model.callHelp();
+      await pass(0.5);
+      one.wire.out = false;
+      store().endSession();
+      const at = store().snapshot!.elapsedSec;
+      await pass(1);
+      keepRunForReload();
+      store().teardown();
+      store().loadScenario(RULES, undefined, resumable(RULES)!);
+      expect(store().ending).toMatchObject({ byRules: false, open: [{ from: 'Station 1' }] });
+      // Nothing is begun on it, and its clock stands.
+      const two = joins('station-two');
+      two.model.callHelp();
+      expect(two.model.entries.map((e) => e.state)).toEqual(['refused']);
+      await pass(6);
+      expect(store().ending).toMatchObject({ overdue: true });
+      expect(store().snapshot!.elapsedSec).toBe(at);
+      store().endAndArchive();
+      expect(records()[0].snapshot.elapsedSec).toBe(at);
+
+      // Gone back to, it is not ending after a reload either.
+      store().teardown();
+      begin(RULES);
+      const three = joins();
+      await pass(5);
+      three.model.callHelp();
+      three.wire.out = false;
+      store().endSession();
+      store().keepRunning();
+      keepRunForReload();
+      store().teardown();
+      store().loadScenario(RULES, undefined, resumable(RULES)!);
+      expect(store().ending).toBeNull();
+      await pass(3);
+      expect(store().snapshot!.elapsedSec).toBeGreaterThan(6);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('an entry the case itself does not take', () => {
+  it('is not left as sent where it was the last', async () => {
+    begin(RULES);
+    const one = joins();
+    await pass(5);
+    one.model.perform({ id: 'no_such_step', label: 'Not in the case' });
+    await pass(1);
+    store().endSession();
+    await pass(3);
+    expect(records()).toHaveLength(1);
+    expect(one.model.entries.map((e) => e.state)).toEqual(['refused']);
   });
 });
 
 describe('a session being ended', () => {
-  const waiting = async () => {
+  const waiting = async (paused = false) => {
     begin(RULES);
     const one = joins();
     await pass(5);
     one.model.callHelp();
     one.wire.out = false;
     await pass(0.5);
+    if (paused) store().pause();
     store().endSession();
     return one;
   };
@@ -357,20 +549,24 @@ describe('a session being ended', () => {
     expect(records()).toHaveLength(1);
   });
 
-  it('takes a mark and a note, and nothing that would move the case on', async () => {
-    await waiting();
+  it.each([false, true])('takes a mark and a note, and nothing that would move the case on; paused first: %s', async (paused) => {
+    await waiting(paused);
     const { log } = store().snapshot!;
     store().addNote('Seen to call');
     store().markAction('preoxygenate', 'done');
     store().triggerEvent(RULES.events[0].id);
+    const held = store().snapshot!.status;
     store().pause();
+    store().start();
+    expect(store().snapshot!.status).toBe(held);
     store().setPhase(RULES.phases.at(-1)!.id);
     store().endAndArchive();
     const [{ snapshot }] = records();
     expect(snapshot.notes.map((n) => n.text)).toContain('Seen to call');
     expect(snapshot.firedEventIds).toEqual([]);
     expect(snapshot.log.length).toBeGreaterThan(log.length);
-    expect(snapshot.log.some((l) => /pause/i.test(l.label))).toBe(false);
+    expect(snapshot.actions.find((a) => a.actionId === 'preoxygenate')!.status).toBe('done');
+    expect(snapshot.log.filter((l) => /pause|resume/i.test(l.label))).toHaveLength(paused ? 1 : 0);
   });
 
   it('answers its stations for a while after its page has gone on, and no longer', async () => {

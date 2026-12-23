@@ -77,6 +77,8 @@ export interface Notice {
   atSec: number;
   kind: 'told' | 'refused' | 'cue';
   text: string;
+  /** The press a refusal answers, where the station no longer has it. */
+  ref?: string;
 }
 
 /**
@@ -212,6 +214,8 @@ interface Dial {
 /** What says a control is being moved. Not the setting's own id: a setting
  *  counts from when it was left where it is, not from the first touch. */
 const turning = (ref: string) => `${ref}-turn`;
+/** The entry that a message's reference is about: its own, or its control's moving. */
+export const entryOf = (ref: string) => ref.replace(/-turn$/, '');
 
 export class StationTablet {
   readonly entries: Entry[] = [];
@@ -504,9 +508,12 @@ export class StationTablet {
         if (out.say) this.notices.push({ atSec: out.atSec, kind: 'cue', text: out.say });
       } else {
         if (out.ref !== undefined && !out.ref.startsWith(`${this.deps.device}-`)) continue;
-        const entry = out.ref ? this.entries.find((e) => e.ref === out.ref || turning(e.ref) === out.ref) : undefined;
+        const { ref } = out;
+        const entry = ref ? this.entries.find((e) => e.ref === entryOf(ref)) : undefined;
         if (entry) this.refuse(entry, out.reason, out.atSec);
-        else this.notices.push({ atSec: out.atSec, kind: 'refused', text: `Not done: ${out.reason}` });
+        // Said again for one from before a reload: once is enough.
+        else if (ref && this.notices.some((n) => n.ref === ref)) continue;
+        else this.notices.push({ atSec: out.atSec, kind: 'refused', text: `Not done: ${out.reason}`, ...(ref ? { ref } : {}) });
       }
     }
     if (this.notices.length > NOTICES_KEPT) this.notices.splice(0, this.notices.length - NOTICES_KEPT);

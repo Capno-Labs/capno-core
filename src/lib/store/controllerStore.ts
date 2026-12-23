@@ -17,6 +17,7 @@ import type {
   NumericVitals,
   EcgMorphology,
   LogEntry,
+  LogSource,
   NeuromuscularBlock,
   PvcFrequency,
   ResultPanel,
@@ -49,7 +50,7 @@ import {
 import { listed, type Pack } from '../rules/session';
 import { sourceName } from '../station/feed';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
-import { HOLD_MS } from '../station/tablet';
+import { entryOf, HOLD_MS } from '../station/tablet';
 import { forStation, turnedAway, type HostMessage, type StationMessage, type StationOut } from '../station/wire';
 import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
@@ -471,24 +472,73 @@ const lateEntry = (from: string) => `An entry from ${from} came after the sessio
 const notReceived = (from: string, atSec: number) =>
   `${from} began an entry at ${formatClock(atSec)} that was not received before the session was ended. It is not in the record.`;
 
+const tooLate = (from: string) => `An entry from ${from} came as the session was being ended. It is not in the record.`;
+
+/** What a station is told came to nothing, of the last message it sent. */
+interface TurnedAway {
+  outs: StationOut[];
+  /** Nothing of the message was taken. */
+  whole: boolean;
+}
+/** By station. An answer can be lost, and an acknowledgement alone reads as
+ *  "it is in": the message sent again is answered as it was at first. */
+const turned = new Map<string, TurnedAway>();
+/** The entries whose loss the instructor has been told of. */
+const toldLost = new Set<string>();
+/** Who had an entry missing from the record as it was made, in the order of their numbers. */
+let missing: LogSource[] = [];
+
+/**
+ * Answer one message of a station. It is handed on once, by the station's
+ * own count, and acknowledged whether or not it counts, so that the station
+ * stops sending it. What did not count is said first: a station takes the
+ * acknowledgement for its entry being in.
+ */
+function answer(
+  line: LineEnd<HostMessage, StationMessage>,
+  seen: Map<string, number>,
+  away: Map<string, TurnedAway>,
+  message: Extract<StationMessage, { t: 'input' }>,
+  take: () => TurnedAway,
+): void {
+  const { device, seq } = message;
+  if (seq > (seen.get(device) ?? 0)) {
+    seen.set(device, seq);
+    const not = take();
+    if (not.outs.length > 0) away.set(device, not);
+    else away.delete(device);
+  }
+  const not = seq === seen.get(device) ? away.get(device) : undefined;
+  if (not) line.send({ t: 'out', outs: not.outs });
+  line.send({ t: 'ack', device, seq });
+}
+
+/** Of what was turned away, the entries nobody has been told of yet. */
+const newlyLost = (outs: readonly StationOut[], told: Set<string>): number => {
+  const refs = new Set(outs.flatMap((out) => (out.type === 'refused' && out.ref !== undefined ? [entryOf(out.ref)] : [])));
+  const fresh = [...refs].filter((ref) => !told.has(ref));
+  for (const ref of fresh) told.add(ref);
+  return fresh.length;
+};
+
 /**
  * The page has gone on from an ended run. Its line is kept a moment more,
  * to say again what a station did not hear: that its last message is in,
  * or that one came too late. Nothing is added to the record.
  */
-function answerOn(line: LineEnd<HostMessage, StationMessage>, seen: Map<string, number>, ended: RulesRun): void {
-  const tick = () => line.send({ t: 'tick', elapsedSec: ended.elapsedSec, state: 'ended' });
+function answerOn(line: LineEnd<HostMessage, StationMessage>, ended: RulesRun): void {
+  const seen = new Map(stationSeen);
+  const away = new Map(turned);
+  const told = new Set(toldLost);
+  const coming = missing;
+  const reason = ended.shut ?? 'the case had ended';
   line.onMessage((message) => {
-    if (message.t === 'hello') return tick();
-    if (message.seq > (seen.get(message.device) ?? 0)) {
-      seen.set(message.device, message.seq);
-      const outs = turnedAway(message.actions, ended.elapsedSec, ended.shut ?? 'the case had ended');
-      if (outs.length > 0) {
-        line.send({ t: 'out', outs });
-        toast(lateEntry(sourceName(ended.log(), { via: 'touch', by: message.device })), 'error');
-      }
-    }
-    line.send({ t: 'ack', device: message.device, seq: message.seq });
+    if (message.t === 'hello') return line.send({ t: 'tick', elapsedSec: ended.elapsedSec, state: 'ended' });
+    answer(line, seen, away, message, () => {
+      const outs = turnedAway(message.actions, ended.elapsedSec, reason);
+      if (newlyLost(outs, told) > 0) toast(lateEntry(sourceName(ended.log(), { via: 'touch', by: message.device }, coming)), 'error');
+      return { outs, whole: true };
+    });
   });
   setTimeout(() => line.close(), ANSWER_MS);
 }
@@ -574,7 +624,12 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(stationsHere ? { stationsHere: true as const } : {}),
       ...(displaysHere ? { displaysHere: true as const } : {}),
       ...place,
-      stationSeen: Object.fromEntries(stationSeen),
+      ...(closing && !closing.byRules ? { ending: true as const } : {}),
+      // One turned away is not among the taken: sent again after a reload,
+      // it is answered afresh.
+      stationSeen: Object.fromEntries(
+        [...stationSeen].map(([device, seq]) => [device, turned.get(device)?.whole ? seq - 1 : seq] as const).filter(([, seq]) => seq > 0),
+      ),
       ...(padSeen > 0 ? { padSeen } : {}),
       ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
@@ -613,17 +668,30 @@ export const useControllerStore = create<ControllerState>((set, get) => {
    * Hand the session one message, and say what of it came to nothing: an
    * acknowledgement only says that it arrived.
    */
-  const hand = (message: Extract<StationMessage, { t: 'input' }>, by: string, via: InputSource): StationOut[] => {
-    if (!run) return [];
-    const shut = run.shut;
+  const hand = (message: Extract<StationMessage, { t: 'input' }>, by: string, via: InputSource): TurnedAway => {
+    if (!run) return { outs: [], whole: true };
+    const { shut } = run;
     const took = run.post(message.actions, by, via);
     if (took > 0) taken();
-    if (took === message.actions.length) return [];
+    if (took === message.actions.length) return { outs: [], whole: false };
     const not = took === 0 ? message.actions : message.actions.filter((action) => !learnerActionSchema.safeParse(action).success);
-    const away = turnedAway(not, run.elapsedSec, shut ?? 'it could not be read');
-    if (away.length > 0 && run.state === 'ended') toast(lateEntry(sourceName(run.log(), { via, by })), 'error');
-    return away;
+    const outs = turnedAway(not, run.elapsedSec, shut ?? 'it could not be read');
+    // Something entered that the record does not have: the instructor is
+    // told, and so is the record while there is still one to be made.
+    if (closing || run.state === 'ended') {
+      const from = nameOf({ via, by });
+      if (newlyLost(outs, toldLost) > 0) {
+        const text = closing ? tooLate(from) : lateEntry(from);
+        if (closing) run.send([{ type: 'command', command: { name: 'add_note', text } }]);
+        toast(text, 'error');
+      }
+    }
+    return { outs, whole: took === 0 };
   };
+
+  /** What the instructor calls a sender: the number it has, or will have, in the record's list. */
+  const nameOf = (from: LogSource): string =>
+    run ? sourceName(run.log(), from, [...run.waitingSources(), ...run.openEntries(), ...missing]) : '';
 
   /** What is still to come before the record can be made; once nothing is,
    *  makes it. */
@@ -639,10 +707,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     const overdue = Date.now() - closing.sinceMs >= ENTRY_DUE_MS;
     const was = get().ending;
     if (was && was.open.length === open.length && was.overdue === overdue) return;
-    const log = run.log();
     set({
       ending: {
-        open: open.map((entry) => ({ from: sourceName(log, entry), atSec: entry.atSec })),
+        open: open.map((entry) => ({ from: nameOf(entry), atSec: entry.atSec })),
         overdue,
         byRules: closing.byRules,
       },
@@ -655,13 +722,13 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     closing = { sinceMs: Date.now(), byRules, then };
     run.close(true);
     settle();
+    // Kept as ending: a reload does not take the end back.
+    keepRun();
     tickStations(true);
   };
 
   /**
-   * One message from a learner station. It is acknowledged whether or not
-   * it counts, so the station stops sending it, and it is told of what did
-   * not; it is handed to the session once, by the station's own count.
+   * One message from a learner station (`answer`).
    */
   const fromStation = (message: StationMessage) => {
     if (!stationLine || !run) return;
@@ -670,13 +737,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       tickStations(true);
       return;
     }
-    if (message.seq > (stationSeen.get(message.device) ?? 0)) {
-      stationSeen.set(message.device, message.seq);
-      // Before the acknowledgement: a station takes that for its entry being in.
-      const outs = hand(message, message.device, 'touch');
-      if (outs.length > 0) stationLine.send({ t: 'out', outs });
-    }
-    stationLine.send({ t: 'ack', device: message.device, seq: message.seq });
+    answer(stationLine, stationSeen, turned, message, () => hand(message, message.device, 'touch'));
     settle();
   };
 
@@ -694,7 +755,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     }
     if (message.seq > padSeen) {
       padSeen = message.seq;
-      const outs = hand(message, run.instructor, 'voice');
+      const { outs } = hand(message, run.instructor, 'voice');
       if (outs.length > 0) toPad({ t: 'out', outs });
     }
     toPad({ t: 'ack', device: message.device, seq: message.seq });
@@ -732,7 +793,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
 
   const live = (action: FacultyAction) => {
     if (!run) return;
-    if (run.state === 'waiting') sendRun({ type: 'start' }, action);
+    // Being ended, its clock stays where it is.
+    if (closing) sendRun(action);
+    else if (run.state === 'waiting') sendRun({ type: 'start' }, action);
     else if (run.state === 'paused') sendRun({ type: 'resume' }, action);
     else sendRun(action);
   };
@@ -1057,6 +1120,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         }, RULES_TICK_MS);
         publish();
         tickStations(true);
+        if (kept?.ending) close(false);
         return;
       }
       const sessionId = freshSessionId;
@@ -1166,13 +1230,14 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         if (run.state === 'ended') return get().sessionId;
         // One begun and not here is not waited for any longer. The record
         // says so: what it was is not known.
-        const log = run.log();
-        for (const entry of run.openEntries()) {
-          const text = notReceived(sourceName(log, entry), entry.atSec);
-          run.send([{ type: 'command', command: { name: 'add_note', text } }]);
-        }
+        const lost = run.openEntries();
+        const notes = lost.map((entry) => notReceived(nameOf(entry), entry.atSec));
+        missing = [...run.waitingSources(), ...lost];
+        for (const text of notes) run.send([{ type: 'command', command: { name: 'add_note', text } }]);
         closing = null;
         const archive = run.end(new Date().toISOString());
+        // The last entry may be one that the case does not take.
+        heard(run.lastWords.filter((out) => out.type === 'refused'));
         set({ ending: null });
         publish();
         tickStations(true);
@@ -1209,6 +1274,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       run.close(false);
       lastAdvanceMs = Date.now();
       set({ ending: null });
+      keepRun();
       tickStations(true);
     },
 
@@ -1382,11 +1448,14 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       stopHearing?.();
       stopHearing = null;
       if (stationLine) {
-        if (ended) answerOn(stationLine, new Map(stationSeen), ended);
+        if (ended) answerOn(stationLine, ended);
         else stationLine.close();
         stationLine = null;
       }
       stationSeen.clear();
+      turned.clear();
+      toldLost.clear();
+      missing = [];
       padSeen = 0;
       clearing.clear();
       lastStationTick = '';
