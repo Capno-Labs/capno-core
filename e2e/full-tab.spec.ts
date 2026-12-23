@@ -73,3 +73,32 @@ for (const elsewhere of [true, false]) {
     await expect(page.locator('[data-record-gap]')).toHaveCount(elsewhere ? 0 : 1);
   });
 }
+
+test('a full tab that is duplicated: each comes back after a reload with what was entered in it', async ({ context, page }) => {
+  await page.goto('/faculty/run/induction-hypotension');
+  await page.locator('[data-rules="automatic"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('capno:rules-run:v1') ?? '{}').started)).toBe(true);
+  await fill(page);
+  // As Duplicate does: a page opened by this one begins with a copy of its storage.
+  const [second] = await Promise.all([context.waitForEvent('page'), page.evaluate(() => void window.open(location.href))]);
+  await expect(second.getByTestId('resumed')).toBeAttached();
+
+  const enter = async (where: Page, item: string) => {
+    await where.bringToFront();
+    await tab(where, 'Learners').click();
+    await give(where, item);
+    await expect(feed(where)).toHaveCount(1);
+  };
+  await enter(page, 'propofol');
+  await enter(second, 'phenylephrine');
+
+  for (const [where, item] of [[page, 'Propofol'], [second, 'Phenylephrine']] as const) {
+    await where.bringToFront();
+    await where.reload();
+    await expect(where.getByTestId('resumed')).toBeAttached();
+    await tab(where, 'Learners').click();
+    await expect(feed(where)).toHaveCount(1);
+    await expect(feed(where)).toContainText(item);
+  }
+});

@@ -497,7 +497,9 @@ describe('when the tab has no more room', () => {
       expect(given(record)).toBe(2);
       expect(recordGapAt(record.snapshot)).toBeNull();
       expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
-      expect(db.copies.size).toBe(0);
+      // This page's own is dropped. The one from before the reload stays for
+      // its day: a duplicate of the tab may have nothing else.
+      expect([...db.copies.values()].map((c) => c.inputs)).toEqual([1]);
       expect(items.size).toBe(0);
     });
 
@@ -595,6 +597,102 @@ describe('when the tab has no more room', () => {
       // Within the second before the run is next kept by itself.
       await vi.advanceTimersByTimeAsync(450);
       expect(current().notKeptSinceSec).toBeNull();
+    });
+
+    describe('and the browser has made a second tab of it (Duplicate tab copies all the tab holds)', () => {
+      /** Leave this tab as it is, and be the page that `tab` loads. */
+      const turnTo = async (tab: Map<string, string>) => {
+        current().teardown();
+        forgetPage();
+        items.clear();
+        limit = Infinity;
+        for (const [k, v] of tab) items.set(k, v);
+        full();
+        if (keptRunIsAway()) await fetchKeptRun();
+        current().loadScenario(scenario, undefined, resumable(scenario)!);
+      };
+      const enter = async (device: string, amount: number, seq = 1) => {
+        wire.send!({ t: 'input', seq, device, actions: [{ type: 'give', item: 'propofol', amount, unit: 'mg' }] });
+        await vi.advanceTimersByTimeAsync(1100);
+        expect(wire.received).toContainEqual({ t: 'ack', device, seq });
+      };
+      const times = (record: ArchivedSession, amount: number) => record.snapshot.log.filter((l) => l.label.includes(`Propofol ${amount} mg`)).length;
+      const whole = (record: ArchivedSession) => {
+        expect(recordGapAt(record.snapshot)).toBeNull();
+        expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+      };
+
+      it.each(['before', 'after'])('made %s the first copy that did not fit: each comes back with its own entries, once', async (when) => {
+        begin();
+        full();
+        // The same count of inputs in both, from different stations.
+        if (when === 'after') await enter('station-a', 100);
+        const second = new Map(items);
+        const mine = when === 'after' ? 110 : 100;
+        await enter('station-a', mine, when === 'after' ? 2 : 1);
+        const first = new Map(items);
+        await turnTo(second);
+        await enter('station-b', 80);
+        const secondLater = new Map(items);
+
+        await turnTo(first);
+        const one = finished();
+        expect([times(one, mine), times(one, 80)]).toEqual([1, 0]);
+        if (when === 'after') expect(times(one, 100)).toBe(1);
+        whole(one);
+
+        // The first is over. The other still has what it took.
+        await turnTo(secondLater);
+        const two = finished();
+        expect(times(two, 80)).toBe(1);
+        if (when === 'before') expect(times(two, 100)).toBe(0);
+        whole(two);
+      });
+
+      it.each(['ends', 'has room again', 'starts afresh'])('the copy %s: the first loses nothing by it', async (what) => {
+        begin();
+        full();
+        await enter('station-a', 100);
+        const first = new Map(items);
+        await turnTo(first);
+        await enter('station-b', 80);
+        if (what === 'ends') finished();
+        else {
+          limit = Infinity;
+          if (what === 'has room again') keepRunForReload();
+          else begin();
+        }
+        await turnTo(first);
+        const record = finished();
+        expect([times(record, 100), times(record, 80)]).toEqual([1, 0]);
+        whole(record);
+      });
+    });
+
+    it('a page that dies before its first copy is there leaves the one before it to come back to', async () => {
+      begin();
+      full();
+      await give(1);
+      await comeBack();
+      db.answers = false;
+      await give(2);
+      db.answers = true;
+      await comeBack();
+      const record = finished();
+      expect(given(record)).toBe(1);
+      expect(recordGapAt(record.snapshot)).not.toBeNull();
+    });
+
+    it('reloaded again and again, it is whole each time', async () => {
+      begin();
+      full();
+      for (const seq of [1, 2, 3]) {
+        await give(seq);
+        await comeBack();
+      }
+      const record = finished();
+      expect(given(record)).toBe(3);
+      expect(recordGapAt(record.snapshot)).toBeNull();
     });
 
     it('the instructor’s own entry is answered once it is there too', async () => {

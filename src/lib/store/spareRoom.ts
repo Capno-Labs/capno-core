@@ -2,8 +2,9 @@
  * Room for the copy of a run (keptRun.ts) when its tab has none left. The
  * tab's own storage holds a few megabytes; the browser's database holds far
  * more. It is not the tab's own, though: what is here is under a name only
- * the tab knows, is dropped as soon as the tab has room again or the run is
- * over, and, left by a tab that was closed, is gone after a day.
+ * the page that wrote it writes to. That page drops it as soon as the tab
+ * has room again or the run is over. What a page leaves when it is reloaded
+ * or closed is gone after a day: a duplicate of its tab may still need it.
  *
  * This module is the only one that opens the database. Nothing here throws:
  * a browser without one, or that refuses it, has no spare room.
@@ -16,7 +17,7 @@ const DAY_MS = 86_400_000;
 const WAIT_MS = 2000;
 
 export interface Spare {
-  /** The tab's name for its copy. */
+  /** The page's name for its copy. */
   slot: string;
   /** How many inputs the copy has. */
   inputs: number;
@@ -95,7 +96,7 @@ export const getSpare = (slot: string): Promise<Spare | null> =>
     null,
   );
 
-/** Drop what closed tabs left. A run that is open writes its copy anew. */
+/** Drop what earlier pages left. A run that is open writes its copy anew. */
 export const sweepSpares = (): void =>
   void inTime(
     write((store) => {

@@ -13,8 +13,9 @@ import { dropSpare, getSpare, hasSpareRoom, putSpare } from './spareRoom';
  * its learner stations joined by, and where it stood (`RunPlace`).
  *
  * It is the tab's own (`sessionStorage`): it is gone when the tab is
- * closed, and no other tab can pick it up, so a session never has two
- * hosts. What is read back is checked for shape here and its inputs are
+ * closed, and no other tab writes to it. A tab that the browser duplicates
+ * begins with a copy of it, though, and hosts the run from there on beside
+ * the first: what each took since is kept apart. What is read back is checked for shape here and its inputs are
  * parsed again by the session, as any input is.
  */
 
@@ -30,7 +31,7 @@ const ROOM = 'capno:rules-run:room';
 const ROOM_CHARS = 100_000;
 /**
  * Whether the copy here is older than the run, since a later one did not
- * fit; the name of the tab's copy in the browser's spare room
+ * fit; the name of the last copy in the browser's spare room
  * (spareRoom.ts); and how many inputs the run had by then. There before the
  * first copy, and as long either way: a tab with no room for one character
  * more can still say so.
@@ -49,6 +50,16 @@ function readMark(store: Storage | null): Mark | null {
   return slot === undefined ? null : { behind: behind === '1', slot, inputs: Number(inputs) };
 }
 
+/**
+ * The name this page writes under in the spare room. No other page has it: a
+ * duplicated tab holds the first one's mark, and under the name in it would
+ * write over what the first was told is kept. For the same reason a page
+ * drops only its own copy. One left by an earlier page may be all that
+ * another tab has to come back to, and goes after a day.
+ */
+let own: string | null = null;
+const ownSlot = (): string => (own ??= Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, '0'));
+
 /** The copy that did not fit, as this page wrote or fetched it last. */
 let spare: { text: string; inputs: number } | null = null;
 /** This page has asked the spare room for what an earlier one left. */
@@ -56,6 +67,7 @@ let fetched = false;
 
 /** What a reload does to this page. For tests. */
 export const forgetPage = (): void => {
+  own = null;
   spare = null;
   fetched = false;
 };
@@ -243,7 +255,7 @@ export function writeKeptRun(run: KeptRun): boolean | Promise<boolean> {
     const first = store.getItem(KEY) === null;
     let mark = readMark(store);
     if (!mark) {
-      mark = { behind: false, slot: Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, '0'), inputs: 0 };
+      mark = { behind: false, slot: ownSlot(), inputs: 0 };
       // No first copy without the word on it: once behind, it would pass for
       // whole. (One an earlier version of this app kept has none, and stays.)
       if (!put(store, BEHIND, markOf(mark))) {
@@ -251,15 +263,22 @@ export function writeKeptRun(run: KeptRun): boolean | Promise<boolean> {
         if (!put(store, BEHIND, markOf(mark))) return false;
       }
     }
-    const { slot } = mark;
+    const slot = ownSlot();
     if (!put(store, KEY, text)) {
       store.removeItem(ROOM);
       if (!put(store, KEY, text)) {
         // Said before it is written there: a page that dies in between is
-        // not taken for whole.
-        put(store, BEHIND, markOf({ behind: true, slot, inputs }));
+        // not taken for whole. The copy an earlier page left is the one to
+        // come back to until this page's first is there.
+        const before = mark.behind ? mark.slot : slot;
+        put(store, BEHIND, markOf({ behind: true, slot: before, inputs }));
         spare = { text, inputs };
-        return hasSpareRoom() && putSpare({ slot, text, inputs, atMs: Date.now() });
+        if (!hasSpareRoom()) return false;
+        return putSpare({ slot, text, inputs, atMs: Date.now() }).then((kept) => {
+          const now = kept && before !== slot ? readMark(store) : null;
+          if (now?.behind && now.slot === before) put(store, BEHIND, markOf({ ...now, slot }));
+          return kept;
+        });
       }
     } else if (first) put(store, ROOM, ' '.repeat(ROOM_CHARS));
     spare = null;
@@ -299,8 +318,9 @@ export function keptRunIsBehind(): boolean {
 export function clearKeptRun(): void {
   spare = null;
   try {
-    const mark = readMark(storage());
-    if (mark?.behind) dropSpare(mark.slot);
+    if (own && readMark(storage())?.behind) dropSpare(own);
+    // The next run's copy is not to be taken for this one's.
+    own = null;
     for (const key of [KEY, ROOM, BEHIND]) storage()?.removeItem(key);
   } catch {
     // Nothing to clear where there is no storage.
