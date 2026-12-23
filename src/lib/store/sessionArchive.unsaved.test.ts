@@ -212,6 +212,23 @@ describe('a session the device had no room for', () => {
   });
 });
 
+it('one that another tab saved and then deleted does not come back from a duplicate with changes', async () => {
+  localFull = true;
+  archive.archiveSession(session('A', 1, 'Changed Here'));
+  const tell = (...list: ArchivedSession[]) => {
+    localFull = false;
+    local.set(KEY, JSON.stringify(list));
+    onStorage?.({ key: KEY, newValue: local.get(KEY)! });
+  };
+  tell(session('A', 1, 'As Saved'));
+  expect(archive.unsaved('A')?.kind).toBe('changed-elsewhere');
+  tell();
+  expect(archive.unsaved('A')?.kind).toBe('deleted-elsewhere');
+  await reload();
+  expect(archive.archiveSession(session('N', 2))).toEqual({ ok: true, memoryOnly: false });
+  expect(saved()).toEqual(['N']);
+});
+
 describe('another run that came with the id of one that waits', () => {
   /** Imported in another tab, as this one hears of it, or before a reload. */
   const comes = (...list: ArchivedSession[]) => {
@@ -274,6 +291,36 @@ describe('another run that came with the id of one that waits', () => {
     expect(archive.saveUnsaved()).toEqual([]);
     expect(archive.unsaved(id)?.kind).toBe('changed-elsewhere');
     expect(learners().sort()).toEqual(['First Learner', 'Other Learner']);
+  });
+
+  it('many of them, ended at the same thousandth of a second, each get an id of their own', () => {
+    localFull = true;
+    const waiting = Array.from({ length: 40 }, (_, i) => ({
+      ...session(`W${i}`, 1, `First ${i}`),
+      endedAtIso: `2026-01-01T00:0${i % 10}:${10 + Math.floor(i / 10)}.123Z`,
+    }));
+    for (const one of waiting) archive.archiveSession(one);
+    comes(...waiting.map((one, i) => ({ ...one, endedAtIso: '2025-01-01T00:00:00.000Z', learnerNames: [`Other ${i}`] })));
+    const moved = waiting.map((one) => archive.idOfRun(one.sessionId, one.endedAtIso));
+    expect(new Set(moved).size).toBe(40);
+    archive.deleteSession(moved[0]);
+    expect(archive.listSessions()).toHaveLength(79);
+    expect(archive.getSession(moved[1])?.learnerNames).toEqual(['First 1']);
+  });
+
+  it('is followed when its new id is taken as well, and back again', () => {
+    localFull = true;
+    archive.archiveSession(first);
+    comes(other);
+    const seen = new Set(['A']);
+    for (let n = 0; n < 3; n++) {
+      const id = archive.idOfRun('A', first.endedAtIso);
+      expect(seen).not.toContain(id);
+      seen.add(id);
+      expect(archive.getSession(id)?.learnerNames).toEqual(['First Learner']);
+      localFull = true;
+      comes(other, { ...other, sessionId: id });
+    }
   });
 
   it('deleting either leaves the other', async () => {

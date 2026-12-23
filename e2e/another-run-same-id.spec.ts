@@ -163,3 +163,25 @@ test('a debrief open while another comes with its id stays on its own session', 
     await expect(page.getByText('Of the second learner')).toHaveCount(0);
   }
 });
+
+test('going back to a debrief that got a new id opens it, not the other', async ({ context, page }) => {
+  await runToItsEnd(context, page, 'full');
+  await writeLate(page, 'Of the first learner');
+  await openDebrief(page).click();
+  await expect(page.getByText('This session is not saved on this device')).toBeVisible();
+  const was = new URL(page.url()).pathname;
+  const first: Saved = await page.evaluate(() => JSON.parse(sessionStorage.getItem('capno:sessions-unsaved:v1')!)[0].session);
+  const list = await context.newPage();
+  await list.goto('/debrief');
+  await full(list, false);
+  await importOne(list, another(first));
+  await expect.poll(() => new URL(page.url()).pathname).not.toBe(was);
+  const at = new URL(page.url()).pathname;
+  await page.bringToFront();
+  await page.getByRole('link', { name: 'Run next student' }).first().click();
+  await expect(page.locator('[data-tour="start"]')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('Of the first learner').first()).toBeVisible();
+  await expect(page.getByText('Of the second learner')).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe(at);
+});
