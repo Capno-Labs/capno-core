@@ -215,13 +215,13 @@ it('a token that cannot be renewed for now: what is refused meanwhile is sent la
   expect(by('AAAA')).toBe('ana');
 });
 
-it('one of two questions for the role fails: what the other was told stands', async () => {
+it.each([1, 2])('one of two questions for the role is answered (%i): it stands', async (answered) => {
   const page = await openPage();
   let asked = 0;
   server.meet = (path) => {
     asked += path.endsWith('/profiles') ? 1 : 0;
-    // The first fails, and so would another try.
-    return path.endsWith('/profiles') && asked !== 2 ? Promise.resolve(json(500, { message: 'x' })) : undefined;
+    // The other fails, and so would another try.
+    return path.endsWith('/profiles') && asked !== answered ? Promise.resolve(json(500, { message: 'x' })) : undefined;
   };
   await page.signIn('ana');
   expect([asked, page.role()]).toEqual([2, 'faculty']);

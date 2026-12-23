@@ -5,6 +5,7 @@ import {
   getPushedAt,
   getSyncMeta,
   isCloudScenarioStatus,
+  isQueued,
   markPushed,
   pinnedVersionId,
 } from './outbox';
@@ -104,4 +105,10 @@ describe('pinnedVersionId', () => {
     enqueue('scenario', 'airway');
     expect(pinnedVersionId('airway', saved)).toBeNull();
   });
+});
+
+it('nothing is queued for nobody', () => {
+  useAuthStore.setState({ status: 'signed_out', user: null, profile: null });
+  enqueue('scenario', 'airway');
+  expect(isQueued('scenario', 'airway')).toBe(false);
 });
