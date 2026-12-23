@@ -63,6 +63,7 @@ export function useStation(
     if (!line) return;
     const setTimer = (run: () => void, ms: number) => window.setTimeout(run, ms);
     const clearTimer = (timer: unknown) => window.clearTimeout(timer as number);
+    const firstNumber = nextSeq(storage);
     const outbox = new Outbox({
       device,
       send: (message) => line.send(message),
@@ -70,15 +71,18 @@ export function useStation(
       clearTimer,
       changed,
       // A reloaded tab has the same name: it goes on from its last number.
-      startAt: nextSeq(storage),
+      startAt: firstNumber,
       numbered: (next) => keepNextSeq(storage, next),
       // And sends again what it had not had acknowledged.
-      waiting: waitingInputs(storage, code),
-      kept: (waiting) => keepWaitingInputs(storage, code, waiting),
+      waiting: waitingInputs(storage, code, secret),
+      kept: (waiting) => keepWaitingInputs(storage, code, secret, waiting),
+      acknowledged: (message) => model.delivered(message.actions),
     });
-    const model = new StationTablet({
+    const model: StationTablet = new StationTablet({
       device,
-      send: (actions) => void outbox.enqueue(actions),
+      // Every press takes a number at least, so the next number is one no press has had.
+      firstPress: firstNumber,
+      send: (actions) => outbox.enqueue(actions),
       setTimer,
       clearTimer,
       changed,
@@ -94,6 +98,7 @@ export function useStation(
         now.state = message.state;
         now.elapsedSec = message.elapsedSec;
         model.setClock(message.elapsedSec);
+        if (message.state !== 'running') model.handsOff();
       } else if (message.t === 'out') model.receive(message.outs);
       else outbox.acknowledge(message.device, message.seq);
       changed();
@@ -111,8 +116,14 @@ export function useStation(
       if (!now.view || lost) hello();
     }, HELLO_MS);
     setLinked(now);
+    // Leaving or reloading the page is not Undo: what is still held goes on
+    // its way, and is kept to be sent again by the page that comes back.
+    const leaving = () => model.sendAll();
+    window.addEventListener('pagehide', leaving);
 
     return () => {
+      window.removeEventListener('pagehide', leaving);
+      leaving();
       window.clearInterval(beat);
       unlisten();
       model.close();

@@ -44,14 +44,19 @@ vi.mock('../sync/broadcast', () => ({
 vi.mock('../station/line', async (original) => ({
   ...(await original<typeof import('../station/line')>()),
   hostEnd: (code: string, secret: string, here = false) => {
+    // Each run's line has a key of its own: what is sent to one is not heard on the last.
+    line.handlers.clear();
+    const mine = new Set<(m: unknown) => void>();
     line.opened.push({ code, secret, ...(here ? { here } : {}) });
     return {
       send: (m: unknown) => void line.sent.push(JSON.parse(JSON.stringify(m))),
       onMessage: (h: (m: unknown) => void) => {
-        line.handlers.add(h);
-        return () => line.handlers.delete(h);
+        const own = (m: unknown) => h(m);
+        line.handlers.add(own);
+        mine.add(own);
+        return () => line.handlers.delete(own);
       },
-      close: () => line.handlers.clear(),
+      close: () => mine.forEach((own) => line.handlers.delete(own)),
     };
   },
 }));

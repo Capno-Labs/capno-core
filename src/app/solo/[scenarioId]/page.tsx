@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
 import { EarlierRecords, EndedRecord } from '@/components/station/EndedRecord';
 import { OpeningBlock } from '@/components/station/Opening';
@@ -13,7 +13,7 @@ import { Toaster } from '@/components/ui/Toaster';
 import { formatClock } from '@/lib/format';
 import { useUnattendedRun } from '@/lib/hooks/useUnattendedRun';
 import type { SessionMode } from '@/lib/rules/protocol';
-import { deviceId } from '@/lib/station/device';
+import { claimDevice } from '@/lib/station/device';
 import { soloCoaching } from '@/lib/station/solo';
 
 /**
@@ -43,11 +43,15 @@ export default function SoloPage() {
   // Read once the page is in the browser: how much the link asks the run
   // to coach, and this tab's name as a station.
   const [opened, setOpened] = useState<Opened | null>(null);
+  const read = useRef(false);
   useEffect(() => {
-    setOpened({
-      mode: soloCoaching(window.location.search),
-      device: deviceId(tabStorage(), (bytes) => crypto.getRandomValues(bytes)),
-    });
+    // Once: a development build runs effects twice.
+    if (read.current) return;
+    read.current = true;
+    const mode = soloCoaching(window.location.search);
+    void claimDevice(tabStorage(), (bytes) => crypto.getRandomValues(bytes), navigator.locks ?? null).then((device) =>
+      setOpened({ mode, device }),
+    );
   }, []);
 
   if (!opened) return <main className="min-h-screen" />;
