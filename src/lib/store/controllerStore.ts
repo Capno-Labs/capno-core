@@ -26,6 +26,7 @@ import type {
   SimSnapshot,
   Ventilation,
 } from '../engine/types';
+import { formatClock } from '../format';
 import { useAuthStore } from '../cloud/authStore';
 import { cloudEligible, drain, enqueue, pinnedVersionId } from '../cloud/outbox';
 import '../cloud/sessionCloud'; // registers the session push handler
@@ -35,13 +36,24 @@ import { applyMonitorRequest, createRequestGate } from '../sync/monitorRequest';
 import { attemptTag, forDisplays } from '../sync/resultNotice';
 import type { LearnerView } from '../rules/case/view';
 import type { Facts } from '../rules/director';
-import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, SessionMode, Suggestion } from '../rules/protocol';
+import {
+  learnerActionSchema,
+  type BrainOut,
+  type FacultyAction,
+  type InputSource,
+  type InstructorCommand,
+  type RulesLevel,
+  type SessionMode,
+  type Suggestion,
+} from '../rules/protocol';
 import { listed, type Pack } from '../rules/session';
+import { sourceName } from '../station/feed';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
-import { forStation, type HostMessage, type StationMessage } from '../station/wire';
+import { HOLD_MS } from '../station/tablet';
+import { forStation, turnedAway, type HostMessage, type StationMessage, type StationOut } from '../station/wire';
 import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
-import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
+import { RulesRun, type HeldVital, type RunInput, type RunState } from './rulesRun';
 import { setupLost, type SetupStand } from './setupKept';
 import { archiveSession } from './sessionArchive';
 import { toast } from './toastStore';
@@ -224,6 +236,17 @@ interface ControllerState {
   pause: () => void;
   reset: () => void;
   endAndArchive: () => string | null;
+  /**
+   * End the session as an instructor does. Where a learner has begun an
+   * entry the run does not have yet (it is inside its Undo, or on its way),
+   * the clock stops now and the record is made when that entry has come or
+   * has been taken back; otherwise at once. `then` is given the record's id.
+   */
+  endSession: (then?: (id: string) => void) => void;
+  /** Let a session that is waiting for an entry go on as if End had not been pressed. */
+  keepRunning: () => void;
+  /** Set while the session is being ended and an entry is still to come. */
+  ending: Ending | null;
 
   setVital: (key: keyof NumericVitals, value: number, overSec?: number) => void;
   setRhythm: (rhythm: Rhythm) => void;
@@ -333,12 +356,31 @@ interface ControllerState {
   teardown: () => void;
 }
 
+/** A session being ended that waits for what a learner had begun to enter. */
+export interface Ending {
+  /** Who it is waiting for, and when each began, seconds of session time. */
+  open: { from: string; atSec: number }[];
+  /** It should have been here by now. */
+  overdue: boolean;
+  /** The case's own rules ended it: there is no going back to it. */
+  byRules: boolean;
+}
+
+/** An entry comes at the end of its two seconds of Undo. Past this, on the
+ *  wall clock, the instructor is told that it has not. */
+export const ENTRY_DUE_MS = HOLD_MS + 1500;
+/** How long an ended run goes on answering its stations once its page has
+ *  gone on to the debrief: an answer that was lost is asked for again. */
+export const ANSWER_MS = 10_000;
+
 let tickHandle: ReturnType<typeof setInterval> | null = null;
 let channel: SyncChannel | null = null;
 /** The session, on a run with rules. */
 let run: RulesRun | null = null;
 /** The line to the run's learner stations, when it takes any. */
 let stationLine: LineEnd<HostMessage, StationMessage> | null = null;
+/** Stops this run hearing its line: what comes on it later is not for the next. */
+let stopHearing: (() => void) | null = null;
 /** The last message taken from each station, by its own count. */
 const stationSeen = new Map<string, number>();
 /** What listens at the instructor's pad (see `learnerPad`). */
@@ -407,6 +449,9 @@ let setupBefore = false;
 /** The key this attempt's stations join by, kept while the station is off:
  *  one that has joined is still joined when it is turned on again. */
 let attemptSecret: string | null = null;
+/** The session is being ended: since when, on the wall clock, and what is
+ *  to be done with its record. */
+let closing: { sinceMs: number; byRules: boolean; then?: (id: string) => void } | null = null;
 /** Set while a session takes another's place before the start: the displays
  *  and the screen are told once, when it stands as the old one did. */
 let changing = false;
@@ -416,6 +461,37 @@ let trying: { engine: SimulationEngine; refused: number } | null = null;
 /** How many controls the session has refused: one that was is not part of
  *  the setup, and is not to be done after all on another kind of session. */
 let refusals = 0;
+
+/** What an instructor may still do to a session that is being ended: mark
+ *  and note what has happened, and nothing that would make more happen. */
+const whileEnding = (input: RunInput): boolean =>
+  input.type === 'mark_action' || input.type === 'clear_mark' || (input.type === 'command' && input.command.name === 'add_note');
+
+const lateEntry = (from: string) => `An entry from ${from} came after the session had ended. It is not in the record.`;
+const notReceived = (from: string, atSec: number) =>
+  `${from} began an entry at ${formatClock(atSec)} that was not received before the session was ended. It is not in the record.`;
+
+/**
+ * The page has gone on from an ended run. Its line is kept a moment more,
+ * to say again what a station did not hear: that its last message is in,
+ * or that one came too late. Nothing is added to the record.
+ */
+function answerOn(line: LineEnd<HostMessage, StationMessage>, seen: Map<string, number>, ended: RulesRun): void {
+  const tick = () => line.send({ t: 'tick', elapsedSec: ended.elapsedSec, state: 'ended' });
+  line.onMessage((message) => {
+    if (message.t === 'hello') return tick();
+    if (message.seq > (seen.get(message.device) ?? 0)) {
+      seen.set(message.device, message.seq);
+      const outs = turnedAway(message.actions, ended.elapsedSec, ended.shut ?? 'the case had ended');
+      if (outs.length > 0) {
+        line.send({ t: 'out', outs });
+        toast(lateEntry(sourceName(ended.log(), { via: 'touch', by: message.device })), 'error');
+      }
+    }
+    line.send({ t: 'ack', device: message.device, seq: message.seq });
+  });
+  setTimeout(() => line.close(), ANSWER_MS);
+}
 
 const standOf = (engine: SimulationEngine): SetupStand => ({
   snapshot: engine.snapshot(),
@@ -520,20 +596,72 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     keepRun();
   };
 
+  /** A run being ended is over for the learners: they begin nothing new. */
+  const toldState = (): RunState => (closing ? 'ended' : (run?.state ?? 'ended'));
+
   /** Tell the stations the clock: each second of session time, and when
    *  the session starts, holds or ends. */
   const tickStations = (force = false) => {
     if (!stationLine || !run) return;
-    const now = `${run.state}:${Math.floor(run.elapsedSec)}`;
+    const now = `${toldState()}:${Math.floor(run.elapsedSec)}`;
     if (!force && now === lastStationTick) return;
     lastStationTick = now;
-    toStations({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
+    toStations({ t: 'tick', elapsedSec: run.elapsedSec, state: toldState() });
+  };
+
+  /**
+   * Hand the session one message, and say what of it came to nothing: an
+   * acknowledgement only says that it arrived.
+   */
+  const hand = (message: Extract<StationMessage, { t: 'input' }>, by: string, via: InputSource): StationOut[] => {
+    if (!run) return [];
+    const shut = run.shut;
+    const took = run.post(message.actions, by, via);
+    if (took > 0) taken();
+    if (took === message.actions.length) return [];
+    const not = took === 0 ? message.actions : message.actions.filter((action) => !learnerActionSchema.safeParse(action).success);
+    const away = turnedAway(not, run.elapsedSec, shut ?? 'it could not be read');
+    if (away.length > 0 && run.state === 'ended') toast(lateEntry(sourceName(run.log(), { via, by })), 'error');
+    return away;
+  };
+
+  /** What is still to come before the record can be made; once nothing is,
+   *  makes it. */
+  const settle = () => {
+    if (!run || !closing) return;
+    const open = run.openEntries();
+    if (open.length === 0) {
+      const { then } = closing;
+      const id = get().endAndArchive();
+      if (id) then?.(id);
+      return;
+    }
+    const overdue = Date.now() - closing.sinceMs >= ENTRY_DUE_MS;
+    const was = get().ending;
+    if (was && was.open.length === open.length && was.overdue === overdue) return;
+    const log = run.log();
+    set({
+      ending: {
+        open: open.map((entry) => ({ from: sourceName(log, entry), atSec: entry.atSec })),
+        overdue,
+        byRules: closing.byRules,
+      },
+    });
+  };
+
+  /** Stop the clock and wait for what the learners had begun. */
+  const close = (byRules: boolean, then?: (id: string) => void) => {
+    if (!run || closing) return;
+    closing = { sinceMs: Date.now(), byRules, then };
+    run.close(true);
+    settle();
+    tickStations(true);
   };
 
   /**
    * One message from a learner station. It is acknowledged whether or not
-   * it counts, so the station stops sending it; it is handed to the session
-   * once, by the station's own count.
+   * it counts, so the station stops sending it, and it is told of what did
+   * not; it is handed to the session once, by the station's own count.
    */
   const fromStation = (message: StationMessage) => {
     if (!stationLine || !run) return;
@@ -544,9 +672,12 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     }
     if (message.seq > (stationSeen.get(message.device) ?? 0)) {
       stationSeen.set(message.device, message.seq);
-      if (run.post(message.actions, message.device) > 0) taken();
+      // Before the acknowledgement: a station takes that for its entry being in.
+      const outs = hand(message, message.device, 'touch');
+      if (outs.length > 0) stationLine.send({ t: 'out', outs });
     }
     stationLine.send({ t: 'ack', device: message.device, seq: message.seq });
+    settle();
   };
 
   /**
@@ -558,19 +689,25 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     if (!stationLine || !run) return;
     if (message.t === 'hello') {
       if (run.view) toPad({ t: 'view', view: run.view });
-      toPad({ t: 'tick', elapsedSec: run.elapsedSec, state: run.state });
+      toPad({ t: 'tick', elapsedSec: run.elapsedSec, state: toldState() });
       return;
     }
     if (message.seq > padSeen) {
       padSeen = message.seq;
-      if (run.post(message.actions, run.instructor, 'voice') > 0) taken();
+      const outs = hand(message, run.instructor, 'voice');
+      if (outs.length > 0) toPad({ t: 'out', outs });
     }
     toPad({ t: 'ack', device: message.device, seq: message.seq });
+    settle();
   };
 
   /** Send the session what the instructor did. */
   const sendRun = (...inputs: RunInput[]) => {
     if (!run || run.state === 'ended') return;
+    if (closing && !inputs.every(whileEnding)) {
+      toast('The session is ending.', 'error');
+      return;
+    }
     if (trying) {
       trying.refused += run.send(inputs).filter((out) => out.type === 'override_refused').length;
       return;
@@ -759,6 +896,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     sessionId: '',
     sessionCode: '',
     archiveWarning: null,
+    ending: null,
     syncHealth: [],
     rules: null,
     patient: null,
@@ -875,7 +1013,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
             kept?.stationSecret ?? attemptSecret ?? newStationSecret(crypto.getRandomValues(new Uint8Array(SECRET_LENGTH)));
           attemptSecret = secret;
           stationLine = hostEnd(sessionCode, secret, here);
-          stationLine.onMessage(fromStation);
+          stopHearing = stationLine.onMessage(fromStation);
         }
         set({
           engine: session.engine,
@@ -908,11 +1046,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           heard(session.advance((now - lastAdvanceMs) / 1000));
           lastAdvanceMs = now;
           // The case's rules have ended it: keep the record, as End does.
-          if (session.endedBy !== null && session.state !== 'ended') {
-            keep(session.end(new Date().toISOString()));
-            dirty = true;
-            tickStations(true);
-          }
+          // At once, unless a learner is in the middle of an entry.
+          if (session.endedBy !== null && session.state !== 'ended') close(true);
+          settle();
           // Told at once after a control, each half second of session time,
           // and at least twice a second whatever the clock does.
           if (dirty || moment(session.snapshot()) !== lastTold || now - lastPublishMs >= TICK_MS) publish();
@@ -1028,9 +1164,18 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       if (run) {
         // Ended already by its rules: the record is kept, and this is its id.
         if (run.state === 'ended') return get().sessionId;
+        // One begun and not here is not waited for any longer. The record
+        // says so: what it was is not known.
+        const log = run.log();
+        for (const entry of run.openEntries()) {
+          const text = notReceived(sourceName(log, entry), entry.atSec);
+          run.send([{ type: 'command', command: { name: 'add_note', text } }]);
+        }
+        closing = null;
         const archive = run.end(new Date().toISOString());
+        set({ ending: null });
         publish();
-        tickStations();
+        tickStations(true);
         return keep(archive);
       }
       const { engine } = get();
@@ -1050,6 +1195,21 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         score: scoreSession(engine.scenario, snapshot.actions),
         history: engine.getHistory(),
       });
+    },
+
+    endSession: (then) => {
+      if (run && run.state !== 'ended') return close(false, then);
+      const id = get().endAndArchive();
+      if (id) then?.(id);
+    },
+
+    keepRunning: () => {
+      if (!run || !closing || closing.byRules) return;
+      closing = null;
+      run.close(false);
+      lastAdvanceMs = Date.now();
+      set({ ending: null });
+      tickStations(true);
     },
 
     // A number the case's patient computes is held, not set: the monitor
@@ -1210,15 +1370,20 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         channel.close();
         channel = null;
       }
+      const ended = run?.state === 'ended' ? run : null;
       run = null;
+      closing = null;
       setup = [];
       atFirst = null;
       setupBefore = false;
       attemptSecret = null;
       dirty = false;
       lastTold = '';
+      stopHearing?.();
+      stopHearing = null;
       if (stationLine) {
-        stationLine.close();
+        if (ended) answerOn(stationLine, new Map(stationSeen), ended);
+        else stationLine.close();
         stationLine = null;
       }
       stationSeen.clear();
@@ -1243,6 +1408,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         sessionId: '',
         sessionCode: '',
         archiveWarning: null,
+        ending: null,
         syncHealth: [],
       });
     },

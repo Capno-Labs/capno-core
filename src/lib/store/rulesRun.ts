@@ -2,6 +2,7 @@ import type { ArchivedSession, LogEntry, ReplayInput, SessionReplay, SimSnapshot
 import type { LearnerView } from '../rules/case/view';
 import type { Facts } from '../rules/director';
 import {
+  learnerActionSchema,
   PROTOCOL_VERSION,
   type BrainOut,
   type FacultyAction,
@@ -11,7 +12,7 @@ import {
   type SessionMode,
   type Suggestion,
 } from '../rules/protocol';
-import { BrainSession, STEP_SEC, type Pack } from '../rules/session';
+import { BrainSession, STEP_SEC, UTTERANCE_HOLD_SEC, type Pack } from '../rules/session';
 
 /**
  * A run of the faculty controller with a case's rules on: the session the
@@ -55,6 +56,16 @@ export interface RunPlace {
 /** What is sent besides a faculty action: the start is the host's. */
 export type RunInput = FacultyAction | { type: 'start' };
 
+/** Something a learner has begun to enter and the run has not been given:
+ *  still inside its Undo, or on its way. */
+export interface OpenEntry {
+  id: string;
+  by?: string;
+  via?: InputSource;
+  /** When it was begun, seconds of session time. */
+  atSec: number;
+}
+
 export type RunState = 'waiting' | 'running' | 'paused' | 'ended';
 
 /** A number an instructor is holding, with the patient's own underneath. */
@@ -87,6 +98,9 @@ export class RulesRun {
   private owedSec = 0;
   private archive: ArchivedSession | null = null;
   private stationMessages = 0;
+  /** The run is being ended: its clock stands, and it takes nothing from
+   *  the learners but what they had begun. */
+  private closing = false;
   /** What was set up before the start, on a run brought back that has not
    *  started: every input it carried out or still has waiting, and none that
    *  it refused. */
@@ -265,6 +279,44 @@ export class RulesRun {
   }
 
   /**
+   * What the learners have begun to enter and the run does not have yet.
+   * It is read off the inputs, so a run brought back after a reload has it
+   * too. One that has been open longer than the session waits for is not
+   * coming: its page has gone.
+   */
+  openEntries(): OpenEntry[] {
+    if (!this.started || this.archive) return [];
+    const open = new Map<string, OpenEntry>();
+    for (const input of [...this.session.inputs(), ...this.session.waiting()]) {
+      if (!('action' in input) || input.action.type !== 'utterance') continue;
+      const { id, state } = input.action;
+      const key = `${input.by ?? ''}|${id}`;
+      if (state === 'close') open.delete(key);
+      else if (!open.has(key)) {
+        const { by, via } = input;
+        open.set(key, { id, ...(by === undefined ? {} : { by }), ...(via === undefined ? {} : { via }), atSec: input.step * STEP_SEC });
+      }
+    }
+    return [...open.values()].filter((entry) => this.elapsedSec - entry.atSec <= UTTERANCE_HOLD_SEC);
+  }
+
+  /** Stop the clock where it is and take only what was begun, for a run
+   *  that is being ended; or, with false, let it go on as it was. */
+  close(closing: boolean): void {
+    this.closing = closing;
+    this.owedSec = 0;
+  }
+
+  /** Whether a message finishes something its sender had begun. */
+  private finishes(actions: readonly unknown[], by: string): boolean {
+    const open = this.openEntries().filter((entry) => entry.by === by);
+    return actions.some((raw) => {
+      const parsed = learnerActionSchema.safeParse(raw);
+      return parsed.success && parsed.data.type === 'utterance' && parsed.data.state === 'close' && open.some(({ id }) => id === (parsed.data as { id: string }).id);
+    });
+  }
+
+  /**
    * Hand the session what a learner did. Untrusted: the session parses each
    * action and drops one that does not fit. Nothing counts before the case
    * starts or after it ends, or past the run's bound. Returns how many
@@ -277,8 +329,16 @@ export class RulesRun {
    */
   post(actions: readonly unknown[], by: string, via: InputSource = 'touch'): number {
     if (!this.started || this.archive || this.stationMessages >= MAX_STATION_MESSAGES) return 0;
+    if (this.closing && !this.finishes(actions, by)) return 0;
     this.stationMessages += 1;
     return this.session.post(actions, { via, by });
+  }
+
+  /** Why the run takes nothing from a learner now, or null when it does. */
+  get shut(): string | null {
+    if (this.archive || this.closing) return 'the case had ended';
+    if (!this.started) return 'the case had not started';
+    return this.stationMessages >= MAX_STATION_MESSAGES ? 'the session takes no more entries' : null;
   }
 
   /** Who the instructor's inputs are written as. */
@@ -304,7 +364,7 @@ export class RulesRun {
 
   /** Give the session the time that has passed since the last call. */
   advance(dtSec: number): BrainOut[] {
-    if (!this.started || this.archive) return [];
+    if (!this.started || this.archive || this.closing) return [];
     this.owedSec += Math.min(MAX_GAP_SEC, Math.max(0, dtSec));
     const outs: BrainOut[] = [];
     // The tolerance keeps a tenth owed from reading as a hair under a tenth.

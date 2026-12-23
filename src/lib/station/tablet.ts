@@ -17,7 +17,12 @@ import type { StationOut } from './wire';
  *
  * A control is sent once it has been still for a moment, as one setting,
  * however many times + and − were pressed on the way, and however far a
- * finger dragged it: while a finger is on it, nothing is sent at all.
+ * finger dragged it: while a finger is on it, no setting is sent. The
+ * session is told that something is coming as it is first moved, so that a
+ * session that is ended meanwhile waits for it.
+ *
+ * An entry is `sent` once the controller has said it has it, and not
+ * before: until then it is `waiting`.
  *
  * A station sends learner actions from the protocol's closed list and
  * nothing else (CLAUDE.md, invariant 3): `give`, `set`, `perform`, `ask`,
@@ -27,6 +32,8 @@ import type { StationOut } from './wire';
 
 /** How long a press can be taken back. */
 export const HOLD_MS = 2000;
+/** Told of a press that there was no room to keep for sending. */
+export const NO_ROOM = 'too much is waiting to be sent';
 /** How long a control must be still before its setting is sent. */
 export const SETTLE_MS = 1000;
 /** The most a `give` may carry: the protocol's own ceiling. */
@@ -55,7 +62,9 @@ export interface Entry {
   text: string;
   /** Session time it was pressed at, seconds. */
   atSec: number;
-  state: 'held' | 'sent' | 'refused';
+  /** `held`: Undo still takes it back. `waiting`: on its way, and the
+   *  controller has not said it has it. */
+  state: 'held' | 'waiting' | 'sent' | 'refused';
   reason?: string;
 }
 
@@ -85,8 +94,13 @@ type PressAction = Extract<LearnerAction, { type: 'give' | 'perform' | 'ask' | '
 export interface TabletDeps {
   /** A name for this station, unique in the session. */
   device: string;
-  /** Hand actions to the controller, in order: one call is one message. */
-  send(actions: LearnerAction[]): void;
+  /** Hand actions to the controller, in order: one call is one message.
+   *  False when it could not be taken for sending. */
+  send(actions: LearnerAction[]): boolean;
+  /** The number of this page's first press. A reloaded page has the same
+   *  device name: it goes on from what was used, so that no two presses of
+   *  a session have one id. */
+  firstPress?: number;
   setTimer(run: () => void, ms: number): unknown;
   clearTimer(timer: unknown): void;
   /** Something a screen shows has changed. */
@@ -183,6 +197,7 @@ interface Held {
 }
 
 interface Dial {
+  control: Control;
   /** What the control reads. */
   shown: number | null;
   /** What the controller was last told. */
@@ -194,17 +209,23 @@ interface Dial {
   held: boolean;
 }
 
+/** What says a control is being moved. Not the setting's own id: a setting
+ *  counts from when it was left where it is, not from the first touch. */
+const turning = (ref: string) => `${ref}-turn`;
+
 export class StationTablet {
   readonly entries: Entry[] = [];
   /** The conversation: what the station was told, oldest first. */
   readonly notices: Notice[] = [];
   private readonly held = new Map<string, Held>();
   private readonly dials = new Map<string, Dial>();
-  private presses = 0;
+  private presses: number;
   private clockSec = 0;
   private closed = false;
 
-  constructor(private readonly deps: TabletDeps) {}
+  constructor(private readonly deps: TabletDeps) {
+    this.presses = Math.max(0, (deps.firstPress ?? 1) - 1);
+  }
 
   /** The session clock, as the controller last gave it. */
   setClock(elapsedSec: number): void {
@@ -218,9 +239,10 @@ export class StationTablet {
   /** A press that can be taken back for `HOLD_MS`. */
   private press(kind: Exclude<EntryKind, 'set'>, key: string, text: string, action: PressAction): string {
     const ref = this.nextRef();
-    this.deps.send([{ type: 'utterance', id: ref, state: 'open' }]);
     this.entries.push({ ref, kind, key, text, atSec: this.clockSec, state: 'held' });
     this.held.set(ref, { action, timer: this.deps.setTimer(() => this.commit(ref), HOLD_MS) });
+    // Last: the answer may be there as soon as it has gone, and may be no.
+    this.deps.send([{ type: 'utterance', id: ref, state: 'open' }]);
     this.deps.changed();
     return ref;
   }
@@ -229,13 +251,72 @@ export class StationTablet {
     const hold = this.held.get(ref);
     if (!hold || this.closed) return;
     this.held.delete(ref);
-    this.deps.send([
+    this.handOver(ref, [
       { ...hold.action, utteranceId: ref },
       { type: 'utterance', id: ref, state: 'close' },
     ]);
-    const entry = this.entries.find((e) => e.ref === ref);
-    if (entry) entry.state = 'sent';
     this.deps.changed();
+  }
+
+  /** Put an entry's own message on its way. */
+  private handOver(ref: string, actions: LearnerAction[]): void {
+    const entry = this.entries.find((e) => e.ref === ref);
+    // Before it goes: the answer may be there as soon as it has.
+    if (entry) entry.state = 'waiting';
+    if (this.deps.send(actions) || !entry) return;
+    this.refuse(entry, NO_ROOM, this.clockSec);
+  }
+
+  private refuse(entry: Entry, reason: string, atSec: number): void {
+    // Told twice of one press (that it was coming, and what it was).
+    if (entry.state === 'refused' && entry.reason === reason) return;
+    entry.state = 'refused';
+    entry.reason = reason;
+    this.notices.push({ atSec, kind: 'refused', text: `Not done: ${reason}` });
+    // Not taken: there is nothing left of it to send, or to take back.
+    const hold = this.held.get(entry.ref);
+    if (hold) this.deps.clearTimer(hold.timer);
+    this.held.delete(entry.ref);
+    for (const dial of this.dials.values()) {
+      if (dial.ref !== entry.ref) continue;
+      if (dial.timer !== null) this.deps.clearTimer(dial.timer);
+      Object.assign(dial, { shown: dial.settled, timer: null, ref: null, held: false });
+    }
+  }
+
+  /** The controller has said it has this message: what it carried is sent,
+   *  unless the controller has said that it came to nothing. */
+  delivered(actions: readonly unknown[]): void {
+    for (const action of actions as readonly Partial<{ type: string; utteranceId: string }>[]) {
+      if (action.type === 'utterance' || action.utteranceId === undefined) continue;
+      const entry = this.entries.find((e) => e.ref === action.utteranceId);
+      if (entry?.state === 'waiting') entry.state = 'sent';
+    }
+    this.deps.changed();
+  }
+
+  /** How many entries the controller has not said it has. */
+  get unconfirmed(): number {
+    return this.entries.filter((e) => e.state === 'waiting').length;
+  }
+
+  /** The controls are out of reach (the case is held, or over): a finger
+   *  still on one has left it where it is. */
+  handsOff(): void {
+    for (const dial of this.dials.values()) if (dial.held) this.turn(dial.control, null, false);
+  }
+
+  /** The page is going: what was pressed and not taken back is sent now,
+   *  while there is still something to send it. */
+  sendAll(): void {
+    for (const [ref, hold] of [...this.held]) {
+      this.deps.clearTimer(hold.timer);
+      this.commit(ref);
+    }
+    for (const dial of this.dials.values()) {
+      if (dial.timer !== null) this.deps.clearTimer(dial.timer);
+      this.settle(dial.control);
+    }
   }
 
   /** Give an amount of a drug from its syringe. Null when the amount is
@@ -327,7 +408,7 @@ export class StationTablet {
   private dial(control: Control): Dial {
     let dial = this.dials.get(control.id);
     if (!dial) {
-      dial = { shown: control.initial, settled: control.initial, timer: null, ref: null, held: false };
+      dial = { control, shown: control.initial, settled: control.initial, timer: null, ref: null, held: false };
       this.dials.set(control.id, dial);
     }
     return dial;
@@ -349,6 +430,7 @@ export class StationTablet {
       else {
         dial.ref = this.nextRef();
         this.entries.push({ ref: dial.ref, kind: 'set', key: control.id, text, atSec: this.clockSec, state: 'held' });
+        this.deps.send([{ type: 'utterance', id: turning(dial.ref), state: 'open' }]);
       }
     }
     if (dial.timer !== null) this.deps.clearTimer(dial.timer);
@@ -394,15 +476,17 @@ export class StationTablet {
     const ref = dial.ref;
     dial.timer = null;
     dial.ref = null;
+    dial.held = false;
+    const over: LearnerAction = { type: 'utterance', id: turning(ref), state: 'close' };
     const at = this.entries.findIndex((e) => e.ref === ref);
     if (dial.shown === null || dial.shown === dial.settled) {
       // Turned and turned back: nothing was set.
       if (at >= 0) this.entries.splice(at, 1);
+      this.deps.send([over]);
     } else {
       const change = changeOf(dial.settled, dial.shown);
-      this.deps.send([{ type: 'set', target: control.id, value: dial.shown, ...(change ? { change } : {}), utteranceId: ref }]);
       dial.settled = dial.shown;
-      if (at >= 0) this.entries[at].state = 'sent';
+      this.handOver(ref, [{ type: 'set', target: control.id, value: dial.shown, ...(change ? { change } : {}), utteranceId: ref }, over]);
     }
     this.deps.changed();
   }
@@ -420,12 +504,9 @@ export class StationTablet {
         if (out.say) this.notices.push({ atSec: out.atSec, kind: 'cue', text: out.say });
       } else {
         if (out.ref !== undefined && !out.ref.startsWith(`${this.deps.device}-`)) continue;
-        const entry = out.ref ? this.entries.find((e) => e.ref === out.ref) : undefined;
-        if (entry) {
-          entry.state = 'refused';
-          entry.reason = out.reason;
-        }
-        this.notices.push({ atSec: out.atSec, kind: 'refused', text: `Not done: ${out.reason}` });
+        const entry = out.ref ? this.entries.find((e) => e.ref === out.ref || turning(e.ref) === out.ref) : undefined;
+        if (entry) this.refuse(entry, out.reason, out.atSec);
+        else this.notices.push({ atSec: out.atSec, kind: 'refused', text: `Not done: ${out.reason}` });
       }
     }
     if (this.notices.length > NOTICES_KEPT) this.notices.splice(0, this.notices.length - NOTICES_KEPT);

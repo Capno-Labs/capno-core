@@ -1,14 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
+  claimDevice,
   DEVICE_KEY,
   deviceId,
   keepNextSeq,
   keepWaitingInputs,
+  NAME_WAIT_MS,
   nextSeq,
   readStationLink,
   SEQ_KEY,
   stationKeyName,
   waitingInputs,
+  type NameLocks,
   type TabStorage,
 } from './device';
 import { stationSecret, stationUrl } from './line';
@@ -132,6 +135,83 @@ describe('a station’s name', () => {
   });
 });
 
+describe('a name held by one live window', () => {
+  /** A browser's locks: one page at a time, let go as the page goes. */
+  const browser = () => {
+    const holders = new Map<string, number>();
+    const queue: { name: string; page: number; take: () => void }[] = [];
+    const page = (n: number): NameLocks => ({
+      request: (name, { ifAvailable, signal }, held) =>
+        new Promise((resolve, reject) => {
+          const take = () => {
+            holders.set(name, n);
+            void held({ name });
+          };
+          if (!holders.has(name)) return take();
+          if (ifAvailable) return resolve(held(null));
+          queue.push({ name, page: n, take });
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    });
+    const leaves = (n: number) => {
+      for (const [name, holder] of [...holders]) {
+        if (holder !== n) continue;
+        holders.delete(name);
+        queue.find((q) => q.name === name)?.take();
+      }
+    };
+    return { page, leaves };
+  };
+  const random = (n: number) => (bytes: Uint8Array) => bytes.fill(n);
+
+  it('gives a copy of an open tab a name of its own, counting from 1, and leaves what was waiting to the first', async () => {
+    vi.useFakeTimers();
+    try {
+      const { page } = browser();
+      const first = tab();
+      const name = await claimDevice(first.storage, random(1), page(1));
+      keepNextSeq(first.storage, 9);
+      keepWaitingInputs(first.storage, 'AB2C', secret, [{ t: 'input', device: name, seq: 8, actions: [{ type: 'call_help' }] }]);
+      const copy = tab(Object.fromEntries(first.kept));
+      const claimed = claimDevice(copy.storage, random(2), page(2));
+      await vi.advanceTimersByTimeAsync(NAME_WAIT_MS);
+      const own = await claimed;
+      expect(own).toMatch(/^station-[a-z0-9]{16}$/);
+      expect(own).not.toBe(name);
+      expect(deviceId(copy.storage, random(3))).toBe(own);
+      expect(nextSeq(copy.storage)).toBe(1);
+      expect(waitingInputs(copy.storage, 'AB2C', secret).filter((m) => m.device === own)).toEqual([]);
+      // The first is as it was.
+      expect(deviceId(first.storage, random(3))).toBe(name);
+      expect(nextSeq(first.storage)).toBe(9);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the name through a reload, also where the page before it is a moment in going', async () => {
+    const { page, leaves } = browser();
+    const { storage } = tab();
+    const name = await claimDevice(storage, random(1), page(1));
+    keepNextSeq(storage, 9);
+    leaves(1);
+    expect(await claimDevice(storage, random(2), page(2))).toBe(name);
+    const slow = claimDevice(storage, random(3), page(3));
+    await Promise.resolve();
+    leaves(2);
+    expect(await slow).toBe(name);
+    expect(nextSeq(storage)).toBe(9);
+  });
+
+  it('gives the kept name where the browser has no locks, or refuses them', async () => {
+    const { storage } = tab();
+    const name = await claimDevice(storage, random(1), null);
+    expect(await claimDevice(storage, random(2), null)).toBe(name);
+    const refused: NameLocks = { request: () => Promise.reject(new Error('refused')) };
+    expect(await claimDevice(tab().storage, random(2), refused)).toMatch(/^station-/);
+  });
+});
+
 describe('the number of a station’s next message', () => {
   it('is 1 until one is kept, and then what was kept', () => {
     const { storage, kept } = tab();
@@ -159,21 +239,23 @@ describe('what a station had sent and not had acknowledged', () => {
 
   it('is kept by session, and read back as it was', () => {
     const { storage, kept } = tab();
-    keepWaitingInputs(storage, 'ab2c', [press(3), press(4)]);
-    expect([...kept.keys()]).toEqual(['capno:station-queue:v1:AB2C']);
-    expect(waitingInputs(storage, 'AB2C')).toEqual([press(3), press(4)]);
-    expect(waitingInputs(storage, 'ZZ99')).toEqual([]);
-    keepWaitingInputs(storage, 'AB2C', []);
-    expect(waitingInputs(storage, 'AB2C')).toEqual([]);
+    keepWaitingInputs(storage, 'ab2c', secret, [press(3), press(4)]);
+    expect([...kept.keys()]).toEqual([`capno:station-queue:v2:AB2C:${secret}`]);
+    expect(waitingInputs(storage, 'AB2C', secret)).toEqual([press(3), press(4)]);
+    expect(waitingInputs(storage, 'ZZ99', secret)).toEqual([]);
+    // The next learner's session can have the same code: it is not sent this one's.
+    expect(waitingInputs(storage, 'AB2C', other)).toEqual([]);
+    keepWaitingInputs(storage, 'AB2C', secret, []);
+    expect(waitingInputs(storage, 'AB2C', secret)).toEqual([]);
   });
 
   it('is nothing where nothing was kept, storage is refused, or what is there is not messages', () => {
-    expect(waitingInputs(null, 'AB2C')).toEqual([]);
-    expect(waitingInputs(blocked, 'AB2C')).toEqual([]);
-    expect(() => keepWaitingInputs(blocked, 'AB2C', [press(1)])).not.toThrow();
+    expect(waitingInputs(null, 'AB2C', secret)).toEqual([]);
+    expect(waitingInputs(blocked, 'AB2C', secret)).toEqual([]);
+    expect(() => keepWaitingInputs(blocked, 'AB2C', secret, [press(1)])).not.toThrow();
     for (const junk of ['not json', '{}', '"text"', JSON.stringify([{ t: 'hello', device: 'x' }, { t: 'input', device: 'x', seq: 0, actions: [{}] }, null])]) {
-      const { storage } = tab({ 'capno:station-queue:v1:AB2C': junk });
-      expect(waitingInputs(storage, 'AB2C'), junk).toEqual([]);
+      const { storage } = tab({ [`capno:station-queue:v2:AB2C:${secret}`]: junk });
+      expect(waitingInputs(storage, 'AB2C', secret), junk).toEqual([]);
     }
   });
 });

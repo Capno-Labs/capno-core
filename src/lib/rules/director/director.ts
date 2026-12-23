@@ -224,10 +224,11 @@ export class Director {
    * since the last evaluation is judged as the next one would have judged
    * it. Verdicts only. The case is over, so no event is fired, nothing is
    * said, the phase stays and the case comes to no outcome. With nothing
-   * done since, there is nothing to judge.
+   * done since, there is nothing to judge; nor is anything done after the
+   * case's own rules ended it, unless it was `begun` before they did.
    */
-  judgeLast(facts: Facts, nowSec: number): void {
-    if (this.ended || this.unanswered.length === 0) return;
+  judgeLast(facts: Facts, nowSec: number, begun = false): void {
+    if ((this.ended && !begun) || this.unanswered.length === 0) return;
     this.judge(facts, nowSec, undefined, true);
     this.unanswered.length = 0;
   }

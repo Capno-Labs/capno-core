@@ -39,7 +39,7 @@ export interface UnattendedOptions {
  * stays.
  */
 export function useUnattendedRun(scenarioId: string, { alone = false, mode }: UnattendedOptions = {}) {
-  const { engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, loadScenario, teardown, start, pause, endAndArchive, setRulesLevel } =
+  const { engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, loadScenario, teardown, start, pause, endAndArchive, endSession, ending, setRulesLevel } =
     useControllerStore();
   const [found, setFound] = useState<Found>('looking');
   /** Bumped to host a fresh session of the same case. */
@@ -88,6 +88,12 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
     if (level !== undefined && level !== 'automatic' && status !== 'ended') setRulesLevel('automatic');
   }, [level, status, setRulesLevel]);
 
+  // Nor to decide about an entry that does not come: the record says so.
+  const overdue = ending?.overdue === true;
+  useEffect(() => {
+    if (overdue) endAndArchive();
+  }, [overdue, endAndArchive]);
+
   useWakeLock(Boolean(snapshot));
   useBeforeUnload(status === 'running' || status === 'paused');
 
@@ -105,6 +111,7 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
     rules,
     start,
     pause,
-    endAndArchive,
+    /** End it, once what a learner is in the middle of entering is in. */
+    endAndArchive: () => endSession(),
   };
 }

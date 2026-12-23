@@ -12,7 +12,7 @@ import { Toaster } from '@/components/ui/Toaster';
 import { formatClock } from '@/lib/format';
 import { useUnattendedRun } from '@/lib/hooks/useUnattendedRun';
 import type { SessionMode } from '@/lib/rules/protocol';
-import { deviceId } from '@/lib/station/device';
+import { claimDevice } from '@/lib/station/device';
 import { soloCoaching } from '@/lib/station/solo';
 
 /**
@@ -43,10 +43,10 @@ export default function SoloPage() {
   // to coach, and this tab's name as a station.
   const [opened, setOpened] = useState<Opened | null>(null);
   useEffect(() => {
-    setOpened({
-      mode: soloCoaching(window.location.search),
-      device: deviceId(tabStorage(), (bytes) => crypto.getRandomValues(bytes)),
-    });
+    const mode = soloCoaching(window.location.search);
+    void claimDevice(tabStorage(), (bytes) => crypto.getRandomValues(bytes), navigator.locks ?? null).then((device) =>
+      setOpened({ mode, device }),
+    );
   }, []);
 
   if (!opened) return <main className="min-h-screen" />;

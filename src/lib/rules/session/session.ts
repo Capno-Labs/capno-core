@@ -554,8 +554,10 @@ export class BrainSession {
     // What no step has taken yet: the screens said it was done, so it is in
     // the record, in its order, and is marked as a step would have marked
     // it. The case is over, so the rules do nothing else about it.
-    if (this.engine.getStatus() !== 'idle') this.takeWaiting();
-    this.director.judgeLast(this.facts(), this.engine.getElapsedSec());
+    // An entry a learner was in the middle of as the rules ended the case
+    // was begun in time, and is judged too.
+    const begun = this.engine.getStatus() !== 'idle' && this.takeWaiting();
+    this.director.judgeLast(this.facts(), this.engine.getElapsedSec(), begun);
     this.director.finalize();
     this.engine.end();
     const snapshot = this.engine.snapshot();
@@ -581,9 +583,11 @@ export class BrainSession {
   /**
    * Take what was accepted since the last step, in its order. A step begins
    * with this. So does a pause: what was done before it is done, and
-   * nothing given on the held clock goes ahead of it.
+   * nothing given on the held clock goes ahead of it. True when something a
+   * learner had begun was finished by it.
    */
-  private takeWaiting(): void {
+  private takeWaiting(): boolean {
+    let finished = false;
     const nowSec = this.engine.getElapsedSec();
     for (const queued of this.queue.splice(0, this.queue.length)) {
       this.inputLog.push({ step: this.steps, ...queued });
@@ -593,7 +597,7 @@ export class BrainSession {
       }
       const { action } = queued;
       if (action.type === 'utterance') {
-        if (action.state === 'close') this.speaking.delete(action.id);
+        if (action.state === 'close') finished = this.speaking.delete(action.id) || finished;
         else if (!this.speaking.has(action.id)) this.speaking.set(action.id, nowSec);
         continue;
       }
@@ -604,6 +608,7 @@ export class BrainSession {
       if (saidAt !== undefined) seen.saidAtSec = saidAt;
       this.director.observe(seen);
     }
+    return finished;
   }
 
   private stepOnce(): void {

@@ -47,6 +47,13 @@ export function sourceNames(log: readonly LogEntry[]): (entry: LogEntry) => stri
   };
 }
 
+/** What to call one sender, given the whole log: the number it has there, or
+ *  the next one for a station that has entered nothing yet. */
+export function sourceName(log: readonly LogEntry[], from: LogSource): string {
+  const entry: LogEntry = { t: 0, kind: 'action', label: '', from };
+  return sourceNames([...log, entry])(entry) ?? 'Station';
+}
+
 /** The feed of a session, from its whole log. */
 export function learnersFeed(log: readonly LogEntry[], most = FEED_LINES): FeedLine[] {
   const nameOf = sourceNames(log);

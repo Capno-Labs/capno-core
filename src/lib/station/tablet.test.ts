@@ -61,22 +61,32 @@ const [recognise, differential] = view.statements;
 /**
  * A station's model with the test's own clock. Every message it hands on
  * is checked the way the controller checks it: as a message on the line,
- * and action by action against the protocol's list.
+ * and action by action against the protocol's list. `turns` has what says
+ * that a control is being moved, apart from what is entered (`sent`). The
+ * controller says at once that it has each message, unless it does not answer.
  */
-function station(device = 'station-one') {
+function station(device = 'station-one', { answers = true, room = true, firstPress }: { answers?: boolean; room?: boolean; firstPress?: number } = {}) {
   let nowMs = 0;
   const timers: { at: number; run: () => void; live: boolean }[] = [];
   const sent: LearnerAction[][] = [];
+  const turns: string[] = [];
   let changes = 0;
-  const model = new StationTablet({
+  const model: StationTablet = new StationTablet({
     device,
+    ...(firstPress === undefined ? {} : { firstPress }),
     send: (actions) => {
+      if (!room) return false;
       const message = stationMessageSchema.parse(JSON.parse(JSON.stringify({ t: 'input', device, seq: sent.length + 1, actions })));
       if (message.t !== 'input') throw new Error('not an input');
       expect(message.actions.length).toBeLessThanOrEqual(MAX_ACTIONS_PER_MESSAGE);
-      sent.push(message.actions.map((action) => learnerActionSchema.parse(action)));
+      const read = message.actions.map((action) => learnerActionSchema.parse(action));
       // Nothing is lost to the parse: what was sent is what the protocol reads.
-      expect(sent[sent.length - 1]).toEqual(actions);
+      expect(read).toEqual(actions);
+      const entered = read.filter((a) => a.type !== 'utterance' || !a.id.endsWith('-turn'));
+      for (const a of read) if (a.type === 'utterance' && !entered.includes(a)) turns.push(`${a.state} ${a.id}`);
+      if (entered.length > 0) sent.push(entered);
+      if (answers) model.delivered(message.actions);
+      return true;
     },
     setTimer: (run, ms) => {
       const timer = { at: nowMs + ms, run, live: true };
@@ -96,7 +106,7 @@ function station(device = 'station-one') {
       }
     }
   };
-  return { model, sent, run, changes: () => changes, pending: () => timers.filter((t) => t.live).length };
+  return { model, sent, turns, run, changes: () => changes, pending: () => timers.filter((t) => t.live).length };
 }
 
 describe('a press on the station', () => {
@@ -192,9 +202,10 @@ describe('a press on the station', () => {
   it('tells the screen each time what it shows has changed', () => {
     const { model, run, changes } = station();
     model.perform(stepA);
-    expect(changes()).toBe(1);
+    const pressed = changes();
+    expect(pressed).toBeGreaterThan(0);
     run(HOLD_MS);
-    expect(changes()).toBe(2);
+    expect(changes()).toBeGreaterThan(pressed);
   });
 });
 

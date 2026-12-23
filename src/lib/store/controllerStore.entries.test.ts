@@ -48,14 +48,21 @@ vi.mock('../sync/broadcast', () => ({
 
 vi.mock('../station/line', async (original) => ({
   ...(await original<typeof import('../station/line')>()),
-  hostEnd: () => ({
-    send: (m: unknown) => void line.sent.push(JSON.parse(JSON.stringify(m))),
-    onMessage: (h: (m: unknown) => void) => {
-      line.handlers.add(h);
-      return () => line.handlers.delete(h);
-    },
-    close: () => line.handlers.clear(),
-  }),
+  // Each run's line has a key of its own: what is sent to one is not heard on the last.
+  hostEnd: () => {
+    line.handlers.clear();
+    const mine = new Set<(m: unknown) => void>();
+    return {
+      send: (m: unknown) => void line.sent.push(JSON.parse(JSON.stringify(m))),
+      onMessage: (h: (m: unknown) => void) => {
+        const own = (m: unknown) => h(m);
+        line.handlers.add(own);
+        mine.add(own);
+        return () => line.handlers.delete(own);
+      },
+      close: () => mine.forEach((own) => line.handlers.delete(own)),
+    };
+  },
 }));
 
 vi.mock('./sessionArchive', () => ({
@@ -236,8 +243,8 @@ describe.each([
         changed: () => {},
         startAt: nextSeq(storage),
         numbered: (next) => keepNextSeq(storage, next),
-        waiting: waitingInputs(storage, code),
-        kept: (waiting) => keepWaitingInputs(storage, code, waiting),
+        waiting: waitingInputs(storage, code, ''),
+        kept: (waiting) => keepWaitingInputs(storage, code, '', waiting),
       });
       return { outbox, wire, device };
     };
