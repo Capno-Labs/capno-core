@@ -1,6 +1,7 @@
 'use client';
 
 import type { ArchivedSession } from '../engine/types';
+import { runIdOf } from '../store/archiveStorage';
 import { getSession, listSessions } from '../store/sessionArchive';
 import { validateArchivedSession } from '../store/sessionExport';
 import { getSupabase } from '../sync/supabase';
@@ -12,6 +13,7 @@ import {
   markCloudDeleted,
   markPushed,
   registerPushHandler,
+  type OutboxOp,
 } from './outbox';
 
 /**
@@ -24,7 +26,11 @@ import {
  *
  * Cloud row ids are `<sessionId>-<endedAtIso>`: 4-char codes recycle, so the
  * bare code would collide institution-wide over time. The suffix keeps the
- * id deterministic, so a device can tell which row its copy belongs to.
+ * id deterministic, so a device can tell which row its copy belongs to. The
+ * code in it is the one the run was first kept under (`firstId`): the device
+ * can give a run another when that one has come to be another run's too, and
+ * it has one row all the same. What is queued, pushed and deleted is told by
+ * the row, never by the code.
  *
  * A cloud row is created once. The first push from a device inserts it;
  * every later push (a debrief amendment) updates it and never inserts, so a
@@ -35,8 +41,11 @@ import {
 
 /** Id of the `sessions` row this debrief is, or would be, stored as. */
 export function sessionCloudId(a: ArchivedSession): string {
-  return `${a.sessionId}-${a.endedAtIso}`;
+  return runIdOf(a);
 }
+
+/** What versions before rows had their own entries wrote down, by the code. */
+const olderMeta = (a: ArchivedSession) => getSyncMeta('session', a.firstId ?? a.sessionId);
 
 /**
  * True when this device has already pushed exactly this row. Entries written
@@ -45,10 +54,17 @@ export function sessionCloudId(a: ArchivedSession): string {
  * same code replaces the older one on the device when it ends.
  */
 export function sessionWasPushed(a: ArchivedSession): boolean {
-  const meta = getSyncMeta('session', a.sessionId);
+  if (getSyncMeta('session', sessionCloudId(a))?.pushedAtIso !== undefined) return true;
+  const meta = olderMeta(a);
   if (!meta) return false;
   if (meta.cloudRowId !== undefined) return meta.cloudRowId === sessionCloudId(a);
   return meta.pushedAtIso !== undefined && meta.pushedAtIso >= a.endedAtIso;
+}
+
+/** True when this row was deleted from this device: it is not put back. */
+function rowWasDeleted(a: ArchivedSession): boolean {
+  const rowId = sessionCloudId(a);
+  return [getSyncMeta('session', rowId), olderMeta(a)].some((meta) => meta?.cloudDeletedRowId === rowId);
 }
 
 interface PushFailure {
@@ -74,19 +90,38 @@ function lacksReplayColumn(error: { code?: string; message?: string }): boolean 
   return (error.code === 'PGRST204' || error.code === '42703') && /replay/i.test(error.message ?? '');
 }
 
-async function pushSessionById(sessionId: string): Promise<{ ok: true } | PushFailure> {
+/** How long a push waits for a run this tab does not have: it may wait to be
+ *  saved in another tab. After that it was deleted, or its tab closed. */
+const WAIT_FOR_RUN_MS = 24 * 60 * 60 * 1000;
+
+/** The run a queued push is of, whatever its code is by now, or undefined.
+ *  Another run with the code it had is never taken for it. Of two copies of
+ *  the run, the one it was queued for. */
+function sessionOf({ id, rowId, queuedAtIso }: OutboxOp): ArchivedSession | undefined {
+  if (rowId !== undefined) {
+    const copies = listSessions().filter((s) => sessionCloudId(s) === rowId);
+    return copies.find((s) => s.sessionId === id) ?? copies[0];
+  }
+  // Queued by an older version, with the code only: sent when no other run
+  // here had it, and it had ended by then.
+  const had = listSessions().filter((s) => (s.firstId ?? s.sessionId) === id);
+  return had.length === 1 && had[0].endedAtIso <= queuedAtIso ? had[0] : undefined;
+}
+
+async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | PushFailure> {
   const supabase = getSupabase();
-  const session = getSession(sessionId);
   if (!supabase) return { ok: false, permanent: false, error: 'Supabase unavailable.' };
+  const session = sessionOf(op);
   if (!session) {
     return {
       ok: false,
-      permanent: true,
-      error: `Session ${sessionId} no longer exists on this device.`,
+      permanent: op.rowId === undefined || Date.now() - Date.parse(op.queuedAtIso) > WAIT_FOR_RUN_MS,
+      error: `Session ${id} no longer exists on this device.`,
     };
   }
+  const { sessionId } = session;
   const rowId = sessionCloudId(session);
-  if (getSyncMeta('session', sessionId)?.cloudDeletedRowId === rowId) {
+  if (rowWasDeleted(session)) {
     return {
       ok: false,
       permanent: true,
@@ -107,7 +142,8 @@ async function pushSessionById(sessionId: string): Promise<{ ok: true } | PushFa
       ? { scenario_version_id: scenarioPushed ? session.scenarioVersionId : null }
       : {}),
     scenario_snapshot: session.scenario,
-    sim_snapshot: session.snapshot,
+    // Its row says one code throughout, whatever it is here.
+    sim_snapshot: session.firstId ? { ...session.snapshot, sessionId: session.firstId } : session.snapshot,
     score: session.score,
     history: session.history ?? null,
     faculty_id: uid,
@@ -139,11 +175,14 @@ async function pushSessionById(sessionId: string): Promise<{ ok: true } | PushFa
     if (error && lacksReplayColumn(error)) ({ error } = await supabase.from('sessions').upsert({ id: rowId, ...fields }));
     if (error) return classifyError(error, sessionId);
   }
-  markPushed('session', sessionId, { cloudRowId: rowId });
+  markPushed('session', rowId, { cloudRowId: rowId });
   return { ok: true };
 }
 
-registerPushHandler('session', pushSessionById);
+registerPushHandler('session', pushSession, (id) => {
+  const session = getSession(id);
+  return session && sessionCloudId(session);
+});
 
 export interface CloudSessionSummary {
   cloudId: string;
@@ -228,7 +267,8 @@ export type CloudDeleteResult =
  * none, from whether the row can still be seen.
  *
  * Needs the network: a delete is never queued. Copies on devices are not
- * touched; a copy on this device is marked so it is not uploaded again.
+ * touched; the row is marked so that no copy on this device, here now or
+ * later, puts it back.
  */
 export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteResult> {
   const supabase = getSupabase();
@@ -243,9 +283,9 @@ export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteRe
     const { data, error } = await supabase.from('sessions').delete().eq('id', cloudId).select('id');
     if (error) return { ok: false, reason: 'error', error: error.message ?? 'unknown error' };
     if (data && data.length > 0) {
-      for (const local of listSessions()) {
-        if (sessionCloudId(local) === cloudId) markCloudDeleted('session', local.sessionId, cloudId);
-      }
+      // Whether or not a copy is seen here: one can wait to be saved in
+      // another tab.
+      markCloudDeleted('session', cloudId);
       return { ok: true, outcome: 'deleted' };
     }
     const still = await supabase.from('sessions').select('id').eq('id', cloudId).maybeSingle();

@@ -9,7 +9,7 @@ import { Menu, MenuItem } from '@/components/ui/Menu';
 import { PageHead } from '@/components/ui/PageHead';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/lib/cloud/authStore';
-import { pushSaved } from '@/lib/cloud/saveUnsaved';
+import { deleteHere, pushSaved } from '@/lib/cloud/saveUnsaved';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import {
   deleteCloudSession,
@@ -22,7 +22,6 @@ import type { ArchivedSession } from '@/lib/engine/types';
 import {
   archiveReadable,
   BACKUP_REMINDER_AT,
-  deleteSession,
   getSession,
   listSessions,
   listUnsaved,
@@ -117,12 +116,10 @@ export default function DebriefListPage() {
       tone: 'danger',
     });
     if (!ok) return;
-    const recovered = deleteSession(s.sessionId);
-    if (recovered === null) {
+    if (!deleteHere(s.sessionId)) {
       toast('Not deleted: this browser refused the change, or the saved debriefs cannot be read. Nothing was removed.', 'error');
       return;
     }
-    pushSaved(recovered);
     setSessions(listSessions());
     if (!archived) {
       toast('Debrief deleted', 'success');
