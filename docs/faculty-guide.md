@@ -469,7 +469,11 @@ browser tab only (a reload, or leaving the page and coming back to this
 scenario): closing the tab ends it, and a scenario edited since starts
 afresh. A run with neither is still lost by
 a reload, as before. A learner station that is reloaded also comes back,
-and sends again anything it had not got through.
+and sends again anything it had not got through. If the browser has no room
+left to keep the session up to date, a red line beside **End session** says
+from what time on a reload would lose what is done; ending the session saves
+all of it. A run that did come back without its last part says so in its
+record.
 
 **With nobody at the controls: the room screen.** A case with rules can
 run by itself, for practice without an instructor. With rules on, **Hand

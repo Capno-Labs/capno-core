@@ -7,6 +7,7 @@ import { joinUrl } from '@/components/controller/JoinLink';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 import { Menu, MenuItem } from '@/components/ui/Menu';
 import { copyText } from '@/lib/clipboard';
+import { formatClock } from '@/lib/format';
 import { endedRecord } from '@/lib/store/afterEnd';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { toast } from '@/lib/store/toastStore';
@@ -36,6 +37,7 @@ export function SessionControls() {
     skipAhead,
     setAutoEvents,
     archiveWarning,
+    notKeptSinceSec,
   } = useControllerStore();
   if (!snapshot) return null;
 
@@ -123,6 +125,12 @@ export function SessionControls() {
             onConfirm={handleEnd}
             className="btn-danger"
           />
+        </span>
+      )}
+      {status !== 'ended' && notKeptSinceSec !== null && (
+        <span role="alert" className="max-w-72 text-xs font-semibold leading-tight text-red" data-testid="not-kept">
+          The browser has no room to keep this session up to date. If this page is reloaded, what was done after{' '}
+          {formatClock(notKeptSinceSec)} is lost. Ending the session saves it.
         </span>
       )}
       {/* A case can end by itself: nobody is on the debrief yet to read it. */}

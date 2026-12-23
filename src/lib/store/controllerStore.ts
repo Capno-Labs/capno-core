@@ -39,7 +39,7 @@ import type { BrainOut, FacultyAction, InstructorCommand, RulesLevel, SessionMod
 import { listed, type Pack, type SpokenLine } from '../rules/session';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { forStation, type HostMessage, type StationMessage } from '../station/wire';
-import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
+import { clearKeptRun, keptRunIsBehind, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput } from './rulesRun';
 import { freeSessionId, newSessionId } from './newSessionId';
@@ -114,6 +114,9 @@ const KEEP_EVERY_MS = 2000;
 
 /** Written in the record when a run is brought back after a reload. */
 const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
+
+/** And when the tab had no room for the last of the run before that. */
+const BEHIND_NOTE = 'The browser had no room to keep the last of what was done before the page was reloaded. It is not in this record.';
 
 /** What is not there while the rules are on, as the controller says it.
  *  The run screen does not draw the last two on such a run; they are said
@@ -194,6 +197,9 @@ interface ControllerState {
   displaysHere: boolean;
   /** This run was brought back after the page that hosted it was reloaded. */
   resumed: boolean;
+  /** The tab has no room for the run as it stands: since when, in session
+   *  seconds, a reload would lose what is done. Null while it is kept. */
+  notKeptSinceSec: number | null;
   /**
    * Whether "Return to start values" can be offered. True on a case run
    * by hand. On a run with rules it is the session's answer: true for a
@@ -380,6 +386,8 @@ let lastStationTick = '';
 /** What of the run was last kept for a reload: how many inputs, and when. */
 let keptInputs = -1;
 let keptAtMs = 0;
+/** The session second of the last copy that was kept. */
+let keptAtSec = 0;
 /** Keeps the run now; set by the store. */
 let keepNow: () => void = () => {};
 
@@ -494,7 +502,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     const place = run.place();
     if (!place) return clearKeptRun();
     const { sessionId, sessionCode, stationSecret, stationsHere, displaysHere } = get();
-    writeKeptRun({
+    const kept = writeKeptRun({
       scenarioId: run.pack.scenario.id,
       packId: run.pack.id,
       packVersion: run.pack.version,
@@ -513,6 +521,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
+    if (kept) keptAtSec = run.elapsedSec;
+    const since = kept ? null : keptAtSec;
+    if (get().notKeptSinceSec !== since) set({ notKeptSinceSec: since });
   };
   keepNow = keepRun;
 
@@ -520,8 +531,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
    * The session took something: kept at once. What a learner did is kept
    * with its number before the sender is told, because once told it does not
    * send it again: a page that died in between would have lost it. Where the
-   * tab keeps nothing the sender is told all the same, as the run could not
-   * come back either.
+   * tab has no room for it the sender is told all the same: it sends one
+   * message at a time, and would be held up from then on. The instructor is
+   * told instead (`notKeptSinceSec`).
    */
   const taken = () => {
     dirty = true;
@@ -782,6 +794,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     stationsHere: false,
     displaysHere: false,
     resumed: false,
+    notKeptSinceSec: null,
     returnsToStart: true,
 
     sessionLog: () => run?.log() ?? get().engine?.getFullLog() ?? [],
@@ -843,6 +856,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // A run brought back after a reload is the same session: its id (the
         // archive's key), its code and its stations' key are the ones it had.
         const kept = rules.resume;
+        const behind = kept !== undefined && keptRunIsBehind();
         const sessionId = kept?.sessionId ?? freshSessionId;
         const sessionCode = kept?.sessionCode ?? freshSessionCode;
         displayTag = kept?.displayTag ?? attempt?.displayTag ?? attemptTag();
@@ -913,6 +927,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // record still replays.
         if (kept) {
           heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
+          if (behind) heard(session.send([{ type: 'command', command: { name: 'add_note', text: BEHIND_NOTE } }]));
           if (!kept.started) setup.push(() => get().addNote(RESUMED_NOTE));
         }
         keepRun();
@@ -1240,6 +1255,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       }
       stationSeen.clear();
       padSeen = 0;
+      keptAtSec = 0;
       clearing.clear();
       lastStationTick = '';
       keptInputs = -1;
@@ -1254,6 +1270,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         stationsHere: false,
         displaysHere: false,
         resumed: false,
+        notKeptSinceSec: null,
         returnsToStart: true,
         engine: null,
         snapshot: null,

@@ -5,7 +5,7 @@ import { checkReplay } from '../rules/replayArchive';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import type { HostMessage, StationMessage } from '../station/wire';
 import { keepRunForReload, PAD_DEVICE, useControllerStore } from './controllerStore';
-import { readKeptRun } from './keptRun';
+import { keptRunIsBehind, readKeptRun } from './keptRun';
 import { resumable } from './resumeRun';
 
 /**
@@ -311,5 +311,95 @@ describe.each([
     goOn();
     expect(current().snapshot!.vitals.hr).toBe(100);
     end();
+  });
+});
+
+describe('when the tab has no more room', () => {
+  const scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+  const items = new Map<string, string>();
+  let limit = Infinity;
+  const used = () => [...items].reduce((n, [k, v]) => n + k.length + v.length, 0);
+
+  beforeEach(() => {
+    items.clear();
+    limit = Infinity;
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        const had = items.has(k) ? k.length + items.get(k)!.length : 0;
+        if (used() - had + k.length + v.length > limit) throw new DOMException('full', 'QuotaExceededError');
+        items.set(k, v);
+      },
+      removeItem: (k: string) => { items.delete(k); },
+    });
+  });
+
+  const begin = () => {
+    current().loadScenario(scenario, undefined, { ...hostedCaseFor(scenario)!, level: 'automatic' });
+    current().start();
+    vi.advanceTimersByTime(3000);
+  };
+  const give = async (seq: number) => {
+    wire.send!({ t: 'input', seq, device: 'station-a', actions: [{ type: 'give', item: 'propofol', amount: 100, unit: 'mg' }] });
+    await vi.advanceTimersByTimeAsync(1100);
+  };
+  const given = (record: ArchivedSession) => record.snapshot.log.filter((l) => l.label.includes('Propofol 100 mg')).length;
+  const comeBack = () => {
+    current().teardown();
+    current().loadScenario(scenario, undefined, resumable(scenario)!);
+  };
+  const finished = () => {
+    vi.advanceTimersByTime(1100);
+    current().endAndArchive();
+    return wire.saved.at(-1)!;
+  };
+
+  it('keeps an action the station was told of, in room it had set aside', async () => {
+    begin();
+    limit = used();
+    await give(1);
+    expect(wire.received).toContainEqual({ t: 'ack', device: 'station-a', seq: 1 });
+    expect(current().notKeptSinceSec).toBeNull();
+    comeBack();
+    wire.send!({ t: 'input', seq: 1, device: 'station-a', actions: [{ type: 'give', item: 'propofol', amount: 100, unit: 'mg' }] });
+    const record = finished();
+    expect(given(record)).toBe(1);
+    expect(record.snapshot.log.some((l) => l.label.includes('no room to keep'))).toBe(false);
+    expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+    expect(items.size).toBe(0);
+  });
+
+  it('says from when a reload would lose what is done, and the record says it when one has', async () => {
+    begin();
+    keepRunForReload();
+    const at = current().engine!.snapshot().elapsedSec;
+    items.delete('capno:rules-run:room');
+    limit = used() + 40;
+    await give(1);
+    expect(current().notKeptSinceSec).toBeCloseTo(at, 0);
+    await give(2);
+    expect(current().notKeptSinceSec).toBeCloseTo(at, 0);
+    expect(keptRunIsBehind()).toBe(true);
+    limit = Infinity;
+    comeBack();
+    expect(current().notKeptSinceSec).toBeNull();
+    const record = finished();
+    expect(given(record)).toBe(0);
+    expect(record.snapshot.log.filter((l) => l.label.includes('no room to keep'))).toHaveLength(1);
+    expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+  });
+
+  it('stops saying it once there is room again, and an ordinary end saves everything', async () => {
+    begin();
+    items.delete('capno:rules-run:room');
+    limit = used() + 40;
+    await give(1);
+    expect(current().notKeptSinceSec).not.toBeNull();
+    limit = Infinity;
+    await give(2);
+    expect(current().notKeptSinceSec).toBeNull();
+    expect(keptRunIsBehind()).toBe(false);
+    comeBack();
+    expect(given(finished())).toBe(2);
   });
 });

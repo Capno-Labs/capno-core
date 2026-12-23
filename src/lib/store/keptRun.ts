@@ -18,6 +18,17 @@ import type { RunPlace } from './rulesRun';
 
 const KEY = 'capno:rules-run:v1';
 
+/**
+ * Room set aside in the tab with a run's first copy, and given up when a
+ * later one does not fit: a run's copy grows with each input, and the tab
+ * can be full by then (it also holds sessions the device could not store).
+ * Enough for hundreds of inputs.
+ */
+const ROOM = 'capno:rules-run:room';
+const ROOM_CHARS = 100_000;
+/** The copy is older than the run: a later one could not be written. */
+const BEHIND = 'capno:rules-run:behind';
+
 const id = z.string().min(1).max(64);
 /** One accepted input: its step, and the learner's action or the
  *  instructor's override, which the session parses again when it is put back. */
@@ -142,14 +153,55 @@ export function readKeptRun(): KeptRun | null {
   }
 }
 
+const put = (store: Storage, key: string, value: string): boolean => {
+  try {
+    store.setItem(key, value);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** Keep where the run stands. False when it could not be kept (storage
- *  refused or full): the run goes on, and a reload would lose it. */
+ *  refused or full): the run goes on, and a reload would lose it, or what
+ *  came after the last copy that fitted. */
 export function writeKeptRun(run: KeptRun): boolean {
+  const store = storage();
+  if (!store) return false;
+  const text = JSON.stringify(run);
+  try {
+    const first = store.getItem(KEY) === null;
+    if (!put(store, KEY, text)) {
+      store.removeItem(ROOM);
+      if (!put(store, KEY, text)) {
+        put(store, BEHIND, '1');
+        return false;
+      }
+    } else if (first) put(store, ROOM, ' '.repeat(ROOM_CHARS));
+    store.removeItem(BEHIND);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Give up the room set aside for a run: a finished session needs it more.
+ *  False when there was none. */
+export function giveUpRoom(): boolean {
   try {
     const store = storage();
-    if (!store) return false;
-    store.setItem(KEY, JSON.stringify(run));
+    if (!store || store.getItem(ROOM) === null) return false;
+    store.removeItem(ROOM);
     return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Whether what is kept is without the last of what was done. */
+export function keptRunIsBehind(): boolean {
+  try {
+    return storage()?.getItem(BEHIND) != null;
   } catch {
     return false;
   }
@@ -157,7 +209,7 @@ export function writeKeptRun(run: KeptRun): boolean {
 
 export function clearKeptRun(): void {
   try {
-    storage()?.removeItem(KEY);
+    for (const key of [KEY, ROOM, BEHIND]) storage()?.removeItem(key);
   } catch {
     // Nothing to clear where there is no storage.
   }
