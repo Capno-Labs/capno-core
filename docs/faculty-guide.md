@@ -811,6 +811,10 @@ fires, Now goes back to its top. If one fires by itself just as you tap, a tap
 on a row that has just moved is not taken: it was meant for what stood there
 before. A quick second press of Fire or N is not taken either.
 
+A case can end by its own rules while you are on this screen. Now then says
+so, and nothing in Now, the script or All events can be fired or marked any
+more. The marks are there to read; you change them in the debrief.
+
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with
 a caption where the case moves into a new phase and a colour dot for the

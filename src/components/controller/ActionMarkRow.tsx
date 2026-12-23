@@ -58,6 +58,9 @@ const HOLD_MS = 2000;
  * moves under the finger. A list that decides that for itself (the Now view,
  * which holds every row still until marking has been quiet for a moment)
  * passes `keepOpen`, and the row does not fold while it is set.
+ *
+ * Without `onMark` it is the mark to read, with nothing to press: once the
+ * session has ended a mark is changed in the debrief.
  */
 export function ActionMarkRow({
   action,
@@ -70,7 +73,7 @@ export function ActionMarkRow({
   record: ActionRecord | undefined;
   large?: boolean;
   keepOpen?: boolean;
-  onMark: (status: ActionStatus) => void;
+  onMark?: (status: ActionStatus) => void;
 }) {
   const current = record?.status ?? 'pending';
   // Marked rows start folded; a mark made here keeps the row open for a beat.
@@ -80,7 +83,7 @@ export function ActionMarkRow({
   useEffect(() => () => window.clearTimeout(foldTimer.current), []);
 
   const mark = (status: ActionStatus) => {
-    onMark(current === status ? 'pending' : status);
+    onMark?.(current === status ? 'pending' : status);
     setOpen(true);
     window.clearTimeout(foldTimer.current);
     foldTimer.current = window.setTimeout(() => setOpen(false), HOLD_MS);
@@ -92,17 +95,9 @@ export function ActionMarkRow({
     </span>
   );
 
-  if (current !== 'pending' && !open && !keepOpen) {
-    return (
-      <li>
-        <button
-          type="button"
-          className="flex w-full items-center gap-2 rounded-ctl bg-panel-2 px-2 py-1.5 text-left hover:bg-panel-3"
-          aria-expanded={false}
-          aria-label={`Change mark — ${action.label}`}
-          title={action.description ?? action.label}
-          onClick={() => setOpen(true)}
-        >
+  if (!onMark || (current !== 'pending' && !open && !keepOpen)) {
+    const line = (
+      <>
           <span className={`w-3 shrink-0 text-center text-xs font-bold ${STATUS_TEXT[current]}`}>
             {STATUS_GLYPH[current]}
           </span>
@@ -118,7 +113,26 @@ export function ActionMarkRow({
               </span>
             )}
           </span>
-        </button>
+      </>
+    );
+    return (
+      <li>
+        {onMark ? (
+          <button
+            type="button"
+            className="flex w-full items-center gap-2 rounded-ctl bg-panel-2 px-2 py-1.5 text-left hover:bg-panel-3"
+            aria-expanded={false}
+            aria-label={`Change mark — ${action.label}`}
+            title={action.description ?? action.label}
+            onClick={() => setOpen(true)}
+          >
+            {line}
+          </button>
+        ) : (
+          <div className="flex items-center gap-2 rounded-ctl bg-panel-2 px-2 py-1.5" title={action.description ?? action.label}>
+            {line}
+          </div>
+        )}
       </li>
     );
   }
