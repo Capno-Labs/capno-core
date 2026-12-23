@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
+import { UnreadableArchive } from '@/components/debrief/UnreadableArchive';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Menu, MenuItem } from '@/components/ui/Menu';
 import { PageHead } from '@/components/ui/PageHead';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/lib/cloud/authStore';
+import { deleteHere, pushSaved } from '@/lib/cloud/saveUnsaved';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import {
   deleteCloudSession,
@@ -17,7 +19,16 @@ import {
   type CloudSessionSummary,
 } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { deleteSession, listSessions, replaceAllSessions } from '@/lib/store/sessionArchive';
+import {
+  archiveReadable,
+  BACKUP_REMINDER_AT,
+  getSession,
+  listSessions,
+  listUnsaved,
+  replaceAllSessions,
+  unsaved,
+  type UnsavedKind,
+} from '@/lib/store/sessionArchive';
 import { downloadJson } from '@/lib/download';
 import { confirmDialog } from '@/lib/store/dialogStore';
 import { toast } from '@/lib/store/toastStore';
@@ -29,6 +40,18 @@ const SORTERS: Record<SortKey, (a: ArchivedSession, b: ArchivedSession) => numbe
   date: (a, b) => b.endedAtIso.localeCompare(a.endedAtIso),
   duration: (a, b) => b.snapshot.elapsedSec - a.snapshot.elapsedSec,
 };
+
+const NOT_SAVED: Record<UnsavedKind, string> = {
+  new: 'Not saved on this device: open it to export it or save it again',
+  changes: 'Its latest changes are not saved: open it to save them again',
+  'changed-elsewhere': 'Also changed in another tab: open it to choose which copy to keep',
+  'deleted-elsewhere': 'The saved copy is gone: open it to save this one',
+};
+
+function NotSavedNote({ sessionId }: { sessionId: string }) {
+  const state = unsaved(sessionId);
+  return state && <p className="text-xs font-semibold text-red">{NOT_SAVED[state.kind]}</p>;
+}
 
 /** List of completed sessions stored on this device. */
 export default function DebriefListPage() {
@@ -93,7 +116,10 @@ export default function DebriefListPage() {
       tone: 'danger',
     });
     if (!ok) return;
-    deleteSession(s.sessionId);
+    if (!deleteHere(s.sessionId)) {
+      toast('Not deleted: this browser refused the change, or the saved debriefs cannot be read. Nothing was removed.', 'error');
+      return;
+    }
     setSessions(listSessions());
     if (!archived) {
       toast('Debrief deleted', 'success');
@@ -137,19 +163,35 @@ export default function DebriefListPage() {
         toast(parsed.errors.join(' '), 'error');
         return;
       }
-      const { merged, added, skipped } = mergeImported(listSessions(), parsed.sessions);
+      const { merged, added, skipped, clashing } = mergeImported(listSessions(), parsed.sessions);
+      const waiting = listUnsaved();
       if (!replaceAllSessions(merged)) {
-        toast('Device storage is full — nothing was imported. Delete old sessions and retry.', 'error');
+        toast(
+          archiveReadable()
+            ? 'Nothing was imported: this device could not store all of it. The debriefs already here are unchanged. To make room, delete ones you no longer need.'
+            : 'Nothing was imported: the debriefs saved on this device cannot be read, and nothing is written over them.',
+          'error',
+        );
         return;
       }
+      // One the device had no room for before may be saved with them.
+      pushSaved(waiting.filter((id) => getSession(id) && !unsaved(id)));
       setSessions(listSessions());
       toast(
-        `Imported ${added} session${added === 1 ? '' : 's'}${skipped > 0 ? ` (${skipped} skipped — already on this device or over the 50-session cap)` : ''}.`,
+        `Imported ${added} session${added === 1 ? '' : 's'}${skipped > clashing ? ` (${skipped - clashing} skipped — already on this device)` : ''}.`,
         'success',
       );
+      if (clashing > 0)
+        toast(
+          `${clashing} not imported: ${clashing === 1 ? 'its code is' : 'their codes are'} used by another session on this device. Keep the backup file.`,
+          'error',
+        );
     };
     reader.readAsText(file);
   };
+
+  const notHere = new Set(listUnsaved().filter((id) => ['new', 'deleted-elsewhere'].includes(unsaved(id)?.kind ?? '')));
+  const savedHere = (sessions ?? []).filter((s) => !notHere.has(s.sessionId)).length;
 
   const q = query.trim().toLowerCase();
   const visible = (sessions ?? [])
@@ -201,6 +243,22 @@ export default function DebriefListPage() {
           }
         />
 
+        {sessions !== null && !archiveReadable() && (
+          <UnreadableArchive
+            onDeleted={(saved) => {
+              pushSaved(saved);
+              setSessions(listSessions());
+            }}
+          />
+        )}
+
+        {savedHere >= BACKUP_REMINDER_AT && (
+          <p className="text-sm text-muted" data-testid="backup-reminder">
+            {savedHere} debriefs are saved on this device. <strong>Export all</strong> makes a backup file. They stay here
+            until you delete them.
+          </p>
+        )}
+
         {sessions === null && (
           <div className="space-y-2" role="status">
             <span className="sr-only">Loading sessions…</span>
@@ -210,7 +268,7 @@ export default function DebriefListPage() {
           </div>
         )}
 
-        {sessions !== null && sessions.length === 0 && (
+        {sessions !== null && sessions.length === 0 && archiveReadable() && (
           <EmptyState
             icon="debrief"
             title="No debriefs yet."
@@ -258,6 +316,7 @@ export default function DebriefListPage() {
                   {new Date(s.endedAtIso).toLocaleString()} · session {s.sessionId} ·{' '}
                   {Math.floor(s.snapshot.elapsedSec / 60)} min
                 </p>
+                <NotSavedNote sessionId={s.sessionId} />
               </div>
               <div className="flex items-center gap-2">
                 <Button variant="primary" href={`/debrief/${s.sessionId}`} arrow>

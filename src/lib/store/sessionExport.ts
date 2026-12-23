@@ -50,6 +50,7 @@ const scoreSchema = z
 const archivedSessionSchema = z
   .object({
     sessionId: z.string().min(1),
+    firstId: z.string().min(1).optional(),
     scenario: scenarioSchema,
     snapshot: snapshotSchema,
     endedAtIso: z.string().min(1),
@@ -150,42 +151,40 @@ export function parseSessionExport(text: string): ParseExportResult {
   return { ok: true, sessions: result.data.sessions as unknown as ArchivedSession[] };
 }
 
-const MAX_SESSIONS = 50;
-
 export interface MergeResult {
   merged: ArchivedSession[];
   added: number;
   skipped: number;
+  /** Of those skipped, how many are another session than the one here with
+   *  the same id: ids are short and come up again. */
+  clashing: number;
 }
 
 /**
  * Merge imported sessions into the existing archive. The device that ran a
  * session is authoritative: on sessionId collision the existing local record
- * wins. Result is newest-first and capped, preferring local entries.
+ * wins. Result is newest-first, and all of both.
  */
 export function mergeImported(
   existing: ArchivedSession[],
   imported: ArchivedSession[],
 ): MergeResult {
-  const localIds = new Set(existing.map((s) => s.sessionId));
-  const seen = new Set<string>();
+  const here = new Map(existing.map((s) => [s.sessionId, s.endedAtIso]));
   const fresh: ArchivedSession[] = [];
   let skipped = 0;
+  let clashing = 0;
   for (const s of imported) {
-    if (localIds.has(s.sessionId) || seen.has(s.sessionId)) {
+    const endedAt = here.get(s.sessionId);
+    if (endedAt !== undefined) {
       skipped += 1;
+      if (endedAt !== s.endedAtIso) clashing += 1;
       continue;
     }
-    seen.add(s.sessionId);
+    here.set(s.sessionId, s.endedAtIso);
     fresh.push(s);
   }
-  // Local entries always survive the cap; imported ones fill remaining slots.
-  const slots = Math.max(0, MAX_SESSIONS - existing.length);
-  const admitted = fresh
-    .sort((a, b) => (a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0))
-    .slice(0, slots);
-  const merged = [...existing, ...admitted].sort((a, b) =>
+  const merged = [...existing, ...fresh].sort((a, b) =>
     a.endedAtIso < b.endedAtIso ? 1 : a.endedAtIso > b.endedAtIso ? -1 : 0,
   );
-  return { merged, added: admitted.length, skipped: skipped + (fresh.length - admitted.length) };
+  return { merged, added: fresh.length, skipped, clashing };
 }

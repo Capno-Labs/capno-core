@@ -1,8 +1,9 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
+import { EarlierRecords, EndedRecord } from '@/components/station/EndedRecord';
 import { OpeningBlock } from '@/components/station/Opening';
 import { Station } from '@/components/station/Station';
 import { SafetyLine } from '@/components/station/StationNotice';
@@ -12,7 +13,7 @@ import { Toaster } from '@/components/ui/Toaster';
 import { formatClock } from '@/lib/format';
 import { useUnattendedRun } from '@/lib/hooks/useUnattendedRun';
 import type { SessionMode } from '@/lib/rules/protocol';
-import { deviceId } from '@/lib/station/device';
+import { claimDevice } from '@/lib/station/device';
 import { soloCoaching } from '@/lib/station/solo';
 
 /**
@@ -42,11 +43,15 @@ export default function SoloPage() {
   // Read once the page is in the browser: how much the link asks the run
   // to coach, and this tab's name as a station.
   const [opened, setOpened] = useState<Opened | null>(null);
+  const read = useRef(false);
   useEffect(() => {
-    setOpened({
-      mode: soloCoaching(window.location.search),
-      device: deviceId(tabStorage(), (bytes) => crypto.getRandomValues(bytes)),
-    });
+    // Once: a development build runs effects twice.
+    if (read.current) return;
+    read.current = true;
+    const mode = soloCoaching(window.location.search);
+    void claimDevice(tabStorage(), (bytes) => crypto.getRandomValues(bytes), navigator.locks ?? null).then((device) =>
+      setOpened({ mode, device }),
+    );
   }, []);
 
   if (!opened) return <main className="min-h-screen" />;
@@ -59,7 +64,7 @@ export default function SoloPage() {
 }
 
 function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionMode | undefined; device: string }) {
-  const { found, runAgain, opening, engine, snapshot, sessionCode, stationSecret, rules, start, pause, endAndArchive } = useUnattendedRun(
+  const { found, runAgain, opening, engine, snapshot, sessionId, sessionCode, stationSecret, rules, start, pause, endAndArchive } = useUnattendedRun(
     scenarioId,
     { alone: true, mode },
   );
@@ -97,6 +102,7 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
           You work this case on your own. The monitor and your station are on this one screen: give the drugs, turn the
           controls, report each step and say what you see. The case answers by its rules and ends at its own end.
         </p>
+        <EarlierRecords sessionId={sessionId} />
         <button className="btn-primary px-6 py-3 text-base" onClick={start} data-testid="solo-start">
           ▶ Start the case
         </button>
@@ -112,9 +118,10 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
       <Centered>
         <h1 className="text-2xl font-bold tracking-tight text-ink">The case has ended.</h1>
         <p className="text-sm text-ink-2" data-testid="solo-ended">
-          {rules?.endedBy ? 'It ran to its end' : 'You ended it'} at {formatClock(snapshot.elapsedSec)}. The record is kept on
-          this device.
+          {rules?.endedBy ? 'It ran to its end' : 'You ended it'} at {formatClock(snapshot.elapsedSec)}.{' '}
+          <EndedRecord sessionId={sessionId} saved="The record is kept on this device." />
         </p>
+        <EarlierRecords sessionId={sessionId} />
         <button className="btn-secondary" onClick={runAgain} data-testid="solo-again">
           Run this case again
         </button>

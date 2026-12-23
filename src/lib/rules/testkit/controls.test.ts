@@ -185,6 +185,8 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   pause: { action: 'pause' },
   reset: { host: 'a session is not wound back: a host ends it and builds another' },
   endAndArchive: { host: 'a host ends the session and keeps the archive it is given' },
+  endSession: { host: 'a host ends the session, once what a learner had begun to enter has come' },
+  keepRunning: { host: 'a host that was ending the session lets it go on' },
   teardown: { host: 'a host lets go of the session' },
   skipAhead: { host: 'not a control: it would move the clock without the patient and the rules' },
   // Refused for a patient that writes to the monitor itself, where a held

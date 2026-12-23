@@ -249,7 +249,7 @@ export function FlowPanel({
         const edge = (bar: string) => document.querySelector(bar)?.getBoundingClientRect();
         const { top, bottom } = first.getBoundingClientRect();
         const from = (edge('[data-run-bar]')?.bottom ?? 0) + 8;
-        const to = (edge('[data-next-bar]')?.top ?? window.innerHeight) - 8;
+        const to = (edge('[data-run-foot]:not(:empty)')?.top ?? window.innerHeight) - 8;
         if (top < from || bottom > to) window.scrollBy({ top: top - from, behavior: 'instant' });
       }
     });

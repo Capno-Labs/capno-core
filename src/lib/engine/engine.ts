@@ -1647,8 +1647,8 @@ export class SimulationEngine {
 }
 
 /** Session-code format: exactly this many chars from this alphabet. */
-const SESSION_CODE_LENGTH = 4;
-const SESSION_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no easily-confused chars
+export const SESSION_CODE_LENGTH = 4;
+export const SESSION_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // no easily-confused chars
 
 /** Generate a short human-readable session code (e.g. "KX3Q"). */
 export function generateSessionId(): string {

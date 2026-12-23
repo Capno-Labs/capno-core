@@ -278,7 +278,7 @@ describe('what a station presses, over a line that loses messages', () => {
     });
     const model = new StationTablet({
       device: 'station-one',
-      send: (actions) => void box.enqueue(actions),
+      send: (actions) => box.enqueue(actions),
       setTimer,
       clearTimer,
       changed: () => undefined,
@@ -303,7 +303,9 @@ describe('what a station presses, over a line that loses messages', () => {
     expect(taken).toEqual([
       { type: 'utterance', id: step, state: 'open' },
       { type: 'utterance', id: drug, state: 'open' },
+      { type: 'utterance', id: 'station-one-3-turn', state: 'open' },
       { type: 'set', target: 'flow', value: 0.5, change: 'on', utteranceId: 'station-one-3' },
+      { type: 'utterance', id: 'station-one-3-turn', state: 'close' },
       { type: 'perform', what: 'step_a', utteranceId: step },
       { type: 'utterance', id: step, state: 'close' },
       { type: 'give', item: 'drug_a', amount: 100, unit: 'mg', utteranceId: drug },

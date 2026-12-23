@@ -135,7 +135,7 @@ describe('a bag with no amount one tap away', () => {
     const timers: (() => void)[] = [];
     const tablet = new StationTablet({
       device: 'station-one',
-      send: (actions) => void sent.push(...actions),
+      send: (actions) => sent.push(...actions) > 0,
       setTimer: (run) => timers.push(run),
       clearTimer: () => undefined,
       changed: () => undefined,
