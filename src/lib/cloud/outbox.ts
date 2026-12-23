@@ -294,7 +294,8 @@ export function enqueue(kind: OutboxKind, id: string, by = uploadsAs() ?? undefi
   const target = targetOf.get(kind)?.(id);
   const own = target ? { id, rowId: target.rowId } : { id };
   const meta = getSyncMeta(kind, subject(own));
-  const owner = (kind === 'session' ? (target?.owner ?? meta?.cloudOwnerId) : undefined) ?? by;
+  const known = kind === 'session' ? (target?.owner ?? meta?.cloudOwnerId) : undefined;
+  const owner = known ?? by;
   const uploaded = Boolean(meta?.pushedAtIso);
   if (!owner || (target?.imported && !uploaded && owner !== by)) return;
   const queued = ops.find(
@@ -306,7 +307,7 @@ export function enqueue(kind: OutboxKind, id: string, by = uploadsAs() ?? undefi
   );
   const now = { change: newMark(), queuedAtIso: new Date().toISOString() };
   // Of two copies of one session, the one changed last.
-  if (queued) Object.assign(queued, own, now);
+  if (queued) Object.assign(queued, own, now, { owner: queued.owner ?? known });
   else ops.push({ kind, ...own, owner, ...now, attempts: 0 });
   writeOutbox(ops);
 }

@@ -1172,9 +1172,9 @@ export interface ArchivedSession {
    *  ids are short, and another run on the device had come to have that one.
    *  Its row in an institution's archive keeps the first. */
   firstId?: string;
-  /** The institution account that started it, or, if nobody was signed in
-   *  then, the one signed in when it ended: its upload goes under that one
-   *  only. Absent when nobody was, and in older archives. */
+  /** The institution account that started it, or one that has since said it
+   *  ran it: its upload goes under that one only. Absent when nobody was
+   *  signed in when it started, and in older archives. */
   facultyId?: string;
   /** Read from a backup file on this device, and not run on it. */
   imported?: boolean;

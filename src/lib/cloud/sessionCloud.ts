@@ -10,7 +10,9 @@ import { isCloudFaculty, onSignedIn, useAuthStore } from './authStore';
 import {
   account,
   cloudEligible,
+  drain,
   dropUploadsOf,
+  enqueue,
   getPushedAt,
   getSyncMeta,
   inTurn,
@@ -191,6 +193,30 @@ registerPushHandler('session', pushSession, (id, op) => {
   const session = op ? sessionOf(op) : getSession(id);
   return session && { rowId: sessionCloudId(session), owner: session.facultyId, imported: session.imported };
 });
+
+/** The account that can say this session is its own: nobody was signed in when
+ *  it was started, or an older version did not write down who was, and it has
+ *  not been uploaded from here, nor deleted from the archive. */
+export function mayClaim(a: ArchivedSession): string | null {
+  return a.facultyId || sessionWasPushed(a) || rowWasDeleted(a) ? null : account();
+}
+
+/** `by` says that this run is theirs. The word is that account's, on this
+ *  run: with another signed in by now, or another run under its code, it
+ *  says nothing. */
+export function claimSession(a: ArchivedSession, by: string): ArchivedSession | null {
+  if (account() !== by) return null;
+  let claimed = false;
+  const now = updateSession(a.sessionId, (current) => {
+    if (sessionCloudId(current) !== sessionCloudId(a) || mayClaim(current) !== by) return null;
+    claimed = true;
+    return { facultyId: by };
+  });
+  if (!claimed || !now) return null;
+  enqueue('session', now.sessionId, by);
+  void drain();
+  return now;
+}
 
 // Opened with no connection, an account can pass for a faculty one until its
 // role is known. What it ran is then nobody's upload, as if run signed out.

@@ -4,10 +4,11 @@ import { deleteSession, dropUnsaved, getSession, listSessions, saveUnsaved, unsa
 import { drain, enqueue, unqueue } from './outbox';
 import { sessionWasPushed } from './sessionCloud';
 
-/** Sessions saved on this device late go to the institution's archive as any
- *  saved session does: the first try may have found nowhere to queue. One run
- *  with nobody signed in is nobody's upload, and does not become that of
- *  whoever is in by now. */
+/** Sessions saved on this device late, or changed after their end, go to the
+ *  institution's archive as any saved session does: the first try may have
+ *  found nowhere to queue. One of which it is not known whose it is does not
+ *  become that of whoever is in by now, or changes it: it waits for somebody
+ *  to say so (`claimSession`). */
 export function pushSaved(sessionIds: string[]): void {
   for (const id of sessionIds) {
     const session = getSession(id);

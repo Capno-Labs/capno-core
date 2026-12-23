@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { drain, enqueue } from '../cloud/outbox';
+import { pushSaved } from '../cloud/saveUnsaved';
 import { amendment, type Amendment } from '../debrief/amend';
 import type { ArchivedSession, FacultyNote } from '../engine/types';
 import { useControllerStore } from './controllerStore';
@@ -61,7 +61,6 @@ export function amendEnded(change: Amendment): ArchivedSession | null {
       archiveWarning: 'Not saved: this device could not store all of it. Open the debrief to export it or save it again.',
     });
   }
-  enqueue('session', now.sessionId);
-  void drain();
+  pushSaved([now.sessionId]);
   return now;
 }

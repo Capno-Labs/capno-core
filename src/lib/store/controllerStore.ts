@@ -167,6 +167,9 @@ interface ControllerState {
   archivedEndIso: string | null;
   /** Set when the session archive could not be persisted (storage full). */
   archiveWarning: string | null;
+  /** The institution account the run is for: the one that started it. Null
+   *  when that is not known, undefined until it has started. */
+  startedBy: string | null | undefined;
   /** Per-transport sync state for the health indicator. */
   syncHealth: TransportHealth[];
   /** The case's rules, when this run is on them; null when faculty run the
@@ -397,8 +400,10 @@ const stationSeen = new Map<string, number>();
 const padHandlers = new Set<(message: HostMessage) => void>();
 /** The last message taken from the pad, by its own count. */
 let padSeen = 0;
-/** The institution account that started the run, if one was signed in then. */
-let startedBy: string | null = null;
+/** The institution account that started this run, whichever control did it:
+ *  the record is that one's. Null when nobody was signed in then, or it is
+ *  not known; undefined until it has started. */
+let startedBy: string | null | undefined;
 /**
  * Tell the instructor's pad something. It hears it after the call that
  * caused it has returned, as a station hears its line: a station's sender
@@ -564,8 +569,17 @@ const standOf = (engine: SimulationEngine): SetupStand => ({
 const moment = (snapshot: SimSnapshot) => `${snapshot.status}:${Math.floor(snapshot.elapsedSec / (TICK_MS / 1000))}`;
 
 export const useControllerStore = create<ControllerState>((set, get) => {
+  /** Whose run it is, once: that of the account that has it as it starts.
+   *  What is set up before belongs to nobody yet. */
+  const noteStart = () => {
+    if (startedBy !== undefined || !get().engine || waiting()) return;
+    startedBy = uploadsAs();
+    set({ startedBy });
+  };
+
   const publish = () => {
     if (changing) return;
+    noteStart();
     if (run) {
       const snapshot = run.snapshot();
       set({
@@ -640,7 +654,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(padSeen > 0 ? { padSeen } : {}),
       ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
-      ...(startedBy !== null ? { startedBy } : {}),
+      ...(startedBy ? { startedBy } : {}),
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
@@ -944,8 +958,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
     const sessionId = freeSessionId(archive.sessionId);
     // Whoever has the device by now, it is for the account that started it,
-    // unless that one turned out not to be faculty's.
-    const facultyId = startedBy !== null && startedBy !== useAuthStore.getState().user?.id ? startedBy : uploadsAs();
+    // unless that one turned out not to be faculty's. Where that is not
+    // known, it is uploaded only when somebody says it is theirs.
+    const facultyId = startedBy === useAuthStore.getState().user?.id ? uploadsAs() : startedBy;
     const result = archiveSession({
       ...archive,
       ...(sessionId === archive.sessionId ? {} : { sessionId, snapshot: { ...archive.snapshot, sessionId } }),
@@ -981,6 +996,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     sessionCode: '',
     archivedEndIso: null,
     archiveWarning: null,
+    startedBy: undefined,
     ending: null,
     syncHealth: [],
     rules: null,
@@ -1045,7 +1061,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.
       if (!rules?.resume) clearKeptRun();
-      startedBy = rules?.resume?.startedBy ?? null;
+      startedBy = rules?.resume?.started ? (rules.resume.startedBy ?? null) : undefined;
+      set({ startedBy });
       if (rules) {
         // The pack's scenario, the pack's own timeline: the case decides
         // whether its authored events fire on the clock.
@@ -1213,7 +1230,6 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     },
 
     start: () => {
-      startedBy ??= uploadsAs();
       control(
         (e) => e.start(),
         () => {
