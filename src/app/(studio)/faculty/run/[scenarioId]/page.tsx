@@ -74,7 +74,8 @@ export default function FacultyRunPage() {
     const unfinished = leftBehind(scenario, Boolean(turnoverCode.current));
     setLeft(unfinished);
     // The address keeps the code meanwhile: reloaded, the page asks again.
-    if (unfinished) return;
+    // Either answer opens a session on this page, which leaving it closes.
+    if (unfinished) return () => teardown();
     usedAddress();
     // A run with the case's rules on that this tab was hosting comes back
     // where it stood (a reload, or leaving the page and returning).

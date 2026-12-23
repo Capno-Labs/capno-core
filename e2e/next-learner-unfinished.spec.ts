@@ -71,3 +71,38 @@ test('opening another scenario asks too, and goes back to the first', async ({ p
   await expect(page).toHaveURL(/induction-hypotension$/);
   await expect(page.getByText(NOTE).first()).toBeVisible();
 });
+
+/** How far the run this tab keeps has got. */
+const keptSteps = (page: Page) => page.evaluate(() => (JSON.parse(sessionStorage.getItem('capno:rules-run:v1') ?? '{}') as { steps?: number }).steps ?? 0);
+
+for (const answer of ['Save it and start a new session', 'Go back to it']) {
+  test(`leaving the page after "${answer}" stops the session's clock, and it is there on coming back`, async ({ page }) => {
+    await leaveOneUnfinished(page);
+    await page.getByRole('button', { name: answer }).click();
+    const start = page.locator('[data-tour="start"]');
+    await start.click();
+    await expect.poll(() => keptSteps(page)).toBeGreaterThan(0);
+    const before = await saved(page);
+    // Within the app, so that nothing but the page itself puts an end to it.
+    await page.evaluate(() => ((window as { sameTab?: boolean }).sameTab = true));
+    await page.getByRole('link', { name: 'Debriefs' }).first().click();
+    await expect(page).toHaveURL(/\/debrief$/);
+    const left = await keptSteps(page);
+    await page.waitForTimeout(3000);
+    expect(await keptSteps(page)).toBe(left);
+    expect(await page.evaluate(() => (window as { sameTab?: boolean }).sameTab)).toBe(true);
+    expect(await saved(page)).toEqual(before);
+    await page.goBack();
+    await expect(page.getByTestId('resumed')).toBeVisible();
+  });
+}
+
+test('left unanswered, the question is asked again on coming back', async ({ page }) => {
+  await leaveOneUnfinished(page);
+  await page.getByRole('link', { name: 'Debriefs' }).first().click();
+  await expect(page).toHaveURL(/\/debrief$/);
+  expect(await saved(page)).toHaveLength(1);
+  await page.goto('/faculty/run/laryngospasm-lma');
+  await page.getByRole('button', { name: 'Go back to it' }).click();
+  await expect(page.getByText(NOTE).first()).toBeVisible();
+});
