@@ -117,7 +117,8 @@ export interface TakeawayProps {
   /** Take-aways already captured for this session. */
   takeaways: string[];
   /** Absent for a read-only session (institution archive). */
-  onAdd?: (text: string) => void;
+  /** False when it was not saved: what was typed stays. */
+  onAdd?: (text: string) => boolean | void;
 }
 
 function Takeaways({ takeaways, onAdd }: TakeawayProps) {
@@ -125,8 +126,7 @@ function Takeaways({ takeaways, onAdd }: TakeawayProps) {
   const add = () => {
     const text = draft.trim();
     if (!text || !onAdd) return;
-    onAdd(text);
-    setDraft('');
+    if (onAdd(text) !== false) setDraft('');
   };
   return (
     <div>

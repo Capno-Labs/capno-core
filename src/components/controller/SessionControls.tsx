@@ -7,6 +7,7 @@ import { joinUrl } from '@/components/controller/JoinLink';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 import { Menu, MenuItem } from '@/components/ui/Menu';
 import { copyText } from '@/lib/clipboard';
+import { endedRecord } from '@/lib/store/afterEnd';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { toast } from '@/lib/store/toastStore';
 
@@ -34,6 +35,7 @@ export function SessionControls() {
     endAndArchive,
     skipAhead,
     setAutoEvents,
+    archiveWarning,
   } = useControllerStore();
   if (!snapshot) return null;
 
@@ -41,8 +43,13 @@ export function SessionControls() {
   const live = status === 'running' || status === 'paused';
 
   const handleEnd = () => {
-    const id = endAndArchive();
-    if (id) router.push(`/debrief/${id}`);
+    if (endAndArchive()) openDebrief();
+  };
+  /** The record of this run, never another's that has its short id by now. */
+  const openDebrief = () => {
+    const record = endedRecord();
+    if (record) router.push(`/debrief/${record.sessionId}`);
+    else toast('The original record of this run is no longer on this device. It may have been deleted in another tab: look under Debriefs.', 'error');
   };
   const copy = async (text: string, done: string) => {
     const ok = await copyText(text);
@@ -118,8 +125,14 @@ export function SessionControls() {
           />
         </span>
       )}
+      {/* A case can end by itself: nobody is on the debrief yet to read it. */}
+      {status === 'ended' && archiveWarning && (
+        <span role="alert" className="max-w-72 text-xs font-semibold leading-tight text-red" data-archive-warning>
+          {archiveWarning}
+        </span>
+      )}
       {status === 'ended' && (
-        <button className="btn-primary" onClick={() => router.push(`/debrief/${sessionId}`)}>
+        <button className="btn-primary" onClick={openDebrief}>
           Open debrief →
         </button>
       )}

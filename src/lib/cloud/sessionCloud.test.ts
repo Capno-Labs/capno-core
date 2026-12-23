@@ -158,7 +158,7 @@ async function runAndPush(s: ArchivedSession = session()): Promise<string> {
 
 /** Amend the debrief the way the debrief page does, then upload. */
 async function amendAndPush(sessionId: string, learnerNames: string[]) {
-  expect(updateSession(sessionId, { learnerNames })).toBeDefined();
+  expect(updateSession(sessionId, () => ({ learnerNames }))).toBeDefined();
   enqueue('session', sessionId);
   return drain();
 }
@@ -381,7 +381,7 @@ describe('deleteCloudSession', () => {
 
     await deleteCloudSession(rowId);
 
-    expect(updateSession('AB12', { learnerNames: ['Sam'] })?.learnerNames).toEqual(['Sam']);
+    expect(updateSession('AB12', () => ({ learnerNames: ['Sam'] }))?.learnerNames).toEqual(['Sam']);
     deleteSession('AB12');
   });
 });

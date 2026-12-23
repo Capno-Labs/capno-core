@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { FacultyGate } from '@/components/FacultyGate';
 import { StationLink } from '@/components/controller/StationLink';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
+import { EarlierRecords, EndedRecord } from '@/components/station/EndedRecord';
 import { OpeningBlock } from '@/components/station/Opening';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 import { Toaster } from '@/components/ui/Toaster';
@@ -36,7 +37,7 @@ export default function RoomPage() {
 
 function Room() {
   const params = useParams<{ scenarioId: string }>();
-  const { found, runAgain, opening, engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, start, endAndArchive } =
+  const { found, runAgain, opening, engine, snapshot, sessionId, sessionCode, stationSecret, stationsHere, syncHealth, rules, start, endAndArchive } =
     useUnattendedRun(params.scenarioId);
 
   if (found === 'no-scenario' || found === 'no-rules') {
@@ -86,6 +87,7 @@ function Room() {
             </span>
           </div>
         )}
+        <EarlierRecords sessionId={sessionId} />
         <button className="btn-primary px-6 py-3 text-base" onClick={start} data-testid="room-start">
           ▶ Start the case
         </button>
@@ -102,9 +104,13 @@ function Room() {
         <p className="label">Room screen · session {sessionCode}</p>
         <h1 className="text-2xl font-bold tracking-tight text-ink">The case has ended.</h1>
         <p className="text-sm text-ink-2" data-testid="room-ended">
-          {rules?.endedBy ? 'It ran to its end' : 'It was ended here'} at {formatClock(snapshot.elapsedSec)}. The record is saved
-          on this device: your instructor opens it from Debriefs.
+          {rules?.endedBy ? 'It ran to its end' : 'It was ended here'} at {formatClock(snapshot.elapsedSec)}.{' '}
+          <EndedRecord
+            sessionId={sessionId}
+            saved="The record is saved on this device: your instructor opens it from Debriefs."
+          />
         </p>
+        <EarlierRecords sessionId={sessionId} />
         <button className="btn-secondary" onClick={runAgain} data-testid="room-again">
           Run this case again
         </button>

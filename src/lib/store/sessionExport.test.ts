@@ -131,7 +131,7 @@ describe('sessionExport', () => {
     expect(skipped).toBe(1);
   });
 
-  it('merge: adds new sessions newest-first and keeps local under the cap', () => {
+  it('merge: adds new sessions newest-first and retains all local sessions across 50', () => {
     const existing = Array.from({ length: 48 }, (_, i) =>
       makeSession(`L${i}`, `2026-03-${String((i % 27) + 1).padStart(2, '0')}T00:00:00.000Z`),
     );
@@ -140,9 +140,9 @@ describe('sessionExport', () => {
     );
 
     const { merged, added, skipped } = mergeImported(existing, imported);
-    expect(merged).toHaveLength(50);
-    expect(added).toBe(2); // only 2 free slots
-    expect(skipped).toBe(3);
+    expect(merged).toHaveLength(53);
+    expect(added).toBe(5);
+    expect(skipped).toBe(0);
     // Every local session survives.
     for (const s of existing) {
       expect(merged.some((m) => m.sessionId === s.sessionId)).toBe(true);
