@@ -262,9 +262,11 @@ export function writeKeptRun(run: KeptRun): boolean | Promise<boolean> {
         return hasSpareRoom() && putSpare({ slot, text, inputs, atMs: Date.now() });
       }
     } else if (first) put(store, ROOM, ' '.repeat(ROOM_CHARS));
-    put(store, BEHIND, markOf({ behind: false, slot, inputs: 0 }));
     spare = null;
-    if (mark.behind) dropSpare(slot);
+    if (mark.behind) {
+      put(store, BEHIND, markOf({ behind: false, slot, inputs: 0 }));
+      dropSpare(slot);
+    }
     return true;
   } catch {
     return false;
