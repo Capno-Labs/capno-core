@@ -110,3 +110,60 @@ test('from a list that was not told, a row of a debrief that is gone exports no 
   await expect(list.getByText(/^This debrief is no longer on this device/).first()).toBeVisible();
   expect(downloads).toBe(0);
 });
+
+/** What the report on the page is of, or that there is none. */
+const report = (page: Page) => page.locator('header').filter({ hasText: 'Session report' });
+
+/** In `page`, the debrief is deleted and a backup with another run of the
+ *  same short id is imported. Returns the two titles. */
+async function replaceByImport(page: Page) {
+  await page.goto('/debrief');
+  await expect(more(page)).toBeVisible();
+  const backup = await file(page, exportAll(page));
+  const [run] = backup.sessions as (Saved & { scenario: { title: string } })[];
+  const was = run.scenario.title;
+  run.endedAtIso = new Date(Date.parse(run.endedAtIso) - 86_400_000).toISOString();
+  run.scenario.title = 'Another run';
+  await askToDelete(page);
+  await confirm(page).click();
+  await expect(more(page)).toHaveCount(0);
+  await page.locator('input[type="file"]').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
+  await expect(page.getByRole('heading', { name: 'Another run' })).toBeVisible();
+  return { was, now: 'Another run' };
+}
+
+test('Open debrief on a row whose debrief is gone opens no other: the list says so, and shows what is there', async ({ page }) => {
+  const list = await reportAndList(page, true);
+  await page.bringToFront();
+  const { was, now } = await replaceByImport(page);
+  await list.bringToFront();
+  await expect(list.getByRole('heading', { name: was })).toBeVisible();
+  await list.getByRole('link', { name: 'Open debrief' }).click();
+  await expect(list.getByText(/^This debrief is no longer on this device/).first()).toBeVisible();
+  await expect(list.getByRole('heading', { name: now })).toBeVisible();
+  await expect(list).toHaveURL(/\/debrief$/);
+  // The row is the other's now, and opens it.
+  await list.getByRole('link', { name: 'Open debrief' }).click();
+  await expect(report(list)).toContainText(now);
+});
+
+test('an address from the list opens the run it was of, after a reload too, and never another with its id', async ({ page }) => {
+  const list = await reportAndList(page, true);
+  await list.bringToFront();
+  const address = await list.getByRole('link', { name: 'Open debrief' }).getAttribute('href');
+  // As a link opened in a new tab: no press on the list, so the page itself has to tell.
+  const tab = await page.context().newPage();
+  await tab.goto(address!);
+  await expect(report(tab)).toBeVisible();
+  await page.bringToFront();
+  const { was, now } = await replaceByImport(page);
+  await tab.bringToFront();
+  // Deleted elsewhere, it stays on the page that shows it.
+  await expect(report(tab)).toContainText(was);
+  await tab.reload();
+  await expect(tab.getByText(/no longer on this device: it was deleted/)).toBeVisible();
+  await expect(tab.getByText(now)).toHaveCount(0);
+  // An address without the run in it, as after End, opens what has the id.
+  await tab.goto(address!.split('?')[0]);
+  await expect(report(tab)).toContainText(now);
+});

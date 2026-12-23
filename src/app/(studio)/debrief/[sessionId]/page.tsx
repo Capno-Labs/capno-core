@@ -16,7 +16,7 @@ import { amendment, type Amendment } from '@/lib/debrief/amend';
 import { DECK_COPY } from '@/lib/debrief/deckCopy';
 import { downloadJson } from '@/lib/download';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { archiveReadable, getSession, idOfRun, onArchiveChange, updateSession } from '@/lib/store/sessionArchive';
+import { archiveReadable, debriefHref, getRun, getSession, onArchiveChange, updateSession } from '@/lib/store/sessionArchive';
 import { serializeSessions } from '@/lib/store/sessionExport';
 import { toast } from '@/lib/store/toastStore';
 
@@ -37,19 +37,30 @@ export default function DebriefSessionPage() {
   const inAddress = /\/debrief\/([^/]+)\/?$/.exec(usePathname())?.[1];
   const params = { sessionId: inAddress ? decodeURIComponent(inAddress) : opened };
   const [session, setSession] = useState<ArchivedSession | null | undefined>(undefined);
+  /** The run asked for is not here, and another with its short id is. */
+  const [gone, setGone] = useState(false);
   const [presenting, setPresenting] = useState(false);
 
+  /** What the address asks for. One from the list says which run it meant
+   *  (`debriefHref`). */
+  const asked = () => {
+    const ended = new URLSearchParams(window.location.search).get('ended');
+    return ended === null ? getSession(params.sessionId) : getRun(params.sessionId, ended);
+  };
+
   useEffect(() => {
-    setSession(getSession(params.sessionId) ?? null);
+    const found = asked();
+    // It has another id by now: the address follows, or a reload finds nothing.
+    if (found && found.sessionId !== params.sessionId) window.history.replaceState(null, '', debriefHref(found));
+    setGone(!found && getSession(params.sessionId) !== undefined);
+    setSession(found ?? null);
+    // `asked` reads the address.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.sessionId]);
 
   /** The session shown, as this device has it by now, or undefined. Another
    *  run with its short id is not it. */
-  const asItIs = () => {
-    if (!session) return getSession(params.sessionId);
-    const now = getSession(idOfRun(session.sessionId, session.endedAtIso));
-    return now?.endedAtIso === session.endedAtIso ? now : undefined;
-  };
+  const asItIs = () => (session ? getRun(session.sessionId, session.endedAtIso) : asked());
 
   // Another tab changed it: show that. One deleted there stays on the page,
   // and what is typed here with it.
@@ -62,7 +73,7 @@ export default function DebriefSessionPage() {
           setSession(now);
           // It waits to be saved, and another run came with its id. The address
           // follows without a new page, which would drop what is being typed.
-          if (now.sessionId !== session?.sessionId) window.history.replaceState(null, '', `/debrief/${now.sessionId}`);
+          if (now.sessionId !== session?.sessionId) window.history.replaceState(null, '', debriefHref(now));
         }
         drawAgain();
       }),
@@ -115,7 +126,12 @@ export default function DebriefSessionPage() {
           icon="debrief"
           title={archiveReadable() ? 'Debrief not found.' : 'This debrief cannot be read.'}
           body={
-            archiveReadable() ? (
+            gone ? (
+              <>
+                This debrief is no longer on this device: it was deleted, here or in another tab. Another session
+                has its code, “{params.sessionId}”, and is listed in Debriefs.
+              </>
+            ) : archiveReadable() ? (
               <>
                 Session “{params.sessionId}” is not on this device. Reports live in the browser that
                 ran the session — or in the institution archive when you are signed in.

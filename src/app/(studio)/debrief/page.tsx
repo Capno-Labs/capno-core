@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { UnreadableArchive } from '@/components/debrief/UnreadableArchive';
 import { Button } from '@/components/ui/Button';
@@ -22,8 +22,9 @@ import type { ArchivedSession } from '@/lib/engine/types';
 import {
   archiveReadable,
   BACKUP_REMINDER_AT,
+  debriefHref,
+  getRun,
   getSession,
-  idOfRun,
   listSessions,
   listUnsaved,
   onArchiveChange,
@@ -78,9 +79,9 @@ export default function DebriefListPage() {
   /** The session of a row as this device has it by now, or undefined, said:
    *  it is gone, and another run may have its short id. */
   const asItIs = (row: ArchivedSession): ArchivedSession | undefined => {
-    const now = getSession(idOfRun(row.sessionId, row.endedAtIso));
+    const now = getRun(row.sessionId, row.endedAtIso);
     setSessions(listSessions());
-    if (now?.endedAtIso === row.endedAtIso) return now;
+    if (now) return now;
     toast('This debrief is no longer on this device: it was deleted in another tab. The list is shown as it is now.', 'error');
     return undefined;
   };
@@ -351,7 +352,14 @@ export default function DebriefListPage() {
                 <NotSavedNote sessionId={s.sessionId} />
               </div>
               <div className="flex items-center gap-2">
-                <Button variant="primary" href={`/debrief/${s.sessionId}`} arrow>
+                <Button
+                  variant="primary"
+                  href={debriefHref(s)}
+                  onClick={(e: MouseEvent) => {
+                    if (!asItIs(s)) e.preventDefault();
+                  }}
+                  arrow
+                >
                   Open debrief
                 </Button>
                 <Menu label={`More actions for session ${s.sessionId}`}>
