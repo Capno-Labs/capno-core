@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { scenarioSchema } from '../engine/schema';
 import type { Scenario } from '../engine/types';
 import { SESSION_MODES, type InputLogEntry } from '../rules/protocol';
+import { stationOutSchema } from '../station/wire';
 import type { RunPlace } from './rulesRun';
 
 /**
@@ -60,6 +61,9 @@ const keptRunSchema = z
     ending: z.literal(true).optional(),
     /** The last message taken from each station, by its own count. */
     stationSeen: z.record(z.string().min(1).max(64), z.number().int().positive()),
+    /** What of that message was turned away, for a station that did not
+     *  hear so and sends it again. */
+    turned: z.record(z.string().min(1).max(64), z.array(stationOutSchema).min(1)).optional(),
     /** The last message taken from what the instructor entered for the
      *  learners, by its own count. Absent until the instructor has entered
      *  one, and in a run kept before they could. */

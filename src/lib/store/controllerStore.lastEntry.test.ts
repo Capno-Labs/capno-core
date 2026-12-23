@@ -72,7 +72,7 @@ const timers = {
 /** A learner station as its page puts it together, joined to the run on now. */
 function joins(device = 'station-one') {
   const { sessionCode, stationSecret } = store();
-  const line = lines.open.get(`${sessionCode}:${stationSecret}`)!;
+  let line = lines.open.get(`${sessionCode}:${stationSecret}`)!;
   const wire = { out: true, back: true };
   const heard: HostMessage[] = [];
   const outbox: Outbox = new Outbox({
@@ -84,7 +84,7 @@ function joins(device = 'station-one') {
     ...timers,
   });
   const model: StationTablet = new StationTablet({ device, send: (actions) => outbox.enqueue(actions), ...timers });
-  line.stations.add((raw) => {
+  const hears: Heard = (raw) => {
     if (!wire.back) return;
     const m = raw as HostMessage;
     heard.push(m);
@@ -92,8 +92,14 @@ function joins(device = 'station-one') {
     // The answer comes after the sender has returned, as on a real line.
     if (m.t === 'ack') queueMicrotask(() => outbox.acknowledge(m.device, m.seq));
     if (m.t === 'tick' && m.state !== 'running') model.handsOff();
-  });
-  return { model, outbox, wire, heard, said: () => heard.flatMap((m) => (m.t === 'tick' ? [m.state] : [])) };
+  };
+  line.stations.add(hears);
+  /** Its line is by the key, so it is on the one of a page that came back. */
+  const moves = (to: NonNullable<ReturnType<typeof lines.open.get>>) => {
+    line = to;
+    line.stations.add(hears);
+  };
+  return { moves, model, outbox, wire, heard, said: () => heard.flatMap((m) => (m.t === 'tick' ? [m.state] : [])) };
 }
 
 /** The instructor's pad, as the Learners tab puts it together. */
@@ -437,7 +443,7 @@ describe('an entry that comes only as the session is being ended', () => {
     await pass(4);
     expect(records()).toHaveLength(1);
     expect(one.model.entries).toEqual([expect.objectContaining({ state: 'refused' })]);
-    const said = expect.stringMatching(/^An entry from Station \d came as the session was being ended/);
+    const said = expect.stringMatching(/^An entry from a learner station came as the session was being ended/);
     expect(records()[0].snapshot.notes.map((n) => n.text)).toEqual([said]);
     expect(useToastStore.getState().toasts.map((t) => t.message)).toEqual([said]);
   });
@@ -493,6 +499,107 @@ describe('a page reloaded while its session is being ended', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('the page of a run being ended dies, and comes back', () => {
+  const items = new Map<string, string>();
+  beforeEach(() => {
+    items.clear();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  /** With no chance to keep anything as it goes. */
+  const dies = () => {
+    const left = new Map(items);
+    store().teardown();
+    items.clear();
+    for (const [k, v] of left) items.set(k, v);
+    store().loadScenario(RULES, undefined, resumable(RULES)!);
+  };
+  /** The station on the line of the page that came back. */
+  const rejoins = (from: ReturnType<typeof joins>) => {
+    const line = lines.open.get(`${store().sessionCode}:${store().stationSecret}`)!;
+    from.moves(line);
+  };
+  const fluid = () => hostedCaseFor(RULES)!.view.fluids[0];
+
+  it.each([0.1, 1.5])('an entry taken after one was refused is in once, the page gone %s s later', async (sec) => {
+    begin(RULES);
+    const one = joins();
+    await pass(5);
+    one.model.giveFluid(fluid(), 250);
+    await pass(0.2);
+    store().endSession();
+    // On its way as the end was pressed.
+    one.outbox.enqueue([{ type: 'utterance', id: 'station-one-7', state: 'open' }]);
+    await pass(0.2);
+    store().keepRunning();
+    await pass(1.5);
+    one.wire.back = false;
+    await pass(0.1 + sec);
+    dies();
+    rejoins(one);
+    one.wire.back = true;
+    await pass(3);
+    expect(learnersFeed(store().sessionLog())).toHaveLength(1);
+    expect(one.model.entries.map((e) => e.state)).toEqual(['sent']);
+  });
+
+  it('a refusal nobody heard is said again, noted once, and leaves nothing open', async () => {
+    begin(RULES);
+    const [one, two] = [joins('station-one'), joins('station-two')];
+    await pass(5);
+    one.model.giveFluid(fluid(), 250);
+    await pass(0.2);
+    one.wire.out = false;
+    two.wire.back = false;
+    store().endSession();
+    two.model.callHelp();
+    await pass(0.5);
+    dies();
+    rejoins(two);
+    two.wire.back = true;
+    await pass(1.5);
+    expect(two.model.entries.map((e) => e.state)).toEqual(['refused']);
+    expect(store().ending!.open).toHaveLength(1);
+    store().endAndArchive();
+    expect(records()[0].snapshot.notes.filter((n) => /came as the session was being ended/.test(n.text))).toHaveLength(1);
+  });
+});
+
+describe('what the record calls who entered', () => {
+  it('gives no number to a station that is not in its list, since another can take it', async () => {
+    begin(RULES);
+    const [one, two, three] = [joins('station-one'), joins('station-two'), joins('station-three')];
+    await pass(5);
+    one.model.callHelp();
+    await pass(0.2);
+    two.wire.back = false;
+    store().endSession();
+    two.model.callHelp();
+    store().keepRunning();
+    await pass(2.5);
+    three.model.callHelp();
+    await pass(2.5);
+    store().endSession();
+    expect(learnersFeed(records()[0].snapshot.log).map((l) => l.from)).toEqual(['Station 2', 'Station 1']);
+    expect(records()[0].snapshot.notes.map((n) => n.text)).toEqual([expect.stringMatching(/^An entry from a learner station came/)]);
+  });
+
+  it('says that the instructor began one, in words that read', async () => {
+    begin(RULES);
+    const hand = pad();
+    await pass(5);
+    hand.model.callHelp();
+    hand.model.close();
+    store().endSession();
+    store().endAndArchive();
+    expect(records()[0].snapshot.notes.map((n) => n.text)).toEqual([expect.stringMatching(/^The instructor began an entry at 0:05 that was not received/)]);
   });
 });
 

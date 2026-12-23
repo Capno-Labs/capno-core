@@ -468,21 +468,19 @@ let refusals = 0;
 const whileEnding = (input: RunInput): boolean =>
   input.type === 'mark_action' || input.type === 'clear_mark' || (input.type === 'command' && input.command.name === 'add_note');
 
+/** An entry's author in a sentence. */
+const author = (from: string, by: LogSource) => (by.via === 'voice' ? 'the instructor' : from);
 const lateEntry = (from: string) => `An entry from ${from} came after the session had ended. It is not in the record.`;
 const notReceived = (from: string, atSec: number) =>
-  `${from} began an entry at ${formatClock(atSec)} that was not received before the session was ended. It is not in the record.`;
+  `${from[0].toUpperCase()}${from.slice(1)} began an entry at ${formatClock(atSec)} that was not received before the session was ended. It is not in the record.`;
 
 const tooLate = (from: string) => `An entry from ${from} came as the session was being ended. It is not in the record.`;
 
-/** What a station is told came to nothing, of the last message it sent. */
-interface TurnedAway {
-  outs: StationOut[];
-  /** Nothing of the message was taken. */
-  whole: boolean;
-}
-/** By station. An answer can be lost, and an acknowledgement alone reads as
- *  "it is in": the message sent again is answered as it was at first. */
-const turned = new Map<string, TurnedAway>();
+/** What each station was told came to nothing, of the last message it sent.
+ *  An answer can be lost, and an acknowledgement alone reads as "it is in":
+ *  the message sent again is answered as it was at first, also after a
+ *  reload of this page. */
+const turned = new Map<string, StationOut[]>();
 /** The entries whose loss the instructor has been told of. */
 const toldLost = new Set<string>();
 /** Who had an entry missing from the record as it was made, in the order of their numbers. */
@@ -497,19 +495,20 @@ let missing: LogSource[] = [];
 function answer(
   line: LineEnd<HostMessage, StationMessage>,
   seen: Map<string, number>,
-  away: Map<string, TurnedAway>,
+  away: Map<string, StationOut[]>,
   message: Extract<StationMessage, { t: 'input' }>,
-  take: () => TurnedAway,
+  take: () => StationOut[],
 ): void {
   const { device, seq } = message;
   if (seq > (seen.get(device) ?? 0)) {
     seen.set(device, seq);
-    const not = take();
-    if (not.outs.length > 0) away.set(device, not);
-    else away.delete(device);
+    // First: taking one keeps the run, and what is kept is of this message.
+    away.delete(device);
+    const outs = take();
+    if (outs.length > 0) away.set(device, outs);
   }
-  const not = seq === seen.get(device) ? away.get(device) : undefined;
-  if (not) line.send({ t: 'out', outs: not.outs });
+  const outs = seq === seen.get(device) ? away.get(device) : undefined;
+  if (outs) line.send({ t: 'out', outs });
   line.send({ t: 'ack', device, seq });
 }
 
@@ -537,7 +536,7 @@ function answerOn(line: LineEnd<HostMessage, StationMessage>, ended: RulesRun): 
     answer(line, seen, away, message, () => {
       const outs = turnedAway(message.actions, ended.elapsedSec, reason);
       if (newlyLost(outs, told) > 0) toast(lateEntry(sourceName(ended.log(), { via: 'touch', by: message.device }, coming)), 'error');
-      return { outs, whole: true };
+      return outs;
     });
   });
   setTimeout(() => line.close(), ANSWER_MS);
@@ -625,11 +624,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(displaysHere ? { displaysHere: true as const } : {}),
       ...place,
       ...(closing && !closing.byRules ? { ending: true as const } : {}),
-      // One turned away is not among the taken: sent again after a reload,
-      // it is answered afresh.
-      stationSeen: Object.fromEntries(
-        [...stationSeen].map(([device, seq]) => [device, turned.get(device)?.whole ? seq - 1 : seq] as const).filter(([, seq]) => seq > 0),
-      ),
+      stationSeen: Object.fromEntries(stationSeen),
+      ...(turned.size > 0 ? { turned: Object.fromEntries(turned) } : {}),
       ...(padSeen > 0 ? { padSeen } : {}),
       ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
@@ -668,25 +664,27 @@ export const useControllerStore = create<ControllerState>((set, get) => {
    * Hand the session one message, and say what of it came to nothing: an
    * acknowledgement only says that it arrived.
    */
-  const hand = (message: Extract<StationMessage, { t: 'input' }>, by: string, via: InputSource): TurnedAway => {
-    if (!run) return { outs: [], whole: true };
+  const hand = (message: Extract<StationMessage, { t: 'input' }>, by: string, via: InputSource): StationOut[] => {
+    if (!run) return [];
     const { shut } = run;
     const took = run.post(message.actions, by, via);
     if (took > 0) taken();
-    if (took === message.actions.length) return { outs: [], whole: false };
+    if (took === message.actions.length) return [];
     const not = took === 0 ? message.actions : message.actions.filter((action) => !learnerActionSchema.safeParse(action).success);
     const outs = turnedAway(not, run.elapsedSec, shut ?? 'it could not be read');
     // Something entered that the record does not have: the instructor is
     // told, and so is the record while there is still one to be made.
     if (closing || run.state === 'ended') {
-      const from = nameOf({ via, by });
+      // Its number is its own only once it is in the list: gone back to, the
+      // case can give the next one to another station.
+      const from = author(run.state === 'ended' || run.log().some((l) => l.from?.by === by) ? nameOf({ via, by }) : 'a learner station', { via, by });
       if (newlyLost(outs, toldLost) > 0) {
         const text = closing ? tooLate(from) : lateEntry(from);
         if (closing) run.send([{ type: 'command', command: { name: 'add_note', text } }]);
         toast(text, 'error');
       }
     }
-    return { outs, whole: took === 0 };
+    return outs;
   };
 
   /** What the instructor calls a sender: the number it has, or will have, in the record's list. */
@@ -755,7 +753,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     }
     if (message.seq > padSeen) {
       padSeen = message.seq;
-      const { outs } = hand(message, run.instructor, 'voice');
+      const outs = hand(message, run.instructor, 'voice');
       if (outs.length > 0) toPad({ t: 'out', outs });
     }
     toPad({ t: 'ack', device: message.device, seq: message.seq });
@@ -1054,6 +1052,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
           else setupBefore = true;
         }
         if (kept) for (const [device, seq] of Object.entries(kept.stationSeen)) stationSeen.set(device, seq);
+        for (const [device, outs] of Object.entries(kept?.turned ?? {})) turned.set(device, outs);
         padSeen = kept?.padSeen ?? 0;
         // A run brought back tells its monitor where it did: a reload does
         // not open a run to other devices, or close it to them.
@@ -1231,7 +1230,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // One begun and not here is not waited for any longer. The record
         // says so: what it was is not known.
         const lost = run.openEntries();
-        const notes = lost.map((entry) => notReceived(nameOf(entry), entry.atSec));
+        const notes = lost.map((entry) => notReceived(author(nameOf(entry), entry), entry.atSec));
         missing = [...run.waitingSources(), ...lost];
         for (const text of notes) run.send([{ type: 'command', command: { name: 'add_note', text } }]);
         closing = null;
