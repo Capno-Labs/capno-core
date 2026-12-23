@@ -79,9 +79,13 @@ for (const answer of ['Save it and start a new session', 'Go back to it']) {
   test(`leaving the page after "${answer}" stops the session's clock, and it is there on coming back`, async ({ page }) => {
     await leaveOneUnfinished(page);
     await page.getByRole('button', { name: answer }).click();
-    const start = page.locator('[data-tour="start"]');
-    await start.click();
-    await expect.poll(() => keptSteps(page)).toBeGreaterThan(0);
+    // The new one is the instructor's to start; the other goes on by itself.
+    if (answer.startsWith('Save')) {
+      await page.locator('[data-rules="automatic"]').click();
+      await page.locator('[data-tour="start"]').click();
+    } else await expect(page.getByTestId('resumed')).toBeVisible();
+    const from = await keptSteps(page);
+    await expect.poll(() => keptSteps(page)).toBeGreaterThan(from);
     const before = await saved(page);
     // Within the app, so that nothing but the page itself puts an end to it.
     await page.evaluate(() => ((window as { sameTab?: boolean }).sameTab = true));
