@@ -451,7 +451,9 @@ you. An entry that comes only after the end is not in the record; you and
 the learner are both told. A case that ends by its own rules waits for the
 last entry the same way, and reloading this page does not take the end back.
 One thing it cannot know of: an entry begun at a station that had already
-lost its connection. The station shows it as waiting to send.
+lost its connection. The station shows it as waiting to send. An entry that
+is waiting says neither that the action was done nor that it was left out:
+ask the learner before you judge that action.
 
 A station's window that is copied (a duplicated tab) is a station of its
 own, with its own number in the list.
