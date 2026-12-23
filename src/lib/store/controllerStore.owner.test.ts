@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 
-/** A run that ends is kept with the account signed in at its end, which is
- *  whose upload it is, whoever has the device by the time it is sent. */
+/** A run that ends is kept with the account that started it, which is whose
+ *  upload it is, whoever has the device at its end or when it is sent. */
 
 vi.mock('../sync/supabase', () => ({
   supabaseConfigured: () => true,
@@ -21,7 +21,9 @@ const items = () => {
 vi.stubGlobal('window', { localStorage: items(), sessionStorage: items(), addEventListener: () => {}, removeEventListener: () => {} });
 
 import { useAuthStore } from '../cloud/authStore';
-import { useControllerStore } from './controllerStore';
+import { caseFor } from '../rules/builtin';
+import { keepRunForReload, useControllerStore } from './controllerStore';
+import { resumable } from './resumeRun';
 import { listSessions } from './sessionArchive';
 
 const user = { id: 'ana', email: 'ana@example.org' };
@@ -74,4 +76,72 @@ it('one there was no room for is queued with the next that ends, still as its ow
   as('ben');
   run();
   expect(queue().map((op) => op.owner).sort()).toEqual(['ana', 'ben']);
+});
+
+const signIn = (id: string, role: 'faculty' | 'student' | null = 'faculty') =>
+  useAuthStore.setState({ status: 'signed_in', user: { ...user, id }, profile: { displayName: '', role } });
+const signOut = () => useAuthStore.setState({ status: 'signed_out', user: null, profile: null });
+
+it.each([
+  ['a colleague has signed in', () => signIn('ben'), ['ana'], ['ana']],
+  ['it is signed out', signOut, ['ana'], ['ana']],
+  ['its role turns out not to be faculty’s', () => signIn('ana', 'student'), [undefined], []],
+])('started by one account, and by its end %s', (_, change, kept, queued) => {
+  signIn('ana');
+  const store = useControllerStore.getState();
+  store.loadScenario(BUILT_IN_SCENARIOS[0]);
+  store.start();
+  vi.advanceTimersByTime(2000);
+  store.pause();
+  change();
+  store.start();
+  vi.advanceTimersByTime(2000);
+  store.endAndArchive();
+  expect(listSessions().map((s) => s.facultyId)).toEqual(kept);
+  expect(queue().map((op) => op.owner)).toEqual(queued);
+});
+
+it('one set up by an account and started by another is the one’s who started it, and so is the next', () => {
+  signIn('ana');
+  const store = useControllerStore.getState();
+  store.loadScenario(BUILT_IN_SCENARIOS[0]);
+  signIn('ben');
+  store.start();
+  store.endAndArchive();
+  store.loadScenario(BUILT_IN_SCENARIOS[1]);
+  signIn('ana');
+  store.start();
+  store.endAndArchive();
+  expect(listSessions().map((s) => s.facultyId).sort()).toEqual(['ana', 'ben']);
+});
+
+it('started with nobody signed in, it is for the account that ends it', () => {
+  signOut();
+  const store = useControllerStore.getState();
+  store.loadScenario(BUILT_IN_SCENARIOS[0]);
+  store.start();
+  signIn('ana');
+  store.endAndArchive();
+  expect(listSessions().map((s) => s.facultyId)).toEqual(['ana']);
+});
+
+it('started by one account, reloaded, and brought back and ended by another', () => {
+  vi.stubGlobal('sessionStorage', window.sessionStorage);
+  signIn('ana');
+  const scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+  const store = useControllerStore.getState();
+  store.loadScenario(scenario, undefined, { ...caseFor(scenario)!, level: 'suggest' });
+  store.start();
+  vi.advanceTimersByTime(2000);
+  keepRunForReload();
+  store.teardown();
+  signIn('ben');
+  const back = resumable(scenario);
+  expect(back).toBeTruthy();
+  store.loadScenario(scenario, undefined, back!);
+  store.start();
+  vi.advanceTimersByTime(2000);
+  store.endAndArchive();
+  expect(listSessions().map((s) => s.facultyId)).toEqual(['ana']);
+  expect(queue().map((op) => op.owner)).toEqual(['ana']);
 });

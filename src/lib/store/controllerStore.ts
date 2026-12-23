@@ -354,6 +354,8 @@ const stationSeen = new Map<string, number>();
 const padHandlers = new Set<(message: HostMessage) => void>();
 /** The last message taken from the pad, by its own count. */
 let padSeen = 0;
+/** The institution account that started the run, if one was signed in then. */
+let startedBy: string | null = null;
 /**
  * Tell the instructor's pad something. It hears it after the call that
  * caused it has returned, as a station hears its line: a station's sender
@@ -511,6 +513,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(padSeen > 0 ? { padSeen } : {}),
       ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
+      ...(startedBy !== null ? { startedBy } : {}),
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
@@ -742,7 +745,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     // are on is in the archived scenario.
     const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
     const sessionId = freeSessionId(archive.sessionId);
-    const facultyId = uploadsAs();
+    // Whoever has the device by now, it is for the account that started it,
+    // unless that one turned out not to be faculty's.
+    const facultyId = startedBy !== null && startedBy !== useAuthStore.getState().user?.id ? startedBy : uploadsAs();
     const result = archiveSession({
       ...archive,
       ...(sessionId === archive.sessionId ? {} : { sessionId, snapshot: { ...archive.snapshot, sessionId } }),
@@ -841,6 +846,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.
       if (!rules?.resume) clearKeptRun();
+      startedBy = rules?.resume?.startedBy ?? null;
       if (rules) {
         // The pack's scenario, the pack's own timeline: the case decides
         // whether its authored events fire on the clock.
@@ -1007,14 +1013,16 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       return [];
     },
 
-    start: () =>
+    start: () => {
+      startedBy ??= uploadsAs();
       control(
         (e) => e.start(),
         () => {
           if (run?.state === 'waiting') sendRun({ type: 'start' });
           else if (run?.state === 'paused') sendRun({ type: 'resume' });
         },
-      ),
+      );
+    },
     pause: () =>
       control(
         (e) => e.pause(),

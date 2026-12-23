@@ -973,7 +973,8 @@ debrief.
 > device that ran the session and re-sync automatically).
 >
 > **Several instructors on one device.** What waits to upload belongs to the
-> account that made it. If you sign out before it is sent, it stays on the
+> account that made it: a session, to the account that started the run, even if a
+> colleague has signed in by the time it ends. If you sign out before it is sent, it stays on the
 > device and uploads when you sign in there again, never under a colleague's
 > account; their own sessions upload meanwhile. A change a colleague makes to
 > your session goes with it. A change they make to a backup of your session,
