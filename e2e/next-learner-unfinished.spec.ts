@@ -90,6 +90,7 @@ for (const answer of ['Save it and start a new session', 'Go back to it']) {
     // Within the app, so that nothing but the page itself puts an end to it.
     await page.evaluate(() => ((window as { sameTab?: boolean }).sameTab = true));
     await page.getByRole('link', { name: 'Debriefs' }).first().click();
+    await page.getByRole('button', { name: 'Leave session' }).click();
     await expect(page).toHaveURL(/\/debrief$/);
     const left = await keptSteps(page);
     await page.waitForTimeout(3000);
