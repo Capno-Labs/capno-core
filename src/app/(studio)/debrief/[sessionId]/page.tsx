@@ -1,6 +1,6 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, usePathname } from 'next/navigation';
 import { useEffect, useReducer, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { Button } from '@/components/ui/Button';
@@ -31,7 +31,11 @@ const CHANGED_ELSEWHERE: Partial<Record<Amendment['kind'], string>> = {
 };
 
 export default function DebriefSessionPage() {
-  const params = useParams<{ sessionId: string }>();
+  // By the address, which can have changed under the page (below): going back
+  // to it brings the address back, and the parameter it was opened with.
+  const opened = useParams<{ sessionId: string }>().sessionId;
+  const inAddress = /\/debrief\/([^/]+)\/?$/.exec(usePathname())?.[1];
+  const params = { sessionId: inAddress ? decodeURIComponent(inAddress) : opened };
   const [session, setSession] = useState<ArchivedSession | null | undefined>(undefined);
   const [presenting, setPresenting] = useState(false);
 

@@ -58,7 +58,9 @@ const sameWhole = (a: ArchivedSession, b: ArchivedSession) =>
  *  save it. */
 export function otherId(from: string, others: ArchivedSession[]): string {
   const letters = SESSION_CODE_ALPHABET.length;
-  let n = [...from].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % letters ** SESSION_CODE_LENGTH, 7);
+  // Every character counts: a factor that shares one with the number of
+  // letters would leave only the last few.
+  let n = ([...from].reduce((sum, c) => Math.imul(sum ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5) >>> 0) % letters ** SESSION_CODE_LENGTH;
   for (;;) {
     const id = Array.from({ length: SESSION_CODE_LENGTH }, (_, i) => SESSION_CODE_ALPHABET[Math.floor(n / letters ** i) % letters]).join('');
     if (!find(others, id)) return id;
