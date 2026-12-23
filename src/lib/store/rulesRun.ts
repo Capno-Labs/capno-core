@@ -1,4 +1,4 @@
-import type { ArchivedSession, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
+import type { ArchivedSession, LogEntry, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
 import type { LearnerView } from '../rules/case/view';
 import type { Facts } from '../rules/director';
 import {
@@ -248,6 +248,17 @@ export class RulesRun {
     return this.archive ? this.archive.snapshot : this.session.snapshot();
   }
 
+  /**
+   * The session's whole log, with who it came from on each line that is
+   * what the learners did. The run screen and the record both read this
+   * one, so they cannot say it differently.
+   */
+  log(): LogEntry[] {
+    const log = this.session.engine.getFullLog();
+    for (const { line, ...from } of this.session.learnerLines()) log[line] = { ...log[line], from };
+    return log;
+  }
+
   /** Session time, seconds: the steps taken, not the snapshot's whole seconds. */
   get elapsedSec(): number {
     return this.session.stepCount * STEP_SEC;
@@ -314,6 +325,8 @@ export class RulesRun {
    *  with every input it accepted: what it takes to run it again. */
   end(endedAtIso: string): ArchivedSession {
     if (!this.archive) {
+      // First: what waited for a step is among the inputs once it has ended.
+      const ended = this.session.end(endedAtIso);
       const replay: SessionReplay = {
         caseId: this.pack.id,
         caseVersion: this.pack.version,
@@ -325,7 +338,7 @@ export class RulesRun {
         ...(this.mode === 'practice' ? {} : { mode: this.mode }),
         inputLog: this.session.inputs() as ReplayInput[],
       };
-      this.archive = { ...this.session.end(endedAtIso), replay };
+      this.archive = { ...ended, snapshot: { ...ended.snapshot, log: this.log() }, replay };
       this.session.drain();
     }
     return this.archive;

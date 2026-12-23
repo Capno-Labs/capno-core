@@ -953,12 +953,26 @@ export type LogKind =
   /** What learners entered at a station on a case with no rules. */
   | 'learner';
 
+/** Where something the learners did came from: how it was entered (`touch`
+ *  at a station, `voice` by the instructor for them), and the station's or
+ *  the instructor's name in the session. Either is absent when the host did
+ *  not say. */
+export interface LogSource {
+  via?: string;
+  by?: string;
+}
+
 export interface LogEntry {
   /** Elapsed scenario seconds at which this occurred. */
   t: number;
   kind: LogKind;
   label: string;
   detail?: string;
+  /** Only on what the learners did, on a run that takes their entries:
+   *  what tells it from everything else in the log. The run's host adds
+   *  it, from the inputs the session took; the engine never writes it.
+   *  Absent in a record made before it was kept. */
+  from?: LogSource;
 }
 
 export interface ActionRecord {
