@@ -37,6 +37,8 @@ test('once the case has ended nothing is offered that can no longer be done', as
 
   await expect(now).toContainText('The case has ended. Marks can be changed in the debrief.');
   await expect(now.locator('[data-soon], [data-script-fire]')).toHaveCount(0);
+  // Nobody marked anything: it does not say that ten were.
+  await expect(now.locator('[data-now-marked] > button')).toContainText('Expected actions 10');
   await now.locator('[data-now-marked] > button').click();
   await expect(now.getByText('Missed').first()).toBeVisible();
   await expect(marks(page)).toHaveCount(0);
@@ -51,6 +53,7 @@ test('once the case has ended nothing is offered that can no longer be done', as
   await expect(list.locator('[data-flow-card]').first()).toBeVisible();
   await page.getByRole('button', { name: 'Show all' }).click();
   await expect(list.locator('[data-flow-state="next"]')).toHaveCount(0);
+  await expect(page.getByText('make next')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Fire again|Add event|the next event$/ })).toHaveCount(0);
   await expect(marks(page)).toHaveCount(0);
 

@@ -848,14 +848,18 @@ export function FlowPanel({
 
       <p
         className="truncate text-[10px] text-faint"
-        title={`Tap an event to fire it; tap a fired event to reopen it. ${ACTION_LEGEND}`}
+        title={over ? ACTION_LEGEND : `Tap an event to fire it; tap a fired event to reopen it. ${ACTION_LEGEND}`}
       >
         {next && (
           <>
             <kbd className="font-mono font-bold text-muted">N</kbd> fires next ·{' '}
           </>
         )}
-        <span className="text-muted">⤒</span> make next ·{' '}
+        {!over && (
+          <>
+            <span className="text-muted">⤒</span> make next ·{' '}
+          </>
+        )}
         {/* The labelled marks need no key. */}
         {criticalOnly ? '● critical action' : ACTION_LEGEND}
       </p>

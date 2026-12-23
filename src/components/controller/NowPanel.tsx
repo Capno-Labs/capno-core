@@ -355,7 +355,10 @@ export function NowPanel({
               }}
               className="flex min-h-11 w-full items-center gap-2 rounded-ctl px-0.5 text-left hover:bg-panel-2"
             >
-              <span className={`min-w-0 flex-1 ${HEADING}`}>Marked {marked.length}</span>
+              {/* At the end an action nobody marked counts as missed: that is not a mark. */}
+              <span className={`min-w-0 flex-1 ${HEADING}`}>
+                {over ? 'Expected actions' : 'Marked'} {marked.length}
+              </span>
               <span className="flex shrink-0 gap-1 text-xs font-bold" aria-hidden>
                 {marked.slice(-8).map((a) => (
                   <span key={a.id} className={STATUS_TEXT[statusOf(a.id)]}>
