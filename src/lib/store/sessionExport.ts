@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { scenarioSchema } from '../engine/schema';
 import type { ArchivedSession } from '../engine/types';
-import { runIdOf } from './archiveStorage';
 
 /**
  * Session archive export/import — a JSON file format for backing up debriefs
@@ -164,27 +163,24 @@ export interface MergeResult {
 /**
  * Merge imported sessions into the existing archive. The device that ran a
  * session is authoritative: on sessionId collision the existing local record
- * wins, and so it does over a copy of the same run from before that had
- * another id. Result is newest-first, and all of both.
+ * wins. Result is newest-first, and all of both.
  */
 export function mergeImported(
   existing: ArchivedSession[],
   imported: ArchivedSession[],
 ): MergeResult {
   const here = new Map(existing.map((s) => [s.sessionId, s.endedAtIso]));
-  const runs = new Set(existing.map(runIdOf));
   const fresh: ArchivedSession[] = [];
   let skipped = 0;
   let clashing = 0;
   for (const s of imported) {
     const endedAt = here.get(s.sessionId);
-    if (endedAt !== undefined || runs.has(runIdOf(s))) {
+    if (endedAt !== undefined) {
       skipped += 1;
-      if (endedAt !== s.endedAtIso && !runs.has(runIdOf(s))) clashing += 1;
+      if (endedAt !== s.endedAtIso) clashing += 1;
       continue;
     }
     here.set(s.sessionId, s.endedAtIso);
-    runs.add(runIdOf(s));
     fresh.push(s);
   }
   const merged = [...existing, ...fresh].sort((a, b) =>

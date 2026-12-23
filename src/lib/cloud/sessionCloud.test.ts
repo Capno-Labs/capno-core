@@ -616,12 +616,17 @@ describe('a run whose code comes to be another run’s', () => {
     return { here, id };
   };
 
-  it('is not added again from a backup with its first code', async () => {
-    const { here } = await backupOpened();
-    const { added, skipped, clashing } = here.files.mergeImported(here.archive.listSessions(), [first]);
-    expect({ added, skipped, clashing }).toEqual({ added: 0, skipped: 1, clashing: 0 });
-    // Nor twice from one file.
-    expect(here.files.mergeImported([], [first, ...here.archive.listSessions()]).added).toBe(1);
+  it('comes back from a backup of two copies of it as both, each with what it says', async () => {
+    const { here, id } = await backupOpened();
+    here.archive.archiveSession(first);
+    await amend(here, id, ['One']);
+    await amend(here, 'WXYZ', ['Two']);
+    const file = here.files.serializeSessions(here.archive.listSessions());
+    const parsed = here.files.parseSessionExport(file);
+    if (!parsed.ok) throw new Error(parsed.errors.join(', '));
+    const { merged, added } = here.files.mergeImported([], parsed.sessions);
+    expect(added).toBe(2);
+    expect(merged.map((s) => s.learnerNames?.[0]).sort()).toEqual(['One', 'Two']);
   });
 
   it.each([false, true])('has the change made last, when two copies of it are here all the same (offline: %s)', async (offline) => {
