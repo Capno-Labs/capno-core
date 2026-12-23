@@ -107,7 +107,16 @@ maintainer instead of working around it.
    carry an absolute value (a dose, a setting), so each one carries its
    sender's sequence number, and the controller acknowledges and
    de-duplicates by it: that is what keeps a press from being lost or
-   doubled. A station is joined by a secret in its link, not by the
+   doubled. The name it counts under belongs to one live window: a
+   copied tab takes a name of its own (`claimDevice` in
+   `src/lib/station/device.ts`), or the controller would drop its presses
+   as repeats. An acknowledgement says only that a message arrived; what of
+   it came to nothing goes back as a `refused`, and the station calls an
+   entry sent only when it was acknowledged and not refused (a message sent
+   again gets the same refusal again). Ending waits
+   for the entries that learners have begun and nothing else (`endSession`
+   in the store): the clock stops at once, and a record made without one
+   says so in a note. A station is joined by a secret in its link, not by the
    four-character code, because what it sends changes the session. To
    draw itself it is sent the patient's name, age and weight, the names,
    units and ranges of what it offers, the strength of a bag or of

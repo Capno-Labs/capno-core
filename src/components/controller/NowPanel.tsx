@@ -48,6 +48,9 @@ type Place = 'open' | 'marked';
  * comes down) a tap on one that has just moved is not taken, since it was
  * meant for what stood there. What happens in the case brings the list
  * back to its top, where what it calls for is.
+ *
+ * Once the session has ended nothing is left to do here: it says so, and
+ * the marks are there to read. They are changed in the debrief.
  */
 export function NowPanel({
   ticked,
@@ -99,7 +102,8 @@ export function NowPanel({
   const placeOf = (a: ExpectedAction): Place => held[a.id] ?? (statusOf(a.id) === 'pending' ? 'open' : 'marked');
   const events = new Map((engine?.getEvents() ?? []).map((e) => [e.id, e]));
   const fired = new Set(snapshot?.firedEventIds);
-  const lines = (view?.lines ?? []).filter(
+  const over = snapshot?.status === 'ended';
+  const lines = (over ? [] : (view?.lines ?? [])).filter(
     (cue) => !(cue.eventId && fired.has(cue.eventId)) && (!ticked.has(cue.id) || held[cue.id] !== undefined),
   );
   const now = view?.now.filter((a) => placeOf(a) === 'open') ?? [];
@@ -107,7 +111,7 @@ export function NowPanel({
   const ahead = view?.ahead.filter((a) => placeOf(a) === 'open') ?? [];
   const aheadPhase = ahead[0]?.phase;
   const aheadOpen = aheadChoice?.phase === aheadPhase && aheadChoice ? aheadChoice.open : now.length === 0;
-  const soon = view?.soon ?? [];
+  const soon = over ? [] : (view?.soon ?? []);
 
   // What happens brings the list back to its top (`useKeptScroll`). Where
   // the page scrolls it brings the page back to the panel's top too, but
@@ -203,10 +207,14 @@ export function NowPanel({
           action={a}
           record={snapshot.actions.find((r) => r.actionId === a.id)}
           keepOpen={place === 'open'}
-          onMark={(status) => {
-            hold(a.id, place);
-            markAction(a.id, status);
-          }}
+          onMark={
+            over
+              ? undefined
+              : (status) => {
+                  hold(a.id, place);
+                  markAction(a.id, status);
+                }
+          }
         />
       ))}
     </ul>
@@ -294,10 +302,12 @@ export function NowPanel({
         )}
         {earlier.length > 0 && group('Earlier, still to mark', rows(earlier, 'open'), 'earlier')}
         {now.length === 0 && ahead.length === 0 && earlier.length === 0 && (
-          <p className="px-0.5 text-[13px] text-muted">Nothing to mark right now.</p>
+          <p className="px-0.5 text-[13px] text-muted">
+            {over ? 'The case has ended. Marks can be changed in the debrief.' : 'Nothing to mark right now.'}
+          </p>
         )}
 
-        {phase?.moveOn && (
+        {phase?.moveOn && !over && (
           <p className="px-0.5 text-[13px] leading-snug text-ink" data-now-move-on>
             <span className="font-extrabold uppercase tracking-[0.08em] text-muted">Move on </span>
             {phase.moveOn}
@@ -345,7 +355,10 @@ export function NowPanel({
               }}
               className="flex min-h-11 w-full items-center gap-2 rounded-ctl px-0.5 text-left hover:bg-panel-2"
             >
-              <span className={`min-w-0 flex-1 ${HEADING}`}>Marked {marked.length}</span>
+              {/* At the end an action nobody marked counts as missed: that is not a mark. */}
+              <span className={`min-w-0 flex-1 ${HEADING}`}>
+                {over ? 'Expected actions' : 'Marked'} {marked.length}
+              </span>
               <span className="flex shrink-0 gap-1 text-xs font-bold" aria-hidden>
                 {marked.slice(-8).map((a) => (
                   <span key={a.id} className={STATUS_TEXT[statusOf(a.id)]}>

@@ -433,12 +433,30 @@ what the learners did: a mark you make, an event you fire or a vital you
 change is not in it. The log in **Record** and the debrief's timeline show
 the same entries with the same time and source. The time is when the entry
 counted, after the two seconds for **Undo**; one made while the clock is
-paused is listed when it runs again. When you end the session, every entry
-that had counted is in the record, and judged where the case has rules.
-One still inside its two seconds of **Undo** as you confirm the end is
-not in the record: let the two seconds pass first. If a station loses its
-connection or is reloaded, or this page is, nothing is listed twice. The
-same drug given twice is two entries.
+paused is listed when it runs again. If a station loses its connection or
+is reloaded, or this page is, nothing is listed twice. The same drug given
+twice is two entries.
+
+**The last entry, as you end the session.** The clock stops as you confirm
+the end, and the learners can begin nothing new. An entry still inside its
+two seconds of **Undo** is waited for: it is in the record and judged where
+the case has rules, or it is not there if it was taken back. With nothing
+under way there is no wait. If an entry does not arrive, because the station
+lost its connection for example, a notice under the session controls says
+whose it is and when it was begun. **End without it** makes the record with
+a note that the entry is missing; **Back to the case** lets the session run
+on. If the entry arrives meanwhile, the session ends by itself with it. The
+station never says that such an entry was sent: it asks the learner to tell
+you. An entry that comes only after the end is not in the record; you and
+the learner are both told. A case that ends by its own rules waits for the
+last entry the same way, and reloading this page does not take the end back.
+One thing it cannot know of: an entry begun at a station that had already
+lost its connection. The station shows it as waiting to send. An entry that
+is waiting says neither that the action was done nor that it was left out:
+ask the learner before you judge that action.
+
+A station's window that is copied (a duplicated tab) is a station of its
+own, with its own number in the list.
 
 **A learner station on a case without rules.** Every scenario without rules
 offers a **Learner station** too, in **Set up**, before you press Start. It
@@ -792,6 +810,10 @@ place, and then folds away. Marking never fires an event. When an event
 fires, Now goes back to its top. If one fires by itself just as you tap, a tap
 on a row that has just moved is not taken: it was meant for what stood there
 before. A quick second press of Fire or N is not taken either.
+
+A case can end by its own rules while you are on this screen. Now then says
+so, and nothing in Now, the script or All events can be fired or marked any
+more. The marks are there to read; you change them in the debrief.
 
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with
