@@ -289,6 +289,10 @@ instead of guessing in either direction.
   `src/lib/engine/flow.ts`), and what is offered to be fired goes through
   `fireOnce.ts`: a control that fires an event for the first time uses it
   too.
+  A line the case gives one of its cast (`told` with a speaker) stands over
+  that bar until it is ticked as said (`SayNow.tsx`, from `rules.spoken`):
+  one at a time, oldest first, and it takes its room from the panel's foot
+  so nothing moves. Ticks are the tab's (`keptTicks.ts`), never the record's.
   What the screen remembers between runs is one key,
   `capno:run-layout:v1` (`src/components/controller/runLayout.ts`): how the
   instructor likes the screen, never anything about a case.
