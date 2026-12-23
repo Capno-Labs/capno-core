@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SimulationEngine } from '../engine/engine';
+import { scoreSession } from '../engine/scoring';
 import type { ArchivedSession } from '../engine/types';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import { archiveSession, deleteSession, updateSession } from '../store/sessionArchive';
@@ -171,7 +173,7 @@ describe('session push', () => {
     expect(rowId).toBe(`AB12-${ENDED}`);
     expect(db.calls).toEqual(['upsert']);
     expect(db.rows.get(rowId)).toMatchObject({ faculty_id: 'ana', learner_names: [] });
-    expect(getSyncMeta('session', 'AB12')?.cloudRowId).toBe(rowId);
+    expect(getSyncMeta('session', rowId)?.cloudRowId).toBe(rowId);
     expect(sessionWasPushed(s)).toBe(true);
   });
 
@@ -298,7 +300,7 @@ describe('deleteCloudSession', () => {
 
     expect(db.rows.has(rowId)).toBe(false);
     expect(queuedCount()).toBe(0);
-    expect(getSyncMeta('session', 'AB12')?.cloudDeletedRowId).toBe(rowId);
+    expect(getSyncMeta('session', rowId)?.cloudDeletedRowId).toBe(rowId);
 
     db.calls.length = 0;
     const result = await amendAndPush('AB12', ['Sam']);
@@ -342,6 +344,7 @@ describe('deleteCloudSession', () => {
 
     expect(result).toMatchObject({ ok: false, reason: 'refused' });
     expect(db.rows.has(rowId)).toBe(true);
+    expect(getSyncMeta('session', rowId)).toBeNull();
     expect(getSyncMeta('session', 'AB12')).toBeNull();
   });
 
@@ -362,6 +365,7 @@ describe('deleteCloudSession', () => {
 
     expect(result).toMatchObject({ ok: false, reason: 'error' });
     expect(db.rows.has(rowId)).toBe(true);
+    expect(getSyncMeta('session', rowId)?.cloudDeletedRowId).toBeUndefined();
     expect(getSyncMeta('session', 'AB12')?.cloudDeletedRowId).toBeUndefined();
   });
 
@@ -383,5 +387,253 @@ describe('deleteCloudSession', () => {
 
     expect(updateSession('AB12', () => ({ learnerNames: ['Sam'] }))?.learnerNames).toEqual(['Sam']);
     deleteSession('AB12');
+  });
+});
+
+/**
+ * Codes are short. A run that waits to be saved is given another when a
+ * second run with its code comes from a backup (`apart` in
+ * sessionArchive.ts); the institution's archive has the one row for it all
+ * the same, and never the other run in its place.
+ *
+ * Two tabs: each with its own modules and sessionStorage, over one
+ * localStorage and one `sessions` table.
+ */
+describe('a run whose code comes to be another run’s', () => {
+  let localFull: boolean;
+  const local = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (localFull && k === 'capno:sessions:v1') throw new DOMException('No room', 'QuotaExceededError');
+      store.set(k, v);
+    },
+    removeItem: (k: string) => void store.delete(k),
+  };
+  const newTab = () => {
+    const values = new Map<string, string>();
+    return {
+      getItem: (k: string) => values.get(k) ?? null,
+      setItem: (k: string, v: string) => void values.set(k, v),
+      removeItem: (k: string) => void values.delete(k),
+    };
+  };
+  type Tab = ReturnType<typeof newTab>;
+  /** Load the app in a tab: the first time, or again. */
+  const load = async (tab: Tab) => {
+    const show = () => vi.stubGlobal('window', { localStorage: local, sessionStorage: tab });
+    show();
+    vi.resetModules();
+    return {
+      show,
+      archive: await import('../store/sessionArchive'),
+      files: await import('../store/sessionExport'),
+      late: await import('./saveUnsaved'),
+      queue: await import('./outbox'),
+      cloud: await import('./sessionCloud'),
+    };
+  };
+  type App = Awaited<ReturnType<typeof load>>;
+
+  const run = (sessionId: string, endedAtIso: string, name: string): ArchivedSession => {
+    const engine = new SimulationEngine(BUILT_IN_SCENARIOS[0], sessionId);
+    engine.start();
+    engine.end();
+    const snapshot = engine.snapshot();
+    const score = scoreSession(BUILT_IN_SCENARIOS[0], snapshot.actions);
+    return { sessionId, scenario: BUILT_IN_SCENARIOS[0], snapshot, score, endedAtIso, learnerNames: [name] };
+  };
+  const first = run('WXYZ', ENDED, 'First learner');
+  const other = run('WXYZ', '2026-04-30T10:00:00.000Z', 'Other learner');
+  const [firstRow, otherRow] = [first, other].map(sessionCloudId);
+  const inArchive = () => Array.from(db.rows.values(), (r) => `${r.id} ${r.learner_names.join()}`).sort();
+
+  /** It ends with no room for it on the device, as `keep` in the controller
+   *  store has it. */
+  const end = async (app: App) => {
+    localFull = true;
+    expect(app.archive.archiveSession(first).ok).toBe(false);
+    app.queue.enqueue('session', first.sessionId);
+    await app.queue.drain();
+    localFull = false;
+  };
+  const importOther = (app: App, session = other) => {
+    const parsed = app.files.parseSessionExport(app.files.serializeSessions([session]));
+    if (!parsed.ok) throw new Error(parsed.errors.join(', '));
+    const { merged, added } = app.files.mergeImported(app.archive.listSessions(), parsed.sessions);
+    expect(added).toBe(1);
+    expect(app.archive.replaceAllSessions(merged)).toBe(true);
+  };
+  const sent = (app: App) => vi.waitFor(() => expect(app.queue.queuedCount()).toBe(0));
+  const saveAgain = async (app: App) => {
+    const id = app.archive.idOfRun(first.sessionId, first.endedAtIso);
+    expect(app.late.saveSessionAgain(id)).toBe(true);
+    await sent(app);
+    return id;
+  };
+  const amend = async (app: App, sessionId: string, learnerNames: string[]) => {
+    app.archive.updateSession(sessionId, () => ({ learnerNames }));
+    app.queue.enqueue('session', sessionId);
+    return app.queue.drain();
+  };
+
+  it.each([
+    ['online', 'ABCD'],
+    ['offline', 'ABCD'],
+    ['deleted', 'ABCD'],
+    ['online', 'WXYZ'],
+    ['offline', 'WXYZ'],
+    ['deleted', 'WXYZ'],
+  ] as const)('first push %s, the other run has %s: saved again, it has its one row or none', async (mode, otherId) => {
+    const here = await load(newTab());
+    db.offline = mode === 'offline';
+    await end(here);
+    expect(inArchive()).toEqual(mode === 'offline' ? [] : [`${firstRow} First learner`]);
+    if (mode === 'deleted') await here.cloud.deleteCloudSession(firstRow);
+
+    const there = await load(newTab());
+    importOther(there, run(otherId, other.endedAtIso, 'Other learner'));
+    here.show();
+    db.offline = false;
+    const id = await saveAgain(here);
+
+    expect(id === first.sessionId).toBe(otherId !== first.sessionId);
+    expect(here.archive.listSessions().map((s) => s.learnerNames?.[0])).toEqual(['First learner', 'Other learner']);
+    expect(inArchive()).toEqual(mode === 'deleted' ? [] : [`${firstRow} First learner`]);
+  });
+
+  it.each(['here', 'after a reload', 'in the other tab'])('changed later %s, it is the same row', async (where) => {
+    const tab = newTab();
+    let here = await load(tab);
+    await end(here);
+    const there = await load(newTab());
+    importOther(there);
+    if (where === 'after a reload') here = await load(tab);
+    here.show();
+    const id = await saveAgain(here);
+    if (where === 'in the other tab') there.show();
+    await amend(where === 'in the other tab' ? there : here, id, ['First learner', 'Sam']);
+
+    expect(inArchive()).toEqual([`${firstRow} First learner,Sam`]);
+    // Its row says one code throughout.
+    expect(db.rows.get(firstRow)).toMatchObject({ sim_snapshot: { sessionId: 'WXYZ' } });
+    expect(here.archive.getSession(id)?.snapshot.sessionId).toBe(id);
+  });
+
+  it('is not sent from a tab that does not have it, nor the other run for it, and is sent from its own', async () => {
+    const here = await load(newTab());
+    db.offline = true;
+    await end(here);
+    const there = await load(newTab());
+    importOther(there);
+    db.offline = false;
+
+    expect(await there.queue.drain()).toEqual({ pushed: 0, failed: 1, dropped: [] });
+    expect(inArchive()).toEqual([]);
+
+    // Its own tab has not saved it, and has heard nothing of the import.
+    here.show();
+    expect(await here.queue.drain()).toMatchObject({ pushed: 1, failed: 0 });
+    expect(inArchive()).toEqual([`${firstRow} First learner`]);
+    await saveAgain(here);
+    expect(inArchive()).toEqual([`${firstRow} First learner`]);
+  });
+
+  it('is waited for a day, and no longer', async () => {
+    const here = await load(newTab());
+    db.offline = true;
+    await end(here);
+    const there = await load(newTab());
+    db.offline = false;
+    vi.useFakeTimers({ now: Date.now() + 25 * 60 * 60 * 1000, toFake: ['Date'] });
+    try {
+      expect((await there.queue.drain()).dropped).toEqual(['Session WXYZ no longer exists on this device.']);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(there.queue.queuedCount()).toBe(0);
+  });
+
+  it.each(['its own tab', 'the other tab'])('stays deleted from the archive, deleted in %s, whatever becomes of the other run', async (where) => {
+    const here = await load(newTab());
+    await end(here);
+    const there = await load(newTab());
+    importOther(there);
+    const app = where === 'its own tab' ? here : there;
+    app.show();
+    expect(await app.cloud.deleteCloudSession(firstRow)).toEqual({ ok: true, outcome: 'deleted' });
+
+    // The other run is saved there by choice, changed, and deleted in turn.
+    there.show();
+    await amend(there, other.sessionId, ['Other learner', 'Lee']);
+    expect(inArchive()).toEqual([`${otherRow} Other learner,Lee`]);
+    here.show();
+    const id = await saveAgain(here);
+    expect(inArchive()).toEqual([`${otherRow} Other learner,Lee`]);
+    expect(await here.cloud.deleteCloudSession(otherRow)).toEqual({ ok: true, outcome: 'deleted' });
+    await amend(here, id, ['First learner', 'Sam']);
+    await amend(here, other.sessionId, ['Other learner']);
+    expect(inArchive()).toEqual([]);
+  });
+
+  it('is the same row from a backup of it, on another device', async () => {
+    const here = await load(newTab());
+    await end(here);
+    importOther(await load(newTab()));
+    here.show();
+    const saved = here.archive.getSession(await saveAgain(here));
+    store.clear();
+    const elsewhere = await load(newTab());
+    if (!saved) throw new Error('not saved');
+    importOther(elsewhere, saved);
+    await amend(elsewhere, saved.sessionId, ['First learner', 'Sam']);
+    expect(inArchive()).toEqual([`${firstRow} First learner,Sam`]);
+  });
+
+  describe('with what an older version left', () => {
+    const queueByCode = (queuedAtIso: string) =>
+      store.set('capno:cloud-outbox:v1', JSON.stringify([{ kind: 'session', id: 'WXYZ', queuedAtIso, attempts: 1 }]));
+
+    it('sends what it queued by the code, when that can only be one run', async () => {
+      const app = await load(newTab());
+      app.archive.archiveSession(first);
+      queueByCode('2026-05-01T10:00:01.000Z');
+      expect(await app.queue.drain()).toMatchObject({ pushed: 1, dropped: [] });
+      expect(inArchive()).toEqual([`${firstRow} First learner`]);
+    });
+
+    it('sends neither run when two had the code', async () => {
+      const here = await load(newTab());
+      db.offline = true;
+      await end(here);
+      importOther(await load(newTab()));
+      db.offline = false;
+      here.show();
+      queueByCode('2026-05-01T10:00:01.000Z');
+      expect((await here.queue.drain()).dropped).toHaveLength(1);
+      expect(inArchive()).toEqual([]);
+      // Saved again, it is queued as what it is.
+      await saveAgain(here);
+      expect(inArchive()).toEqual([`${firstRow} First learner`]);
+    });
+
+    it('does not send a run that ended after', async () => {
+      const app = await load(newTab());
+      app.archive.archiveSession(first);
+      queueByCode('2026-04-30T12:00:00.000Z');
+      expect((await app.queue.drain()).dropped).toHaveLength(1);
+      expect(inArchive()).toEqual([]);
+    });
+
+    it.each(['pushed', 'deleted'])('knows by its first code that it was %s', async (what) => {
+      const here = await load(newTab());
+      await end(here);
+      db.rows.clear();
+      const meta = what === 'pushed' ? { cloudRowId: firstRow } : { cloudRowId: firstRow, cloudDeletedRowId: firstRow };
+      store.set(SYNC_META_KEY, JSON.stringify({ 'session:WXYZ': { pushedAtIso: '2026-05-01T10:00:05.000Z', ...meta } }));
+      importOther(await load(newTab()));
+      here.show();
+      await saveAgain(here);
+      expect(inArchive()).toEqual([]);
+    });
   });
 });

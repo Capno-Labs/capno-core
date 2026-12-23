@@ -26,6 +26,9 @@ export type OutboxKind = 'scenario' | 'session';
 export interface OutboxOp {
   kind: OutboxKind;
   id: string;
+  /** Session: the `sessions` row it is for. `id` is short, and can be another
+   *  run's by the time this is sent. Absent on one queued by an older version. */
+  rowId?: string;
   queuedAtIso: string;
   attempts: number;
 }
@@ -38,7 +41,9 @@ export function isCloudScenarioStatus(value: unknown): value is CloudScenarioSta
 }
 
 /**
- * Per-(kind,id) sync bookkeeping. Scenario entries additionally remember what
+ * Per-(kind,id) sync bookkeeping; a session's is under its row id, so that
+ * runs that had the same short id one after the other each keep their own
+ * (older versions used the short id). Scenario entries additionally remember what
  * the cloud knows about the head, so a run can pin its archive to the exact
  * version row and the editor can show review state offline. All fields after
  * `pushedAtIso` are additive (same `capno:cloud-sync-meta:v1` key; older
@@ -66,13 +71,25 @@ export type SyncMetaPatch = Partial<Omit<SyncMetaEntry, 'pushedAtIso'>>;
 /** Executes one push. Registered by scenarioCloud/sessionCloud to avoid import cycles. */
 export type PushHandler = (
   id: string,
+  op: OutboxOp,
 ) => Promise<{ ok: true } | { ok: false; permanent: boolean; error: string }>;
 
 const pushHandlers = new Map<OutboxKind, PushHandler>();
+const rowIdOf = new Map<OutboxKind, (id: string) => string | undefined>();
 
-export function registerPushHandler(kind: OutboxKind, handler: PushHandler): void {
+/** `rowId`: the row that what has this id now goes to, where an id is not
+ *  its own for good. */
+export function registerPushHandler(
+  kind: OutboxKind,
+  handler: PushHandler,
+  rowId?: (id: string) => string | undefined,
+): void {
   pushHandlers.set(kind, handler);
+  if (rowId) rowIdOf.set(kind, rowId);
 }
+
+/** What a push is of, whatever id that has by now. */
+const subject = (op: Pick<OutboxOp, 'id' | 'rowId'>) => op.rowId ?? op.id;
 
 function readOutbox(): OutboxOp[] {
   if (typeof window === 'undefined') return [];
@@ -134,13 +151,13 @@ export function markPushed(kind: OutboxKind, id: string, patch: SyncMetaPatch = 
  * any push still queued for it. The push handler reads `cloudDeletedRowId`
  * and refuses to put that row back.
  */
-export function markCloudDeleted(kind: OutboxKind, id: string, cloudRowId: string): void {
+export function markCloudDeleted(kind: OutboxKind, cloudRowId: string): void {
   const meta = readSyncMeta();
-  const key = metaKey(kind, id);
+  const key = metaKey(kind, cloudRowId);
   meta[key] = { ...meta[key], cloudDeletedRowId: cloudRowId };
   writeSyncMeta(meta);
   const ops = readOutbox();
-  const kept = ops.filter((op) => !(op.kind === kind && op.id === id));
+  const kept = ops.filter((op) => !(op.kind === kind && subject(op) === cloudRowId));
   if (kept.length !== ops.length) writeOutbox(kept);
 }
 
@@ -167,7 +184,7 @@ export function pinnedVersionId(scenarioId: string, headSavedAtIso: string | und
 }
 
 export function isQueued(kind: OutboxKind, id: string): boolean {
-  return readOutbox().some((op) => op.kind === kind && op.id === id);
+  return readOutbox().some((op) => op.kind === kind && (op.id === id || op.rowId === id));
 }
 
 /** Number of local changes waiting to upload on the next faculty sign-in. */
@@ -182,8 +199,10 @@ export function cloudEligible(): boolean {
 
 export function enqueue(kind: OutboxKind, id: string): void {
   const ops = readOutbox();
-  if (ops.some((op) => op.kind === kind && op.id === id)) return; // dedupe by (kind,id)
-  ops.push({ kind, id, queuedAtIso: new Date().toISOString(), attempts: 0 });
+  const rowId = rowIdOf.get(kind)?.(id);
+  const own = rowId === undefined ? { id } : { id, rowId };
+  if (ops.some((op) => op.kind === kind && subject(op) === subject(own))) return; // once each
+  ops.push({ kind, ...own, queuedAtIso: new Date().toISOString(), attempts: 0 });
   writeOutbox(ops);
 }
 
@@ -214,9 +233,11 @@ export async function drain(): Promise<DrainResult> {
         continue;
       }
       try {
-        const pushed = await handler(op.id);
+        const pushed = await handler(op.id, op);
         if (pushed.ok) {
-          markPushed(op.kind, op.id);
+          // A session's handler has marked the row it wrote. Its short id
+          // would say it of any run that comes to have it.
+          if (op.kind !== 'session') markPushed(op.kind, op.id);
           result.pushed += 1;
         } else if (pushed.permanent) {
           result.dropped.push(pushed.error);

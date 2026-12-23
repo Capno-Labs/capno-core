@@ -340,7 +340,10 @@ describe('sessions saved under the app’s old name', () => {
       const moved = list.find((s) => s.snapshot.notes[0].text === 'Old')!;
       expect(archive.getSession(id(1))?.snapshot.notes[0].text).toBe('New');
       expect(moved.sessionId).toMatch(/^[A-HJ-NP-Z2-9]{4}$/);
-      expect(moved).toEqual({ ...old, sessionId: moved.sessionId, snapshot: { ...old.snapshot, sessionId: moved.sessionId } });
+      // Another run keeps the code it had, for its row in the institution's
+      // archive. Another version of this one has no claim to that row.
+      const kept = old.endedAtIso === record(1).endedAtIso ? {} : { firstId: id(1) };
+      expect(moved).toEqual({ ...old, ...kept, sessionId: moved.sessionId, snapshot: { ...old.snapshot, sessionId: moved.sessionId } });
       await reload();
       expect(archive.listSessions()).toEqual(list);
       expect(local.has(legacy)).toBe(false);

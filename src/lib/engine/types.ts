@@ -1168,6 +1168,10 @@ export interface SessionReplay {
 
 export interface ArchivedSession {
   sessionId: string;
+  /** The id it was first kept under, when it has been given another since:
+   *  ids are short, and another run on the device had come to have that one.
+   *  Its row in an institution's archive keeps the first. */
+  firstId?: string;
   /**
    * The code students typed to join (the sync channel name). Usually equals
    * sessionId; differs when the code was reused for back-to-back runs so the

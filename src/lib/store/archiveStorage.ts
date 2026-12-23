@@ -43,7 +43,10 @@ function merged(list: ArchivedSession[], legacy: ArchivedSession[]): ArchivedSes
     if (!other) both.push(session);
     else if (!sameWhole(other, session)) {
       const sessionId = otherId(markOf(session) ?? '', [...both, ...legacy]);
-      both.push({ ...session, sessionId, snapshot: { ...session.snapshot, sessionId } });
+      // Another run keeps the row it has in an institution's archive. Another
+      // version of the same run must not write over that row.
+      const firstId = other.endedAtIso === session.endedAtIso ? {} : { firstId: session.firstId ?? session.sessionId };
+      both.push({ ...session, ...firstId, sessionId, snapshot: { ...session.snapshot, sessionId } });
     }
   }
   return both.sort(newestFirst);
