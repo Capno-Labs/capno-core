@@ -936,6 +936,11 @@ a rating, the names), the second is not saved over the first: the report shows
 the newer version and keeps what you typed, for you to save over it or let go.
 A note changed in both is kept as two.
 
+**Ratings stay on the device that ran the session.** The institution archive
+does not store them. A debrief opened from there says so in place of the
+rating scale; it does not mean that nobody was rated. **Export JSON** keeps the
+ratings with the session.
+
 **🖨 Export PDF** opens the browser's print dialog — choose "Save as PDF". The
 amend controls are hidden in print.
 

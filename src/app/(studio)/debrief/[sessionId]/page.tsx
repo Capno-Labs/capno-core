@@ -10,6 +10,7 @@ import { DebriefDeck } from '@/components/debrief/DebriefDeck';
 import { DebriefReport, type DebriefAmend } from '@/components/debrief/DebriefReport';
 import { NotSaved } from '@/components/debrief/NotSaved';
 import { Eyebrow } from '@/components/ui/PageHead';
+import { isCloudFaculty, useAuthStore } from '@/lib/cloud/authStore';
 import { cloudEligible, drain, enqueue } from '@/lib/cloud/outbox';
 import '@/lib/cloud/sessionCloud'; // registers the session push handler
 import { amendment, type Amendment } from '@/lib/debrief/amend';
@@ -38,6 +39,7 @@ export default function DebriefSessionPage() {
   const params = { sessionId: inAddress ? decodeURIComponent(inAddress) : opened };
   const [session, setSession] = useState<ArchivedSession | null | undefined>(undefined);
   const [presenting, setPresenting] = useState(false);
+  const archives = useAuthStore((s) => s.status === 'signed_in' && isCloudFaculty());
 
   useEffect(() => {
     setSession(getSession(params.sessionId) ?? null);
@@ -187,7 +189,7 @@ export default function DebriefSessionPage() {
             </Button>
           </div>
         </header>
-        <DebriefReport session={session} amend={amend} />
+        <DebriefReport session={session} amend={amend} ratings={archives ? 'here-only' : 'here'} />
       </div>
       <DebriefDeck
         session={session}
