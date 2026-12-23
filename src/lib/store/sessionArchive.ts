@@ -57,6 +57,8 @@ function apart(entry: Aside, others: ArchivedSession[]): Aside {
   const was = runKey(session.sessionId, session.endedAtIso);
   const sessionId = otherId(was, others.filter((s) => s.endedAtIso !== session.endedAtIso));
   moved.set(was, sessionId);
+  // It can come back to an id it had: the way ends there.
+  moved.delete(runKey(sessionId, session.endedAtIso));
   return { session: { ...session, sessionId, snapshot: { ...session.snapshot, sessionId } }, base: entry.base };
 }
 
@@ -64,8 +66,13 @@ function apart(entry: Aside, others: ArchivedSession[]): Aside {
  *  still shows it. */
 export function idOfRun(sessionId: string, endedAtIso: string): string {
   if (readAside().length > 0) readAll();
-  return moved.get(runKey(sessionId, endedAtIso)) ?? sessionId;
+  let id = sessionId;
+  for (let next = moved.get(runKey(id, endedAtIso)); next; next = moved.get(runKey(id, endedAtIso))) id = next;
+  return id;
 }
+
+/** The `base` of one that another tab saved, with changes this one has not. */
+const SAVED_ELSEWHERE = 'elsewhere';
 
 /**
  * What is still aside. A copy the archive has by now, saved from a duplicate
@@ -76,14 +83,23 @@ export function idOfRun(sessionId: string, endedAtIso: string): string {
 function stillAside(stored: ArchivedSession[]): Aside[] {
   const before = readAside();
   let changed = false;
+  const given: ArchivedSession[] = [];
   const still = before.flatMap((entry) => {
     const { session, base } = entry;
     const saved = find(stored, session.sessionId);
     if (saved && saved.endedAtIso !== session.endedAtIso) {
       changed = true;
-      return [apart(entry, [...stored, ...before.map((e) => e.session)])];
+      const own = apart(entry, [...stored, ...before.map((e) => e.session), ...given]);
+      given.push(own.session);
+      return [own];
     }
     const now = markOf(saved);
+    if (saved && base === null && now !== markOf(session)) {
+      // Never saved from here, and there is a saved copy with other changes:
+      // from a duplicate of this tab. If that is deleted, so was this one.
+      changed = true;
+      return [{ session, base: SAVED_ELSEWHERE }];
+    }
     if (!saved || now !== markOf(session)) return [entry];
     const more = Boolean((session.history && !saved.history) || (session.replay && !saved.replay));
     if (more && base === now) return [entry];
