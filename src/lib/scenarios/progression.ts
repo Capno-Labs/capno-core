@@ -22,6 +22,7 @@ import {
   renameActionInAssessment,
   renameEventInAssessment,
 } from '../assessment/edit';
+import { dropped, renamed, type Draft } from '../rules/case/author';
 import { dropEventFromScripts, renameEventInScripts } from './script';
 
 /**
@@ -48,6 +49,17 @@ export function idFromLabel(label: string, taken: Iterable<string>, fallback: st
 const without = <T>(items: readonly T[], index: number) => items.filter((_, i) => i !== index);
 const idsExcept = (items: readonly { id: string }[], index: number) => without(items, index).map((x) => x.id);
 
+/**
+ * The case's rules after a rename or a removal: they name events, actions
+ * and phases by id (`scenario.rules`), so they follow as script lines and
+ * scoring do. Nothing, when the case has no rules or they name nothing of it.
+ */
+function inRules(s: Pick<Scenario, 'rules'>, change: (rules: Draft) => Draft): Patch {
+  if (s.rules === undefined) return {};
+  const rules = change(s.rules);
+  return rules === s.rules ? {} : { rules };
+}
+
 // ── Phases ────────────────────────────────────────────────────────────────
 
 export function addPhase(s: Scenario): { patch: Patch; id: string } {
@@ -67,10 +79,11 @@ export function setPhaseLabel(s: Scenario, index: number, label: string, followI
   const phase = s.phases[index];
   const id = followId ? idFromLabel(label, idsExcept(s.phases, index), 'phase') : phase.id;
   const phases = s.phases.map((p, i) => (i === index ? { ...p, label, id } : p));
-  return id === phase.id ? { phases } : { phases, ...renamePhaseRefs(s, phase.id, id) };
+  return id === phase.id ? { phases } : { phases, ...renamePhaseRefs(s, phase.id, id), ...inRules(s, (r) => renamed(r, 'phase', phase.id, id)) };
 }
 
-/** Remove a phase. What was in it is kept, with no phase. */
+/** Remove a phase. What was in it is kept, with no phase; the rules that
+ *  moved the case into it or out of it go with it. */
 export function removePhase(s: Scenario, index: number): Patch {
   const { id } = s.phases[index];
   return {
@@ -85,6 +98,7 @@ export function removePhase(s: Scenario, index: number): Patch {
       const { phase: _dropped, ...rest } = a;
       return rest;
     }),
+    ...inRules(s, (r) => dropped(r, 'phase', id)),
   };
 }
 
@@ -108,14 +122,14 @@ export function setEventLabel(s: Scenario, index: number, label: string, followI
   const events = s.events.map((e, i) => (i === index ? { ...e, label, id } : e));
   return id === before
     ? { events }
-    : { events, ...renameEventInScripts(s, before, id), ...renameEventInAssessment(s, before, id) };
+    : { events, ...renameEventInScripts(s, before, id), ...renameEventInAssessment(s, before, id), ...inRules(s, (r) => renamed(r, 'event', before, id)) };
 }
 
-/** Remove an event together with the script lines that fire it and any
- *  phase's "starts with" link to it. */
+/** Remove an event together with the script lines that fire it, any
+ *  phase's "starts with" link to it, and the rules that only set it off. */
 export function removeEvent(s: Scenario, index: number): Patch {
   const { id } = s.events[index];
-  return { events: without(s.events, index), ...dropEventFromScripts(s, id), ...dropEventFromAssessment(s, id) };
+  return { events: without(s.events, index), ...dropEventFromScripts(s, id), ...dropEventFromAssessment(s, id), ...inRules(s, (r) => dropped(r, 'event', id)) };
 }
 
 /** A copy of an event, placed right after it. */
@@ -150,10 +164,12 @@ export function setActionLabel(s: Scenario, index: number, label: string, follow
     events: s.events.map((e) => (e.actionIds?.includes(action.id) ? { ...e, actionIds: swap(e.actionIds) } : e)),
     rubric: s.rubric.map((c) => (c.actionIds.includes(action.id) ? { ...c, actionIds: swap(c.actionIds) } : c)),
     ...renameActionInAssessment(s, action.id, id),
+    ...inRules(s, (r) => renamed(r, 'action', action.id, id)),
   };
 }
 
-/** Remove an action together with every link to it (event links, rubric membership). */
+/** Remove an action together with every link to it (event links, rubric
+ *  membership, what its rules count as it). */
 export function removeAction(s: Scenario, index: number): Patch {
   const { id } = s.expectedActions[index];
   return {
@@ -169,6 +185,7 @@ export function removeAction(s: Scenario, index: number): Patch {
       c.actionIds.includes(id) ? { ...c, actionIds: c.actionIds.filter((x) => x !== id) } : c,
     ),
     ...dropActionFromAssessment(s, id),
+    ...inRules(s, (r) => dropped(r, 'action', id)),
   };
 }
 

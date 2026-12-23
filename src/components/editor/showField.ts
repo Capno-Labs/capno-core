@@ -5,7 +5,9 @@ import type { ReadinessItem } from './readiness';
  * it. The field is found the way a person would find it — by the card it is
  * in (`anchorId`) and the label above it (`field`) — so the forms need no
  * extra wiring. A closed card, "Details" row or "More" group is opened on the
- * way. Falls back to the card, then to the top of the section.
+ * way. Falls back to the card, then to the top of the section. A place that
+ * is a row and has no label (a rule's row on the Rules step) is found by
+ * the item's `selector`.
  */
 
 const FOCUSABLE = 'input, textarea, select';
@@ -31,9 +33,10 @@ function findByLabel(root: Element, field: string): HTMLElement | null {
   return null;
 }
 
-export function showField(item: Pick<ReadinessItem, 'anchorId' | 'field'>, attempt = 0): void {
-  const anchor = item.anchorId ? document.getElementById(item.anchorId) : null;
-  const root = anchor ?? document.querySelector('[data-editor-surface]');
+export function showField(item: Pick<ReadinessItem, 'anchorId' | 'field' | 'selector'>, attempt = 0): void {
+  const surface = document.querySelector('[data-editor-surface]');
+  const anchor = item.anchorId ? document.getElementById(item.anchorId) : item.selector ? (surface?.querySelector<HTMLElement>(item.selector) ?? null) : null;
+  const root = anchor ?? surface;
   if (!root) return;
 
   let target = item.field ? findByLabel(root, item.field) : null;

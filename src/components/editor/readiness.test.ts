@@ -4,7 +4,10 @@ import { lintScenario } from '@/lib/engine/lint';
 import { validateScenario } from '@/lib/engine/schema';
 import type { Scenario } from '@/lib/engine/types';
 import { BUILT_IN_SCENARIOS } from '@/lib/scenarios/registry';
-import { itemsFor, plainMessage, readinessItems } from './readiness';
+import { BUILT_IN_LIBRARY, caseFileFor } from '@/lib/rules/builtin';
+import { standing, type Draft } from '@/lib/rules/case';
+import { itemsFor, plainMessage, readinessItems, ruleItems } from './readiness';
+import { blankScenario, STARTING_TEXT, startingText } from './startingText';
 
 const anaphylaxis = () =>
   JSON.parse(JSON.stringify(BUILT_IN_SCENARIOS.find((s) => s.id === 'anaphylaxis'))) as Scenario;
@@ -214,5 +217,152 @@ describe('plainMessage against what zod emits', () => {
 
   it('passes a message it does not know through as a sentence', () => {
     expect(plainMessage('something unexpected')).toBe('Something unexpected.');
+  });
+});
+
+describe('a fault no field of the form reaches', () => {
+  const apply = (s: Scenario, patch: Partial<Scenario>): Scenario => ({ ...s, ...patch });
+
+  it('never sends anyone to the JSON: every message of every fault says what to do on the form', () => {
+    const s = anaphylaxis();
+    s.events[1].actionIds = ['gone'];
+    s.events[2].id = s.events[1].id;
+    s.expectedActions[1].phase = 'gone';
+    s.rubric[0].actionIds = [...s.rubric[0].actionIds, 'gone'];
+    const items = check(s);
+    expect(items.filter((x) => x.level === 'fix').length).toBeGreaterThanOrEqual(4);
+    for (const item of items) expect(item.message, item.path).not.toMatch(/JSON/i);
+  });
+
+  it('two events with one ID: the checklist gives the second its own, and the case is sound again', () => {
+    const s = anaphylaxis();
+    s.events[2].id = s.events[1].id;
+    const item = check(s).find((x) => x.path === 'events.2.id')!;
+    expect(item.message).toBe(`Another event has the same ID (“${s.events[1].id}”), so the case cannot tell them apart. “Give it its own ID” puts this one right.`);
+    expect(item.fix?.label).toBe('Give it its own ID');
+    const next = apply(s, item.fix!.patch);
+    expect(new Set(next.events.map((e) => e.id)).size).toBe(next.events.length);
+    expect(next.events[1]).toEqual(s.events[1]);
+    expect({ ...next.events[2], id: '' }).toEqual({ ...s.events[2], id: '' });
+    expect(validateScenario(next).ok).toBe(true);
+    expect(check(next).filter((x) => x.level === 'fix')).toEqual([]);
+  });
+
+  it('an event linked to an action that is gone: the checklist takes that link off and keeps the others', () => {
+    const s = anaphylaxis();
+    const real = s.expectedActions[0].id;
+    s.events[1].actionIds = [real, 'gone'];
+    s.events[3].actionIds = ['gone'];
+    const first = check(s).find((x) => x.path.startsWith('events.1.actionIds'))!;
+    expect(first.message).toBe('It is linked to an action that no longer exists. “Remove the link” puts this one right.');
+    expect(first.fix?.label).toBe('Remove the link');
+    let next = apply(s, first.fix!.patch);
+    expect(next.events[1].actionIds).toEqual([real]);
+    // Each fix is its own event's: the other is still to do.
+    const second = check(next).find((x) => x.path.startsWith('events.3.actionIds'))!;
+    next = apply(next, second.fix!.patch);
+    expect(next.events[3]).not.toHaveProperty('actionIds');
+    expect(check(next).filter((x) => x.level === 'fix')).toEqual([]);
+  });
+
+  it('the sentence read where the checklist’s fixes are not offered names no button', () => {
+    // The run-sheet review reads the same sentences and has no such buttons.
+    expect(plainMessage('duplicate event id "x"')).toBe('Another event has the same ID (“x”), so the case cannot tell them apart.');
+    expect(plainMessage('event references unknown action "gone"')).toBe('It is linked to an action that no longer exists.');
+  });
+
+  it('a fault the form does reach offers no fix of the checklist’s own', () => {
+    const s = anaphylaxis();
+    s.title = '';
+    s.expectedActions[1].phase = 'gone';
+    expect(check(s).filter((x) => x.level === 'fix').every((x) => x.fix === undefined)).toBe(true);
+  });
+});
+
+describe('the text a new case starts with', () => {
+  it('is flagged field by field on a new case, as worth a look and never as a fault', () => {
+    const s = blankScenario();
+    expect(startingText(s).map((x) => x.path)).toEqual(['title', 'summary', 'learningObjectives.0', 'expectedActions.0.label']);
+    const flagged = check(s).filter((x) => x.message.startsWith('This is still the text a new case starts with'));
+    expect(flagged.map((x) => [x.level, x.section, x.where])).toEqual([
+      ['look', 'basics', 'Title'],
+      ['look', 'basics', 'Summary'],
+      ['look', 'basics', 'Objectives'],
+      ['look', 'progression', 'Action “Example expected action”'],
+    ]);
+    expect(flagged[3].anchorId).toBe('action-example-action');
+    expect(check(s).filter((x) => x.level === 'fix')).toEqual([]);
+  });
+
+  it('is what a new case really starts with: the words are the editor’s own', () => {
+    const s = blankScenario();
+    expect([s.title, s.summary, s.learningObjectives[0], s.expectedActions[0].label]).toEqual(Object.values(STARTING_TEXT));
+  });
+
+  it('goes from the list as each field is written, and no bundled case has any', () => {
+    const s = blankScenario();
+    s.title = 'A case of my own';
+    s.expectedActions[0].label = 'Call for help';
+    expect(startingText(s).map((x) => x.path)).toEqual(['summary', 'learningObjectives.0']);
+    s.summary = `  ${STARTING_TEXT.summary} `;
+    expect(startingText(s).map((x) => x.path)).toContain('summary');
+    for (const bundled of BUILT_IN_SCENARIOS) expect(startingText(bundled), bundled.id).toEqual([]);
+  });
+});
+
+describe('rules that do not run', () => {
+  const induction = () => JSON.parse(JSON.stringify(BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension'))) as Scenario;
+  const stands = (s: Scenario) => standing(caseFileFor(s) as Draft, s, BUILT_IN_LIBRARY);
+
+  it('are nothing to list when the case has none, or when they run', () => {
+    const s = induction();
+    expect(ruleItems(s, null)).toEqual([]);
+    s.rules = { ends: [{ outcome: 'time', when: { atScenarioEnd: true } }] };
+    expect(ruleItems(s, stands(s))).toEqual([]);
+  });
+
+  it('are listed one by one, each where the Rules step shows it, with its row to show', () => {
+    const s = induction();
+    // Made up for the test: rules that name things the case does not have.
+    s.rules = {
+      actions: { 'verify-iv': { done: { step: 'made_up_step' } } },
+      events: [{ fire: 'surgical-incision', when: { give: 'made_up_drug' } }],
+      ends: [{ outcome: 'time', when: { atScenarioEnd: true } }],
+    };
+    const items = ruleItems(s, stands(s));
+    expect(items.map((x) => [x.level, x.section, x.where, x.selector])).toEqual([
+      ['look', 'rules', `What sets off “${s.events.find((e) => e.id === 'surgical-incision')!.label}”`, '[data-event="surgical-incision"]'],
+      ['look', 'rules', `What counts as “${s.expectedActions.find((a) => a.id === 'verify-iv')!.label}”`, '[data-action="verify-iv"]'],
+    ]);
+    expect(items[0].message).toBe('The rules do not run until this is put right. "made_up_drug" is not one of the case\'s medications.');
+    for (const item of items) expect(`${item.where} — ${item.message}`).not.toMatch(/\b(events|actions|phases)\.\w|JSON/);
+  });
+
+  it('a wrong shape is said in the form’s words, not the schema’s', () => {
+    const s = induction();
+    s.rules = { actions: { 'verify-iv': { done: { total: 'made_up_drug', unit: 'mg', gte: 'lots' } } } };
+    const items = ruleItems(s, stands(s));
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(item.message).toBe('The rules do not run until this is put right. This part is not written in a way the rules can read.');
+      expect(item.where).toBe(`What counts as “${s.expectedActions.find((a) => a.id === 'verify-iv')!.label}”`);
+    }
+  });
+
+  it('an id that could not stand in a selector gives the item no row to show', () => {
+    const s = induction();
+    s.expectedActions[1].id = 'made"up]';
+    s.rules = { actions: { 'made"up]': { done: { step: 'made_up_step' } } } };
+    const items = ruleItems(s, stands(s));
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((x) => x.selector === undefined)).toBe(true);
+  });
+
+  it('past a dozen, the rest are counted and not listed', () => {
+    const s = induction();
+    s.rules = { actions: Object.fromEntries(Array.from({ length: 15 }, (_, i) => [`made-up-${i}`, { done: { calledForHelp: true } }])) };
+    const items = ruleItems(s, stands(s));
+    expect(items).toHaveLength(13);
+    expect(items.at(-1)!.message).toBe('And 3 more to put right in the rules.');
   });
 });

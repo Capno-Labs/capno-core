@@ -18,6 +18,9 @@ export {
   catalog,
   choices,
   describe,
+  dropped,
+  explain,
+  renamed,
   standing,
   triggers,
   withAction,
@@ -30,5 +33,7 @@ export {
   type Choice,
   type Draft,
   type ItemKind,
+  type Named,
+  type Problem,
   type Standing,
 } from './author';
