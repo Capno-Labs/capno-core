@@ -628,15 +628,15 @@ describe('a run whose code comes to be another run’s', () => {
     const { here, id } = await backupOpened();
     here.archive.archiveSession(first);
     db.offline = offline;
-    await amend(here, id, ['One']);
-    await amend(here, 'WXYZ', ['Two']);
+    await amend(here, 'WXYZ', ['One']);
+    await amend(here, id, ['Two']);
     db.offline = false;
     await here.queue.drain();
     expect(inArchive()).toEqual([`${firstRow} Two`]);
     // One of the copies deleted, the other's change is still sent.
     db.offline = true;
-    await amend(here, id, ['Three']);
-    here.late.deleteHere('WXYZ');
+    await amend(here, 'WXYZ', ['Three']);
+    here.late.deleteHere(id);
     db.offline = false;
     await here.queue.drain();
     expect(inArchive()).toEqual([`${firstRow} Three`]);
