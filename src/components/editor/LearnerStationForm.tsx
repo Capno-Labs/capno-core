@@ -1,70 +1,62 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Scenario, ScenarioRules } from '@/lib/engine/types';
+import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { BUILT_IN_LIBRARY, caseFileFor, shippedRulesFor } from '@/lib/rules/builtin';
-import {
-  authoredRule,
-  blankCase,
-  catalog,
-  choices,
-  describe,
-  standing,
-  triggers,
-  withAction,
-  withItem,
-  withoutItem,
-  withTrigger,
-  type CatalogItem,
-  type Choice,
-  type Criterion,
-  type Draft,
-} from '@/lib/rules/case';
-import { SectionCard, SectionHead } from './SectionHead';
+import { authoredRule, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
+import { SectionCard } from './sections/SectionHead';
 
-const written = (rules: ScenarioRules) => JSON.stringify(rules, null, 2);
+const written = (rules: Draft) => JSON.stringify(rules, null, 2);
 
 /** "1 fluid", "4 drugs". */
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** A case's rules to begin with: the scenario's own timed events at their
- *  own times, and the case ending at its length. The names a case file has
- *  besides are the scenario's, and are not written in its rules. */
-function blankRules(scenario: Scenario): ScenarioRules {
-  const { id: _id, version: _version, scenario: _scenario, patient: _patient, ...rules } = blankCase(scenario);
-  return rules;
-}
-
-/** The label an item of the app's library gives itself, if it gives one. */
-const itemLabel = (item: unknown): string | undefined =>
-  typeof item === 'object' && item !== null && typeof (item as { label?: unknown }).label === 'string'
-    ? (item as { label: string }).label
-    : undefined;
-
 /**
- * The case's rules: what a learner station offers, what counts as each
- * expected action, and what sets off each event. Optional.
+ * The learner-station form: what a learner station offers, what counts as
+ * each expected action, and what sets off each event, for one case on one
+ * host's library.
  *
- * Most of it is picked from lists: items of the app's library to put on
+ * Most of it is picked from lists: items of the host's library to put on
  * the station, one thing a learner does that counts as an action, one
  * thing that sets off an event. What the lists cannot say (amounts,
  * combinations, rules that answer every time) is written in the case file
- * itself, which is shown below them and is the same rules. Either way the
- * rules are checked as they change against the case's own events, actions
+ * itself, which is shown below them and is the same thing. Either way the
+ * case is checked as it changes against the scenario's own events, actions
  * and phases, so a rule that names something the case does not have is
  * said at once and not found out in the lab.
+ *
+ * The form keeps no case and knows no library. `draft` is what the author
+ * writes and what every edit here is made to; with none, only the check is
+ * drawn. `whole` is the case file that draft makes, where the page that
+ * holds it adds to what is written (the editor adds the names a case takes
+ * from its scenario); with none given, or given as undefined, it is the
+ * draft. The library, and whether a case stands, are the host's
+ * (`src/lib/rules/host.ts`): one object, the same from one draw to the next.
+ *
+ * It draws a run of cards and no frame: the page that mounts it lays them
+ * out with its own.
  */
-export function RulesSection({ scenario, update }: { scenario: Scenario; update: (patch: Partial<Scenario>) => void }) {
-  const own = scenario.rules;
-  const shipped = useMemo(() => shippedRulesFor(scenario.id), [scenario.id]);
+export function LearnerStationForm({
+  scenario,
+  host,
+  draft: own,
+  whole = own,
+  onChange,
+}: {
+  scenario: Scenario;
+  host: RulesHost;
+  draft: Draft | undefined;
+  whole?: Draft | undefined;
+  onChange: (draft: Draft) => void;
+}) {
   const [text, setText] = useState(() => (own ? written(own) : ''));
   const [notJson, setNotJson] = useState<string | null>(null);
-  /** What this section last put in the case: anything else came from elsewhere. */
+  /** What this form last put in the case: anything else came from elsewhere. */
   const applied = useRef(own ? JSON.stringify(own) : '');
 
-  // The rules changed somewhere else (another version opened, the JSON
-  // view): show what the case has now.
+  // The case changed somewhere else (another version opened, an undo, the
+  // page's own buttons): show what it has now.
   useEffect(() => {
     const now = own ? JSON.stringify(own) : '';
     if (now === applied.current) return;
@@ -73,16 +65,16 @@ export function RulesSection({ scenario, update }: { scenario: Scenario; update:
     setNotJson(null);
   }, [own]);
 
-  const put = (rules: ScenarioRules | undefined) => {
-    applied.current = rules ? JSON.stringify(rules) : '';
-    update({ rules });
+  const put = (next: Draft) => {
+    applied.current = JSON.stringify(next);
+    onChange(next);
   };
 
   /** A change made by picking: the text below follows it. */
-  const change = (rules: Draft) => {
-    setText(written(rules));
+  const change = (next: Draft) => {
+    setText(written(next));
     setNotJson(null);
-    put(rules);
+    put(next);
   };
 
   const type = (next: string) => {
@@ -94,25 +86,22 @@ export function RulesSection({ scenario, update }: { scenario: Scenario; update:
         return;
       }
       setNotJson(null);
-      put(parsed as ScenarioRules);
+      put(parsed as Draft);
     } catch (error) {
       setNotJson(error instanceof Error ? error.message : 'This is not JSON yet.');
     }
   };
 
-  // The case file whole: the rules with the names they take from the
-  // scenario. The shipped rules, where the case has none of its own.
-  const whole = useMemo(() => caseFileFor(scenario) as Draft | undefined, [scenario]);
-  const stands = useMemo(() => (whole ? standing(whole, scenario, BUILT_IN_LIBRARY) : null), [whole, scenario]);
-  const items = useMemo(() => (own && whole ? catalog(BUILT_IN_LIBRARY, scenario, whole) : []), [own, whole, scenario]);
+  const stands = useMemo(() => (whole ? standsOn(host, whole, scenario) : null), [host, whole, scenario]);
+  const items = useMemo(() => (own && whole ? listedBy(host, scenario, whole) : []), [host, own, whole, scenario]);
   const file = stands?.file;
   const offered = useMemo(() => (file ? choices(file, scenario) : []), [file, scenario]);
   const setOff = useMemo(() => (file ? triggers(file, scenario) : {}), [file, scenario]);
-  const library = useMemo(() => Object.entries(BUILT_IN_LIBRARY).map(([id, item]) => ({ id, label: itemLabel(item) })), []);
+  const library = useMemo(() => namesOf(host, items), [host, items]);
 
   const used = Array.isArray(own?.use) ? (own.use as unknown[]).filter((u): u is string => typeof u === 'string') : [];
   // Items that came in with one the case uses.
-  const along = new Set(items.filter((item) => used.includes(item.id)).flatMap((item) => item.uses));
+  const along = cameWith(items, used);
   const ownActions = typeof own?.actions === 'object' && own.actions !== null ? (own.actions as Record<string, unknown>) : {};
   const ownEvents = Array.isArray(own?.events) ? (own.events as unknown[]) : [];
   const pageWrote = (eventId: string) =>
@@ -120,39 +109,7 @@ export function RulesSection({ scenario, update }: { scenario: Scenario; update:
   const kinds = [...new Set(items.map((item) => item.kindLabel))];
 
   return (
-    <div className="space-y-4">
-      <SectionHead title="Rules">
-        What a learner station offers, what counts as each expected action, and what sets off each event. Optional:
-        without rules, or with them turned off at the start of a run, the case is faculty-run as always.
-      </SectionHead>
-
-      {!own && (
-        <SectionCard
-          title="This case’s rules"
-          hint={
-            shipped
-              ? 'The app ships rules for this scenario. They run as they are; copy them into this case to change them.'
-              : 'This case has none.'
-          }
-        >
-          <div className="flex flex-wrap gap-2">
-            {shipped && (
-              <button type="button" className="btn-primary btn-sm" onClick={() => change(shipped)} data-testid="copy-shipped-rules">
-                Copy the shipped rules into this case
-              </button>
-            )}
-            <button
-              type="button"
-              className={shipped ? 'btn-ghost btn-sm' : 'btn-primary btn-sm'}
-              onClick={() => change(blankRules(scenario))}
-              data-testid="add-rules"
-            >
-              Start with the case’s own timed events
-            </button>
-          </div>
-        </SectionCard>
-      )}
-
+    <>
       {stands && (
         <SectionCard
           title="Do they run"
@@ -325,28 +282,9 @@ export function RulesSection({ scenario, update }: { scenario: Scenario; update:
               <NameList title="Library items (use)" names={library} />
             </div>
           </details>
-
-          <button
-            type="button"
-            className="btn-ghost btn-sm"
-            onClick={() => {
-              setText('');
-              setNotJson(null);
-              put(undefined);
-            }}
-            data-testid="remove-rules"
-          >
-            Remove the rules from this case
-          </button>
         </>
       )}
-
-      <p className="max-w-2xl text-xs text-faint">
-        Every number in a rule is clinical content: a dose a response is written for, a threshold, a syringe strength.
-        Say where each comes from in the entry’s note, as for any other number in the case. The format is in the schema
-        reference (docs/scenario.schema.md, “rules”).
-      </p>
-    </div>
+    </>
   );
 }
 
@@ -357,7 +295,7 @@ function LibraryRow({
   onAdd,
   onRemove,
 }: {
-  item: CatalogItem;
+  item: ListedItem;
   state: 'in' | 'with' | 'out';
   onAdd: () => void;
   onRemove: () => void;

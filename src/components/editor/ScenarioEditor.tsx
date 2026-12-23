@@ -54,7 +54,7 @@ import { DebriefSection } from './sections/DebriefSection';
 import { PatientSection } from './sections/PatientSection';
 import { ProgressionSection, noFreshIds } from './sections/ProgressionSection';
 import { ReviewSection } from './sections/ReviewSection';
-import { RulesSection } from './sections/RulesSection';
+import { LearnerStationSection } from './sections/LearnerStationSection';
 import { StartSection } from './sections/StartSection';
 import { showField } from './showField';
 
@@ -651,7 +651,7 @@ export function ScenarioEditor({
       case 'debrief':
         return <DebriefSection scenario={scenario} update={update} />;
       case 'rules':
-        return <RulesSection scenario={scenario} update={update} />;
+        return <LearnerStationSection scenario={scenario} update={update} />;
       case 'assessment':
         return <AssessmentSection scenario={scenario} update={update} savedId={savedId} />;
       case 'review':
