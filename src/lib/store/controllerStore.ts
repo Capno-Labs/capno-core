@@ -53,6 +53,7 @@ import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd
 import { entryOf, HOLD_MS } from '../station/tablet';
 import { forStation, turnedAway, type HostMessage, type StationMessage, type StationOut } from '../station/wire';
 import { clearKeptRun, keptRunIsBehind, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
+import { GAP_NOTE } from '../debrief/recordGap';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput, type RunState } from './rulesRun';
 import { freeSessionId, newSessionId } from './newSessionId';
@@ -127,9 +128,6 @@ const KEEP_EVERY_MS = 2000;
 
 /** Written in the record when a run is brought back after a reload. */
 const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
-
-/** And when the tab had no room for the last of the run before that. */
-const BEHIND_NOTE = 'The browser had no room to keep the last of what was done before the page was reloaded. It is not in this record.';
 
 /** What is not there while the rules are on, as the controller says it.
  *  The run screen does not draw the last two on such a run; they are said
@@ -1127,7 +1125,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // record still replays.
         if (kept) {
           heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
-          if (behind) heard(session.send([{ type: 'command', command: { name: 'add_note', text: BEHIND_NOTE } }]));
+          if (behind) heard(session.send([{ type: 'command', command: { name: 'add_note', text: GAP_NOTE } }]));
           if (!kept.started) setup.push(() => get().addNote(RESUMED_NOTE));
         }
         keepRun();

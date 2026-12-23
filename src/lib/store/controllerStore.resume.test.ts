@@ -346,7 +346,7 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     pass(1);
     const other = BUILT_IN_SCENARIOS.find((s) => s.id !== scenario.id)!;
     expect(resumable(other)).toBeNull();
-    const key = [...tab.items.keys()][0];
+    const key = 'capno:rules-run:v1';
     const run = JSON.parse(tab.items.get(key)!);
     tab.items.set(key, JSON.stringify({ ...run, packVersion: '0.0.0-other' }));
     expect(resumable(scenario)).toBeNull();
@@ -364,7 +364,7 @@ describe('a run with rules, after the controller’s page is reloaded', () => {
     pass(1);
     fromStation(input(1, propofol));
     pass(0.5);
-    const key = [...tab.items.keys()][0];
+    const key = 'capno:rules-run:v1';
     const run = JSON.parse(tab.items.get(key)!);
     run.inputLog.push({ step: 5, action: { type: 'give', item: 'propofol', amount: -1, unit: 'mg' } });
     run.inputLog.push({ step: 6, override: { type: 'command', command: { name: 'no_such_control' } } });

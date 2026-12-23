@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import { CapnoSymbol } from '@/components/brand/CapnoSymbol';
-import { deriveActionOutcomes } from '@/lib/debrief/actionOutcomes';
+import { deriveActionOutcomes, type OutcomeStatus } from '@/lib/debrief/actionOutcomes';
 import { noteAt, type Amendment } from '@/lib/debrief/amend';
+import { recordGapAt } from '@/lib/debrief/recordGap';
 import { timeline } from '@/lib/debrief/timeline';
 import { deriveTurningPoints, type TurningPoint } from '@/lib/debrief/turningPoints';
 import { AssessmentTable } from '@/components/assessment/AssessmentTable';
@@ -32,11 +33,12 @@ const learnersOf = (session: ArchivedSession) => session.learnerNames?.join(', '
 const AMENDABLE_STATUSES: ActionStatus[] = ['done', 'delayed', 'incorrect', 'missed'];
 
 /** Status word color in the learner-action grid (pending renders as missed). */
-const ACTION_STATUS_CLASS: Record<Exclude<ActionStatus, 'pending'>, string> = {
+const ACTION_STATUS_CLASS: Record<OutcomeStatus, string> = {
   done: 'text-green',
   delayed: 'text-warn-strong',
   incorrect: 'text-red',
   missed: 'text-muted',
+  unknown: 'text-ink-2',
 };
 
 const SEVERITY_CLASS: Record<TurningPoint['severity'], string> = {
@@ -136,11 +138,13 @@ export function DebriefReport({
   // No points anywhere ⇒ an imported checklist: its rows carry the program's
   // own rubric descriptors, which the action table shows in place of nothing.
   const importedRubric = scenario.expectedActions.every((a) => a.points === 0);
-  const statusCount = (status: ActionStatus) => outcomes.filter((o) => o.status === status).length;
+  const gapAt = recordGapAt(snapshot);
+  const statusCount = (status: OutcomeStatus) => outcomes.filter((o) => o.status === status).length;
   const doneCount = statusCount('done');
   const delayedCount = statusCount('delayed');
   const incorrectCount = statusCount('incorrect');
   const notDoneCount = statusCount('missed');
+  const unknownCount = statusCount('unknown');
   const criticalDone = outcomes.filter((o) => o.action.critical && o.status === 'done');
   const criticalMissed = outcomes.filter((o) => o.action.critical && o.status !== 'done');
 
@@ -212,6 +216,15 @@ export function DebriefReport({
         )}
       </header>
 
+      {/* What is not in the record is no word on the learner. */}
+      {gapAt !== null && (
+        <p role="note" className="rounded-lg bg-warn-soft px-3 py-2 text-sm text-warn-strong ring-1 ring-warn/40" data-record-gap>
+          <strong>This record is incomplete.</strong> The page was reloaded at {fmt(gapAt)}, when the browser had no room
+          left to keep the last of what was done before it. An action shown as not recorded may have been done. Do not
+          use this record on its own to assess the learners; you can set each action yourself below.
+        </p>
+      )}
+
       {/* What the case set out to teach — the frame for everything below. */}
       {scenario.learningObjectives.length > 0 && (
         <section>
@@ -274,7 +287,8 @@ export function DebriefReport({
           {doneCount} of {scenario.expectedActions.length} expected actions done
           {delayedCount > 0 ? `, ${delayedCount} delayed` : ''}
           {incorrectCount > 0 ? `, ${incorrectCount} incorrect` : ''}
-          {notDoneCount > 0 ? `, ${notDoneCount} not done` : ''}.
+          {notDoneCount > 0 ? `, ${notDoneCount} not done` : ''}
+          {unknownCount > 0 ? `, ${unknownCount} not recorded` : ''}.
         </p>
         {amend && (
           <p className="no-print mb-2 text-xs text-faint">
@@ -313,7 +327,7 @@ export function DebriefReport({
                     </td>
                     <td className="py-1.5 pr-3">
                       <span className={`font-semibold uppercase ${ACTION_STATUS_CLASS[shown]}`}>
-                        {shown}
+                        {shown === 'unknown' ? 'not recorded' : shown}
                       </span>
                       {amend && (
                         <select
@@ -329,6 +343,11 @@ export function DebriefReport({
                           }
                           aria-label={`Amend status for ${a.label}`}
                         >
+                          {shown === 'unknown' && (
+                            <option value="unknown" disabled>
+                              not recorded
+                            </option>
+                          )}
                           {AMENDABLE_STATUSES.map((s) => (
                             <option key={s} value={s}>
                               {s}
@@ -407,8 +426,10 @@ export function DebriefReport({
         {criticalMissed.length > 0 ? (
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {criticalMissed.map(({ action: a, status }) => (
-              <li key={a.id} className="text-red">
-                <strong>{status === 'delayed' ? 'Delayed' : 'Not completed'}:</strong> {a.label}
+              <li key={a.id} className={status === 'unknown' ? 'text-ink-2' : 'text-red'}>
+                <strong>
+                  {status === 'delayed' ? 'Delayed' : status === 'unknown' ? 'Not recorded' : 'Not completed'}:
+                </strong> {a.label}
               </li>
             ))}
             {criticalDone.map(({ action: a }) => (

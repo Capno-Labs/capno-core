@@ -27,8 +27,11 @@ const KEY = 'capno:rules-run:v1';
  */
 const ROOM = 'capno:rules-run:room';
 const ROOM_CHARS = 100_000;
-/** The copy is older than the run: a later one could not be written. */
+/** Whether the copy is older than the run: a later one could not be written.
+ *  There before the first copy, and as long either way: a tab with no room
+ *  for one character more can still say so. */
 const BEHIND = 'capno:rules-run:behind';
+const [NO, YES] = ['0', '1'];
 
 const id = z.string().min(1).max(64);
 /** One accepted input: its step, and the learner's action or the
@@ -178,14 +181,20 @@ export function writeKeptRun(run: KeptRun): boolean {
   const text = JSON.stringify(run);
   try {
     const first = store.getItem(KEY) === null;
+    // No first copy without the word on it: once behind, it would pass for
+    // whole. (One an earlier version of this app kept has none, and stays.)
+    if (store.getItem(BEHIND) === null && !put(store, BEHIND, NO)) {
+      store.removeItem(ROOM);
+      if (!put(store, BEHIND, NO)) return false;
+    }
     if (!put(store, KEY, text)) {
       store.removeItem(ROOM);
       if (!put(store, KEY, text)) {
-        put(store, BEHIND, '1');
+        put(store, BEHIND, YES);
         return false;
       }
     } else if (first) put(store, ROOM, ' '.repeat(ROOM_CHARS));
-    store.removeItem(BEHIND);
+    put(store, BEHIND, NO);
     return true;
   } catch {
     return false;
@@ -208,7 +217,7 @@ export function giveUpRoom(): boolean {
 /** Whether what is kept is without the last of what was done. */
 export function keptRunIsBehind(): boolean {
   try {
-    return storage()?.getItem(BEHIND) != null;
+    return storage()?.getItem(BEHIND) === YES;
   } catch {
     return false;
   }

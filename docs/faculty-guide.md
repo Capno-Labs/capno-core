@@ -491,7 +491,8 @@ and sends again anything it had not got through. If the browser has no room
 left to keep the session up to date, a red line beside **End session** says
 from what time on a reload would lose what is done; ending the session saves
 all of it. A run that did come back without its last part says so in its
-record.
+record: the debrief is headed **This record is incomplete**, and an action
+with no mark reads **not recorded**, not missed, until you set it.
 
 **With nobody at the controls: the room screen.** A case with rules can
 run by itself, for practice without an instructor. With rules on, **Hand

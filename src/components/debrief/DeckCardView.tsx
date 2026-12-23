@@ -21,6 +21,7 @@ export const STATUS_LABEL: Record<OutcomeStatus, string> = {
   delayed: 'Delayed',
   incorrect: 'Incorrect',
   missed: 'Not done',
+  unknown: 'Not recorded',
 };
 
 const STATUS_CHIP: Record<OutcomeStatus, string> = {
@@ -28,6 +29,7 @@ const STATUS_CHIP: Record<OutcomeStatus, string> = {
   delayed: 'bg-warn-soft text-warn-strong ring-warn/40',
   incorrect: 'bg-red-soft text-red ring-red/40',
   missed: 'bg-red-soft text-red ring-red/40',
+  unknown: 'bg-panel-2 text-ink-2 ring-line',
 };
 
 const SEVERITY_CLASS: Record<TurningPoint['severity'], string> = {

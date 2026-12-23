@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ArchivedSession } from '../engine/types';
 import { hostedCaseFor } from '../rules/builtin';
+import { deriveActionOutcomes } from '../debrief/actionOutcomes';
+import { recordGapAt } from '../debrief/recordGap';
 import { checkReplay } from '../rules/replayArchive';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import type { HostMessage, StationMessage } from '../station/wire';
@@ -387,6 +389,55 @@ describe('when the tab has no more room', () => {
     expect(given(record)).toBe(0);
     expect(record.snapshot.log.filter((l) => l.label.includes('no room to keep'))).toHaveLength(1);
     expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+  });
+
+  it.each([10_000, 40, 1, 0])('with room for %i characters more, what a station was told is taken is there once, or the record says it is not whole', async (spare) => {
+    begin();
+    keepRunForReload();
+    items.delete('capno:rules-run:room');
+    limit = used() + spare;
+    await give(1);
+    expect(wire.received).toContainEqual({ t: 'ack', device: 'station-a', seq: 1 });
+    expect(current().notKeptSinceSec === null).toBe(spare === 10_000);
+    // The page dies, with no last word.
+    limit = Infinity;
+    comeBack();
+    // What comes after goes into the record as ever, and once.
+    await give(2);
+    await give(2);
+    const record = finished();
+    const whole = spare === 10_000;
+    expect(given(record)).toBe(whole ? 2 : 1);
+    expect(recordGapAt(record.snapshot) === null).toBe(whole);
+    expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+    const said = deriveActionOutcomes(record).map((o) => o.status);
+    expect(said.includes('missed')).toBe(whole);
+    expect(said.includes('unknown')).toBe(!whole);
+  });
+
+  it('comes back a second time without its last part, and still says so', async () => {
+    begin();
+    keepRunForReload();
+    items.delete('capno:rules-run:room');
+    limit = used();
+    await give(1);
+    comeBack();
+    // Still no room, for the word on it either.
+    comeBack();
+    limit = Infinity;
+    expect(recordGapAt(finished().snapshot)).not.toBeNull();
+  });
+
+  it('keeps no copy at all where there is no room for the word on it', () => {
+    const open = () => current().loadScenario(scenario, undefined, { ...hostedCaseFor(scenario)!, level: 'automatic' });
+    open();
+    const copy = 'capno:rules-run:v1'.length + items.get('capno:rules-run:v1')!.length;
+    current().teardown();
+    items.clear();
+    limit = copy + 20;
+    open();
+    expect(items.has('capno:rules-run:v1')).toBe(false);
+    expect(current().notKeptSinceSec).toBe(0);
   });
 
   it('stops saying it once there is room again, and an ordinary end saves everything', async () => {
