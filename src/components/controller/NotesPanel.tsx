@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { formatClock } from '@/lib/format';
+import { amendEnded, useRunNotes } from '@/lib/store/afterEnd';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /**
@@ -13,21 +14,28 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * that it was taken, and a screen reader is told. That takes no height:
  * under a monitor scaled to a short window there is none to spare, and a
  * line under the box would push the monitor's top out of sight. The rest
- * are in the Record tab.
+ * are in the Record tab. Written as the case ends by itself, a note goes
+ * into the record that was kept.
  */
 export function NoteBox() {
   const { snapshot, addNote } = useControllerStore();
   // The session with a learner station takes a note up to this long.
   const longest = useControllerStore((s) => (s.rules ? 2000 : undefined));
   const [text, setText] = useState('');
+  const notes = useRunNotes();
   if (!snapshot) return null;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    addNote(text);
+    if (snapshot.status === 'ended') {
+      const note = { t: snapshot.elapsedSec, text: text.trim(), postHoc: true };
+      if (!note.text || !amendEnded({ kind: 'add-note', note })) return;
+    } else {
+      addNote(text);
+    }
     setText('');
   };
-  const last = snapshot.notes.at(-1);
+  const last = notes?.at(-1);
 
   return (
     <form onSubmit={submit} className="relative flex gap-2" aria-label="Faculty note" data-note-box>
@@ -60,7 +68,7 @@ export function NoteBox() {
  * Notes are written in the box under the monitor.
  */
 export function NotesList() {
-  const notes = useControllerStore((s) => s.snapshot?.notes);
+  const notes = useRunNotes();
   if (!notes) return null;
   if (notes.length === 0) {
     return (

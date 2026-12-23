@@ -193,6 +193,15 @@ panel with one row of tabs, the same at every size:
   case with a script has **Script** too (the run sheet, phase by phase).
   Before the start the script, or the events where there is none, is open
   for reading the case through. See §6.
+- **Say now**: on a case that gives people in the room lines (a surgeon, a
+  nurse), a line that is due stands over the next event, whichever tab is
+  open, with who says it. Say it aloud and press **✓ Said**. If more are
+  due they follow one at a time, oldest first; the same words due more than
+  once are said once. A press in the instant a line appears does not count,
+  so a line is not ticked before it is seen. What you ticked stays ticked
+  if the page is reloaded, and the next learner starts with none. A learner
+  station shows the same line by itself, and a display never does. The line
+  is in the log either way.
 - **Controls**: the sliders, then rhythm and CO₂ waveform, then the monitor
   setup (machine readings, agent, alarm limits, twitch monitor, V5 lead).
   Everything after the sliders is folded into groups, each showing what it
@@ -287,8 +296,8 @@ controller, each with its moment. That record is saved with the debrief
 on this device, travels in the session's JSON export, and goes to the
 institution archive where its database has the column for it (migration
 `0006`, see [DEPLOYMENT.md](DEPLOYMENT.md)). From it the session can be run
-again exactly. When this device's storage fills, the inputs of older
-sessions are let go along with their vitals history; the debriefs stay. Reset is not
+again exactly. The record keeps its inputs and its vitals history
+for as long as it is on the device. Reset is not
 available with rules on; the controller says so if you press it. Skipping
 ahead and letting learners set the alarms from their display are not
 offered.
@@ -919,6 +928,12 @@ are chipped "added at debrief" so the record stays honest), the scenario's
 **Debrief guide** (discussion points and suggested questions), and a
 **Reference** section (correct management, common errors).
 
+**The same report in two tabs.** A change made in one shows in the other, and
+each is added to what the other saved. If both change the same thing (a mark,
+a rating, the names), the second is not saved over the first: the report shows
+the newer version and keeps what you typed, for you to save over it or let go.
+A note changed in both is kept as two.
+
 **🖨 Export PDF** opens the browser's print dialog — choose "Save as PDF". The
 amend controls are hidden in print.
 
@@ -942,9 +957,29 @@ debrief.
 > — clearing browser data deletes them. The Debrief page has **⬇ Export all
 > (JSON)** / per-session **Export** and **⬆ Import JSON** to back up session
 > history or move it to another machine; each report also has its own
-> **⬇ Export JSON** next to Export PDF. If the device's storage is full when a
-> session ends, the report shows an orange "held in memory only" warning —
-> export it before closing the tab. On installations with institution
+> **⬇ Export JSON** next to Export PDF. A session leaves
+> the device only when you delete it: nothing is dropped to make room. From
+> 50 sessions the page reminds you to make a backup. Exporting leaves the
+> originals where they are.
+>
+> **When the device is full.** If the browser cannot store a session as it
+> ends (its storage is full, or blocked), the report says **This session is
+> not saved on this device**. You do not have to deal with it between
+> learners: it waits in that tab, and the next student can start there. A
+> reload keeps it, unless the report says it is on that page only; closing
+> the tab loses it. A computer's browser asks before it closes such a tab; a
+> tablet's often does not, so leave the tab open there. When you have time, export
+> it as JSON, or delete debriefs you no longer need under Debriefs in the
+> same tab: what then fits is saved by itself, and **Save again** tries at
+> any time. The same is said when only your latest changes to a report could
+> not be stored. If another tab changed or deleted the session since, you
+> choose which copy to keep. A room screen or a solo run says so where the
+> case ends.
+>
+> If what is stored cannot be read, Debriefs says so and changes nothing: you
+> can download it as it is, and only you can delete it to start again.
+>
+> On installations with institution
 > accounts, ended sessions also sync to the shared **Institution archive** on
 > the Debrief page (read-only from other devices; amendments happen on the
 > device that ran the session and re-sync automatically).
@@ -1098,5 +1133,5 @@ session record shows your marks beside each row's descriptors.
 | HR tile is a beat off the slider, or bounces in AF | The monitor counts rate from the beats it draws (§5). Alarms and the debrief use the slider value. |
 | SpO₂ or NIBP shows dashes | No pulse to measure (VF, PEA, asystole), or the cuff cycled at a systolic under 30 mmHg (§5). |
 | PIN screen on a machine that shouldn't have one | `NEXT_PUBLIC_FACULTY_PIN` is set for this installation; the PIN is advisory only. Signed-in faculty accounts bypass it. |
-| "Device storage is full" when saving or ending a session | The browser's storage quota is exhausted — export scenarios/sessions as JSON, delete old ones, and save again. A memory-only debrief must be exported before the tab closes. |
+| "Device storage is full" when saving or ending a session | The browser's storage quota is exhausted — export scenarios/sessions as JSON, delete old ones, and save again. A debrief that says it is not saved must be saved again or exported before the tab closes. |
 | Past sessions missing | Archives are per-device browser storage — check the machine the session was run on, restore from a JSON export, or (with institution accounts) open the Institution archive. |

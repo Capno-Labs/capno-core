@@ -39,7 +39,7 @@ export interface UnattendedOptions {
  * stays.
  */
 export function useUnattendedRun(scenarioId: string, { alone = false, mode }: UnattendedOptions = {}) {
-  const { engine, snapshot, sessionCode, stationSecret, stationsHere, syncHealth, rules, loadScenario, teardown, start, pause, endAndArchive, endSession, ending, setRulesLevel } =
+  const { engine, snapshot, sessionId, sessionCode, stationSecret, stationsHere, syncHealth, rules, loadScenario, teardown, start, pause, endAndArchive, endSession, ending, setRulesLevel } =
     useControllerStore();
   const [found, setFound] = useState<Found>('looking');
   /** Bumped to host a fresh session of the same case. */
@@ -104,6 +104,8 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
     opening,
     engine,
     snapshot,
+    /** What the session is kept under, once it has ended. */
+    sessionId,
     sessionCode,
     stationSecret,
     stationsHere,

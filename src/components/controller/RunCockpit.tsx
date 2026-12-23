@@ -15,6 +15,7 @@ import { ResultsList } from '@/components/controller/ResultsPanel';
 import { RulesLevel, RulesSuggestions } from '@/components/controller/RulesPanel';
 import { RunRecord, type RecordView } from '@/components/controller/RunRecord';
 import { bringBelowBar } from '@/components/controller/runBar';
+import { SayNow, SayNowAloud } from '@/components/controller/SayNow';
 import { SessionControls } from '@/components/controller/SessionControls';
 import { VitalControls } from '@/components/controller/VitalControls';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
@@ -185,10 +186,12 @@ export function RunCockpit({
     start,
     pause,
     rules,
-    sessionId,
     stationSecret,
     learnerPad,
   } = useControllerStore();
+  // The run's own id, and not the one its record is kept under: that can be
+  // another once it has ended, and what is half written here stays.
+  const sessionId = snapshot?.sessionId ?? '';
 
   // The panel's tab: Set up is open before the start (where there is
   // one) and Run from the start on, and Set up again after a Reset, which
@@ -340,19 +343,22 @@ export function RunCockpit({
     setTab(backTab);
   };
   const nextBar = (className: string) => (
-    <NextBar
-      className={className}
-      onReview={() => {
-        setFlowView('events');
-        setReview((n) => n + 1);
-        chooseTab('run');
-      }}
-      rate={
-        rated
-          ? { backTo: rating ? (tabs.find((t) => t.id === backTab)?.label ?? 'Run') : null, onPress: pressRate }
-          : undefined
-      }
-    />
+    <div className={`flex flex-col gap-1.5 empty:hidden ${className}`} data-run-foot>
+      <SayNow />
+      <NextBar
+        className="rounded-xl"
+        onReview={() => {
+          setFlowView('events');
+          setReview((n) => n + 1);
+          chooseTab('run');
+        }}
+        rate={
+          rated
+            ? { backTo: rating ? (tabs.find((t) => t.id === backTab)?.label ?? 'Run') : null, onPress: pressRate }
+            : undefined
+        }
+      />
+    </div>
   );
 
   // In a host's frame the screen is a box of the frame's `<main>`. Alone
@@ -376,6 +382,7 @@ export function RunCockpit({
             than pushing the controls onto a second line (every line here
             is height the monitor and dock lose). */}
         <header className="flex flex-wrap items-center justify-between gap-3 fit:flex-nowrap">
+          <SayNowAloud />
           <div className="flex min-w-0 items-baseline gap-3 fit:flex-1">
             <div className="min-w-0">
               <div className="text-[10px] font-extrabold uppercase tracking-[0.11em] text-brand-strong">

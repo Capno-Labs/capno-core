@@ -1,23 +1,34 @@
 'use client';
 
 import { useParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { Button } from '@/components/ui/Button';
-import { Callout } from '@/components/ui/Callout';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { DebriefDeck } from '@/components/debrief/DebriefDeck';
 import { DebriefReport, type DebriefAmend } from '@/components/debrief/DebriefReport';
+import { NotSaved } from '@/components/debrief/NotSaved';
 import { Eyebrow } from '@/components/ui/PageHead';
 import { cloudEligible, drain, enqueue } from '@/lib/cloud/outbox';
 import '@/lib/cloud/sessionCloud'; // registers the session push handler
+import { amendment, type Amendment } from '@/lib/debrief/amend';
 import { DECK_COPY } from '@/lib/debrief/deckCopy';
 import { downloadJson } from '@/lib/download';
-import { scoreSession } from '@/lib/engine/scoring';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { getSession, isMemoryOnly, updateSession } from '@/lib/store/sessionArchive';
+import { archiveReadable, getSession, onArchiveChange, updateSession } from '@/lib/store/sessionArchive';
 import { serializeSessions } from '@/lib/store/sessionExport';
+import { toast } from '@/lib/store/toastStore';
+
+/** Said when a change was not made because another tab had changed the same
+ *  thing. The others say it beside what was typed. */
+const CHANGED_ELSEWHERE: Partial<Record<Amendment['kind'], string>> = {
+  action: 'Not changed: this action was marked in another tab. It is shown as it is now; change it again if you want.',
+  rate: 'Not changed: this was rated in another tab. It is shown as it is now; change it again if you want.',
+  'delete-note': 'Not deleted: this note was changed or deleted in another tab. The notes are shown as they are now.',
+  subjects: 'Not changed: these names were changed in another tab. Yours are still in the box: Enter there saves them, Escape lets them go.',
+  'rated-by': 'Not changed: this name was changed in another tab. Yours is still in the box: Enter there saves it, Escape lets it go.',
+};
 
 export default function DebriefSessionPage() {
   const params = useParams<{ sessionId: string }>();
@@ -27,6 +38,19 @@ export default function DebriefSessionPage() {
   useEffect(() => {
     setSession(getSession(params.sessionId) ?? null);
   }, [params.sessionId]);
+
+  // Another tab changed it: show that. One deleted there stays on the page,
+  // and what is typed here with it.
+  const [, drawAgain] = useReducer((n: number) => n + 1, 0);
+  useEffect(
+    () =>
+      onArchiveChange(() => {
+        const now = getSession(params.sessionId);
+        setSession((shown) => (now && (!shown || shown.endedAtIso === now.endedAtIso) ? now : shown));
+        drawAgain();
+      }),
+    [params.sessionId],
+  );
 
   if (session === undefined) return <PageSkeleton kind="report" />;
 
@@ -39,45 +63,32 @@ export default function DebriefSessionPage() {
     }
   };
 
-  // Post-hoc amendments: statuses are re-marked in debrief and the archive
-  // record is updated. The score is no longer shown in the studio, but it is
-  // still recomputed with the same policy so the stored record (JSON export,
-  // institution archive, cohort analytics) stays true to the marks.
+  /** Post-hoc changes: each is made to the session as it is saved by then,
+   *  so that what another tab changed of it stays. */
   const amend: DebriefAmend | undefined = session
-    ? {
-        markAction: (actionId, status) => {
-          const actions = session.snapshot.actions.map((a) =>
-            a.actionId === actionId ? { ...a, status } : a,
-          );
-          const updated = updateSession(session.sessionId, {
-            snapshot: { ...session.snapshot, actions },
-            score: scoreSession(session.scenario, actions),
-          });
-          if (updated) {
-            setSession(updated);
-            repush(updated.sessionId);
-          }
-        },
-        setLearners: (names) => {
-          const updated = updateSession(session.sessionId, { learnerNames: names });
-          if (updated) {
-            setSession(updated);
-            repush(updated.sessionId);
-          }
-        },
-        setAssessment: (assessment) => {
-          const updated = updateSession(session.sessionId, { assessment });
-          if (updated) setSession(updated);
-        },
-        setNotes: (notes) => {
-          const updated = updateSession(session.sessionId, {
-            snapshot: { ...session.snapshot, notes },
-          });
-          if (updated) {
-            setSession(updated);
-            repush(updated.sessionId);
-          }
-        },
+    ? (change) => {
+        let result = 'gone' as 'kept' | 'changed-elsewhere' | 'gone';
+        const now = updateSession(session.sessionId, (current) => {
+          // Another session with this one's short id is not the one shown.
+          if (current.endedAtIso !== session.endedAtIso) return null;
+          const patch = amendment(current, change);
+          result = patch ? 'kept' : 'changed-elsewhere';
+          return patch;
+        });
+        // The archive no longer having it, or not being readable, is the one
+        // way a change is not kept at all.
+        if (!now || result === 'gone') {
+          toast('Not changed: this session could not be read from this device. It may have been deleted in another tab.', 'error');
+          return false;
+        }
+        setSession(now);
+        if (result === 'changed-elsewhere') {
+          toast(CHANGED_ELSEWHERE[change.kind] ?? 'Not changed yet: it was changed in another tab, and is shown as it is now.', 'error');
+          return false;
+        }
+        // Ratings stay on this device.
+        if (!['rate', 'subjects', 'rated-by'].includes(change.kind)) repush(now.sessionId);
+        return true;
       }
     : undefined;
 
@@ -86,12 +97,19 @@ export default function DebriefSessionPage() {
       <FacultyGate>
         <EmptyState
           icon="debrief"
-          title="Debrief not found."
+          title={archiveReadable() ? 'Debrief not found.' : 'This debrief cannot be read.'}
           body={
-            <>
-              Session “{params.sessionId}” is not on this device. Reports live in the browser that
-              ran the session — or in the institution archive when you are signed in.
-            </>
+            archiveReadable() ? (
+              <>
+                Session “{params.sessionId}” is not on this device. Reports live in the browser that
+                ran the session — or in the institution archive when you are signed in.
+              </>
+            ) : (
+              <>
+                The debriefs saved on this device cannot be read, so whether session “{params.sessionId}”
+                is among them is not known. None has been changed or deleted. Debriefs says what can be done.
+              </>
+            )
           }
           action={
             <Button variant="primary" href="/debrief" arrow>
@@ -108,12 +126,7 @@ export default function DebriefSessionPage() {
   return (
     <FacultyGate>
       <div className="mx-auto max-w-4xl space-y-4">
-        {isMemoryOnly(session.sessionId) && (
-          <Callout tone="warn" title="Device storage is full" className="no-print">
-            This debrief is held in memory only and will be lost when the tab closes. Export it now
-            (PDF, or JSON once available) and free up space.
-          </Callout>
-        )}
+        <NotSaved sessionId={session.sessionId} onChange={() => setSession(getSession(session.sessionId) ?? null)} />
         <header className="no-print card flex flex-wrap items-center justify-between gap-x-6 gap-y-4 !p-5">
           <div className="min-w-0">
             <div className="mb-1.5">
@@ -165,14 +178,14 @@ export default function DebriefSessionPage() {
         open={presenting}
         onClose={() => setPresenting(false)}
         onAddTakeaway={(text) =>
-          amend?.setNotes([
-            ...session.snapshot.notes,
-            {
+          amend?.({
+            kind: 'add-note',
+            note: {
               t: session.snapshot.elapsedSec,
               text: `${DECK_COPY.takeaways.notePrefix}${text}`,
               postHoc: true,
             },
-          ])
+          })
         }
         endActions={
           <Button variant="primary" icon="play" href={runNextHref}>

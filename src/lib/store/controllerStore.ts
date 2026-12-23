@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { generateSessionId, isValidSessionCode, SimulationEngine, typedResult } from '../engine/engine';
+import { isValidSessionCode, SimulationEngine, typedResult } from '../engine/engine';
 import { adhocEventId } from '../engine/flow';
 import { VENT_KEYS } from '../engine/types';
 import { eventSchema } from '../engine/schema';
@@ -47,7 +47,7 @@ import {
   type SessionMode,
   type Suggestion,
 } from '../rules/protocol';
-import { listed, type Pack } from '../rules/session';
+import { listed, type Pack, type SpokenLine } from '../rules/session';
 import { sourceName } from '../station/feed';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { entryOf, HOLD_MS } from '../station/tablet';
@@ -55,8 +55,10 @@ import { forStation, turnedAway, type HostMessage, type StationMessage, type Sta
 import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput, type RunState } from './rulesRun';
+import { freeSessionId, newSessionId } from './newSessionId';
 import { setupLost, type SetupStand } from './setupKept';
 import { archiveSession } from './sessionArchive';
+import { holdInTab } from './unsavedSessions';
 import { toast } from './toastStore';
 
 /**
@@ -99,6 +101,8 @@ export interface RulesView {
   byHand: boolean;
   /** What the rules are offering, while they only suggest. */
   suggestions: Suggestion[];
+  /** What the case gave its cast to say so far, in order (`SayNow`). */
+  spoken: readonly SpokenLine[];
   /** Set once the case's rules have ended it. */
   endedBy: string | null;
 }
@@ -559,7 +563,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const snapshot = run.snapshot();
       set({
         snapshot,
-        rules: { level: run.level, byHand: run.pack.byHand === true, suggestions: run.suggestions(), endedBy: run.endedBy },
+        rules: { level: run.level, byHand: run.pack.byHand === true, suggestions: run.suggestions(), spoken: [...run.spoken()], endedBy: run.endedBy },
         patient: { facts: run.facts(), held: run.heldVitals() },
         returnsToStart: run.returnsToStart,
       });
@@ -918,8 +922,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     }
   };
 
-  /** Keep a finished session: on this device, and in the institution
-   *  archive when there is one. */
+  /** Keep a finished session, once: on this device, and in the institution
+   *  archive when there is one. `sessionId` is then what it is kept under. */
   const keep = (archive: ArchivedSession): string => {
     // Pin the archive to the cloud version row this scenario's local head
     // was last pushed as — only when the local head is exactly what the
@@ -930,25 +934,30 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     // The ratings made during the run go into its record; the scale they
     // are on is in the archived scenario.
     const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
+    const sessionId = freeSessionId(archive.sessionId);
     const result = archiveSession({
       ...archive,
+      ...(sessionId === archive.sessionId ? {} : { sessionId, snapshot: { ...archive.snapshot, sessionId } }),
       sessionCode: get().sessionCode,
       ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
       ...(assessment ? { assessment } : {}),
     });
     set({
+      sessionId,
       archiveWarning: result.ok
         ? null
-        : 'Device storage is full — this debrief is held in memory only and will be lost when the tab closes. Export it as JSON from the debrief page.',
+        : 'Not saved: this device could not store it. Open the debrief to export it or save it again.',
     });
     // Cloud is additive and non-blocking: the debrief navigation must not wait.
     if (cloudEligible()) {
-      enqueue('session', archive.sessionId);
+      for (const id of [sessionId, ...(result.alsoSaved ?? [])]) enqueue('session', id);
       void drain();
     }
     // A finished run is in the archive: there is nothing left to resume.
     clearKeptRun();
-    return archive.sessionId;
+    // It gave up its room in the tab, which the record may need.
+    if (!result.ok) holdInTab();
+    return sessionId;
   };
 
   return {
@@ -1016,7 +1025,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       // The sessionId (archive key) is always fresh; a passed code reuses the
       // sync channel so student displays from the previous run reconnect on
       // the next snapshot without re-joining ("Run next student").
-      const freshSessionId = attempt?.sessionId ?? generateSessionId();
+      const freshSessionId = attempt?.sessionId ?? newSessionId();
       const trimmed = code?.trim().toUpperCase() ?? '';
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.
@@ -1244,6 +1253,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       }
       const { engine } = get();
       if (!engine) return null;
+      // Ended and kept already.
+      if (engine.getStatus() === 'ended') return get().sessionId;
       engine.end();
       publish();
       const snapshot = engine.snapshot();

@@ -3,6 +3,7 @@ import localFont from 'next/font/local';
 import './globals.css';
 import { AuthUrlGuard } from '@/components/AuthUrlGuard';
 import { ServiceWorkerRegistrar } from '@/components/ServiceWorkerRegistrar';
+import { UnsavedSessionsGuard } from '@/components/UnsavedSessionsGuard';
 import { THEME_COLORS, THEME_STORAGE_KEY } from '@/lib/theme';
 import { DialogHost } from '@/components/ui/Dialog';
 import { Toaster } from '@/components/ui/Toaster';
@@ -95,6 +96,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <AuthUrlGuard />
         <ServiceWorkerRegistrar />
+        <UnsavedSessionsGuard />
         <Toaster />
         <DialogHost />
         {children}
