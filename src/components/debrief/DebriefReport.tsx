@@ -3,15 +3,15 @@
 import { useMemo, useState } from 'react';
 import { CapnoSymbol } from '@/components/brand/CapnoSymbol';
 import { deriveActionOutcomes } from '@/lib/debrief/actionOutcomes';
+import { noteAt, type Amendment } from '@/lib/debrief/amend';
 import { timeline } from '@/lib/debrief/timeline';
 import { deriveTurningPoints, type TurningPoint } from '@/lib/debrief/turningPoints';
 import { AssessmentTable } from '@/components/assessment/AssessmentTable';
 import { RatingPanel } from '@/components/assessment/RatingPanel';
-import { emptyRecord, progress, rate, setSubjects, subjectsToRate } from '@/lib/assessment/rating';
+import { emptyRecord, progress, ratingFor, subjectsToRate } from '@/lib/assessment/rating';
 import type {
   ActionStatus,
   ArchivedSession,
-  AssessmentRecord,
   FacultyNote,
   LogEntry,
 } from '@/lib/engine/types';
@@ -20,14 +20,14 @@ function fmt(t: number): string {
   return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 }
 
-/** Post-hoc amendment hooks; when provided, the report becomes editable. */
-export interface DebriefAmend {
-  markAction: (actionId: string, status: ActionStatus) => void;
-  setLearners: (names: string[]) => void;
-  setNotes: (notes: FacultyNote[]) => void;
-  /** Complete or amend the ratings on the scenario's rating scale. */
-  setAssessment: (record: AssessmentRecord) => void;
-}
+/**
+ * Makes one change to the record; when provided, the report is editable.
+ * False when it was not made: another tab changed the same thing since it
+ * was shown, and the report now shows that, or the session is gone.
+ */
+export type DebriefAmend = (change: Amendment) => boolean;
+
+const learnersOf = (session: ArchivedSession) => session.learnerNames?.join(', ') ?? '';
 
 const AMENDABLE_STATUSES: ActionStatus[] = ['done', 'delayed', 'incorrect', 'missed'];
 
@@ -75,23 +75,60 @@ export function DebriefReport({
   amend?: DebriefAmend;
 }) {
   const { scenario, snapshot } = session;
-  const [learnersDraft, setLearnersDraft] = useState<string | null>(null);
-  // Note editing: which note is being edited ('new' = adding) and its draft text.
-  const [noteDraft, setNoteDraft] = useState<{ idx: number | 'new'; text: string } | null>(null);
-  const [confirmDeleteIdx, setConfirmDeleteIdx] = useState<number | null>(null);
+  // `from`: the names as the instructor began to change them.
+  const [learnersDraft, setLearnersDraft] = useState<{ text: string; from: string } | null>(null);
+  // Note editing: the note as it was when editing began and where it was
+  // ('new' = adding), with the draft text.
+  const [noteDraft, setNoteDraft] = useState<{ note: FacultyNote | 'new'; at: number; text: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<{ note: FacultyNote; at: number } | null>(null);
+
+  const edited = noteDraft && noteDraft.note !== 'new' ? { ...noteDraft, note: noteDraft.note } : null;
+  const editedAt = edited ? noteAt(snapshot.notes, edited.note, edited.at) : -1;
+  // Another tab changed or deleted the note under the draft. Which of those
+  // there now it became cannot be told (all that are added at the debrief
+  // have one time), so none is written over: Save adds the draft beside them.
+  const overtaken = edited !== null && editedAt === -1;
+  const learnersOvertaken = learnersDraft !== null && learnersDraft.from !== learnersOf(session);
+  const confirmAt = confirmDelete ? noteAt(snapshot.notes, confirmDelete.note, confirmDelete.at) : -1;
 
   const saveNoteDraft = () => {
     if (!amend || noteDraft === null) return;
     const text = noteDraft.text.trim();
-    if (text) {
-      amend.setNotes(
-        noteDraft.idx === 'new'
-          ? [...snapshot.notes, { t: snapshot.elapsedSec, text, postHoc: true }]
-          : snapshot.notes.map((n, i) => (i === noteDraft.idx ? { ...n, text } : n)),
+    const kept =
+      !text ||
+      amend(
+        edited && !overtaken
+          ? { kind: 'edit-note', at: editedAt, from: edited.note, to: text }
+          : { kind: 'add-note', note: edited ? { ...edited.note, text } : { t: snapshot.elapsedSec, text, postHoc: true } },
       );
-    }
-    setNoteDraft(null);
+    // What was typed stays when it was not taken.
+    if (kept) setNoteDraft(null);
   };
+  const noteEditor = (
+    <div className="no-print space-y-1">
+      <div className="flex max-w-md gap-2">
+        <input
+          className="input"
+          value={noteDraft?.text ?? ''}
+          onChange={(e) => noteDraft && setNoteDraft({ ...noteDraft, text: e.target.value })}
+          onKeyDown={(e) => e.key === 'Enter' && saveNoteDraft()}
+          autoFocus
+          {...(edited ? { 'aria-label': 'Edit note text' } : { placeholder: 'Add a debrief note' })}
+        />
+        <button className="btn-secondary shrink-0" onClick={saveNoteDraft}>
+          Save
+        </button>
+        <button className="shrink-0 text-xs text-faint hover:text-ink-2" onClick={() => setNoteDraft(null)}>
+          cancel
+        </button>
+      </div>
+      {overtaken && (
+        <p className="max-w-md text-xs text-warn-strong" role="status" data-overtaken="note">
+          Another tab changed or deleted this note. Save adds yours as a note of its own; cancel lets it go.
+        </p>
+      )}
+    </div>
+  );
   const rows = useMemo(() => timeline(snapshot.log), [snapshot.log]);
   const turningPoints = useMemo(() => deriveTurningPoints(session), [session]);
   const outcomes = useMemo(() => deriveActionOutcomes(session), [session]);
@@ -127,7 +164,7 @@ export function DebriefReport({
           {amend && learnersDraft === null && (
             <button
               className="no-print ml-2 text-xs text-brand-strong hover:underline"
-              onClick={() => setLearnersDraft(session.learnerNames?.join(', ') ?? '')}
+              onClick={() => setLearnersDraft({ text: learnersOf(session), from: learnersOf(session) })}
             >
               edit
             </button>
@@ -138,25 +175,40 @@ export function DebriefReport({
             <input
               className="input"
               placeholder="Comma-separated learner names"
-              value={learnersDraft}
-              onChange={(e) => setLearnersDraft(e.target.value)}
+              value={learnersDraft.text}
+              onChange={(e) => setLearnersDraft({ ...learnersDraft, text: e.target.value })}
               autoFocus
             />
             <button
               className="btn-secondary shrink-0"
               onClick={() => {
-                amend.setLearners(
-                  learnersDraft
+                // Once the report has said they were changed, it is those
+                // that yours replace.
+                const kept = amend({
+                  kind: 'learners',
+                  from: session.learnerNames ?? [],
+                  to: learnersDraft.text
                     .split(',')
                     .map((n) => n.trim())
                     .filter(Boolean),
-                );
-                setLearnersDraft(null);
+                });
+                if (kept) setLearnersDraft(null);
               }}
             >
               Save
             </button>
+            {learnersOvertaken && (
+              <button className="shrink-0 text-xs text-faint hover:text-ink-2" onClick={() => setLearnersDraft(null)}>
+                cancel
+              </button>
+            )}
           </div>
+        )}
+        {learnersOvertaken && (
+          <p className="no-print mt-1 max-w-md text-xs text-warn-strong" role="status" data-overtaken="learners">
+            Another tab changed these names to “{learnersOf(session) || 'none'}”. Save puts yours in their place;
+            cancel leaves them.
+          </p>
         )}
       </header>
 
@@ -267,7 +319,14 @@ export function DebriefReport({
                         <select
                           className="no-print ml-2 rounded-ctl bg-panel-2 px-1 py-0.5 text-xs text-ink-2 ring-1 ring-line"
                           value={shown}
-                          onChange={(e) => amend.markAction(a.id, e.target.value as ActionStatus)}
+                          onChange={(e) =>
+                            amend({
+                              kind: 'action',
+                              actionId: a.id,
+                              from: snapshot.actions.find((m) => m.actionId === a.id)?.status,
+                              to: e.target.value as ActionStatus,
+                            })
+                          }
                           aria-label={`Amend status for ${a.label}`}
                         >
                           {AMENDABLE_STATUSES.map((s) => (
@@ -320,12 +379,11 @@ export function DebriefReport({
                   events={scenario.events}
                   actions={snapshot.actions}
                   readOnly={!amend}
-                  onRate={(rowId, subject, change) => amend?.setAssessment(rate(record, rowId, subject, change))}
-                  onSubjects={(names) => amend?.setAssessment(setSubjects(record, names))}
-                  onRatedBy={(name) => {
-                    const { ratedBy: _old, ...rest } = record;
-                    amend?.setAssessment(name.trim() ? { ...rest, ratedBy: name.trim() } : rest);
-                  }}
+                  onRate={(rowId, subject, to) =>
+                    amend?.({ kind: 'rate', rowId, subject, from: ratingFor(record, rowId, subject), to })
+                  }
+                  onSubjects={(to, from) => amend?.({ kind: 'subjects', from, to })}
+                  onRatedBy={(to, from) => amend?.({ kind: 'rated-by', from, to })}
                 />
               </div>
               <div className="hidden space-y-4 print:block">
@@ -375,28 +433,8 @@ export function DebriefReport({
           <h2 className="mb-2 text-lg font-bold">Faculty notes</h2>
           <ul className="list-disc space-y-1 pl-5 text-sm">
             {snapshot.notes.map((n, i) =>
-              noteDraft !== null && noteDraft.idx === i ? (
-                <li key={i} className="no-print">
-                  <div className="flex max-w-md gap-2">
-                    <input
-                      className="input"
-                      value={noteDraft.text}
-                      onChange={(e) => setNoteDraft({ idx: i, text: e.target.value })}
-                      onKeyDown={(e) => e.key === 'Enter' && saveNoteDraft()}
-                      autoFocus
-                      aria-label="Edit note text"
-                    />
-                    <button className="btn-secondary shrink-0" onClick={saveNoteDraft}>
-                      Save
-                    </button>
-                    <button
-                      className="shrink-0 text-xs text-faint hover:text-ink-2"
-                      onClick={() => setNoteDraft(null)}
-                    >
-                      cancel
-                    </button>
-                  </div>
-                </li>
+              i === editedAt ? (
+                <li key={i}>{noteEditor}</li>
               ) : (
                 <li key={i}>
                   <span className="font-mono text-faint">{fmt(n.t)}</span> — {n.text}
@@ -410,8 +448,8 @@ export function DebriefReport({
                       <button
                         className="text-brand-strong hover:underline"
                         onClick={() => {
-                          setConfirmDeleteIdx(null);
-                          setNoteDraft({ idx: i, text: n.text });
+                          setConfirmDelete(null);
+                          setNoteDraft({ note: n, at: i, text: n.text });
                         }}
                       >
                         edit
@@ -419,23 +457,15 @@ export function DebriefReport({
                       <button
                         className="text-red hover:text-red"
                         onClick={() => {
-                          if (confirmDeleteIdx === i) {
-                            setConfirmDeleteIdx(null);
-                            // noteDraft.idx is positional — shift it past the
-                            // removal or an open editor lands on (and Save
-                            // silently overwrites) the wrong note.
-                            if (noteDraft !== null && typeof noteDraft.idx === 'number') {
-                              if (noteDraft.idx === i) setNoteDraft(null);
-                              else if (noteDraft.idx > i)
-                                setNoteDraft({ idx: noteDraft.idx - 1, text: noteDraft.text });
-                            }
-                            amend.setNotes(snapshot.notes.filter((_, j) => j !== i));
+                          if (confirmAt === i) {
+                            setConfirmDelete(null);
+                            amend({ kind: 'delete-note', at: i, from: n });
                           } else {
-                            setConfirmDeleteIdx(i);
+                            setConfirmDelete({ note: n, at: i });
                           }
                         }}
                       >
-                        {confirmDeleteIdx === i ? 'confirm delete?' : 'delete'}
+                        {confirmAt === i ? 'confirm delete?' : 'delete'}
                       </button>
                     </span>
                   )}
@@ -445,30 +475,12 @@ export function DebriefReport({
             {snapshot.notes.length === 0 && <li className="text-faint">none yet</li>}
           </ul>
           {amend &&
-            (noteDraft !== null && noteDraft.idx === 'new' ? (
-              <div className="no-print mt-2 flex max-w-md gap-2">
-                <input
-                  className="input"
-                  placeholder="Add a debrief note"
-                  value={noteDraft.text}
-                  onChange={(e) => setNoteDraft({ idx: 'new', text: e.target.value })}
-                  onKeyDown={(e) => e.key === 'Enter' && saveNoteDraft()}
-                  autoFocus
-                />
-                <button className="btn-secondary shrink-0" onClick={saveNoteDraft}>
-                  Save
-                </button>
-                <button
-                  className="shrink-0 text-xs text-faint hover:text-ink-2"
-                  onClick={() => setNoteDraft(null)}
-                >
-                  cancel
-                </button>
-              </div>
+            (noteDraft !== null && (noteDraft.note === 'new' || overtaken) ? (
+              <div className="mt-2">{noteEditor}</div>
             ) : (
               <button
                 className="no-print mt-2 text-xs text-brand-strong hover:underline"
-                onClick={() => setNoteDraft({ idx: 'new', text: '' })}
+                onClick={() => setNoteDraft({ note: 'new', at: -1, text: '' })}
               >
                 + Add note
               </button>

@@ -32,7 +32,7 @@ export function DebriefDeck({
   open: boolean;
   onClose: () => void;
   /** Saves a take-away to the session. Absent = read-only (cloud archive). */
-  onAddTakeaway?: (text: string) => void;
+  onAddTakeaway?: (text: string) => boolean | void;
   /** Extra buttons on the closing card, before "Back to the report". */
   endActions?: ReactNode;
 }) {
