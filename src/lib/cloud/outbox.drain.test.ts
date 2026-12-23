@@ -17,7 +17,7 @@ interface Write {
   land: (how?: 'offline' | 'refused' | 'no answer') => void;
 }
 const world = vi.hoisted(() => ({
-  rows: new Map<string, { names?: string[]; title?: string }>(),
+  rows: new Map<string, { names?: string[]; title?: string; by?: string }>(),
   versions: [] as string[],
   net: [] as unknown[],
   /** Writes land at once. */
@@ -33,9 +33,11 @@ vi.mock('./authStore', () => ({
   useAuthStore: { getState: () => ({ user: world.user && { id: world.user } }) },
 }));
 vi.mock('../sync/supabase', () => {
-  const write = <T,>(kind: Write['kind'], id: string, apply: () => T, none: T) =>
+  const mine = (id: string) => (world.rows.get(id)?.by ?? world.user) === world.user;
+  const write = <T,>(kind: Write['kind'], id: string, apply: () => T, none: T, by?: string) =>
     new Promise<{ data: T; error: { code?: string; message: string } | null }>((answer) => {
       const land: Write['land'] = (how) => {
+        if (!how && by !== undefined && (by !== world.user || !mine(id))) how = 'refused';
         if (how === 'no answer') answer({ data: (apply(), none), error: { message: 'Failed to fetch' } });
         else if (how ?? (world.user ? undefined : 'refused')) answer({ data: none, error: how === 'offline' ? { message: 'Failed to fetch' } : { code: '42501', message: 'row-level security' } });
         else answer({ data: apply(), error: null });
@@ -43,16 +45,17 @@ vi.mock('../sync/supabase', () => {
       if (world.open) land();
       else world.net.push({ kind, id, land });
     });
-  type Row = { id: string; learner_names?: string[]; title?: string; status?: string };
-  const say = (row: Row) => ({ ...(row.learner_names ? { names: row.learner_names } : {}), ...(row.title ? { title: row.title } : {}) });
+  type Row = { id: string; learner_names?: string[]; title?: string; status?: string; faculty_id?: string; owner_id?: string };
+  const say = (row: Row) => ({ ...(row.learner_names ? { names: row.learner_names } : {}), ...(row.title ? { title: row.title } : {}), ...(row.faculty_id || row.owner_id ? { by: row.faculty_id ?? row.owner_id } : {}) });
   return {
     supabaseConfigured: () => true,
     getSupabase: () => ({
       from: (table: string) => ({
-        upsert: (row: Row) => write('upsert', row.id, () => void world.rows.set(row.id, say(row)), undefined),
+        upsert: (row: Row) =>
+          write('upsert', row.id, () => void world.rows.set(row.id, say(row)), undefined, row.faculty_id ?? row.owner_id ?? 'nobody'),
         update: (row: Row) => ({
           eq: (_: string, id: string) => ({
-            select: () => write('update', id, () => (world.rows.has(id) ? (world.rows.set(id, { ...world.rows.get(id), ...say(row) }), [{ id }]) : []), []),
+            select: () => write('update', id, () => (world.rows.has(id) && mine(id) ? (world.rows.set(id, { ...world.rows.get(id), ...say(row) }), [{ id }]) : []), []),
           }),
         }),
         delete: () => ({
@@ -169,8 +172,8 @@ const quiet = async () => {
   expect(net).toEqual([]);
 };
 const signOut = () => void (world.user = null);
-const signIn = () => {
-  world.user = 'ana';
+const signIn = (who = 'ana') => {
+  world.user = who;
   world.signedIn.forEach((listener) => listener());
 };
 /** All there is to send, until nothing more comes by itself. */
@@ -285,14 +288,15 @@ describe('queued while another is being sent', () => {
     expect(world.rows.size).toBe(1);
   });
 
-  it('what an older version queued is sent and let go', async () => {
+  it('what an older version queued is sent once somebody says it is theirs, and let go', async () => {
     const tab = await openTab();
     tab.archive.archiveSession(session('AAAA'));
     device.set('capno:cloud-outbox:v1', JSON.stringify([{ kind: 'session', id: 'AAAA', queuedAtIso: '2026-05-01T10:00:01.000Z', attempts: 0 }]));
     void tab.queue.drain();
-    await settle();
-    void tab.name('AAAA', 'Sam');
-    await land();
+    void tab.name('AAAA', 'Sam'); // which does not say so
+    await quiet();
+    expect(tab.queue.notMine()).toMatchObject({ others: 0, unowned: [{ id: 'AAAA' }] });
+    tab.queue.claim(tab.queue.notMine().unowned[0]);
     await land();
     await quiet();
     expect(names('AAAA')).toEqual(['Sam']);
@@ -433,6 +437,202 @@ describe('an upload that lands after its turn was taken from it', () => {
     await settle();
     await landAll();
     expect(world.rows.size).toBe(0);
+  });
+});
+
+describe('two accounts on one device', () => {
+  const by = (id: string) => world.rows.get(id)?.by;
+  /** Ana's AAAA is refused by the network, and she signs out. */
+  const anaLeaves = async () => {
+    const tab = await openTab();
+    void tab.end('AAAA');
+    await land('offline');
+    signOut();
+    signIn('ben');
+    await quiet();
+    return tab;
+  };
+
+  it('each has their own uploaded, once, and the latest of it', async () => {
+    const tab = await anaLeaves();
+    void tab.end('BBBB');
+    expect(await land()).toBe('upsert BBBB');
+    void tab.name('AAAA', 'Sam'); // by Ben, on Ana's record
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    await quiet();
+    expect(world.rows.has(row('AAAA'))).toBe(false);
+    expect(tab.queue.notMine()).toEqual({ others: 1, unowned: [] });
+    // To Ben it is nothing that failed.
+    expect(await tab.queue.drain()).toEqual({ pushed: 0, failed: 0, dropped: [] });
+    signOut();
+    signIn('ana');
+    expect(await land()).toBe('upsert AAAA');
+    await landAll();
+    expect(world.rows.get(row('AAAA'))).toEqual({ names: ['Sam'], by: 'ana' });
+    expect(by(row('BBBB'))).toBe('ben');
+    expect(tab.queue.queuedCount()).toBe(0);
+  });
+
+  it('after a reload, and in another tab, it still waits for its own', async () => {
+    await anaLeaves();
+    const next = await openTab();
+    void next.queue.drain();
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    await quiet();
+    signIn('ana');
+    await landAll();
+    expect(by(row('AAAA'))).toBe('ana');
+  });
+
+  it('changed over while an upload is on its way: refused under the other, it is not lost', async () => {
+    const tab = await openTab();
+    void tab.end('AAAA');
+    const slow = await sending();
+    void tab.end('CCCC'); // waits behind it
+    signOut();
+    signIn('ben');
+    void tab.end('BBBB');
+    slow.land();
+    await landAll();
+    expect([...world.rows.values()].map((r) => r.by)).toEqual(['ben']);
+    signIn('ana');
+    await landAll();
+    expect([by(row('AAAA')), by(row('BBBB')), by(row('CCCC'))]).toEqual(['ana', 'ben', 'ana']);
+  });
+
+  it('out and in again while it is on its way: a refusal is not the last word', async () => {
+    const tab = await openTab();
+    void tab.end('AAAA');
+    const slow = await sending();
+    signOut();
+    signIn('ana');
+    slow.land('refused');
+    await landAll();
+    expect(by(row('AAAA'))).toBe('ana');
+  });
+
+  it('changed over while it waits for its turn: not sent under the other', async () => {
+    const one = await openTab();
+    const two = await openTab();
+    void one.end('AAAA');
+    const slow = await sending();
+    void two.end('CCCC');
+    await settle();
+    signIn('ben');
+    slow.land('offline');
+    await landAll();
+    expect(world.rows.size).toBe(0);
+    signIn('ana');
+    await landAll();
+    expect([by(row('AAAA')), by(row('CCCC'))]).toEqual(['ana', 'ana']);
+  });
+
+  it('a record that was uploaded stays its account’s: a change by another waits for that one', async () => {
+    const tab = await openTab();
+    void tab.end('AAAA');
+    await land();
+    signIn('ben');
+    void tab.name('AAAA', 'Sam');
+    await quiet();
+    signIn('ana');
+    await landAll();
+    expect(world.rows.get(row('AAAA'))).toEqual({ names: ['Sam'], by: 'ana' });
+  });
+
+  it('one there was no room to queue is still its account’s when there is', async () => {
+    const tab = await openTab();
+    tab.archive.archiveSession(session('AAAA'));
+    const local = window.localStorage as unknown as { setItem: (k: string, v: string) => void };
+    const write = local.setItem;
+    local.setItem = () => {
+      throw new Error('full');
+    };
+    tab.queue.enqueue('session', 'AAAA');
+    local.setItem = write;
+    expect(tab.queue.queuedCount()).toBe(0);
+    signIn('ben');
+    const reloaded = await openTab();
+    reloaded.late.pushSaved(['AAAA']);
+    await quiet();
+    signIn('ana');
+    await landAll();
+    expect(by(row('AAAA'))).toBe('ana');
+  });
+
+  it('what an older version queued goes under nobody until it is claimed, and then only that', async () => {
+    const tab = await openTab();
+    tab.archive.archiveSession(session('AAAA'));
+    tab.archive.archiveSession(session('BBBB'));
+    const old = (id: string) => ({ kind: 'session', id, rowId: row(id), change: id, queuedAtIso: ENDED, attempts: 0 });
+    device.set('capno:cloud-outbox:v1', JSON.stringify([old('AAAA'), old('BBBB')]));
+    signOut();
+    signIn('ben');
+    await vi.advanceTimersByTimeAsync(60 * 60_000);
+    await quiet();
+    const { unowned } = tab.queue.notMine();
+    tab.queue.claim(unowned[1]);
+    await landAll();
+    expect([by(row('AAAA')), by(row('BBBB'))]).toEqual([undefined, 'ben']);
+    expect(tab.queue.notMine().unowned.map((op) => op.id)).toEqual(['AAAA']);
+  });
+
+  it('a case: saved or approved by another, one that waits stays its account’s', async () => {
+    const tab = await openTab();
+    const save = (title: string, id = 'mine') => {
+      expect(tab.custom.saveCustomScenario({ ...BUILT_IN_SCENARIOS[0], id, title }).ok).toBe(true);
+      void tab.send('scenario', id);
+    };
+    save('One');
+    await land('offline');
+    signIn('ben');
+    save('Two');
+    save('His', 'his');
+    expect(await land()).toBe('upsert his');
+    await quiet();
+    expect(tab.queue.waitsForOther('scenario', 'mine')).toBe(true);
+    expect(await tab.scenarios.approveScenario('mine')).toMatchObject({ ok: false, permanent: false });
+    signIn('ana');
+    await landAll();
+    expect(world.rows.get('mine')).toEqual({ title: 'Two', by: 'ana' });
+    expect(by('his')).toBe('ben');
+  });
+
+  it('a case in the cloud: another’s change that waits does not hold up its owner’s', async () => {
+    const tab = await openTab();
+    const save = (title: string) => {
+      expect(tab.custom.saveCustomScenario({ ...BUILT_IN_SCENARIOS[0], id: 'mine', title }).ok).toBe(true);
+      return tab.send('scenario', 'mine');
+    };
+    void save('One');
+    await land();
+    signIn('ben');
+    void save('Two');
+    await land('offline');
+    signIn('ana');
+    vi.advanceTimersByTime(1000);
+    void save('Three');
+    await landAll();
+    expect(world.rows.get('mine')).toEqual({ title: 'Three', by: 'ana' });
+    // His own try is refused, and he is told.
+    signIn('ben');
+    const told = save('Four');
+    await land();
+    expect((await told).dropped).toEqual([expect.stringMatching(/owned by another faculty member/)]);
+    expect(by('mine')).toBe('ana');
+  });
+
+  it('asked for by one, an approval or a delete that waits is not done by the other', async () => {
+    const tab = await openTab();
+    expect(tab.custom.saveCustomScenario({ ...BUILT_IN_SCENARIOS[0], id: 'mine', title: 'One' }).ok).toBe(true);
+    void tab.end('AAAA');
+    const slow = await sending();
+    const approved = tab.scenarios.approveScenario('mine');
+    const deleted = tab.cloud.deleteCloudSession(row('BBBB'));
+    signIn('ben');
+    slow.land('offline');
+    expect(await approved).toMatchObject({ ok: false });
+    expect(await deleted).toMatchObject({ ok: false, reason: 'unavailable' });
+    await quiet();
   });
 });
 

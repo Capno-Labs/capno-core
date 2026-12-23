@@ -157,6 +157,9 @@ again after every wait, never written back from an earlier read. Pushes, an
 approval and the cloud delete take turns over all tabs (`inTurn`), so that an
 older push does not land after a newer one or after a delete. A turn is taken
 away after a minute; a push that lands after that is sent once more (`late`).
+An op has an `owner`, the account whose work it is, and is sent under no other;
+checks of who is signed in are made again after every wait. One without an
+owner is from an older version: it waits until somebody claims it.
 
 A `sessions` row is created once. The first push from a device inserts it and
 records its id (`SyncMetaEntry.cloudRowId`); every later push is an update

@@ -664,12 +664,17 @@ describe('a run whose code comes to be another run’s', () => {
   describe('with what an older version left', () => {
     const queueByCode = (queuedAtIso: string) =>
       store.set('capno:cloud-outbox:v1', JSON.stringify([{ kind: 'session', id: 'WXYZ', queuedAtIso, attempts: 1 }]));
+    /** It says of none whose it is: somebody has. */
+    const drainClaimed = ({ queue }: Awaited<ReturnType<typeof load>>) => {
+      queue.claim(queue.notMine().unowned[0]);
+      return queue.drain();
+    };
 
     it('sends what it queued by the code, when that can only be one run', async () => {
       const app = await load(newTab());
       app.archive.archiveSession(first);
       queueByCode('2026-05-01T10:00:01.000Z');
-      expect(await app.queue.drain()).toMatchObject({ pushed: 1, dropped: [] });
+      expect(await drainClaimed(app)).toMatchObject({ pushed: 1, dropped: [] });
       expect(inArchive()).toEqual([`${firstRow} First learner`]);
     });
 
@@ -681,7 +686,7 @@ describe('a run whose code comes to be another run’s', () => {
       db.offline = false;
       here.show();
       queueByCode('2026-05-01T10:00:01.000Z');
-      expect((await here.queue.drain()).dropped).toHaveLength(1);
+      expect((await drainClaimed(here)).dropped).toHaveLength(1);
       expect(inArchive()).toEqual([]);
       // Saved again, it is queued as what it is.
       await saveAgain(here);
@@ -692,7 +697,7 @@ describe('a run whose code comes to be another run’s', () => {
       const app = await load(newTab());
       app.archive.archiveSession(first);
       queueByCode('2026-04-30T12:00:00.000Z');
-      expect((await app.queue.drain()).dropped).toHaveLength(1);
+      expect((await drainClaimed(app)).dropped).toHaveLength(1);
       expect(inArchive()).toEqual([]);
     });
 

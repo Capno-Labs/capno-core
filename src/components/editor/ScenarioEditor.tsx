@@ -10,6 +10,7 @@ import {
   enqueue,
   getPushedAt,
   getSyncMeta,
+  waitsForOther,
   type CloudScenarioStatus,
 } from '@/lib/cloud/outbox';
 import { approveScenario, refreshScenarioStatus } from '@/lib/cloud/scenarioCloud';
@@ -156,7 +157,7 @@ export function ScenarioEditor({
   const [errors, setErrors] = useState<string[]>([]);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [history, setHistory] = useState<ScenarioVersion[]>([]);
-  const [cloudState, setCloudState] = useState<'idle' | 'syncing' | 'synced' | 'failed'>('idle');
+  const [cloudState, setCloudState] = useState<'idle' | 'syncing' | 'synced' | 'failed' | 'other'>('idle');
   /** Review state of the cloud head (null: never synced or unknown). */
   const [cloudStatus, setCloudStatus] = useState<CloudScenarioStatus | null>(null);
   const [approving, setApproving] = useState(false);
@@ -424,7 +425,7 @@ export function ScenarioEditor({
       const id = doc.id;
       void drain().then((r) => {
         if (r.dropped.length > 0) setErrors((prev) => [...new Set([...prev, ...r.dropped])]);
-        setCloudState(getPushedAt('scenario', id) ? 'synced' : 'failed');
+        setCloudState(waitsForOther('scenario', id) ? 'other' : getPushedAt('scenario', id) ? 'synced' : 'failed');
         setCloudStatus(getSyncMeta('scenario', id)?.cloudStatus ?? null);
       });
     }
@@ -739,6 +740,9 @@ export function ScenarioEditor({
             Saved {savedAt}
             {cloudState === 'syncing' && <span className="text-muted"> · syncing…</span>}
             {cloudState === 'synced' && <span className="text-brand-strong"> · synced to cloud</span>}
+            {cloudState === 'other' && (
+              <span className="text-muted"> · uploads with the account whose changes to it wait here</span>
+            )}
             {cloudState === 'failed' && (
               <span className="text-warn-strong"> · cloud sync pending (will retry)</span>
             )}

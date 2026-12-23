@@ -9,8 +9,8 @@ import {
   saveCustomScenario,
 } from '../scenarios/customStore';
 import { getSupabase } from '../sync/supabase';
-import { useAuthStore } from './authStore';
 import {
+  account,
   cloudEligible,
   drain,
   enqueue,
@@ -19,6 +19,7 @@ import {
   isQueued,
   markPushed,
   registerPushHandler,
+  waitsForOther,
   type CloudScenarioStatus,
   type SyncMetaPatch,
 } from './outbox';
@@ -65,6 +66,7 @@ function classifyError(
 
 async function pushScenarioById(
   id: string,
+  { owner }: { owner?: string },
 ): Promise<{ ok: true; versionId: number } | PushFailure> {
   const supabase = getSupabase();
   const head = getVersionHistory(id)[0];
@@ -74,13 +76,12 @@ async function pushScenarioById(
     // Deleted locally since it was queued — nothing to push.
     return { ok: false, permanent: true, error: `Scenario "${id}" no longer exists locally.` };
   }
-  const uid = useAuthStore.getState().user?.id;
   // Never name status / approved_* here (see module comment).
   const { error } = await supabase.from('scenarios').upsert({
     id: scenario.id,
     title: scenario.title,
     definition: scenario,
-    owner_id: uid,
+    owner_id: owner,
     updated_at: new Date().toISOString(),
   });
   if (error) return classifyError(error, id);
@@ -90,7 +91,7 @@ async function pushScenarioById(
       scenario_id: scenario.id,
       version: scenario.version,
       definition: scenario,
-      saved_by: uid,
+      saved_by: owner,
     })
     .select('id')
     .single();
@@ -105,6 +106,7 @@ async function pushScenarioById(
     .eq('id', scenario.id)
     .maybeSingle();
   markPushed('scenario', id, {
+    cloudOwnerId: owner,
     cloudVersionId: versionId,
     pushedSavedAtIso: head?.savedAtIso,
     cloudStatus: isCloudScenarioStatus(headRow?.status) ? headRow.status : undefined,
@@ -239,19 +241,23 @@ const SIGNED_OUT: PushFailure = { ok: false, permanent: false, error: 'Sign in w
  */
 export async function approveScenario(id: string): Promise<ApproveResult> {
   const supabase = getSupabase();
-  if (!supabase || !cloudEligible()) return SIGNED_OUT;
+  const as = account();
+  if (!supabase || !as) return SIGNED_OUT;
   const asked = getVersionHistory(id)[0]?.savedAtIso;
   const approve = async (): Promise<ApproveResult> => {
-    if (!cloudEligible()) return SIGNED_OUT;
+    if (account() !== as) return SIGNED_OUT;
+    if (waitsForOther('scenario', id)) {
+      return { ok: false, permanent: false, error: 'it has changes that wait to be uploaded by the account that made them.' };
+    }
     // Only what was on screen when it was asked for is approved.
     if (getVersionHistory(id)[0]?.savedAtIso !== asked) {
       return { ok: false, permanent: false, error: 'the case was saved again meanwhile. Approve it once more.' };
     }
-    return approveHead(supabase, id);
+    return approveHead(supabase, id, as);
   };
   try {
     return await inTurn(approve, () => {
-      enqueue('scenario', id);
+      enqueue('scenario', id, as);
       void drain();
     });
   } catch (e) {
@@ -259,8 +265,8 @@ export async function approveScenario(id: string): Promise<ApproveResult> {
   }
 }
 
-async function approveHead(supabase: SupabaseClient, id: string): Promise<ApproveResult> {
-  const pushed = await pushScenarioById(id);
+async function approveHead(supabase: SupabaseClient, id: string, owner: string): Promise<ApproveResult> {
+  const pushed = await pushScenarioById(id, { owner });
   if (!pushed.ok) return pushed;
   const { data, error } = await supabase
     .from('scenarios')

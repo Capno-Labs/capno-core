@@ -65,14 +65,22 @@ async function fetchProfile(userId: string): Promise<AuthProfile | null> {
   return { displayName: data.display_name ?? '', role: (data.role as Role) ?? null };
 }
 
-/** Shared tail of every explicit sign-in: adopt the user, load the profile,
- *  run the sign-in listeners (outbox drain). */
+/** Shared tail of every sign-in: adopt the user, load the profile, run the
+ *  sign-in listeners (outbox drain). */
 async function completeSignIn(
   set: (partial: Partial<AuthState>) => void,
+  get: () => AuthState,
   user: { id: string; email?: string },
 ): Promise<void> {
-  set({ status: 'signed_in', user: { id: user.id, email: user.email ?? '' } });
+  if (get().user?.id !== user.id) {
+    set({ status: 'signed_in', user: { id: user.id, email: user.email ?? '' }, profile: null });
+  }
+  const adopted = get().user;
+  // The fetch can fail offline — degrade to role:null; the PIN gate still
+  // works and cloud pushes stay queued.
   const profile = await fetchProfile(user.id);
+  // Signed out since, or another account is in: not that one's profile.
+  if (get().user !== adopted) return;
   set({ profile: profile ?? { displayName: '', role: null } });
   for (const l of signInListeners) l();
 }
@@ -95,20 +103,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ status: 'signed_out', user: null, profile: null });
         return;
       }
-      set({
-        status: 'signed_in',
-        user: { id: sessionUser.id, email: sessionUser.email ?? '' },
-      });
-      // Profile fetch can fail offline — degrade to role:null; the PIN gate
-      // still works and cloud pushes stay queued.
-      const profile = await fetchProfile(sessionUser.id);
-      set({ profile: profile ?? { displayName: '', role: null } });
-      for (const l of signInListeners) l();
+      await completeSignIn(set, get, sessionUser);
     };
     void supabase.auth.getSession().then(({ data }) => apply(data.session?.user ?? null));
     supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        if (get().status !== 'signed_in') void apply(session?.user ?? null);
+        // Another account can have signed in from another tab.
+        if (get().status !== 'signed_in' || (session && session.user.id !== get().user?.id)) void apply(session?.user ?? null);
       } else if (event === 'SIGNED_OUT') {
         set({ status: 'signed_out', user: null, profile: null });
       }
@@ -122,7 +123,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (error || !data.user) {
       return { ok: false, error: error?.message ?? 'Sign-in failed.' };
     }
-    await completeSignIn(set, data.user);
+    await completeSignIn(set, get, data.user);
     return { ok: true };
   },
 
@@ -153,7 +154,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       refresh_token: data.session.refresh_token,
     });
     if (adopted.error) return { ok: false, error: adopted.error.message };
-    await completeSignIn(set, data.user);
+    await completeSignIn(set, get, data.user);
     return { ok: true };
   },
 

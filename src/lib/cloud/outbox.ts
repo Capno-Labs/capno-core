@@ -1,6 +1,6 @@
 'use client';
 
-import { isCloudFaculty, onSignedIn } from './authStore';
+import { isCloudFaculty, onSignedIn, useAuthStore } from './authStore';
 import { supabaseConfigured } from '../sync/supabase';
 import { migrateLegacyKey } from '../legacyStorage';
 
@@ -31,6 +31,9 @@ export interface OutboxOp {
   /** Session: the `sessions` row it is for. `id` is short, and can be another
    *  run's by the time this is sent. Absent on one queued by an older version. */
   rowId?: string;
+  /** The account whose work it is: sent under no other. Absent on one queued
+   *  by an older version, which is sent once somebody says it is theirs. */
+  owner?: string;
   /** Another each time it is queued. Absent on one queued by an older version. */
   change?: string;
   queuedAtIso: string;
@@ -66,6 +69,9 @@ export interface SyncMetaEntry {
   cloudRowId?: string;
   /** Session: id of a `sessions` row deleted from this device; never pushed from here again. */
   cloudDeletedRowId?: string;
+  /** The account this device's last push wrote the row under. Only that one
+   *  may change a session's. */
+  cloudOwnerId?: string;
 }
 
 type SyncMeta = Record<string, SyncMetaEntry>;
@@ -79,14 +85,16 @@ export type PushHandler = (
 ) => Promise<{ ok: true } | { ok: false; permanent: boolean; error: string }>;
 
 const pushHandlers = new Map<OutboxKind, PushHandler>();
-const rowIdOf = new Map<OutboxKind, (id: string) => string | undefined>();
+/** The row of what has this id now, or of what `op` is of. */
+type RowIdOf = (id: string, op?: OutboxOp) => string | undefined;
+const rowIdOf = new Map<OutboxKind, RowIdOf>();
 
 /** `rowId`: the row that what has this id now goes to, where an id is not
  *  its own for good. */
 export function registerPushHandler(
   kind: OutboxKind,
   handler: PushHandler,
-  rowId?: (id: string) => string | undefined,
+  rowId?: RowIdOf,
 ): void {
   pushHandlers.set(kind, handler);
   if (rowId) rowIdOf.set(kind, rowId);
@@ -111,12 +119,39 @@ function readOutbox(): OutboxOp[] {
   }
 }
 
-function writeOutbox(ops: OutboxOp[]): void {
+function writeOutbox(ops: OutboxOp[]): boolean {
   try {
     window.localStorage.setItem(OUTBOX_KEY, JSON.stringify(ops));
+    return true;
   } catch {
     // Storage full — the queue is reconstructible (drain re-reads local data),
     // so losing it degrades to "push again on next save", not data loss.
+    return false;
+  }
+}
+
+const NOT_QUEUED_KEY = 'capno:cloud-owners:v1';
+let notQueued: Record<string, string> | null = null;
+
+/** Whose what there was no room to queue is: it is queued once there is, and
+ *  another account may be signed in by then. Kept with the tab, as an unsaved
+ *  session is. */
+function ownersNotQueued(): Record<string, string> {
+  if (notQueued) return notQueued;
+  try {
+    notQueued = JSON.parse(window.sessionStorage.getItem(NOT_QUEUED_KEY) ?? '{}') as Record<string, string>;
+  } catch {
+    notQueued = {};
+  }
+  return notQueued;
+}
+
+function rememberOwner(key: string, owner: string): void {
+  ownersNotQueued()[key] = owner;
+  try {
+    window.sessionStorage.setItem(NOT_QUEUED_KEY, JSON.stringify(notQueued));
+  } catch {
+    // Known until the page is left.
   }
 }
 
@@ -203,7 +238,33 @@ export function isQueued(kind: OutboxKind, id: string): boolean {
   return readOutbox().some((op) => op.kind === kind && (op.id === id || op.rowId === id));
 }
 
-/** Number of local changes waiting to upload on the next faculty sign-in. */
+/** True while it waits for another account than the one signed in, or for
+ *  somebody to say whose it is. */
+export function waitsForOther(kind: OutboxKind, id: string): boolean {
+  const as = account();
+  return as !== null && readOutbox().some((op) => op.kind === kind && (op.id === id || op.rowId === id) && op.owner !== as);
+}
+
+/** What waits and is not sent while this account is signed in: that of other
+ *  accounts, and that of which it is not known whose it is. */
+export function notMine(): { others: number; unowned: OutboxOp[] } {
+  const ops = readOutbox();
+  const as = account();
+  return {
+    others: ops.filter((op) => op.owner !== undefined && op.owner !== as).length,
+    unowned: ops.filter((op) => op.owner === undefined),
+  };
+}
+
+/** Somebody signed in says that it is theirs. */
+export function claim(op: OutboxOp): void {
+  const as = account();
+  if (!as) return;
+  writeOutbox(readOutbox().map((o) => (o.owner === undefined && changeOf(o) === changeOf(op) ? { ...o, owner: as, change: newMark() } : o)));
+  void drain();
+}
+
+/** Number of local changes waiting to upload, each under its own account. */
 export function queuedCount(): number {
   return readOutbox().length;
 }
@@ -213,16 +274,32 @@ export function cloudEligible(): boolean {
   return supabaseConfigured() && isCloudFaculty();
 }
 
-export function enqueue(kind: OutboxKind, id: string): void {
+/** The faculty account that is signed in, by its id. */
+export function account(): string | null {
+  return cloudEligible() ? (useAuthStore.getState().user?.id ?? null) : null;
+}
+
+/** `owner`: whose it is, when that is not the account signed in by now. What
+ *  is queued, and a session in the archive, already has its owner, whoever
+ *  changes it. A case in the cloud is its owner's to change: another's change
+ *  that waits (and may be refused) does not hold up theirs. */
+export function enqueue(kind: OutboxKind, id: string, owner = account() ?? undefined): void {
   const ops = readOutbox();
   const rowId = rowIdOf.get(kind)?.(id);
   const own = rowId === undefined ? { id } : { id, rowId };
   const now = { change: newMark(), queuedAtIso: new Date().toISOString() };
-  const queued = ops.find((op) => op.kind === kind && subject(op) === subject(own));
+  // One queued by an older version can have no row id: which it is of is asked.
+  const queued = ops.find(
+    (op) => op.kind === kind && (op.rowId ?? rowIdOf.get(kind)?.(op.id, op) ?? op.id) === subject(own),
+  );
   // Once each. Of two copies of one session, the one changed last.
-  if (queued) Object.assign(queued, { id }, now);
-  else ops.push({ kind, ...own, ...now, attempts: 0 });
-  writeOutbox(ops);
+  const inCloud = getSyncMeta(kind, subject(own))?.cloudOwnerId;
+  if (queued) Object.assign(queued, own, now, owner && owner === inCloud ? { owner } : {});
+  else {
+    const known = (kind === 'session' ? inCloud : undefined) ?? ownersNotQueued()[`${kind} ${subject(own)}`];
+    ops.push({ kind, ...own, owner: known ?? owner, ...now, attempts: 0 });
+  }
+  if (!writeOutbox(ops) && !queued && owner) rememberOwner(`${kind} ${subject(own)}`, ops[ops.length - 1].owner ?? owner);
 }
 
 export interface DrainResult {
@@ -233,7 +310,9 @@ export interface DrainResult {
 }
 
 // Queued ops from a previous offline period drain when the user signs in.
+let signIns = 0;
 onSignedIn(() => {
+  signIns += 1;
   void drain();
 });
 
@@ -255,8 +334,9 @@ async function sendAll(): Promise<DrainResult> {
     for (;;) {
       // Read again each time: more can be queued, here or in another tab,
       // while one is being sent.
-      const op = readOutbox().find((o) => pushHandlers.has(o.kind) && !tried.has(changeOf(o)));
-      if (!op || !cloudEligible()) return result;
+      const as = account();
+      const op = readOutbox().find((o) => pushHandlers.has(o.kind) && !tried.has(changeOf(o)) && o.owner === as);
+      if (!op || !as) return result;
       tried.add(changeOf(op));
       try {
         await inTurn(() => send(op, result), () => sendAgain(op));
@@ -284,17 +364,19 @@ function sendAgain(op: OutboxOp): void {
 
 async function send(op: OutboxOp, result: DrainResult): Promise<void> {
   const handler = pushHandlers.get(op.kind);
-  // Signed out while it waited. Sent now it would be refused, and let go.
-  if (!cloudEligible()) {
+  // Signed out while it waited, or another account is in by now.
+  const as = account();
+  if (!as || as !== op.owner) {
     result.failed += 1;
     return;
   }
   // Sent from another tab, changed or deleted, while it waited for its turn.
   if (!handler || !readOutbox().some((o) => changeOf(o) === changeOf(op))) return;
+  const signIn = signIns;
   // A network or an unexpected error keeps it queued.
   const pushed = await handler(op.id, op).catch(() => ({ ok: false, permanent: false, error: '' }) as const);
   // Nor is a refusal the last word when the account signed out meanwhile.
-  if (!pushed.ok && (!pushed.permanent || !cloudEligible())) {
+  if (!pushed.ok && (!pushed.permanent || account() !== as || signIns !== signIn)) {
     result.failed += 1;
     writeOutbox(readOutbox().map((o) => (subject(o) === subject(op) && o.kind === op.kind ? { ...o, attempts: o.attempts + 1 } : o)));
     return;

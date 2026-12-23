@@ -6,8 +6,8 @@ import { runIdOf } from '../store/archiveStorage';
 import { getSession, listSessions } from '../store/sessionArchive';
 import { validateArchivedSession } from '../store/sessionExport';
 import { getSupabase } from '../sync/supabase';
-import { useAuthStore } from './authStore';
 import {
+  account,
   cloudEligible,
   getPushedAt,
   getSyncMeta,
@@ -99,7 +99,7 @@ const WAIT_FOR_RUN_MS = 24 * 60 * 60 * 1000;
 /** The run a queued push is of, whatever its code is by now, or undefined.
  *  Another run with the code it had is never taken for it. Of two copies of
  *  the run, the one it was queued for. */
-function sessionOf({ id, rowId, queuedAtIso }: OutboxOp): ArchivedSession | undefined {
+export function sessionOf({ id, rowId, queuedAtIso }: OutboxOp): ArchivedSession | undefined {
   if (rowId !== undefined) {
     const copies = listSessions().filter((s) => sessionCloudId(s) === rowId);
     return copies.find((s) => s.sessionId === id) ?? copies[0];
@@ -130,7 +130,6 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
       error: `Session ${sessionId} was deleted from the institution archive on this device and is not uploaded again. The debrief remains on this device.`,
     };
   }
-  const uid = useAuthStore.getState().user?.id;
   // scenario_id only when the scenario row is known to exist (FK); the frozen
   // scenario_snapshot preserves the full definition either way.
   const scenarioPushed = Boolean(getPushedAt('scenario', session.scenario.id));
@@ -148,7 +147,9 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
     sim_snapshot: session.firstId ? { ...session.snapshot, sessionId: session.firstId } : session.snapshot,
     score: session.score,
     history: session.history ?? null,
-    faculty_id: uid,
+    // Never whoever is signed in by now: under another account the database
+    // refuses the row, and it waits.
+    faculty_id: op.owner,
     learner_names: session.learnerNames ?? [],
     session_code: session.sessionCode ?? null,
     ended_at: session.endedAtIso,
@@ -180,12 +181,12 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
     if (rowWasDeleted(session)) await supabase.from('sessions').delete().eq('id', rowId).select('id');
     if (error) return classifyError(error, sessionId);
   }
-  markPushed('session', rowId, { cloudRowId: rowId });
+  markPushed('session', rowId, { cloudRowId: rowId, cloudOwnerId: op.owner });
   return { ok: true };
 }
 
-registerPushHandler('session', pushSession, (id) => {
-  const session = getSession(id);
+registerPushHandler('session', pushSession, (id, op) => {
+  const session = op ? sessionOf(op) : getSession(id);
   return session && sessionCloudId(session);
 });
 
@@ -284,9 +285,10 @@ const SIGNED_OUT: CloudDeleteResult = {
  */
 export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteResult> {
   const supabase = getSupabase();
-  if (!supabase || !cloudEligible()) return SIGNED_OUT;
+  const as = account();
+  if (!supabase || !as) return SIGNED_OUT;
   try {
-    return await inTurn(async () => (cloudEligible() ? deleteRow(supabase, cloudId) : SIGNED_OUT));
+    return await inTurn(async () => (account() === as ? deleteRow(supabase, cloudId) : SIGNED_OUT));
   } catch (e) {
     return { ok: false, reason: 'error', error: e instanceof Error ? e.message : 'unknown error' };
   }
