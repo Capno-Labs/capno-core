@@ -17,8 +17,8 @@ import { Flowmeter } from './Flowmeter';
 import { SafetyLine, StationNotice } from './StationNotice';
 import { useStation } from './useStation';
 
-const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', sent: '', refused: 'not done' };
-const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft' };
+const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', waiting: 'sending', sent: '', refused: 'not done' };
+const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', waiting: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft' };
 
 const PANEL = 'card flex flex-col gap-2 !p-3';
 /** On its own page each panel scrolls by itself, side by side with the others. */
@@ -117,7 +117,11 @@ export function Station({
   }
 
   const { model, outbox, state, elapsedSec, lost } = station;
-  const status = outbox.stalled
+  // The case is over and nobody has said they have these: not in the record, as far as this station knows.
+  const unconfirmed = state === 'ended' && outbox.stalled ? model.unconfirmed : 0;
+  const status = unconfirmed > 0
+    ? `Case ended: ${unconfirmed === 1 ? 'the last entry was' : `${unconfirmed} entries were`} not confirmed. Tell your instructor`
+    : outbox.stalled
     ? `Not reaching the controller: ${outbox.waiting} waiting to send`
     : lost || state === null
       ? 'Waiting for the controller'
@@ -384,7 +388,7 @@ export function Station({
           <div key={e.ref} className={`min-w-0 max-w-64 flex-1 basis-40 self-stretch rounded-ctl px-2.5 py-1.5 ${ENTRY_LOOK[e.state]}`} data-entry={e.state}>
             <div className="font-mono text-xs text-muted">
               {formatClock(e.atSec)}
-              {ENTRY_NOTE[e.state] && <span> · {ENTRY_NOTE[e.state]}</span>}
+              {ENTRY_NOTE[e.state] && <span> · {e.state === 'waiting' && unconfirmed > 0 ? 'not confirmed' : ENTRY_NOTE[e.state]}</span>}
             </div>
             {/* A recorded line is never cut short: a name can end in its strength
                 ("Epinephrine 100 mcg/mL"), and cut off after that the strength

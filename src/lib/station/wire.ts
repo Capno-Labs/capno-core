@@ -88,6 +88,22 @@ export const hostMessageSchema = z.discriminatedUnion('t', [
 export type HostMessage = z.infer<typeof hostMessageSchema>;
 
 /**
+ * What a station is told of a message the session did not take: for each
+ * press in it, that it came to nothing and why. A press taken back is no
+ * press, so its closing is not answered.
+ */
+export function turnedAway(actions: readonly unknown[], atSec: number, reason: string): StationOut[] {
+  const refs = new Set<string>();
+  for (const action of actions) {
+    if (typeof action !== 'object' || action === null) continue;
+    const { type, id: own, state, utteranceId } = action as Record<string, unknown>;
+    const ref = type === 'utterance' ? (state === 'open' ? own : undefined) : utteranceId;
+    if (typeof ref === 'string') refs.add(ref);
+  }
+  return [...refs].map((ref) => ({ type: 'refused', atSec, reason, ref }));
+}
+
+/**
  * What of the session's output a station is shown: findings, refusals and
  * prompts. Everything else is dropped here. `speakerLabel` gives the case's
  * own name for who spoke.

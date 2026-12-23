@@ -47,6 +47,15 @@ export function sourceNames(log: readonly LogEntry[]): (entry: LogEntry) => stri
   };
 }
 
+/** What to call one sender, given the whole log: the number it has there, or
+ *  the next one for a station that has entered nothing yet. `coming`: who
+ *  else has a number before it, in order, and is not in the log yet. */
+export function sourceName(log: readonly LogEntry[], from: LogSource, coming: readonly LogSource[] = []): string {
+  const as = ({ via, by }: LogSource): LogEntry => ({ t: 0, kind: 'action', label: '', from: { via, ...(by === undefined ? {} : { by }) } });
+  const entry = as(from);
+  return sourceNames([...log, ...coming.map(as), entry])(entry) ?? 'Station';
+}
+
 /** The feed of a session, from its whole log. */
 export function learnersFeed(log: readonly LogEntry[], most = FEED_LINES): FeedLine[] {
   const nameOf = sourceNames(log);

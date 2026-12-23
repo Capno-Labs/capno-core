@@ -5,7 +5,7 @@ import { Station } from '@/components/station/Station';
 import { StationNotice } from '@/components/station/StationNotice';
 import { tabStorage } from '@/components/station/useStation';
 import { isValidSessionCode } from '@/lib/engine';
-import { deviceId, readStationLink } from '@/lib/station/device';
+import { claimDevice, readStationLink } from '@/lib/station/device';
 
 /**
  * The learner station: `/station?code=XXXX#k=<secret>`, the link the
@@ -41,8 +41,9 @@ export default function StationPage() {
     if (link.fromLink) {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     }
-    const device = deviceId(storage, (bytes) => crypto.getRandomValues(bytes));
-    setOpened({ code: link.code, secret: link.secret, device });
+    void claimDevice(storage, (bytes) => crypto.getRandomValues(bytes), navigator.locks ?? null).then((device) =>
+      setOpened({ code: link.code, secret: link.secret, device }),
+    );
   }, []);
 
   if (opened === null) return null;
