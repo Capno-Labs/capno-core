@@ -160,6 +160,10 @@ interface ControllerState {
    * archives are replaced on same-id save).
    */
   sessionCode: string;
+  /** When the run ended, as in the record kept of it: with `sessionId` this
+   *  tells that record from another run's with the same short id. Null until
+   *  it is kept. */
+  archivedEndIso: string | null;
   /** Set when the session archive could not be persisted (storage full). */
   archiveWarning: string | null;
   /** Per-transport sync state for the health indicator. */
@@ -944,6 +948,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     });
     set({
       sessionId,
+      archivedEndIso: archive.endedAtIso,
       archiveWarning: result.ok
         ? null
         : 'Not saved: this device could not store it. Open the debrief to export it or save it again.',
@@ -965,6 +970,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     snapshot: null,
     sessionId: '',
     sessionCode: '',
+    archivedEndIso: null,
     archiveWarning: null,
     ending: null,
     syncHealth: [],
@@ -1486,6 +1492,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         snapshot: null,
         sessionId: '',
         sessionCode: '',
+        archivedEndIso: null,
         archiveWarning: null,
         ending: null,
         syncHealth: [],

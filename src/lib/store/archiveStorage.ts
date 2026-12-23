@@ -42,7 +42,7 @@ function merged(list: ArchivedSession[], legacy: ArchivedSession[]): ArchivedSes
     const other = find(list, session.sessionId);
     if (!other) both.push(session);
     else if (!sameWhole(other, session)) {
-      const sessionId = otherId(session, [...both, ...legacy]);
+      const sessionId = otherId(markOf(session) ?? '', [...both, ...legacy]);
       both.push({ ...session, sessionId, snapshot: { ...session.snapshot, sessionId } });
     }
   }
@@ -53,12 +53,12 @@ const sameWhole = (a: ArchivedSession, b: ArchivedSession) =>
   markOf(a) === markOf(b) &&
   JSON.stringify([a.history, a.replay]) === JSON.stringify([b.history, b.replay]);
 
-/** An id for a session whose own is another's. It is worked out from what
- *  the session says, so that it is the same at every read until there is
- *  room to save it. */
-function otherId(session: ArchivedSession, others: ArchivedSession[]): string {
+/** An id for a session whose own is another's. It is worked out from what is
+ *  given of it, so that it is the same at every read until there is room to
+ *  save it. */
+export function otherId(from: string, others: ArchivedSession[]): string {
   const letters = SESSION_CODE_ALPHABET.length;
-  let n = [...(markOf(session) ?? '')].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % letters ** SESSION_CODE_LENGTH, 7);
+  let n = [...from].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % letters ** SESSION_CODE_LENGTH, 7);
   for (;;) {
     const id = Array.from({ length: SESSION_CODE_LENGTH }, (_, i) => SESSION_CODE_ALPHABET[Math.floor(n / letters ** i) % letters]).join('');
     if (!find(others, id)) return id;

@@ -69,7 +69,11 @@ export function readAside(): Aside[] {
 export function setAside(next: Aside[]): void {
   const before = fromTab();
   entries = next;
-  const had = (entry: Aside) => before.find((e) => idOf(e) === idOf(entry));
+  // One given another id (`apart` in sessionArchive.ts) is no new one: the
+  // room it has in the tab is its own.
+  const gone = before.filter((e) => !next.some((n) => idOf(n) === idOf(e)));
+  const had = (entry: Aside) =>
+    before.find((e) => idOf(e) === idOf(entry)) ?? gone.find((e) => e.session.endedAtIso === entry.session.endedAtIso);
   if (toTab(next, next.some((e) => !had(e)))) {
     inTab = new Set(next.map(idOf));
     return;

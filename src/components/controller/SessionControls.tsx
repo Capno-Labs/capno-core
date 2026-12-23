@@ -8,6 +8,7 @@ import { ConfirmButton } from '@/components/ui/ConfirmButton';
 import { Menu, MenuItem } from '@/components/ui/Menu';
 import { copyText } from '@/lib/clipboard';
 import { formatClock } from '@/lib/format';
+import { endedRecord } from '@/lib/store/afterEnd';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { toast } from '@/lib/store/toastStore';
 
@@ -45,13 +46,18 @@ export function SessionControls() {
   const status = snapshot.status;
   const live = status === 'running' || status === 'paused';
 
-  const toDebrief = (id: string) => router.push(`/debrief/${id}`);
-  const handleEnd = () => endSession(toDebrief);
+  /** The record of this run, never another's that has its short id by now. */
+  const openDebrief = () => {
+    const record = endedRecord();
+    if (record) router.push(`/debrief/${record.sessionId}`);
+    else toast('The original record of this run is no longer on this device. It may have been deleted in another tab: look under Debriefs.', 'error');
+  };
+  const handleEnd = () => endSession(openDebrief);
   const handleEndNow = () => {
     const byRules = ending?.byRules;
     const id = endAndArchive();
     // Ended by its rules, the run screen stays, as it does without the wait.
-    if (id && !byRules) toDebrief(id);
+    if (id && !byRules) openDebrief();
   };
   const copy = async (text: string, done: string) => {
     const ok = await copyText(text);
@@ -164,7 +170,7 @@ export function SessionControls() {
         </span>
       )}
       {status === 'ended' && (
-        <button className="btn-primary" onClick={() => router.push(`/debrief/${sessionId}`)}>
+        <button className="btn-primary" onClick={openDebrief}>
           Open debrief →
         </button>
       )}

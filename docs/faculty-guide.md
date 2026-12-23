@@ -978,6 +978,10 @@ debrief.
 > choose which copy to keep. A room screen or a solo run says so where the
 > case ends.
 >
+> A session's short id can come up again: an imported backup may hold another
+> learner's session with the id of one that waits here. They stay two records.
+> The one that waits gets a new id, and nothing you write goes into the other.
+>
 > If what is stored cannot be read, Debriefs says so and changes nothing: you
 > can download it as it is, and only you can delete it to start again.
 >

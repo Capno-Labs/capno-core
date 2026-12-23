@@ -16,7 +16,7 @@ import { amendment, type Amendment } from '@/lib/debrief/amend';
 import { DECK_COPY } from '@/lib/debrief/deckCopy';
 import { downloadJson } from '@/lib/download';
 import type { ArchivedSession } from '@/lib/engine/types';
-import { archiveReadable, getSession, onArchiveChange, updateSession } from '@/lib/store/sessionArchive';
+import { archiveReadable, getSession, idOfRun, onArchiveChange, updateSession } from '@/lib/store/sessionArchive';
 import { serializeSessions } from '@/lib/store/sessionExport';
 import { toast } from '@/lib/store/toastStore';
 
@@ -39,17 +39,29 @@ export default function DebriefSessionPage() {
     setSession(getSession(params.sessionId) ?? null);
   }, [params.sessionId]);
 
+  /** The session shown, as this device has it by now, or undefined. Another
+   *  run with its short id is not it. */
+  const asItIs = () => {
+    if (!session) return getSession(params.sessionId);
+    const now = getSession(idOfRun(session.sessionId, session.endedAtIso));
+    return now?.endedAtIso === session.endedAtIso ? now : undefined;
+  };
+
   // Another tab changed it: show that. One deleted there stays on the page,
   // and what is typed here with it.
   const [, drawAgain] = useReducer((n: number) => n + 1, 0);
   useEffect(
     () =>
       onArchiveChange(() => {
-        const now = getSession(params.sessionId);
-        setSession((shown) => (now && (!shown || shown.endedAtIso === now.endedAtIso) ? now : shown));
+        const now = asItIs();
+        if (now) {
+          setSession(now);
+          // It waits to be saved, and another run came with its id. The address
+          // follows without a new page, which would drop what is being typed.
+          if (now.sessionId !== session?.sessionId) window.history.replaceState(null, '', `/debrief/${now.sessionId}`);
+        }
         drawAgain();
       }),
-    [params.sessionId],
   );
 
   if (session === undefined) return <PageSkeleton kind="report" />;
@@ -126,7 +138,7 @@ export default function DebriefSessionPage() {
   return (
     <FacultyGate>
       <div className="mx-auto max-w-4xl space-y-4">
-        <NotSaved sessionId={session.sessionId} onChange={() => setSession(getSession(session.sessionId) ?? null)} />
+        <NotSaved sessionId={session.sessionId} onChange={() => setSession(asItIs() ?? null)} />
         <header className="no-print card flex flex-wrap items-center justify-between gap-x-6 gap-y-4 !p-5">
           <div className="min-w-0">
             <div className="mb-1.5">

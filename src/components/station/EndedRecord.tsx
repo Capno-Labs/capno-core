@@ -2,14 +2,22 @@
 
 import { useState } from 'react';
 import { saveSessionAgain } from '@/lib/cloud/saveUnsaved';
-import { listUnsaved, unsaved } from '@/lib/store/sessionArchive';
+import { useControllerStore } from '@/lib/store/controllerStore';
+import { idOfRun, listUnsaved, unsaved } from '@/lib/store/sessionArchive';
+
+/** What the record of the run on screen is kept under by now. */
+function useRecordId(sessionId: string): string {
+  const endedAtIso = useControllerStore((s) => s.archivedEndIso);
+  return endedAtIso === null ? sessionId : idOfRun(sessionId, endedAtIso);
+}
 
 /**
  * Where the record is of a case that ended with nobody at the controls:
  * `saved` says it when it is on this device. When the device could not store
  * it, that is said here, as no instructor is on a screen that would.
  */
-export function EndedRecord({ sessionId, saved }: { sessionId: string; saved: string }) {
+export function EndedRecord({ sessionId: ranAs, saved }: { sessionId: string; saved: string }) {
+  const sessionId = useRecordId(ranAs);
   const [tries, setTries] = useState(0);
   if (!unsaved(sessionId)) return <>{saved}</>;
   return (
@@ -33,7 +41,8 @@ export function EndedRecord({ sessionId, saved }: { sessionId: string; saved: st
 /** Records of cases that ended here before this one and are not saved, or not
  *  with their latest changes: said on the cards of the next, as long as it
  *  is so. */
-export function EarlierRecords({ sessionId }: { sessionId: string }) {
+export function EarlierRecords({ sessionId: ranAs }: { sessionId: string }) {
+  const sessionId = useRecordId(ranAs);
   const [tries, setTries] = useState(0);
   const earlier = listUnsaved().filter((id) => id !== sessionId);
   if (earlier.length === 0) return null;
