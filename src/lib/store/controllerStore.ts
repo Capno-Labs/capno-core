@@ -401,10 +401,10 @@ let lastTold = '';
 /** A control has been sent that the session carries out on its next step. */
 let dirty = false;
 
-/** When the version of the case this run was loaded with was saved here;
+/** The version of the case this run was loaded with: when it was saved here, and what it says;
  *  undefined for a case that is not in this device's library, or not as it
  *  was loaded. */
-let loadedVersion: string | undefined;
+let loadedVersion: { savedAtIso: string; print: string } | undefined;
 
 /** The attempt's word for its results on the displays (`forDisplays`):
  *  new with each attempt, the same for a run brought back after a reload. */
@@ -830,7 +830,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       get().teardown();
       attemptSecret = attempt?.stationSecret ?? null;
       const head = getVersionHistory(scenario.id)[0];
-      loadedVersion = head && scenarioPrint(head.scenario) === scenarioPrint(scenario) ? head.savedAtIso : undefined;
+      const print = scenarioPrint(scenario);
+      loadedVersion = head && scenarioPrint(head.scenario) === print ? { savedAtIso: head.savedAtIso, print } : undefined;
       if (!rules || (rules.pack.byHand && !rules.resume)) {
         if (carried.autoEvents) setup.push(() => get().setAutoEvents(true));
         if (carried.preBrief) setup.push(() => get().setPreBrief(true));

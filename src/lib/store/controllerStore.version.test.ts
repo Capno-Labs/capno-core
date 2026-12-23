@@ -27,14 +27,20 @@ import { useAuthStore } from '../cloud/authStore';
 import { enqueue, markPushed } from '../cloud/outbox';
 import { getCustomScenario, getVersionHistory, saveCustomScenario } from '../scenarios/customStore';
 import { useControllerStore } from './controllerStore';
+import { scenarioPrint } from './keptRun';
 import { listSessions } from './sessionArchive';
 
 const ID = 'sample';
 const controller = () => useControllerStore.getState();
-const save = (version: number, pushed = true) => {
-  vi.advanceTimersByTime(10);
+/** What a push of the case as it stands writes down. */
+const pushed = (version: number) => {
+  const [{ savedAtIso, scenario }] = getVersionHistory(ID);
+  markPushed('scenario', ID, { cloudVersionId: version, pushedSavedAtIso: savedAtIso, pushedPrint: scenarioPrint(scenario) });
+};
+const save = (version: number, { uploaded = true, afterMs = 10 } = {}) => {
+  vi.advanceTimersByTime(afterMs);
   expect(saveCustomScenario({ ...BUILT_IN_SCENARIOS[0], id: ID, title: `Revision ${version}` }).ok).toBe(true);
-  if (pushed) markPushed('scenario', ID, { cloudVersionId: version, pushedSavedAtIso: getVersionHistory(ID)[0].savedAtIso });
+  if (uploaded) pushed(version);
 };
 const load = () => controller().loadScenario(getCustomScenario(ID)!);
 const end = () => {
@@ -69,6 +75,22 @@ it('is not one saved during the run', () => {
   expect(end()).toEqual({ ran: 'Revision 1', version: undefined });
 });
 
+it('is not one saved in the same millisecond, whichever of the two ran', () => {
+  save(1);
+  load();
+  save(2, { afterMs: 0 });
+  const [second, first] = getVersionHistory(ID);
+  expect(second.savedAtIso).toBe(first.savedAtIso);
+  expect(end()).toEqual({ ran: 'Revision 1', version: undefined });
+  load();
+  expect(end()).toEqual({ ran: 'Revision 2', version: 2 });
+  // The later one fetched, and not uploaded from here: which version it is, is not known.
+  save(3);
+  save(4, { afterMs: 0, uploaded: false });
+  load();
+  expect(end()).toEqual({ ran: 'Revision 4', version: undefined });
+});
+
 it('is not that one after a Reset either, which runs the same case again', () => {
   save(1);
   load();
@@ -80,9 +102,9 @@ it('is not that one after a Reset either, which runs the same case again', () =>
 });
 
 it('is the version loaded when its upload lands during the run, and none while one waits', () => {
-  save(1, false);
+  save(1, { uploaded: false });
   load();
-  markPushed('scenario', ID, { cloudVersionId: 7, pushedSavedAtIso: getVersionHistory(ID)[0].savedAtIso });
+  pushed(7);
   expect(end().version).toBe(7);
   load();
   enqueue('scenario', ID);
