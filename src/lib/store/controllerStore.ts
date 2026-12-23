@@ -431,6 +431,17 @@ let keptAtMs = 0;
 let keptAtSec = 0;
 /** Keeps the run now; set by the store. */
 let keepNow: () => void = () => {};
+/** A copy is on its way to the browser's spare room. Until it is there, no
+ *  sender is told that what it sent is in. */
+let keeping: Promise<void> | null = null;
+const dropKept = () => {
+  keeping = null;
+  clearKeptRun();
+};
+const onceKept = (then: () => void): void => {
+  if (keeping) void keeping.then(then);
+  else then();
+};
 
 /**
  * Keep the run as it stands at this moment. The page calls this as it is
@@ -523,7 +534,7 @@ function answer(
   }
   const outs = seq === seen.get(device) ? away.get(device) : undefined;
   if (outs) line.send({ t: 'out', outs });
-  line.send({ t: 'ack', device, seq });
+  onceKept(() => line.send({ t: 'ack', device, seq }));
 }
 
 /** Of what was turned away, the entries nobody has been told of yet. */
@@ -623,9 +634,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   const keepRun = () => {
     if (!run) return;
     const place = run.place();
-    if (!place) return clearKeptRun();
+    if (!place) return dropKept();
     const { sessionId, sessionCode, stationSecret, stationsHere, displaysHere } = get();
-    const kept = writeKeptRun({
+    const written = writeKeptRun({
       scenarioId: run.pack.scenario.id,
       packId: run.pack.id,
       packVersion: run.pack.version,
@@ -646,17 +657,29 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
-    if (kept) keptAtSec = run.elapsedSec;
-    const since = kept ? null : keptAtSec;
-    if (get().notKeptSinceSec !== since) set({ notKeptSinceSec: since });
+    const at = run.elapsedSec;
+    const told = (kept: boolean) => {
+      if (kept) keptAtSec = at;
+      const since = kept ? null : keptAtSec;
+      if (get().notKeptSinceSec !== since) set({ notKeptSinceSec: since });
+    };
+    keeping = null;
+    if (typeof written === 'boolean') return told(written);
+    const mine: Promise<void> = written.then((kept) => {
+      // Another copy, or another run, has come since: that one's to tell.
+      if (keeping !== mine) return;
+      keeping = null;
+      told(kept);
+    });
+    keeping = mine;
   };
   keepNow = keepRun;
 
   /**
    * The session took something: kept at once. What a learner did is kept
    * with its number before the sender is told, because once told it does not
-   * send it again: a page that died in between would have lost it. Where the
-   * tab has no room for it the sender is told all the same: it sends one
+   * send it again: a page that died in between would have lost it. Where it
+   * cannot be kept at all the sender is told all the same: it sends one
    * message at a time, and would be held up from then on. The instructor is
    * told instead (`notKeptSinceSec`).
    */
@@ -774,7 +797,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const outs = hand(message, run.instructor, 'voice');
       if (outs.length > 0) toPad({ t: 'out', outs });
     }
-    toPad({ t: 'ack', device: message.device, seq: message.seq });
+    onceKept(() => toPad({ t: 'ack', device: message.device, seq: message.seq }));
     settle();
   };
 
@@ -969,7 +992,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       void drain();
     }
     // A finished run is in the archive: there is nothing left to resume.
-    clearKeptRun();
+    dropKept();
     // It gave up its room in the tab, which the record may need.
     if (!result.ok) holdInTab();
     return sessionId;
@@ -1046,7 +1069,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const trimmed = code?.trim().toUpperCase() ?? '';
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.
-      if (!rules?.resume) clearKeptRun();
+      if (!rules?.resume) dropKept();
       if (rules) {
         // The pack's scenario, the pack's own timeline: the case decides
         // whether its authored events fire on the clock.

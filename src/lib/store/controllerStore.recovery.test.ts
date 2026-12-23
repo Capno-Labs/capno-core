@@ -7,7 +7,8 @@ import { checkReplay } from '../rules/replayArchive';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import type { HostMessage, StationMessage } from '../station/wire';
 import { keepRunForReload, PAD_DEVICE, useControllerStore } from './controllerStore';
-import { keptRunIsBehind, readKeptRun } from './keptRun';
+import { fetchKeptRun, forgetPage, keptRunIsAway, keptRunIsBehind, readKeptRun } from './keptRun';
+import type { Spare } from './spareRoom';
 import { resumable } from './resumeRun';
 
 /**
@@ -34,6 +35,19 @@ vi.mock('../station/line', async (original) => ({
     onMessage: (h: (m: StationMessage) => void) => { wire.send = h; },
     close: () => { wire.send = undefined; },
   }),
+}));
+
+/** The browser's own database, which these tests do not have. */
+const db = vi.hoisted(() => ({ there: false, answers: true, slow: 0, copies: new Map<string, Spare>() }));
+vi.mock('./spareRoom', () => ({
+  hasSpareRoom: () => db.there,
+  putSpare: async (spare: Spare) => {
+    if (db.slow) await new Promise((r) => setTimeout(r, db.slow));
+    if (db.answers) db.copies.set(spare.slot, spare);
+    return db.answers;
+  },
+  getSpare: async (slot: string) => db.copies.get(slot) ?? null,
+  dropSpare: (slot: string) => void db.copies.delete(slot),
 }));
 
 vi.mock('./sessionArchive', () => ({
@@ -334,6 +348,10 @@ describe('when the tab has no more room', () => {
       },
       removeItem: (k: string) => { items.delete(k); },
     });
+    db.there = false;
+    db.answers = true;
+    db.slow = 0;
+    db.copies.clear();
   });
 
   const begin = () => {
@@ -346,8 +364,10 @@ describe('when the tab has no more room', () => {
     await vi.advanceTimersByTimeAsync(1100);
   };
   const given = (record: ArchivedSession) => record.snapshot.log.filter((l) => l.label.includes('Propofol 100 mg')).length;
-  const comeBack = () => {
+  const comeBack = async () => {
     current().teardown();
+    forgetPage();
+    if (keptRunIsAway()) await fetchKeptRun();
     current().loadScenario(scenario, undefined, resumable(scenario)!);
   };
   const finished = () => {
@@ -362,7 +382,7 @@ describe('when the tab has no more room', () => {
     await give(1);
     expect(wire.received).toContainEqual({ t: 'ack', device: 'station-a', seq: 1 });
     expect(current().notKeptSinceSec).toBeNull();
-    comeBack();
+    await comeBack();
     wire.send!({ t: 'input', seq: 1, device: 'station-a', actions: [{ type: 'give', item: 'propofol', amount: 100, unit: 'mg' }] });
     const record = finished();
     expect(given(record)).toBe(1);
@@ -381,9 +401,10 @@ describe('when the tab has no more room', () => {
     expect(current().notKeptSinceSec).toBeCloseTo(at, 0);
     await give(2);
     expect(current().notKeptSinceSec).toBeCloseTo(at, 0);
+    forgetPage();
     expect(keptRunIsBehind()).toBe(true);
     limit = Infinity;
-    comeBack();
+    await comeBack();
     expect(current().notKeptSinceSec).toBeNull();
     const record = finished();
     expect(given(record)).toBe(0);
@@ -401,7 +422,7 @@ describe('when the tab has no more room', () => {
     expect(current().notKeptSinceSec === null).toBe(spare === 10_000);
     // The page dies, with no last word.
     limit = Infinity;
-    comeBack();
+    await comeBack();
     // What comes after goes into the record as ever, and once.
     await give(2);
     await give(2);
@@ -421,9 +442,9 @@ describe('when the tab has no more room', () => {
     items.delete('capno:rules-run:room');
     limit = used();
     await give(1);
-    comeBack();
+    await comeBack();
     // Still no room, for the word on it either.
-    comeBack();
+    await comeBack();
     limit = Infinity;
     expect(recordGapAt(finished().snapshot)).not.toBeNull();
   });
@@ -450,7 +471,144 @@ describe('when the tab has no more room', () => {
     await give(2);
     expect(current().notKeptSinceSec).toBeNull();
     expect(keptRunIsBehind()).toBe(false);
-    comeBack();
+    await comeBack();
     expect(given(finished())).toBe(2);
+  });
+
+  describe('and the browser has room elsewhere', () => {
+    beforeEach(() => { db.there = true; });
+    /** With the tab full from here on. */
+    const full = () => {
+      items.delete('capno:rules-run:room');
+      limit = used();
+    };
+
+    it('what a station was told is taken is there once after a reload, and so is what it sends next', async () => {
+      begin();
+      full();
+      await give(1);
+      expect(wire.received).toContainEqual({ t: 'ack', device: 'station-a', seq: 1 });
+      expect(current().notKeptSinceSec).toBeNull();
+      await comeBack();
+      // The answer was lost on the way: it is sent again.
+      await give(1);
+      await give(2);
+      const record = finished();
+      expect(given(record)).toBe(2);
+      expect(recordGapAt(record.snapshot)).toBeNull();
+      expect(checkReplay(record, scenario)).toEqual({ state: 'same' });
+      expect(db.copies.size).toBe(0);
+      expect(items.size).toBe(0);
+    });
+
+    it('a station is not told so before it is there: a page that dies first is sent it again', async () => {
+      begin();
+      full();
+      db.slow = 500;
+      wire.send!({ t: 'input', seq: 1, device: 'station-a', actions: [{ type: 'give', item: 'propofol', amount: 100, unit: 'mg' }] });
+      // Sent again while the first is on its way: not answered early either.
+      wire.send!({ t: 'input', seq: 1, device: 'station-a', actions: [{ type: 'give', item: 'propofol', amount: 100, unit: 'mg' }] });
+      expect(wire.received.filter((m) => m.t === 'ack')).toEqual([]);
+      db.answers = false;
+      await comeBack();
+      // It cannot tell that only this was lost, so it says it may have been more.
+      db.answers = true;
+      await give(1);
+      const record = finished();
+      expect(given(record)).toBe(1);
+      expect(recordGapAt(record.snapshot)).not.toBeNull();
+    });
+
+    it('that fails as well: the station is answered, the instructor is told, and the record says it', async () => {
+      begin();
+      full();
+      db.answers = false;
+      await give(1);
+      expect(wire.received).toContainEqual({ t: 'ack', device: 'station-a', seq: 1 });
+      expect(current().notKeptSinceSec).not.toBeNull();
+      await comeBack();
+      expect(recordGapAt(finished().snapshot)).not.toBeNull();
+    });
+
+    it('is given back once the tab has room, and an older copy there is not taken for the run', async () => {
+      begin();
+      full();
+      await give(1);
+      expect(db.copies.size).toBe(1);
+      const old = [...db.copies.values()][0];
+      limit = Infinity;
+      await give(2);
+      expect(db.copies.size).toBe(0);
+      // One that could not be dropped, and the tab full again with nothing written there.
+      db.copies.set(old.slot, old);
+      full();
+      db.answers = false;
+      await give(3);
+      db.answers = true;
+      await comeBack();
+      const record = finished();
+      expect(given(record)).toBe(2);
+      expect(recordGapAt(record.snapshot)).not.toBeNull();
+    });
+
+    it('a run started afresh does not find the last one there', async () => {
+      begin();
+      full();
+      await give(1);
+      limit = Infinity;
+      begin();
+      await comeBack();
+      expect(given(finished())).toBe(0);
+      expect(db.copies.size).toBe(0);
+    });
+
+    it('a copy there that is older than the last, or of another run, is not taken for whole', async () => {
+      for (const another of [false, true]) {
+        db.copies.clear();
+        limit = Infinity;
+        begin();
+        full();
+        await give(1);
+        db.answers = false;
+        await give(2);
+        db.answers = true;
+        const [copy] = db.copies.values();
+        if (another) db.copies.set(copy.slot, { ...copy, text: copy.text.replace(/"sessionId":"[^"]+"/, '"sessionId":"OTHR"') });
+        await comeBack();
+        const record = finished();
+        expect(given(record)).toBe(another ? 0 : 1);
+        expect(recordGapAt(record.snapshot)).not.toBeNull();
+      }
+    });
+
+    it.each(['there', 'in the tab', 'for another run'])('one that fails after a later one was kept %s warns of nothing', async (where) => {
+      begin();
+      full();
+      db.slow = 500;
+      wire.send!({ t: 'input', seq: 1, device: 'station-a', actions: [{ type: 'give', item: 'propofol', amount: 100, unit: 'mg' }] });
+      db.slow = 0;
+      if (where !== 'there') limit = Infinity;
+      if (where === 'for another run') current().loadScenario(scenario);
+      else keepRunForReload();
+      await vi.advanceTimersByTimeAsync(100);
+      db.answers = false;
+      // Within the second before the run is next kept by itself.
+      await vi.advanceTimersByTimeAsync(450);
+      expect(current().notKeptSinceSec).toBeNull();
+    });
+
+    it('the instructor’s own entry is answered once it is there too', async () => {
+      begin();
+      const heard: HostMessage[] = [];
+      const pad = current().learnerPad()!;
+      pad.onMessage((message) => heard.push(message));
+      full();
+      db.slow = 500;
+      pad.send({ t: 'input', seq: 1, device: 'pad', actions: [{ type: 'give', item: 'propofol', amount: 100, unit: 'mg' }] });
+      await vi.advanceTimersByTimeAsync(50);
+      expect(heard.some((m) => m.t === 'ack')).toBe(false);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(heard.filter((m) => m.t === 'ack')).toHaveLength(1);
+    });
   });
 });

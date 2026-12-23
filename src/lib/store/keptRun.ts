@@ -4,6 +4,7 @@ import type { Scenario } from '../engine/types';
 import { SESSION_MODES, type InputLogEntry } from '../rules/protocol';
 import { stationOutSchema } from '../station/wire';
 import type { RunPlace } from './rulesRun';
+import { dropSpare, getSpare, hasSpareRoom, putSpare } from './spareRoom';
 
 /**
  * A run with a case's rules on, kept in the tab that hosts it so that
@@ -27,11 +28,37 @@ const KEY = 'capno:rules-run:v1';
  */
 const ROOM = 'capno:rules-run:room';
 const ROOM_CHARS = 100_000;
-/** Whether the copy is older than the run: a later one could not be written.
- *  There before the first copy, and as long either way: a tab with no room
- *  for one character more can still say so. */
+/**
+ * Whether the copy here is older than the run, since a later one did not
+ * fit; the name of the tab's copy in the browser's spare room
+ * (spareRoom.ts); and how many inputs the run had by then. There before the
+ * first copy, and as long either way: a tab with no room for one character
+ * more can still say so.
+ */
 const BEHIND = 'capno:rules-run:behind';
-const [NO, YES] = ['0', '1'];
+interface Mark {
+  behind: boolean;
+  slot: string;
+  inputs: number;
+}
+
+const markOf = ({ behind, slot, inputs }: Mark): string => `${behind ? 1 : 0}${slot}${String(inputs).padStart(6, '0')}`;
+
+function readMark(store: Storage | null): Mark | null {
+  const [, behind, slot, inputs] = /^([01])([0-9a-f]{8})(\d{6})$/.exec(store?.getItem(BEHIND) ?? '') ?? [];
+  return slot === undefined ? null : { behind: behind === '1', slot, inputs: Number(inputs) };
+}
+
+/** The copy that did not fit, as this page wrote or fetched it last. */
+let spare: { text: string; inputs: number } | null = null;
+/** This page has asked the spare room for what an earlier one left. */
+let fetched = false;
+
+/** What a reload does to this page. For tests. */
+export const forgetPage = (): void => {
+  spare = null;
+  fetched = false;
+};
 
 const id = z.string().min(1).max(64);
 /** One accepted input: its step, and the learner's action or the
@@ -151,16 +178,45 @@ function storage(): Storage | null {
   }
 }
 
-/** The run this tab was hosting, if it left one unfinished. */
-export function readKeptRun(): KeptRun | null {
+function parse(raw: string | null | undefined): KeptRun | null {
+  if (!raw) return null;
   try {
-    const raw = storage()?.getItem(KEY);
-    if (!raw) return null;
     const parsed = keptRunSchema.safeParse(JSON.parse(raw));
     return parsed.success ? (parsed.data as unknown as KeptRun) : null;
   } catch {
     return null;
   }
+}
+
+/** The run this tab was hosting, if it left one unfinished. After a reload,
+ *  ask `keptRunIsAway` first. */
+export function readKeptRun(): KeptRun | null {
+  try {
+    const store = storage();
+    return (spare && readMark(store)?.behind && parse(spare.text)) || parse(store?.getItem(KEY));
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the last copy of the run is still to be fetched (`fetchKeptRun`). */
+export function keptRunIsAway(): boolean {
+  try {
+    return !fetched && !spare && hasSpareRoom() && readMark(storage())?.behind === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Fetch it. Whatever comes of that, `readKeptRun` has the best there is. */
+export async function fetchKeptRun(): Promise<void> {
+  const mark = readMark(storage());
+  const left = mark ? await getSpare(mark.slot) : null;
+  fetched = true;
+  if (!left) return;
+  const [here, there] = [parse(storage()?.getItem(KEY)), parse(left.text)];
+  if (!there || (here && (here.sessionId !== there.sessionId || here.inputLog.length > there.inputLog.length))) return;
+  spare = { text: left.text, inputs: there.inputLog.length };
 }
 
 const put = (store: Storage, key: string, value: string): boolean => {
@@ -172,29 +228,43 @@ const put = (store: Storage, key: string, value: string): boolean => {
   }
 };
 
-/** Keep where the run stands. False when it could not be kept (storage
- *  refused or full): the run goes on, and a reload would lose it, or what
- *  came after the last copy that fitted. */
-export function writeKeptRun(run: KeptRun): boolean {
+/**
+ * Keep where the run stands. Where the tab has no room for it, the browser's
+ * spare room is asked, and the answer comes later. False when it could not
+ * be kept: the run goes on, and a reload would lose it, or what came after
+ * the last copy that fitted.
+ */
+export function writeKeptRun(run: KeptRun): boolean | Promise<boolean> {
   const store = storage();
   if (!store) return false;
   const text = JSON.stringify(run);
+  const inputs = run.inputLog.length;
   try {
     const first = store.getItem(KEY) === null;
-    // No first copy without the word on it: once behind, it would pass for
-    // whole. (One an earlier version of this app kept has none, and stays.)
-    if (store.getItem(BEHIND) === null && !put(store, BEHIND, NO)) {
-      store.removeItem(ROOM);
-      if (!put(store, BEHIND, NO)) return false;
+    let mark = readMark(store);
+    if (!mark) {
+      mark = { behind: false, slot: Math.floor(Math.random() * 2 ** 32).toString(16).padStart(8, '0'), inputs: 0 };
+      // No first copy without the word on it: once behind, it would pass for
+      // whole. (One an earlier version of this app kept has none, and stays.)
+      if (!put(store, BEHIND, markOf(mark))) {
+        store.removeItem(ROOM);
+        if (!put(store, BEHIND, markOf(mark))) return false;
+      }
     }
+    const { slot } = mark;
     if (!put(store, KEY, text)) {
       store.removeItem(ROOM);
       if (!put(store, KEY, text)) {
-        put(store, BEHIND, YES);
-        return false;
+        // Said before it is written there: a page that dies in between is
+        // not taken for whole.
+        put(store, BEHIND, markOf({ behind: true, slot, inputs }));
+        spare = { text, inputs };
+        return hasSpareRoom() && putSpare({ slot, text, inputs, atMs: Date.now() });
       }
     } else if (first) put(store, ROOM, ' '.repeat(ROOM_CHARS));
-    put(store, BEHIND, NO);
+    put(store, BEHIND, markOf({ behind: false, slot, inputs: 0 }));
+    spare = null;
+    if (mark.behind) dropSpare(slot);
     return true;
   } catch {
     return false;
@@ -217,14 +287,18 @@ export function giveUpRoom(): boolean {
 /** Whether what is kept is without the last of what was done. */
 export function keptRunIsBehind(): boolean {
   try {
-    return storage()?.getItem(BEHIND) === YES;
+    const mark = readMark(storage());
+    return mark?.behind === true && !(spare && spare.inputs >= mark.inputs);
   } catch {
     return false;
   }
 }
 
 export function clearKeptRun(): void {
+  spare = null;
   try {
+    const mark = readMark(storage());
+    if (mark?.behind) dropSpare(mark.slot);
     for (const key of [KEY, ROOM, BEHIND]) storage()?.removeItem(key);
   } catch {
     // Nothing to clear where there is no storage.

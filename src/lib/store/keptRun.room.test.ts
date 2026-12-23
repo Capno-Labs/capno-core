@@ -26,14 +26,14 @@ describe('the room set aside for a run', () => {
   });
 
   it('goes with the run', () => {
-    expect(writeKeptRun({ sessionId: 'A' } as KeptRun)).toBe(true);
+    expect(writeKeptRun({ sessionId: 'A', inputLog: [] as unknown } as KeptRun)).toBe(true);
     expect(used()).toBeGreaterThan(50_000);
     clearKeptRun();
     expect(items.size).toBe(0);
   });
 
   it('is given up for a finished session the device could not store, and the run’s copy stays', () => {
-    writeKeptRun({ sessionId: 'A' } as KeptRun);
+    writeKeptRun({ sessionId: 'A', inputLog: [] as unknown } as KeptRun);
     // A session is taken into the tab only with room to spare for a run: short of that by less than is set aside.
     limit = used() + ROOM_FOR_A_RUN - 50_000;
     const session = { sessionId: 'B', endedAtIso: '2026-01-01T00:00:00.000Z', notes: 'x'.repeat(20_000) } as unknown as ArchivedSession;

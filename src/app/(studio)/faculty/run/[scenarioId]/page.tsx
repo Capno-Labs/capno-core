@@ -13,7 +13,9 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { hasSeenDemo } from '@/lib/demoTour';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
+import { fetchKeptRun, keptRunIsAway } from '@/lib/store/keptRun';
 import { resumable } from '@/lib/store/resumeRun';
+import { sweepSpares } from '@/lib/store/spareRoom';
 
 /**
  * The studio's host of the run screen. It loads the case named in the
@@ -28,6 +30,8 @@ export default function FacultyRunPage() {
   const params = useParams<{ scenarioId: string }>();
   const { engine, snapshot, loadScenario, teardown } = useControllerStore();
   const [notFound, setNotFound] = useState(false);
+  /** What this tab kept elsewhere for want of room has been looked for. */
+  const [fetched, setFetched] = useState(false);
   // ?code=XXXX from the "Run next student" turnover, read exactly once per
   // page instance (null = read, none present). The ref keeps the load effect
   // idempotent under StrictMode's double-invocation.
@@ -64,11 +68,16 @@ export default function FacultyRunPage() {
     }
     // A run with the case's rules on that this tab was hosting comes back
     // where it stood (a reload, or leaving the page and returning).
+    if (keptRunIsAway()) {
+      void fetchKeptRun().then(() => setFetched(true));
+      return;
+    }
+    sweepSpares();
     const back = resumable(scenario);
     if (back) loadScenario(scenario, undefined, back);
     else loadScenario(scenario, turnoverCode.current ?? undefined);
     return () => teardown();
-  }, [params.scenarioId, loadScenario, teardown]);
+  }, [params.scenarioId, fetched, loadScenario, teardown]);
 
   if (notFound) {
     return (
