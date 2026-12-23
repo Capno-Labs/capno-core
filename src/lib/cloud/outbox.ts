@@ -161,6 +161,13 @@ export function markCloudDeleted(kind: OutboxKind, cloudRowId: string): void {
   if (kept.length !== ops.length) writeOutbox(kept);
 }
 
+/** What was queued is not to be sent: it was deleted on this device. */
+export function unqueue(kind: OutboxKind, id: string): void {
+  const ops = readOutbox();
+  const kept = ops.filter((op) => !(op.kind === kind && subject(op) === id));
+  if (kept.length !== ops.length) writeOutbox(kept);
+}
+
 export function getPushedAt(kind: OutboxKind, id: string): string | null {
   return readSyncMeta()[metaKey(kind, id)]?.pushedAtIso ?? null;
 }
@@ -201,7 +208,12 @@ export function enqueue(kind: OutboxKind, id: string): void {
   const ops = readOutbox();
   const rowId = rowIdOf.get(kind)?.(id);
   const own = rowId === undefined ? { id } : { id, rowId };
-  if (ops.some((op) => op.kind === kind && subject(op) === subject(own))) return; // once each
+  const queued = ops.find((op) => op.kind === kind && subject(op) === subject(own));
+  if (queued) {
+    // Once each. Of two copies of one session, the one changed last.
+    queued.id = id;
+    return writeOutbox(ops);
+  }
   ops.push({ kind, ...own, queuedAtIso: new Date().toISOString(), attempts: 0 });
   writeOutbox(ops);
 }

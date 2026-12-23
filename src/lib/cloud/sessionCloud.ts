@@ -1,6 +1,7 @@
 'use client';
 
 import type { ArchivedSession } from '../engine/types';
+import { runIdOf } from '../store/archiveStorage';
 import { getSession, listSessions } from '../store/sessionArchive';
 import { validateArchivedSession } from '../store/sessionExport';
 import { getSupabase } from '../sync/supabase';
@@ -9,7 +10,6 @@ import {
   cloudEligible,
   getPushedAt,
   getSyncMeta,
-  isQueued,
   markCloudDeleted,
   markPushed,
   registerPushHandler,
@@ -41,7 +41,7 @@ import {
 
 /** Id of the `sessions` row this debrief is, or would be, stored as. */
 export function sessionCloudId(a: ArchivedSession): string {
-  return `${a.firstId ?? a.sessionId}-${a.endedAtIso}`;
+  return runIdOf(a);
 }
 
 /** What versions before rows had their own entries wrote down, by the code. */
@@ -95,9 +95,13 @@ function lacksReplayColumn(error: { code?: string; message?: string }): boolean 
 const WAIT_FOR_RUN_MS = 24 * 60 * 60 * 1000;
 
 /** The run a queued push is of, whatever its code is by now, or undefined.
- *  Another run with the code it had is never taken for it. */
+ *  Another run with the code it had is never taken for it. Of two copies of
+ *  the run, the one it was queued for. */
 function sessionOf({ id, rowId, queuedAtIso }: OutboxOp): ArchivedSession | undefined {
-  if (rowId !== undefined) return listSessions().find((s) => sessionCloudId(s) === rowId);
+  if (rowId !== undefined) {
+    const copies = listSessions().filter((s) => sessionCloudId(s) === rowId);
+    return copies.find((s) => s.sessionId === id) ?? copies[0];
+  }
   // Queued by an older version, with the code only: sent when no other run
   // here had it, and it had ended by then.
   const had = listSessions().filter((s) => (s.firstId ?? s.sessionId) === id);
@@ -263,7 +267,8 @@ export type CloudDeleteResult =
  * none, from whether the row can still be seen.
  *
  * Needs the network: a delete is never queued. Copies on devices are not
- * touched; a copy on this device is marked so it is not uploaded again.
+ * touched; the row is marked so that no copy on this device, here now or
+ * later, puts it back.
  */
 export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteResult> {
   const supabase = getSupabase();
@@ -278,15 +283,9 @@ export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteRe
     const { data, error } = await supabase.from('sessions').delete().eq('id', cloudId).select('id');
     if (error) return { ok: false, reason: 'error', error: error.message ?? 'unknown error' };
     if (data && data.length > 0) {
-      // The copy here may be one that waits to be saved in another tab: this
-      // device has sent it, or is about to.
-      if (
-        listSessions().some((local) => sessionCloudId(local) === cloudId) ||
-        getSyncMeta('session', cloudId) !== null ||
-        isQueued('session', cloudId)
-      ) {
-        markCloudDeleted('session', cloudId);
-      }
+      // Whether or not a copy is seen here: one can wait to be saved in
+      // another tab.
+      markCloudDeleted('session', cloudId);
       return { ok: true, outcome: 'deleted' };
     }
     const still = await supabase.from('sessions').select('id').eq('id', cloudId).maybeSingle();

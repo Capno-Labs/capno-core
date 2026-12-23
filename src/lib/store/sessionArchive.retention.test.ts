@@ -342,11 +342,17 @@ describe('sessions saved under the app’s old name', () => {
       expect(moved.sessionId).toMatch(/^[A-HJ-NP-Z2-9]{4}$/);
       // Another run keeps the code it had, for its row in the institution's
       // archive. Another version of this one has no claim to that row.
-      const kept = old.endedAtIso === record(1).endedAtIso ? {} : { firstId: id(1) };
-      expect(moved).toEqual({ ...old, ...kept, sessionId: moved.sessionId, snapshot: { ...old.snapshot, sessionId: moved.sessionId } });
+      const firstId = old.endedAtIso === record(1).endedAtIso ? undefined : id(1);
+      expect(moved).toEqual({ ...old, firstId, sessionId: moved.sessionId, snapshot: { ...old.snapshot, sessionId: moved.sessionId } });
       await reload();
       expect(archive.listSessions()).toEqual(list);
       expect(local.has(legacy)).toBe(false);
+    });
+
+    it('do not claim one row in an institution’s archive, being two versions of a run given another id', () => {
+      const run = { ...record(1), firstId: id(2) };
+      both(note(run, 'New'), note(run, 'Old'));
+      expect(new Set(archive.listSessions().map((s) => s.firstId ?? s.sessionId)).size).toBe(2);
     });
 
     it('are both kept when only the vitals history differs', () => {

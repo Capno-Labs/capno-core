@@ -575,6 +575,73 @@ describe('a run whose code comes to be another run’s', () => {
     expect(inArchive()).toEqual([]);
   });
 
+  it('stays deleted, deleted in a tab that knows nothing of it', async () => {
+    const here = await load(newTab());
+    db.faculty = false;
+    await end(here);
+    db.faculty = true;
+    // Another device sent it, from a backup.
+    db.rows.set(firstRow, { id: firstRow, faculty_id: 'ana', learner_names: [] });
+    store.delete('capno:cloud-outbox:v1');
+    const there = await load(newTab());
+    await there.cloud.deleteCloudSession(firstRow);
+    here.show();
+    await saveAgain(here);
+    expect(inArchive()).toEqual([]);
+  });
+
+  it.each(['deleted from the list', 'the one that waits let go'])('is not sent from a backup opened later, %s before it was sent', async (how) => {
+    const here = await load(newTab());
+    db.offline = true;
+    await end(here);
+    if (how === 'deleted from the list') expect(here.late.deleteHere('WXYZ')).toBe(true);
+    else here.late.takeSavedCopy('WXYZ');
+    expect(here.queue.queuedCount()).toBe(0);
+    db.offline = false;
+    importOther(here, first);
+    await here.queue.drain();
+    expect(inArchive()).toEqual([]);
+  });
+
+  /** Its backup, made before it was given another code, is opened once that
+   *  one is free again. */
+  const backupOpened = async () => {
+    const here = await load(newTab());
+    await end(here);
+    const there = await load(newTab());
+    importOther(there);
+    here.show();
+    const id = await saveAgain(here);
+    here.late.deleteHere('WXYZ');
+    return { here, id };
+  };
+
+  it('is not added again from a backup with its first code', async () => {
+    const { here } = await backupOpened();
+    const { added, skipped, clashing } = here.files.mergeImported(here.archive.listSessions(), [first]);
+    expect({ added, skipped, clashing }).toEqual({ added: 0, skipped: 1, clashing: 0 });
+    // Nor twice from one file.
+    expect(here.files.mergeImported([], [first, ...here.archive.listSessions()]).added).toBe(1);
+  });
+
+  it.each([false, true])('has the change made last, when two copies of it are here all the same (offline: %s)', async (offline) => {
+    const { here, id } = await backupOpened();
+    here.archive.archiveSession(first);
+    db.offline = offline;
+    await amend(here, id, ['One']);
+    await amend(here, 'WXYZ', ['Two']);
+    db.offline = false;
+    await here.queue.drain();
+    expect(inArchive()).toEqual([`${firstRow} Two`]);
+    // One of the copies deleted, the other's change is still sent.
+    db.offline = true;
+    await amend(here, id, ['Three']);
+    here.late.deleteHere('WXYZ');
+    db.offline = false;
+    await here.queue.drain();
+    expect(inArchive()).toEqual([`${firstRow} Three`]);
+  });
+
   it('is the same row from a backup of it, on another device', async () => {
     const here = await load(newTab());
     await end(here);

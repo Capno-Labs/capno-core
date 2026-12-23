@@ -9,10 +9,12 @@ vi.mock('./outbox', () => ({
   cloudEligible: () => eligible,
   drain: vi.fn(),
   enqueue: (_kind: string, id: string) => queued.push(id),
+  unqueue: vi.fn(),
 }));
 vi.mock('./sessionCloud', () => ({}));
 vi.mock('../store/sessionArchive', () => ({
   dropUnsaved: (id: string) => dropped.push(id),
+  listSessions: () => [],
   getSession: (id: string) => (stored[id] === 'saved' ? { sessionId: id } : undefined),
   saveUnsaved: () => ['A', 'B'],
   unsaved: (id: string) => (id === 'C' ? { kind: 'new', where: 'tab' } : null),
