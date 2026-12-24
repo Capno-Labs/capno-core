@@ -14,8 +14,8 @@ import { readKeptRun, scenarioPrint, type KeptRun } from './keptRun';
  */
 export function resumable(
   scenario: Scenario,
+  kept: KeptRun | null = readKeptRun(),
 ): (BuiltInCase & { level: RulesLevel; resume: KeptRun }) | null {
-  const kept = readKeptRun();
   if (!kept || kept.scenarioId !== scenario.id) return null;
   const shipped = hostedCaseFor(scenario);
   if (!shipped || shipped.pack.id !== kept.packId || shipped.pack.version !== kept.packVersion) return null;

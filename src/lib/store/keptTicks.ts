@@ -55,13 +55,18 @@ function fromTab(list: TickList, sessionId: string): ReadonlySet<string> {
   }
 }
 
-/** Keep them. Where the browser keeps nothing they last as long as the page. */
-export function writeTicks(list: TickList, sessionId: string, ids: ReadonlySet<string>): void {
+/** Keep them. Where the browser keeps nothing they last as long as the page,
+ *  and this is false. */
+export function writeTicks(list: TickList, sessionId: string, ids: ReadonlySet<string>): boolean {
   page.set(list, { sessionId, ids });
+  let kept = false;
   try {
-    storage()?.setItem(key(list), JSON.stringify({ sessionId, ids: [...ids] }));
+    const store = storage();
+    store?.setItem(key(list), JSON.stringify({ sessionId, ids: [...ids] }));
+    kept = store !== null;
   } catch {
     // Refused or full: the ticks are on the screen all the same.
   }
   for (const changed of asking) changed();
+  return kept;
 }

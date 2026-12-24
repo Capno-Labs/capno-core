@@ -41,13 +41,16 @@ function readKept(sessionId: string): AssessmentRecord | null {
   }
 }
 
-function writeKept(kept: Kept | null): void {
-  if (typeof window === 'undefined') return;
+/** False when they could not be kept: what was here before is here still. */
+function writeKept(kept: Kept | null): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     if (kept) window.sessionStorage.setItem(KEY, JSON.stringify(kept));
     else window.sessionStorage.removeItem(KEY);
+    return true;
   } catch {
     // Storage full or unavailable: the ratings stay in memory for this page.
+    return false;
   }
 }
 
@@ -105,4 +108,22 @@ export function takeAssessment(sessionId: string): AssessmentRecord {
   const record = state.sessionId === sessionId ? state.record : (readKept(sessionId) ?? emptyRecord());
   writeKept(null);
   return record;
+}
+
+/** The ratings made on this session, to go with it to another page. */
+export function ratingsOf(sessionId: string): AssessmentRecord | null {
+  const { sessionId: of, record } = useAssessmentStore.getState();
+  return of === sessionId ? record : readKept(sessionId);
+}
+
+/** Ratings that came with a session from another page, in place of any here.
+ *  False when this tab cannot keep them: a reload would lose them, so the
+ *  session is not to be taken either, and no earlier ones are left here. */
+export function adoptRatings(sessionId: string, record: AssessmentRecord | null): boolean {
+  if (!writeKept(record && { sessionId, record })) {
+    writeKept(null);
+    return false;
+  }
+  useAssessmentStore.setState({ sessionId, record: record ?? emptyRecord() });
+  return true;
 }
