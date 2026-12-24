@@ -1,23 +1,25 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { CopilotPanel } from '@/components/controller/CopilotPanel';
 import { RunCockpit } from '@/components/controller/RunCockpit';
+import { RunElsewhere } from '@/components/controller/RunElsewhere';
 import { RunSetup } from '@/components/controller/RunSetup';
 import { UnfinishedRun } from '@/components/controller/UnfinishedRun';
 import { SyncPill } from '@/components/shell/SyncPill';
 import { DemoTour } from '@/components/tour/DemoTour';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { hasSeenDemo } from '@/lib/demoTour';
+import { useRunHost } from '@/lib/hooks/useRunHost';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
-import { fetchKeptRun, keptRunIsAway } from '@/lib/store/keptRun';
 import { leftBehind, resumable, type LeftRun } from '@/lib/store/resumeRun';
 import { sweepSpares } from '@/lib/store/spareRoom';
 import { toast } from '@/lib/store/toastStore';
+import { editorOf, readTry } from '@/lib/store/tryRun';
 
 /** What the address said has been used, and is not to be used again. */
 const usedAddress = () => {
@@ -32,26 +34,48 @@ const usedAddress = () => {
  * drawn here; this page hands it the pieces that are the studio's own:
  * the tour and its button, its piece of the Set up tab, the co-pilot,
  * and the shell's sync pill and theme toggle.
+ *
+ * With `?try=1` it hosts a try instead: the case editor's draft, which
+ * this tab was handed (`tryRun.ts`), run so that nothing is kept of it.
+ * A try asks nothing of a run this tab has kept and does not touch it.
  */
 export default function FacultyRunPage() {
   const params = useParams<{ scenarioId: string }>();
   const router = useRouter();
-  const { engine, snapshot, loadScenario, teardown } = useControllerStore();
+  const { engine, snapshot, tryRun, loadScenario, teardown } = useControllerStore();
   const [notFound, setNotFound] = useState(false);
+  /** A try was asked for and this tab has no draft for it. */
+  const [tryGone, setTryGone] = useState(false);
+  // Read the draft flag from the route before the ownership check runs.
+  const rehearsing = useSearchParams().has('try');
   // An unfinished run this tab holds that the session asked for would replace.
   const [left, setLeft] = useState<LeftRun | null>(null);
-  /** What this tab kept elsewhere for want of room has been looked for. */
-  const [fetched, setFetched] = useState(false);
   // ?code=XXXX from the "Run next student" turnover, read exactly once per
   // page instance (null = read, none present). The ref keeps the load effect
   // idempotent under StrictMode's double-invocation.
   const turnoverCode = useRef<string | null | undefined>(undefined);
+  // Asked for the next learner's session: a copy of another page's run is
+  // no use to it.
+  const host = useRunHost(params.scenarioId, { rehearsing, fresh: () => Boolean(turnoverCode.current ?? new URLSearchParams(window.location.search).get('code')) });
+  const mayHost = rehearsing || host.state.at === 'here';
   // ?demo=1 from the homepage CTA, consumed in the same one-shot read.
   const demoFlag = useRef(false);
   const [demoRequested, setDemoRequested] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
 
   useEffect(() => {
+    if (rehearsing) {
+      // The address keeps `try`: reloaded, the page tries the draft again
+      // from its start, and never opens the saved case as a real session.
+      const draft = readTry();
+      turnoverCode.current = null;
+      if (!draft || draft.scenario.id !== params.scenarioId) {
+        setTryGone(true);
+        return;
+      }
+      loadScenario(draft.scenario, undefined, undefined, undefined, true);
+      return () => teardown();
+    }
     const scenario = getScenario(params.scenarioId);
     if (!scenario) {
       setNotFound(true);
@@ -73,10 +97,7 @@ export default function FacultyRunPage() {
       // Self-open only on first sight; returning users get the Restart button.
       if (!hasSeenDemo()) setTourOpen(true);
     }
-    if (keptRunIsAway()) {
-      void fetchKeptRun().then(() => setFetched(true));
-      return;
-    }
+    if (!mayHost) return;
     sweepSpares();
     // Asked for the next learner, or for another case, with a run unfinished
     // in this tab: neither is given up, or taken for the other, unasked.
@@ -92,7 +113,20 @@ export default function FacultyRunPage() {
     if (back) loadScenario(scenario, undefined, back);
     else loadScenario(scenario, turnoverCode.current ?? undefined);
     return () => teardown();
-  }, [params.scenarioId, fetched, loadScenario, teardown]);
+  }, [params.scenarioId, rehearsing, mayHost, loadScenario, teardown]);
+
+  if (tryGone) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3" data-testid="try-gone">
+        <p className="max-w-md text-center text-ink-2">
+          This tab has no draft to try here. Your unsaved changes are kept in the editor: open the case there and press Try it again.
+        </p>
+        <Link href={editorOf(params.scenarioId)} className="btn-primary">
+          Back to the editor
+        </Link>
+      </div>
+    );
+  }
 
   if (notFound) {
     return (
@@ -102,6 +136,14 @@ export default function FacultyRunPage() {
           Back to library
         </Link>
       </div>
+    );
+  }
+
+  if (host.state.at === 'elsewhere' || host.state.at === 'gone') {
+    return (
+      <FacultyGate>
+        <RunElsewhere host={host} />
+      </FacultyGate>
     );
   }
 
@@ -144,6 +186,7 @@ export default function FacultyRunPage() {
         // The shell gives the screen its width and, when the window has
         // room, its height.
         framed
+        eyebrow={tryRun ? <span data-testid="try-banner">Trying your draft · nothing is kept</span> : undefined}
         beforeControls={
           demoRequested &&
           !tourOpen && (

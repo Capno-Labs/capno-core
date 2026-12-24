@@ -23,6 +23,7 @@ import {
   type VentOnVitals,
 } from '@/lib/sync/displayPresence';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
+import { THIS_MACHINE } from '@/lib/station/line';
 import { useStudentStore } from '@/lib/store/studentStore';
 import { resultKey, seenAfter } from '@/lib/sync/resultNotice';
 
@@ -57,7 +58,7 @@ function useVentOnVitals(): [VentOnVitals, () => void] {
   return [mode, cycle];
 }
 function StudentContent() {
-  const { sessionId, snapshot, phase, syncHealth, join, leave, requestMonitor, otherViews, setOwnViews } =
+  const { sessionId, snapshot, phase, syncHealth, join, rejoin, thisMachine: joinedHere, leave, requestMonitor, otherViews, setOwnViews } =
     useStudentStore();
   const [code, setCode] = useState('');
   const search = useSearchParams();
@@ -65,6 +66,9 @@ function StudentContent() {
   const [booted, setBooted] = useState(false);
   const hasSnapshot = Boolean(snapshot);
   const urlCode = search.get('code');
+  // A run kept to its own machine (a try) says so in its link: this display
+  // then keeps to this machine too, in every window it opens and on reload.
+  const linkSaysHere = search.get(THIS_MACHINE) === '1';
   const [view, setView] = useState<MonitorView>(() => viewFromParam(search.get('view')));
   const [ventMode, cycleVentMode] = useVentOnVitals();
 
@@ -105,6 +109,8 @@ function StudentContent() {
   const openWindow = (next: MonitorView) => {
     const url = new URL('/student', window.location.origin);
     url.searchParams.set('code', sessionId);
+    // By the session this window has joined, not by its address.
+    if (joinedHere) url.searchParams.set(THIS_MACHINE, '1');
     url.searchParams.set('view', next);
     window.open(url.toString(), '_blank');
   };
@@ -132,16 +138,17 @@ function StudentContent() {
   useEffect(() => {
     if (urlCode && urlCode.trim().length >= 4) {
       setCode(urlCode.toUpperCase());
-      join(urlCode);
+      join(urlCode, linkSaysHere);
     }
-  }, [urlCode, join]);
+  }, [urlCode, linkSaysHere, join]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     // The Join click is the gesture browsers require before audio may play,
     // so the monitor has its pulse tone and alarms from the first beat.
     unlockMonitorAudio();
-    join(code);
+    // The code typed is the one the link prefilled: the link's word still holds.
+    join(code, linkSaysHere && code.trim().toUpperCase() === urlCode?.trim().toUpperCase());
   };
 
   if (!sessionId) {
@@ -196,7 +203,7 @@ function StudentContent() {
               className="btn-primary"
               onClick={() => {
                 unlockMonitorAudio();
-                join(sessionId);
+                rejoin();
               }}
             >
               Retry

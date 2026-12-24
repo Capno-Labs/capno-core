@@ -1,8 +1,11 @@
+import { aTryIsOn } from './trySession';
+
 /**
  * What the instructor ticked off on the run screen (lines said, lines of the
  * script), kept in the tab so that a reload does not put it all back. A
  * place-marker on this screen: not in the record, and sent nowhere. One
- * session's only, so the next learner starts with none.
+ * session's only, so the next learner starts with none. A try's ticks
+ * stay in the page: the tab keeps nothing of a try.
  */
 
 /** The lists there are: each screen that ticks has its own. */
@@ -11,6 +14,9 @@ export type TickList = 'said' | 'script';
 const key = (list: TickList) => `capno:ticks:${list}:v1`;
 
 function storage(): Storage | null {
+  // While the page runs a try, the tab is not written to: its ticks last as
+  // long as the page, and those kept of another run stay as they were.
+  if (aTryIsOn()) return null;
   try {
     return globalThis.sessionStorage ?? null;
   } catch {
@@ -49,13 +55,18 @@ function fromTab(list: TickList, sessionId: string): ReadonlySet<string> {
   }
 }
 
-/** Keep them. Where the browser keeps nothing they last as long as the page. */
-export function writeTicks(list: TickList, sessionId: string, ids: ReadonlySet<string>): void {
+/** Keep them. Where the browser keeps nothing they last as long as the page,
+ *  and this is false. */
+export function writeTicks(list: TickList, sessionId: string, ids: ReadonlySet<string>): boolean {
   page.set(list, { sessionId, ids });
+  let kept = false;
   try {
-    storage()?.setItem(key(list), JSON.stringify({ sessionId, ids: [...ids] }));
+    const store = storage();
+    store?.setItem(key(list), JSON.stringify({ sessionId, ids: [...ids] }));
+    kept = store !== null;
   } catch {
     // Refused or full: the ticks are on the screen all the same.
   }
   for (const changed of asking) changed();
+  return kept;
 }

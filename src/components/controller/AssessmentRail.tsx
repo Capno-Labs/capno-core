@@ -18,6 +18,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 export function AssessmentRail() {
   const engine = useControllerStore((s) => s.engine);
   const snapshot = useControllerStore((s) => s.snapshot);
+  const tryRun = useControllerStore((s) => s.tryRun);
   const { sessionId, record, notKept, lost, attend, underWay, rate, setSubjects, setRatedBy } = useAssessmentStore();
   const runId = snapshot?.sessionId ?? '';
   const live = snapshot?.status === 'running' || snapshot?.status === 'paused';
@@ -70,7 +71,9 @@ export function AssessmentRail() {
               : 'Something entered here may have been lost when the page was reloaded. Check it before you end the session.'}
         </p>
       )}
-      <p className="truncate text-[10px] text-faint">Learners never see this. You can finish it at the debrief.</p>
+      <p className="truncate text-[10px] text-faint">
+        {tryRun ? 'Learners never see this. A try keeps no ratings.' : 'Learners never see this. You can finish it at the debrief.'}
+      </p>
     </section>
   );
 }

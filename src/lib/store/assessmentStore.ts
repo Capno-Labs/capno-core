@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { emptyRecord, rate, setSubjects, stillStands, type RatingChange } from '../assessment/rating';
 import type { AssessmentRecord } from '../engine/types';
 import { giveUpRoom } from './keptRun';
+import { isTry } from './trySession';
 
 /**
  * The ratings being made on the session this tab is running.
@@ -18,7 +19,9 @@ import { giveUpRoom } from './keptRun';
  * Kept in this tab's sessionStorage as they are made, so that a run brought
  * back after a reload (a run with rules) has its ratings back too. In a tab
  * with no room for a change, the page says so (`notKept`) and tries again as
- * it is left; what the change replaced is not left there to come back.
+ * it is left; what the change replaced is not left there to come back. Those
+ * of a try stay in the page: the tab keeps nothing of one, and what it
+ * kept of another run is left as it was.
  */
 
 const KEY = 'capno:assessment:v1';
@@ -146,6 +149,7 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
   };
   const keepNow = () => {
     const { sessionId, record, lost } = get();
+    if (isTry(sessionId)) return;
     const notKept = keep({ sessionId, record, lost });
     if (typeof window !== 'undefined') window[notKept ? 'addEventListener' : 'removeEventListener']('pagehide', onceMore);
     set({ notKept });
@@ -166,7 +170,7 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
     },
     underWay: () => {
       const { sessionId, record, notKept, lost } = get();
-      if (!sessionId || notKept || readKept(sessionId)) return;
+      if (!sessionId || isTry(sessionId) || notKept || readKept(sessionId)) return;
       const none = { sessionId, record, lost };
       if (!writeKept({ ...none, room: ' '.repeat(ROOM) })) writeKept(none);
     },
@@ -201,4 +205,32 @@ export function takeAssessment(sessionId: string): AssessmentRecord {
   writeKept(null);
   if (state.sessionId === sessionId) useAssessmentStore.setState({ notKept: false });
   return record;
+}
+
+/** The ratings made on this session, to go with it to another page, and
+ *  whether some were lost before. */
+export function ratingsOf(sessionId: string): { record: AssessmentRecord; lost: boolean } | null {
+  const state = useAssessmentStore.getState();
+  return state.sessionId === sessionId ? { record: state.record, lost: state.lost } : readKept(sessionId);
+}
+
+/** Ratings that came with a session from another page, in place of any here.
+ *  False when this tab cannot keep them: a reload would lose them, so the
+ *  session is not to be taken either, and no earlier ones are left here. */
+export function adoptRatings(sessionId: string, record: AssessmentRecord | null, lost: boolean): boolean {
+  if (!writeKept(record && { sessionId, record, lost })) {
+    writeKept(null);
+    return false;
+  }
+  useAssessmentStore.setState({ sessionId, record: record ?? emptyRecord(), notKept: false, lost });
+  return true;
+}
+
+/** The session is another page's now, or was not taken: this page has none
+ *  of its ratings, and writes none of them again as it is left. */
+export function leaveRatings(sessionId: string): void {
+  const kept = readKept(sessionId);
+  if (kept) writeKept(null);
+  if (useAssessmentStore.getState().sessionId === sessionId)
+    useAssessmentStore.setState({ sessionId: '', record: emptyRecord(), notKept: false, lost: false });
 }

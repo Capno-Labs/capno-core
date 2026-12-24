@@ -501,6 +501,18 @@ scale says so. Reloaded then, that rating is empty, not what it was before
 the change, and the line says that something may have been lost: check the
 scale before you end the session.
 
+**If the controller's tab is duplicated.** A run that comes back after a
+reload is run by one page at a time, and so is one on the room screen. The
+duplicate says that the session is open on another page, and records
+nothing. **Move it here** takes the session over with everything done so
+far: marks, notes, ratings, ticked lines and the same learner station. The
+other page stops, and can take it back the same way. If the first page has
+been closed meanwhile, the duplicate says at what time its own copy stands,
+and goes on from there only if you choose to. A session
+whose scenario was edited after it began, or a page left from before an
+update of the app, cannot be moved: the page says so, and the session goes on
+where it was. This needs a page opened over HTTPS (or on the computer itself).
+
 **With nobody at the controls: the room screen.** A case with rules can
 run by itself, for practice without an instructor. With rules on, **Hand
 this run to the room screen** in the panel opens the room screen with the
@@ -1120,8 +1132,16 @@ JSON, except for the finer points of the optional **Rules** step:
   and the count in the toolbar opens the checklist.
 - **Scoring** on that page is optional: points for each action (a new action
   starts at 0) and, if you report scores by category, the rubric categories.
-- **▶ Test run** saves a version if you have unsaved changes, then opens the
-  controller on it (enabled once nothing is marked Must fix).
+- **▶ Try it** opens the run screen on the case exactly as it stands in the
+  editor, unsaved changes included, so you can rehearse it (enabled once
+  nothing is marked Must fix). A try keeps nothing: no version of the case
+  is saved, ending it makes no debrief and uploads nothing, and it is shown
+  on this device only (a student display or a learner station in another
+  window of this browser still joins it). The run screen says "Trying your
+  draft" while it is one, and **End the try** brings you back to the editor
+  with your unsaved changes picked up again (the editor says so; Undo
+  starts afresh from there). To run the case for a record, save a
+  version and start it from the case library.
 - **Review & publish → Advanced** holds the case ID, the version label and
   the case as a file: **Export JSON / Import JSON** move scenario files
   between machines, and **Edit JSON** shows the whole case as text in place

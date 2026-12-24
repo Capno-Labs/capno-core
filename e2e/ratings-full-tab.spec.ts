@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 /**
@@ -259,4 +259,75 @@ test('a run reloaded before its start, and then started, says nothing of ratings
   await openScale(page);
   await expect(level(page, 'r1', 'met')).toHaveAttribute('aria-pressed', 'false');
   await expect(warning(page)).toHaveCount(0);
+});
+
+/** A duplicate of the tab, which offers to take the run. */
+async function duplicate(context: BrowserContext, page: Page): Promise<Page> {
+  const [copy] = await Promise.all([context.waitForEvent('page'), page.evaluate(() => void window.open(location.href))]);
+  await expect(copy.getByTestId('run-elsewhere')).toBeVisible();
+  return copy;
+}
+const held = (page: Page) =>
+  page.evaluate(() => [sessionStorage.getItem('capno:assessment:v1'), sessionStorage.getItem('capno:assessment:whole:v1')]);
+
+test('a rating the first tab had no room for goes with the run, and nothing of it is left behind', async ({ context, page }) => {
+  await begin(page, true);
+  await level(page, 'r1', 'met').click();
+  const copy = await duplicate(context, page);
+  await empty(copy);
+  await fill(page, 'test:full');
+  await overflow(page);
+  await level(page, 'r1', 'not-met').click();
+  await expect(warning(page)).toContainText('If the page is reloaded');
+  await copy.bringToFront();
+  await copy.getByRole('button', { name: 'Move it here' }).click();
+  await openScale(copy);
+  await expect(folded(copy, 'r1')).toContainText('Not met');
+  await expect(warning(copy)).toHaveCount(0);
+  // The first page has none of them, and puts none back as it is left.
+  await expect(page.getByTestId('run-elsewhere')).toBeVisible();
+  await empty(page);
+  await page.reload();
+  expect(await held(page)).toEqual([null, null]);
+  await copy.reload();
+  await openScale(copy);
+  await expect(folded(copy, 'r1')).toContainText('Not met');
+  await expect(warning(copy)).toHaveCount(0);
+  expect(await endedWith(copy)).toEqual({ r1: 'not-met' });
+});
+
+test('that ratings were lost is still said where the run is moved to', async ({ context, page }) => {
+  await begin(page, true);
+  await level(page, 'r1', 'met').click();
+  await fill(page, 'test:full');
+  await overflow(page);
+  await level(page, 'r1', 'not-met').click();
+  await page.reload();
+  await openScale(page);
+  await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
+  await empty(page);
+  const copy = await duplicate(context, page);
+  await copy.getByRole('button', { name: 'Move it here' }).click();
+  await openScale(copy);
+  await expect(warning(copy)).toContainText('may have been lost when the page was reloaded');
+  await copy.reload();
+  await openScale(copy);
+  await expect(warning(copy)).toContainText('may have been lost when the page was reloaded');
+});
+
+test('a try of a draft takes no room for ratings, keeps none, and warns of nothing', async ({ context, page }) => {
+  await begin(page, false);
+  await level(page, 'r1', 'met').click();
+  const [copy] = await Promise.all([context.waitForEvent('page'), page.evaluate(() => void window.open('/editor?id=saved-case'))]);
+  await expect(copy.getByTestId('try-it')).toBeVisible();
+  const before = await held(copy);
+  expect(before[0]).toContain('"met"');
+  await copy.getByTestId('try-it').click();
+  await copy.locator('[data-tour="start"]').click();
+  await openScale(copy);
+  await fill(copy, 'test:full');
+  await level(copy, 'r1', 'not-met').click();
+  await expect(folded(copy, 'r1')).toContainText('Not met');
+  await expect(warning(copy)).toHaveCount(0);
+  expect(await held(copy)).toEqual(before);
 });
