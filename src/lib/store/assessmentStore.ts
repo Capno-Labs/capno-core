@@ -22,6 +22,9 @@ import { giveUpRoom } from './keptRun';
  */
 
 const KEY = 'capno:assessment:v1';
+/** Beside them, the session they are all there for. Taken away when one is
+ *  not: a tab that takes nothing more still lets go of what it has. */
+const WHOLE = 'capno:assessment:whole:v1';
 
 interface Kept {
   sessionId: string;
@@ -37,21 +40,21 @@ const ROOM = 2000;
 
 /** With something lost, in shorter words than without: a tab with no room
  *  takes that word too, in place of what it had. */
-const written = ({ sessionId, record, lost, room }: Kept): string =>
-  JSON.stringify(lost ? { id: sessionId, r: record, lost: 1 } : { sessionId, record, room });
+const written = ({ sessionId, record, lost, room }: Kept, marked: boolean): string =>
+  JSON.stringify(lost ? { id: sessionId, r: record, lost: 1 } : { sessionId, record, room, ...(marked ? { marked: 1 } : {}) });
 
-function parsed(raw: string | null): Kept | null {
-  const kept = raw ? (JSON.parse(raw) as Partial<Kept> & { id?: string; r?: AssessmentRecord }) : null;
+function parsed(raw: string | null, whole: string | null): Kept | null {
+  const kept = raw ? (JSON.parse(raw) as Partial<Kept> & { id?: string; r?: AssessmentRecord; marked?: number }) : null;
   const sessionId = kept?.sessionId ?? kept?.id;
   const record = kept?.record ?? kept?.r;
   if (!sessionId || !Array.isArray(record?.subjects) || !Array.isArray(record?.ratings)) return null;
-  return { sessionId, record, lost: Boolean(kept?.lost) };
+  return { sessionId, record, lost: Boolean(kept?.lost) || (Boolean(kept?.marked) && whole !== sessionId) };
 }
 
 function readKept(sessionId: string): Kept | null {
   if (typeof window === 'undefined') return null;
   try {
-    const kept = parsed(window.sessionStorage.getItem(KEY));
+    const kept = parsed(window.sessionStorage.getItem(KEY), window.sessionStorage.getItem(WHOLE));
     return kept?.sessionId === sessionId ? kept : null;
   } catch {
     return null;
@@ -61,32 +64,66 @@ function readKept(sessionId: string): Kept | null {
 /** False when they could not be kept: what was here before is here still. */
 function writeKept(kept: Kept | null): boolean {
   if (typeof window === 'undefined') return false;
+  const put = (key: string, value: string): boolean => {
+    try {
+      window.sessionStorage.setItem(key, value);
+      return true;
+    } catch {
+      // Storage full or unavailable: the ratings stay in memory for this page.
+      return false;
+    }
+  };
+  if (!kept) {
+    notWhole();
+    try {
+      window.sessionStorage.removeItem(KEY);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  return (!kept.lost && put(WHOLE, kept.sessionId) && put(KEY, written(kept, true))) || put(KEY, written(kept, false));
+}
+
+function notWhole(): void {
   try {
-    if (kept) window.sessionStorage.setItem(KEY, written(kept));
-    else window.sessionStorage.removeItem(KEY);
-    return true;
+    window.sessionStorage.removeItem(WHOLE);
   } catch {
-    // Storage full or unavailable: the ratings stay in memory for this page.
-    return false;
+    // Nothing is kept where there is no storage.
   }
 }
 
+/** What a reload would lose: nothing, some of the last changes, or all. */
+type AtRisk = false | 'some' | 'all';
+
 /** Keep them, if need be in the room set aside for the run, which has
- *  another place to go. False: only what still stands of them is kept, or
- *  nothing where the tab takes no word at all; never what has changed. */
-function keep(now: Kept): boolean {
-  if (writeKept(now) || (giveUpRoom() && writeKept(now))) return true;
+ *  another place to go. Where they do not fit, what still stands of those
+ *  kept before is kept, and never what has changed: a tab that takes no
+ *  word at all keeps the old ones only if every one of them stands. */
+function keep(now: Kept): AtRisk {
+  if (writeKept(now) || (giveUpRoom() && writeKept(now))) return false;
   const before = readKept(now.sessionId);
-  if (before && !writeKept({ sessionId: now.sessionId, record: stillStands(before.record, now.record), lost: true })) writeKept(null);
-  return false;
+  if (!before) return 'all';
+  const left = stillStands(before.record, now.record);
+  if (!writeKept({ sessionId: now.sessionId, record: left, lost: true })) {
+    if (!sameRecord(left, before.record)) {
+      writeKept(null);
+      return 'all';
+    }
+    notWhole();
+  }
+  return 'some';
 }
+
+const sameRecord = (a: AssessmentRecord, b: AssessmentRecord) =>
+  a.subjects.length === b.subjects.length && a.ratings.length === b.ratings.length && a.ratedBy === b.ratedBy;
 
 interface AssessmentState {
   /** The session these ratings are for ('' before any). */
   sessionId: string;
   record: AssessmentRecord;
-  /** The last change is on this page only: a reload would lose it. */
-  notKept: boolean;
+  /** What is on this page only: a reload would lose it. */
+  notKept: AtRisk;
   /** A reload did lose something. */
   lost: boolean;
   /** Point the store at a session: a new one starts empty, the one this tab
@@ -109,7 +146,7 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
   };
   const keepNow = () => {
     const { sessionId, record, lost } = get();
-    const notKept = !keep({ sessionId, record, lost });
+    const notKept = keep({ sessionId, record, lost });
     if (typeof window !== 'undefined') window[notKept ? 'addEventListener' : 'removeEventListener']('pagehide', onceMore);
     set({ notKept });
   };

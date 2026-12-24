@@ -64,6 +64,13 @@ async function begin(page: Page, crowded: boolean, start = true) {
   await openScale(page);
 }
 
+/** More than the few characters a full tab can still make room for: who rates. */
+async function overflow(page: Page) {
+  const rater = page.getByPlaceholder('Your name (optional)');
+  await rater.fill('A rater whose name is longer than what is left');
+  await rater.press('Enter');
+}
+
 async function endedWith(page: Page): Promise<Record<string, string>> {
   await page.getByRole('button', { name: '■ End session' }).click();
   await page.getByRole('button', { name: 'Confirm end → debrief' }).click();
@@ -94,8 +101,9 @@ for (const roomBack of [true, false]) {
     await level(page, 'r2', 'met').click();
     await expect(warning(page)).toHaveCount(0);
     await fill(page, 'test:full');
+    await overflow(page);
     await level(page, 'r1', 'not-met').click();
-    await expect(warning(page)).toContainText('If the page is reloaded it is lost');
+    await expect(warning(page)).toContainText('If the page is reloaded');
     if (roomBack) await empty(page);
     await page.reload();
     await openScale(page);
@@ -116,8 +124,22 @@ test('with no room at all, ending without a reload saves the change', async ({ p
   await begin(page, true);
   await level(page, 'r1', 'met').click();
   await fill(page, 'test:full');
+  await overflow(page);
   await level(page, 'r1', 'not-met').click();
   await expect(warning(page)).toBeVisible();
+  expect(await endedWith(page)).toEqual({ r1: 'not-met' });
+});
+
+test('in a full tab a change of a few letters is still kept', async ({ page }) => {
+  await begin(page, true);
+  await level(page, 'r1', 'met').click();
+  await fill(page, 'test:full');
+  await level(page, 'r1', 'not-met').click();
+  await expect(warning(page)).toHaveCount(0);
+  await page.reload();
+  await openScale(page);
+  await expect(folded(page, 'r1')).toContainText('Not met');
+  await expect(warning(page)).toHaveCount(0);
   expect(await endedWith(page)).toEqual({ r1: 'not-met' });
 });
 
@@ -143,7 +165,7 @@ test('where not even a word fits, a run brought back says that ratings may be lo
   await begin(page, false);
   await expect(warning(page)).toHaveCount(0);
   await level(page, 'r1', 'not-met').click();
-  await expect(warning(page)).toContainText('If the page is reloaded it is lost');
+  await expect(warning(page)).toContainText('If the page is reloaded');
   await page.reload();
   await openScale(page);
   await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
@@ -171,12 +193,33 @@ test('ratings kept by an earlier version of the app stand when a later one does 
   await page.reload();
   await openScale(page);
   await level(page, 'r2', 'not-met').click();
-  await expect(warning(page)).toContainText('If the page is reloaded it is lost');
+  await expect(warning(page)).toContainText('If the page is reloaded');
   await page.reload();
   await openScale(page);
   await expect(folded(page, 'r1')).toContainText('Met');
   await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
   expect(await endedWith(page)).toEqual({ r1: 'met' });
+});
+
+test('where the tab stops taking ratings, a new one does not cost those kept before', async ({ page }) => {
+  await begin(page, false);
+  await level(page, 'r1', 'met').click();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('refused', 'QuotaExceededError');
+    };
+  });
+  await level(page, 'r2', 'not-met').click();
+  await expect(warning(page)).toContainText('The latest changes here');
+  await page.reload();
+  await openScale(page);
+  await expect(folded(page, 'r1')).toContainText('Met');
+  await expect(level(page, 'r2', 'not-met')).toHaveAttribute('aria-pressed', 'false');
+  await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
+  // It is not lost sight of with the next one kept.
+  await level(page, 'r2', 'not-met').click();
+  await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
+  expect(await endedWith(page)).toEqual({ r1: 'met', r2: 'not-met' });
 });
 
 for (const again of [false, true]) {
@@ -197,7 +240,7 @@ for (const again of [false, true]) {
       sessionStorage.setItem('test:refuse', '1');
     });
     await level(page, 'r1', 'not-met').click();
-    await expect(warning(page)).toContainText('If the page is reloaded it is lost');
+    await expect(warning(page)).toContainText('all of it is lost');
     await page.reload();
     await openScale(page);
     await expect(level(page, 'r1', 'met')).toHaveAttribute('aria-pressed', 'false');

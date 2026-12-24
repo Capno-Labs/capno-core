@@ -63,9 +63,11 @@ export function AssessmentRail() {
       </div>
       {!ended && (notKept || lost) && (
         <p className="shrink-0 text-xs font-semibold leading-tight text-red" role="alert" data-ratings-warning>
-          {notKept
-            ? 'The last change here is on this page only: this tab is full. If the page is reloaded it is lost. Ending the session saves it.'
-            : 'Something entered here may have been lost when the page was reloaded. Check it before you end the session.'}
+          {notKept === 'all'
+            ? 'This browser tab is not keeping what is entered here. If the page is reloaded, all of it is lost. Ending the session saves it.'
+            : notKept === 'some'
+              ? 'The latest changes here are on this page only: the browser tab has no room for them. If the page is reloaded they are lost. Ending the session saves them.'
+              : 'Something entered here may have been lost when the page was reloaded. Check it before you end the session.'}
         </p>
       )}
       <p className="truncate text-[10px] text-faint">Learners never see this. You can finish it at the debrief.</p>
