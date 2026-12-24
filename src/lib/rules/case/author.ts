@@ -396,3 +396,249 @@ export function triggers(file: CaseFile, scenario: Scenario): Record<string, str
   }
   return Object.fromEntries(out);
 }
+
+// ── Keeping up with the scenario ───────────────────────────────────────────
+
+/** What of a scenario a case's rules name by id. */
+export type Named = 'event' | 'action' | 'phase';
+
+const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Every criterion in a tree of them, rewritten by `each` from the leaves up. */
+function criteria(c: unknown, each: (c: Record<string, unknown>) => Record<string, unknown>): unknown {
+  if (!isObject(c)) return c;
+  if (Array.isArray(c.all)) return { ...c, all: c.all.map((x) => criteria(x, each)) };
+  if (Array.isArray(c.any)) return { ...c, any: c.any.map((x) => criteria(x, each)) };
+  if ('not' in c) return { ...c, not: criteria(c.not, each) };
+  return each(c);
+}
+
+/** A draft with every criterion in it rewritten: wherever the format has one. */
+function withCriteria(draft: Draft, each: (c: Record<string, unknown>) => Record<string, unknown>): Draft {
+  const at = (holder: unknown, keys: readonly string[]): unknown => {
+    if (!isObject(holder)) return holder;
+    const out = { ...holder };
+    for (const key of keys) if (key in out) out[key] = criteria(out[key], each);
+    return out;
+  };
+  const out: Draft = { ...draft };
+  if (isObject(draft.named)) out.named = Object.fromEntries(Object.entries(draft.named).map(([k, c]) => [k, criteria(c, each)]));
+  if (Array.isArray(draft.phases)) out.phases = draft.phases.map((p) => at(p, ['when']));
+  if (Array.isArray(draft.ends)) out.ends = draft.ends.map((e) => at(e, ['when']));
+  if (Array.isArray(draft.events)) out.events = draft.events.map((e) => at(e, ['when', 'on']));
+  if (isObject(draft.actions)) {
+    out.actions = Object.fromEntries(
+      Object.entries(draft.actions).map(([k, a]) => {
+        const action = at(a, ['done', 'opens', 'deadline', 'incorrect']);
+        if (!isObject(action) || !Array.isArray(action.hints)) return [k, action];
+        return [k, { ...action, hints: action.hints.map((h) => at(h, ['when'])) }];
+      }),
+    );
+  }
+  if (isObject(draft.findings)) {
+    out.findings = Object.fromEntries(
+      Object.entries(draft.findings).map(([k, f]) => (isObject(f) && Array.isArray(f.instead) ? [k, { ...f, instead: f.instead.map((i) => at(i, ['when'])) }] : [k, f])),
+    );
+  }
+  return out;
+}
+
+/** The ids of the events a case adds itself: copies, and the bands of a response. */
+function ownEvents(draft: Draft): Set<string> {
+  const ids = new Set<string>();
+  const add = (id: unknown) => typeof id === 'string' && ids.add(id);
+  if (Array.isArray(draft.copies)) for (const c of draft.copies) if (isObject(c)) add(c.id);
+  if (Array.isArray(draft.events)) {
+    for (const e of draft.events) {
+      if (!isObject(e)) continue;
+      if (isObject(e.below)) add(e.below.id);
+      if (isObject(e.above)) add(e.above.id);
+    }
+  }
+  return ids;
+}
+
+/** The same value when nothing in it changed, so a caller can tell. */
+const unchanged = (before: Draft, after: Draft): Draft => (JSON.stringify(before) === JSON.stringify(after) ? before : after);
+
+/**
+ * A case's rules after one of its scenario's events, expected actions or
+ * phases took a new id: every place the rules name it by the old id names
+ * it by the new one. For an event that is the rules that fire it or scale
+ * it, an event copied from it, a criterion that waits for its time, a log
+ * line that prints its label, and the id of the rule the authoring page
+ * wrote for it. What a library item says is the library's and is not
+ * rewritten: a rule of an item's that names the old id is said by
+ * `standing`, as before. The draft itself is returned when it names
+ * nothing by the old id.
+ *
+ * A name is all the rules hold, so a rule follows whatever had that id when
+ * it was renamed: rules still naming an event that was removed follow a new
+ * event that is given the removed one's id and then renamed. Until then
+ * `standing` says such a rule names nothing.
+ */
+export function renamed(draft: Draft, kind: Named, from: string, to: string): Draft {
+  if (from === to) return draft;
+  const swap = (value: unknown) => (value === from ? to : value);
+  if (kind === 'action') {
+    if (!isObject(draft.actions) || !Object.prototype.hasOwnProperty.call(draft.actions, from)) return draft;
+    // In place, so the order the actions are written in is kept. Something
+    // left under the new id by an action long gone gives way to this one.
+    const kept = Object.entries(draft.actions).filter(([k]) => k !== to);
+    return { ...draft, actions: Object.fromEntries(kept.map(([k, v]) => [k === from ? to : k, v])) };
+  }
+  if (kind === 'phase') {
+    const out: Draft = { ...draft };
+    if (Array.isArray(draft.phases)) out.phases = draft.phases.map((p) => (isObject(p) ? { ...p, from: swap(p.from), to: swap(p.to) } : p));
+    if (Array.isArray(draft.events)) out.events = draft.events.map((e) => (isObject(e) && isObject(e.then) ? { ...e, then: { ...e.then, phase: swap(e.then.phase) } } : e));
+    return unchanged(draft, out);
+  }
+  // An event the case adds itself (a copy, a band of a response) can be
+  // written with the same id. The rules then mean the case's own event by
+  // that id, which has not been renamed: nothing follows.
+  if (ownEvents(draft).has(from)) return draft;
+  const printed = (text: unknown) => (typeof text === 'string' ? text.split(`{label:${from}}`).join(`{label:${to}}`) : text);
+  const out = withCriteria(draft, (c) => ('atItsTime' in c ? { ...c, atItsTime: swap(c.atItsTime) } : c));
+  if (Array.isArray(out.events)) {
+    out.events = out.events.map((e) => {
+      if (!isObject(e)) return e;
+      const next = { ...e };
+      for (const key of ['fire', 'event', 'from'] as const) if (key in next) next[key] = swap(next[key]);
+      if ('log' in next) next.log = printed(next.log);
+      if (next.id === authoredRule(from)) next.id = authoredRule(to);
+      return next;
+    });
+  }
+  if (Array.isArray(out.copies)) out.copies = out.copies.map((c) => (isObject(c) ? { ...c, of: swap(c.of) } : c));
+  return unchanged(draft, out);
+}
+
+/**
+ * A case's rules after one of its scenario's events, expected actions or
+ * phases was removed: what the rules say only of it goes with it. For an
+ * action that is what counts as it. For a phase, the rules that move the
+ * case into it or out of it, and a rule that also moved the case there
+ * keeps the rest of what it does. For an event, the rules that fire it and
+ * do nothing else (one that also writes a line, tells the learners or moves
+ * the case to a phase is kept, less the firing), the rules that scale it,
+ * and an event copied from it.
+ *
+ * What cannot be taken out without deciding something for the author is
+ * left, and `standing` then says it: a criterion that waits for the removed
+ * event's time, a log line that prints its label, a rule left with a line
+ * to say and no id of its own. The draft itself is
+ * returned when it names nothing of what was removed.
+ */
+export function dropped(draft: Draft, kind: Named, id: string): Draft {
+  if (kind === 'action') {
+    if (!isObject(draft.actions) || !Object.prototype.hasOwnProperty.call(draft.actions, id)) return draft;
+    const { [id]: _gone, ...actions } = draft.actions;
+    return { ...draft, actions };
+  }
+  const out: Draft = { ...draft };
+  if (kind === 'phase') {
+    if (Array.isArray(draft.phases)) out.phases = draft.phases.filter((p) => !(isObject(p) && (p.from === id || p.to === id)));
+    if (Array.isArray(draft.events)) {
+      out.events = draft.events.flatMap((e) => {
+        if (!isObject(e) || !isObject(e.then) || e.then.phase !== id) return [e];
+        const { then: _gone, ...rest } = e;
+        return [rest];
+      });
+    }
+    return unchanged(draft, out);
+  }
+  if (Array.isArray(draft.events)) {
+    out.events = draft.events.flatMap((e) => {
+      if (!isObject(e)) return [e];
+      if ('respond' in e) return e.event === id || e.from === id ? [] : [e];
+      if (e.fire !== id) return [e];
+      const { fire: _gone, ...rest } = e;
+      // A rule that does more keeps doing it. One that also moved the case
+      // to a phase is kept too, though it no longer stands by itself:
+      // `standing` says so, and whether the case still moves there is the
+      // author's to say.
+      const more = rest.signal !== undefined || rest.log !== undefined || rest.tell !== undefined || rest.then !== undefined;
+      return more ? [rest] : [];
+    });
+  }
+  if (Array.isArray(draft.copies)) out.copies = draft.copies.filter((c) => !(isObject(c) && c.of === id));
+  return unchanged(draft, out);
+}
+
+// ── What is wrong, where an author would look for it ───────────────────────
+
+export interface Problem {
+  /** Where it is, in the page's words: "What counts as “Call for help”". Empty when the problem names no place. */
+  where: string;
+  /** What is wrong, as the check wrote it, less the place. */
+  what: string;
+  /** The scenario's expected action it is about, when it is about one the scenario has. */
+  action?: string;
+  /** The scenario's event it is about, when it is about one the scenario has. */
+  event?: string;
+}
+
+const quote = (text: string) => `“${text}”`;
+
+/**
+ * One of `standing`'s errors, with its place said the way an authoring page
+ * shows it and not as a path into the file. `file` is the case whole, when
+ * its shape was sound (`Standing.file`): the compiler counts a case's rules
+ * in the file whole, after what its library items bring, so that is where a
+ * rule is looked up by its number. With no file the error is from the shape
+ * check, whose numbers count the draft's own entries.
+ */
+export function explain(error: string, file: CaseFile | undefined, scenario: Scenario): Problem {
+  const colon = error.indexOf(': ');
+  const place = colon > 0 ? error.slice(0, colon) : '';
+  // A place is a path with no spaces in it, or a library item by name.
+  if (place === '' || (/\s/.test(place) && !/^library "/.test(place))) return { where: '', what: error };
+  const what = error.slice(colon + 2);
+  const [head, key, ...rest] = place.split('.');
+  const nth = (word: string) => `${word} ${Number(key) + 1}`;
+  const event = (id: unknown) => (typeof id === 'string' ? scenario.events.find((e) => e.id === id) : undefined);
+
+  if (head === 'actions' && key !== undefined) {
+    const id = [key, ...rest].join('.');
+    const action = scenario.expectedActions.find((a) => a.id === id) ?? scenario.expectedActions.find((a) => a.id === key);
+    return action ? { where: `What counts as ${quote(action.label)}`, what, action: action.id } : { where: `What counts as ${quote(id)}`, what };
+  }
+  if (head === 'events' && key !== undefined && /^\d+$/.test(key)) {
+    // With the case whole, the number counts what its library items bring
+    // too, and is not one an author can find a rule by.
+    const entry = file?.events[Number(key)];
+    if (entry === undefined) return { where: file ? 'One of the event rules' : nth('Event rule'), what };
+    if ('limit' in entry) return { where: `The limit on ${listed(file?.medications ?? {}, entry.limit)?.label ?? entry.limit}`, what };
+    if ('respond' in entry) {
+      const found = event(entry.event);
+      return { where: `The response to ${listed(file?.medications ?? {}, entry.respond)?.label ?? entry.respond}`, what, ...(found ? { event: found.id } : {}) };
+    }
+    const found = event(entry.fire);
+    if (found) return { where: `What sets off ${quote(found.label)}`, what, event: found.id };
+    if (entry.fire !== undefined) return { where: `What sets off ${quote(entry.fire)}`, what };
+    if (entry.tell !== undefined) return { where: `The line ${quote(entry.tell.length > 48 ? `${entry.tell.slice(0, 48)}…` : entry.tell)}`, what };
+    return { where: 'One of the event rules', what };
+  }
+  if (head === 'events') return { where: 'What sets off the events', what };
+  if (head === 'actions') return { where: 'What counts', what };
+  if (head === 'findings' && key !== undefined) return { where: `The finding ${quote(listed(file?.findings ?? {}, key)?.label ?? key)}`, what };
+  if (head === 'shelves' && key !== undefined) return { where: `The shelf ${quote(file?.shelves.find((s) => s.id === key)?.label ?? key)}`, what };
+  if (head === 'phases') return { where: key === undefined ? 'When the case moves on' : `When the case moves on (${nth('rule')})`, what };
+  if (head === 'ends') return { where: 'When the case ends', what };
+  if (head === 'statements') return { where: 'What learners can say', what };
+  if (head === 'copies') return { where: key === undefined ? 'Copied events' : nth('Copied event'), what };
+  if (head === 'named' && key !== undefined) return { where: `The named criterion ${quote(key)}`, what };
+  if (head === 'medications' && key !== undefined) return { where: `The medication ${quote(key)}`, what };
+  if (head === 'machine' && key !== undefined) return { where: `The control ${quote(key)}`, what };
+  if (head === 'opening') return { where: 'The opening for learners', what };
+  if (head === 'physiology' || head === 'monitoring' || head === 'patient') return { where: 'The patient', what };
+  if (head === 'formulary') return { where: 'The tray', what };
+  if (head === 'layout') return { where: 'The learner station', what };
+  if (head === 'use') return { where: 'From the library', what };
+  const item = /^library "(.*)"$/.exec(place);
+  if (item) return { where: `The library item ${quote(item[1])}`, what };
+  if (place === 'case' || place === 'scenario') return { where: 'This case', what };
+  // A place this does not know is a path into something an author never
+  // sees: the case, and the sentence as it was written.
+  return { where: 'This case', what };
+}
