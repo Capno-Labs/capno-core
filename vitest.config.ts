@@ -7,6 +7,8 @@ export default defineConfig({
       '@': path.resolve(__dirname, './src'),
     },
   },
+  // As Next does it: tsconfig leaves JSX to the build.
+  oxc: { jsx: { runtime: 'automatic' } },
   test: {
     environment: 'node',
     include: ['src/**/*.test.ts'],

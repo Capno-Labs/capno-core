@@ -17,8 +17,21 @@ const FIRE_LOCKOUT_MS = 400;
 
 const KIND_TAG = 'w-12 shrink-0 pt-0.5 text-[10px] font-extrabold uppercase tracking-[0.11em]';
 
-/** The button for an event a line fires. */
-function FireButton({ event, fired, onFire }: { event: ScenarioEvent; fired: boolean; onFire: (eventId: string) => void }) {
+/** The button for an event a line fires. Without `onFire` (the session has
+ *  ended) it is the event to read, and whether it fired. */
+function FireButton({ event, fired, onFire }: { event: ScenarioEvent; fired: boolean; onFire?: (eventId: string) => void }) {
+  if (!onFire) {
+    return (
+      <div data-script-event={event.id} className="flex w-full items-start gap-2 rounded-ctl bg-panel-2/60 px-2.5 py-2 ring-1 ring-line">
+        <span className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-bold leading-snug text-ink-2">{event.label || 'Untitled change'}</span>
+          <span className="mt-0.5 block text-xs leading-snug text-muted">{describeEvent(event)}</span>
+        </span>
+        <span className="shrink-0 self-center text-[11px] font-semibold text-muted">{fired ? 'Fired' : 'Not fired'}</span>
+      </div>
+    );
+  }
   return (
     <button
       type="button"
@@ -69,7 +82,8 @@ export function ScriptLine({
   fired: boolean;
   ticked: boolean;
   onTick: (cueId: string) => void;
-  onFire: (eventId: string) => void;
+  /** Left out once the session has ended: nothing can be fired. */
+  onFire?: (eventId: string) => void;
 }) {
   if (cue.kind === 'sim') {
   return (
@@ -159,6 +173,7 @@ export function ScriptPanel({
   const phases = scenario.phases;
   const live = snapshot.status === 'running' || snapshot.status === 'paused';
   const idle = snapshot.status === 'idle';
+  const over = snapshot.status === 'ended';
   const castOpen = castChoice ?? idle;
   const events = new Map(engine.getEvents().map((e) => [e.id, e]));
   const fired = new Set(snapshot.firedEventIds);
@@ -177,7 +192,7 @@ export function ScriptPanel({
     else fireOnce(id);
   };
 
-  const fireButton = (event: ScenarioEvent) => <FireButton event={event} fired={fired.has(event.id)} onFire={fire} />;
+  const fireButton = (event: ScenarioEvent) => <FireButton event={event} fired={fired.has(event.id)} onFire={over ? undefined : fire} />;
 
   const line = (cue: Cue) => (
     <ScriptLine
@@ -187,7 +202,7 @@ export function ScriptPanel({
       fired={cue.eventId !== undefined && fired.has(cue.eventId)}
       ticked={ticked.has(cue.id)}
       onTick={onTick}
-      onFire={fire}
+      onFire={over ? undefined : fire}
     />
   );
 
@@ -225,7 +240,7 @@ export function ScriptPanel({
                   key={a.id}
                   action={a}
                   record={recordFor(a.id)}
-                  onMark={(status) => markAction(a.id, status)}
+                  onMark={over ? undefined : (status) => markAction(a.id, status)}
                 />
               ))}
             </ul>
@@ -381,7 +396,7 @@ export function ScriptPanel({
                   key={a.id}
                   action={a}
                   record={recordFor(a.id)}
-                  onMark={(status) => markAction(a.id, status)}
+                  onMark={over ? undefined : (status) => markAction(a.id, status)}
                 />
               ))}
             </ul>

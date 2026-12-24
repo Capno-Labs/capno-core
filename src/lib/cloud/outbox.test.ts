@@ -92,18 +92,23 @@ describe('pinnedVersionId', () => {
   const saved = '2026-05-01T10:00:00.000Z';
 
   it('returns the version only when the local head is the pushed one', () => {
-    markPushed('scenario', 'airway', { cloudVersionId: 42, pushedSavedAtIso: saved });
-    expect(pinnedVersionId('airway', saved)).toBe(42);
+    markPushed('scenario', 'airway', { cloudVersionId: 42, pushedSavedAtIso: saved, pushedPrint: 'a' });
+    expect(pinnedVersionId('airway', { savedAtIso: saved, print: 'a' })).toBe(42);
     // Edited and saved locally since the push → the cloud row differs.
-    expect(pinnedVersionId('airway', '2026-05-01T10:05:00.000Z')).toBeNull();
+    expect(pinnedVersionId('airway', { savedAtIso: '2026-05-01T10:05:00.000Z', print: 'a' })).toBeNull();
+    // Another version, saved in the same moment.
+    expect(pinnedVersionId('airway', { savedAtIso: saved, print: 'b' })).toBeNull();
     expect(pinnedVersionId('airway', undefined)).toBeNull();
+    // An older record of a push, which does not have what it said.
+    markPushed('scenario', 'older', { cloudVersionId: 7, pushedSavedAtIso: saved });
+    expect(pinnedVersionId('older', { savedAtIso: saved, print: 'a' })).toBeNull();
   });
 
   it('returns null for never-pushed scenarios and while a push is queued', () => {
-    expect(pinnedVersionId('bundled', saved)).toBeNull();
-    markPushed('scenario', 'airway', { cloudVersionId: 42, pushedSavedAtIso: saved });
+    expect(pinnedVersionId('bundled', { savedAtIso: saved, print: 'a' })).toBeNull();
+    markPushed('scenario', 'airway', { cloudVersionId: 42, pushedSavedAtIso: saved, pushedPrint: 'a' });
     enqueue('scenario', 'airway');
-    expect(pinnedVersionId('airway', saved)).toBeNull();
+    expect(pinnedVersionId('airway', { savedAtIso: saved, print: 'a' })).toBeNull();
   });
 });
 

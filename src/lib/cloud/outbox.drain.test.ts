@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { scenarioPrint } from '../store/keptRun';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import type { ArchivedSession } from '../engine/types';
 
@@ -855,7 +856,7 @@ describe('a case', () => {
     expect(world.rows.get('mine')?.title).toBe('Two');
     expect(world.versions).toEqual(['One', 'Two']);
     const head = tab.custom.getVersionHistory('mine')[0];
-    expect(tab.queue.pinnedVersionId('mine', head.savedAtIso)).toBe(2);
+    expect(tab.queue.pinnedVersionId('mine', { savedAtIso: head.savedAtIso, print: scenarioPrint(head.scenario) })).toBe(2);
   });
 
   it('approved and saved again meanwhile: the later version is the last', async () => {

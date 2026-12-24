@@ -215,3 +215,25 @@ test('ratings made in both tabs are all kept, and a name typed over a newer one 
   await rater(other).press('Escape');
   await expect(rater(other)).toHaveValue('Second');
 });
+
+test('a change that a tab with an older list writes over is there again, and a deletion stays one', async ({ page }) => {
+  const other = await inTwoTabs(page);
+  const list = () => other.evaluate((key) => localStorage.getItem(key)!, archiveKey);
+  /** The other tab saves the list as it was before it heard of the change. */
+  const writeOver = (older: string) => other.evaluate(([key, was]) => localStorage.setItem(key, was), [archiveKey, older]);
+  const before = await list();
+  await addNote(page, 'Keep this');
+  await writeOver(before);
+  await expect.poll(async () => (await saved(other)).notes).toEqual(['Keep this']);
+  await expect(note(other, 'Keep this')).toBeVisible();
+
+  await page.bringToFront();
+  await page.goto('/debrief');
+  const withNote = await list();
+  await page.locator('summary[aria-label^="More actions for session"]').click();
+  await page.getByRole('menuitem', { name: 'Delete debrief' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete debrief' }).click();
+  await expect.poll(list).toBe('[]');
+  await writeOver(withNote);
+  await expect.poll(list).toBe('[]');
+});

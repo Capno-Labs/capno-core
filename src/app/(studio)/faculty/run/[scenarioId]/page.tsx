@@ -1,19 +1,26 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { CopilotPanel } from '@/components/controller/CopilotPanel';
 import { RunCockpit } from '@/components/controller/RunCockpit';
 import { RunSetup } from '@/components/controller/RunSetup';
+import { UnfinishedRun } from '@/components/controller/UnfinishedRun';
 import { SyncPill } from '@/components/shell/SyncPill';
 import { DemoTour } from '@/components/tour/DemoTour';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { hasSeenDemo } from '@/lib/demoTour';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
-import { resumable } from '@/lib/store/resumeRun';
+import { leftBehind, resumable, type LeftRun } from '@/lib/store/resumeRun';
+import { toast } from '@/lib/store/toastStore';
+
+/** What the address said has been used, and is not to be used again. */
+const usedAddress = () => {
+  if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+};
 
 /**
  * The studio's host of the run screen. It loads the case named in the
@@ -26,8 +33,11 @@ import { resumable } from '@/lib/store/resumeRun';
  */
 export default function FacultyRunPage() {
   const params = useParams<{ scenarioId: string }>();
+  const router = useRouter();
   const { engine, snapshot, loadScenario, teardown } = useControllerStore();
   const [notFound, setNotFound] = useState(false);
+  // An unfinished run this tab holds that the session asked for would replace.
+  const [left, setLeft] = useState<LeftRun | null>(null);
   // ?code=XXXX from the "Run next student" turnover, read exactly once per
   // page instance (null = read, none present). The ref keeps the load effect
   // idempotent under StrictMode's double-invocation.
@@ -46,25 +56,30 @@ export default function FacultyRunPage() {
     // The turnover code reuses the previous session's sync channel so
     // connected student displays pick the new run up without re-joining.
     // It is one-shot state, not addressable state: strip it from the URL
-    // immediately after consumption so a duplicated tab, refresh, or
+    // as the session is opened (`usedAddress`) so a duplicated tab, refresh, or
     // history/bookmark revisit can't spin up a second controller on a
     // channel that is live elsewhere (one authority per session).
     if (turnoverCode.current === undefined) {
       const search = new URLSearchParams(window.location.search);
       turnoverCode.current = search.get('code');
       demoFlag.current = search.get('demo') !== null;
-      if (turnoverCode.current || demoFlag.current) {
-        window.history.replaceState(null, '', window.location.pathname);
-      }
     }
     if (demoFlag.current) {
       setDemoRequested(true);
       // Self-open only on first sight; returning users get the Restart button.
       if (!hasSeenDemo()) setTourOpen(true);
     }
+    // Asked for the next learner, or for another case, with a run unfinished
+    // in this tab: neither is given up, or taken for the other, unasked.
+    const unfinished = leftBehind(scenario, Boolean(turnoverCode.current));
+    setLeft(unfinished);
+    // The address keeps the code meanwhile: reloaded, the page asks again.
+    // Either answer opens a session on this page, which leaving it closes.
+    if (unfinished) return () => teardown();
+    usedAddress();
     // A run with the case's rules on that this tab was hosting comes back
     // where it stood (a reload, or leaving the page and returning).
-    const back = resumable(scenario);
+    const back = turnoverCode.current ? null : resumable(scenario);
     if (back) loadScenario(scenario, undefined, back);
     else loadScenario(scenario, turnoverCode.current ?? undefined);
     return () => teardown();
@@ -78,6 +93,36 @@ export default function FacultyRunPage() {
           Back to library
         </Link>
       </div>
+    );
+  }
+
+  if (left) {
+    const open = () => {
+      const scenario = getScenario(params.scenarioId);
+      if (!scenario) return;
+      if (left.started) {
+        // Ended as it stands: its record is made, and is its own.
+        loadScenario(left.scenario, undefined, left.back);
+        useControllerStore.getState().endAndArchive();
+        const { archiveWarning } = useControllerStore.getState();
+        toast(archiveWarning ?? 'The unfinished session is saved in Debriefs.', archiveWarning ? 'error' : 'success');
+      }
+      usedAddress();
+      loadScenario(scenario, turnoverCode.current ?? undefined);
+      setLeft(null);
+    };
+    const goBack = () => {
+      // The code was for the session not opened.
+      turnoverCode.current = null;
+      if (left.scenario.id !== params.scenarioId) return router.push(`/faculty/run/${left.scenario.id}`);
+      usedAddress();
+      loadScenario(left.scenario, undefined, left.back);
+      setLeft(null);
+    };
+    return (
+      <FacultyGate>
+        <UnfinishedRun left={left} onOpen={open} onBack={goBack} />
+      </FacultyGate>
     );
   }
 
