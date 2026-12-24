@@ -30,6 +30,8 @@ type Word =
   | { t: 'run'; id: string; handed: Handed }
   /** There is nothing to give: it has ended. */
   | { t: 'over'; id: string }
+  /** It is not given: it could not be brought back, here or there. */
+  | { t: 'stays'; id: string }
   | { t: 'got'; id: string }
   | { t: 'cannot'; id: string };
 
@@ -82,11 +84,12 @@ export function runLine(name: string): Line {
 }
 
 /**
- * The hosting page's side. `lend` stops hosting and gives the run, or null
- * when it has ended; `gone` is told that the other page has it, and lets the
+ * The hosting page's side. `lend` stops hosting and gives the run, or says
+ * why it does not, and goes on: it has ended (`over`), or it could not be
+ * brought back anywhere (`stays`); `gone` is told that the other page has it, and lets the
  * lock go; `back` that it did not arrive, and hosts it again.
  */
-export function lendRun(line: Line, { lend, gone, back }: { lend: () => Handed | null; gone: () => void; back: () => void }): () => void {
+export function lendRun(line: Line, { lend, gone, back }: { lend: () => Handed | 'over' | 'stays'; gone: () => void; back: () => void }): () => void {
   let lent: { id: string; timer: ReturnType<typeof setTimeout> } | null = null;
   const settle = (then: () => void) => {
     if (lent) clearTimeout(lent.timer);
@@ -96,7 +99,7 @@ export function lendRun(line: Line, { lend, gone, back }: { lend: () => Handed |
   const stop = line.hear((word) => {
     if (word.t === 'ask' && !lent) {
       const handed = lend();
-      if (!handed) return line.send({ t: 'over', id: word.id });
+      if (typeof handed === 'string') return line.send({ t: handed, id: word.id });
       lent = { id: word.id, timer: setTimeout(() => settle(back), ARRIVED_MS) };
       line.send({ t: 'run', id: word.id, handed });
     } else if (lent?.id === word.id) {
@@ -110,15 +113,19 @@ export function lendRun(line: Line, { lend, gone, back }: { lend: () => Handed |
   };
 }
 
+/** Whether a page could keep a run it was given. `changed`: its case or its
+ *  app is not the one the run began with, so it could not go on with it. */
+export type Kept = 'kept' | 'no-room' | 'changed';
+
 export type Taken =
   | { ok: true; letGo: () => void }
-  /** `over`: it has ended. `free`: no page hosts it now. `no-room`: this
-   *  tab could not keep it. `no-answer`: the page that hosts it did not give
-   *  it up, and still has it. */
-  | { ok: false; why: 'over' | 'free' | 'no-room' | 'no-answer' };
+  /** `over`: it has ended. `free`: no page hosts it now. `no-answer`: the
+   *  page that hosts it did not give it up. It still has it then, as it has
+   *  when this page could not keep it. */
+  | { ok: false; why: 'over' | 'free' | 'no-answer' | Exclude<Kept, 'kept'> };
 
 /** The other page's side: ask for the run, `keep` it in this tab, hold it. */
-export async function takeRun(locks: NameLocks, name: string, line: Line, id: string, keep: (handed: Handed) => boolean | Promise<boolean>): Promise<Taken> {
+export async function takeRun(locks: NameLocks, name: string, line: Line, id: string, keep: (handed: Handed) => Kept | Promise<Kept>): Promise<Taken> {
   const free = await holdRun(locks, name, 0);
   if (free) {
     free();
@@ -132,15 +139,17 @@ export async function takeRun(locks: NameLocks, name: string, line: Line, id: st
     };
     const timer = setTimeout(() => done(null), ANSWER_MS);
     const stop = line.hear((word) => {
-      if (word.id === id && (word.t === 'run' || word.t === 'over')) done(word);
+      if (word.id === id && (word.t === 'run' || word.t === 'over' || word.t === 'stays')) done(word);
     });
     line.send({ t: 'ask', id });
   });
   if (answer?.t === 'over') return { ok: false, why: 'over' };
+  if (answer?.t === 'stays') return { ok: false, why: 'changed' };
   if (answer?.t !== 'run') return { ok: false, why: 'no-answer' };
-  if (!(await keep(answer.handed))) {
+  const kept = await keep(answer.handed);
+  if (kept !== 'kept') {
     line.send({ t: 'cannot', id });
-    return { ok: false, why: 'no-room' };
+    return { ok: false, why: kept };
   }
   line.send({ t: 'got', id });
   const letGo = await holdRun(locks, name, ANSWER_MS);

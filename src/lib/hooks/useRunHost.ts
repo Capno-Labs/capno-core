@@ -1,12 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { getScenario } from '@/lib/scenarios';
 import { STEP_SEC } from '@/lib/rules/session';
 import { adoptRatings, ratingsOf } from '@/lib/store/assessmentStore';
 import { keepRunForReload, useControllerStore } from '@/lib/store/controllerStore';
-import { adoptKeptRun, clearKeptRun, fetchKeptRun, isCopy, keptRunIsAway, noCopy, noteCopy, readKeptRun } from '@/lib/store/keptRun';
+import { adoptKeptRun, clearKeptRun, fetchKeptRun, isCopy, keptRunIsAway, noCopy, noteCopy, readKeptRun, type KeptRun } from '@/lib/store/keptRun';
 import { readTicks, writeTicks } from '@/lib/store/keptTicks';
-import { holdRun, lendRun, runLine, runName, RUN_WAIT_MS, takeRun, type Handed } from '@/lib/store/runHost';
+import { resumable } from '@/lib/store/resumeRun';
+import { holdRun, lendRun, runLine, runName, RUN_WAIT_MS, takeRun, type Handed, type Kept } from '@/lib/store/runHost';
 import { listSessions } from '@/lib/store/sessionArchive';
 
 export type HostState =
@@ -15,7 +17,7 @@ export type HostState =
   | { at: 'here' }
   /** Another page hosts the run this tab has a copy of. `lent`: it was here
    *  until somebody moved it there. `failed`: it could not be moved. */
-  | { at: 'elsewhere'; lent?: boolean; moving?: boolean; failed?: 'no-room' | 'no-answer' }
+  | { at: 'elsewhere'; lent?: boolean; moving?: boolean; failed?: 'no-room' | 'changed' | 'no-answer' }
   /** No page hosts it any more. `recorded`: its record is on this device.
    *  `copyAtSec`: where the copy here stands, if there is one to go on with. */
   | { at: 'gone'; recorded: boolean; copyAtSec: number | null };
@@ -33,22 +35,33 @@ export interface RunHost {
 const HERE: HostState = { at: 'here' };
 
 /** What is kept in this tab, as the page that hosts it gives it away. */
-function handOver(): Handed | null {
+function handOver(): Handed | 'over' | 'stays' {
   const { snapshot, teardown } = useControllerStore.getState();
+  if (!snapshot || snapshot.status === 'ended') return 'over';
   keepRunForReload();
-  const run = snapshot?.status === 'ended' ? null : readKeptRun();
-  if (!run) return null;
+  const run = readKeptRun();
+  // A case edited since the start: the run goes on here, where it is
+  // loaded, and could be loaded nowhere else, nor here again.
+  if (!run || !canGoOn(run)) return 'stays';
   teardown();
   const { sessionId } = run;
   return { run, ratings: ratingsOf(sessionId), said: [...readTicks('said', sessionId)], script: [...readTicks('script', sessionId)] };
 }
 
-async function takeUp({ run, ratings, said, script }: Handed): Promise<boolean> {
-  if (!(await adoptKeptRun(run))) return false;
+/** Whether this page's case and app are the ones the run began with. */
+function canGoOn(run: KeptRun): boolean {
+  const scenario = getScenario(run.scenarioId);
+  return scenario !== undefined && resumable(scenario, run) !== null;
+}
+
+async function takeUp({ run, ratings, said, script }: Handed): Promise<Kept> {
+  // Asked first: what this page could not bring back would be lost with it.
+  if (!canGoOn(run)) return 'changed';
+  if (!(await adoptKeptRun(run))) return 'no-room';
   adoptRatings(run.sessionId, ratings);
   writeTicks('said', run.sessionId, new Set(said));
   writeTicks('script', run.sessionId, new Set(script));
-  return true;
+  return 'kept';
 }
 
 const locksHere = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
@@ -77,14 +90,14 @@ export function useRunHost(scenarioId: string, { enabled = true, fresh }: { enab
     held.current = null;
   }, []);
 
-  /** Whoever hosted it does not now. */
+  /** The page that ran it does not now. */
   const gone = useCallback((name: string): HostState => {
     const id = name.split(':')[0];
     const kept = readKeptRun();
     return {
       at: 'gone',
       recorded: listSessions().some((s) => (s.firstId ?? s.sessionId) === id),
-      copyAtSec: kept && runName(kept) === name ? kept.steps * STEP_SEC : null,
+      copyAtSec: kept && runName(kept) === name && canGoOn(kept) ? kept.steps * STEP_SEC : null,
     };
   }, []);
 
@@ -150,7 +163,7 @@ export function useRunHost(scenarioId: string, { enabled = true, fresh }: { enab
       const stop = lendRun(line, {
         lend: () => {
           const handed = handOver();
-          if (handed) setState({ at: 'elsewhere', lent: true, moving: true });
+          if (typeof handed !== 'string') setState({ at: 'elsewhere', lent: true, moving: true });
           return handed;
         },
         gone: () => {
@@ -200,9 +213,10 @@ export function useRunHost(scenarioId: string, { enabled = true, fresh }: { enab
         return setState(HERE);
       }
       if (!mounted.current) return;
-      if (taken.why === 'free' || taken.why === 'over') return setState(gone(name));
+      const failed = taken.why;
+      if (failed === 'free' || failed === 'over') return setState(gone(name));
       noteCopy(name);
-      setState((s) => ({ at: 'elsewhere', lent: s.at === 'elsewhere' && s.lent, failed: taken.why as 'no-room' | 'no-answer' }));
+      setState((s) => ({ at: 'elsewhere', lent: s.at === 'elsewhere' && s.lent, failed }));
     });
   }, [gone]);
 

@@ -98,6 +98,8 @@ test('a full tab with an unfinished run: asked for the next learner, it is saved
 });
 
 test('a full tab that is duplicated: each comes back after a reload with what was entered in it', async ({ context, page }) => {
+  // Where the browser has no locks (a page not over HTTPS), both pages go on.
+  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'locks', { value: undefined }));
   await page.goto('/faculty/run/induction-hypotension');
   await page.locator('[data-rules="automatic"]').click();
   await page.locator('[data-tour="start"]').click();

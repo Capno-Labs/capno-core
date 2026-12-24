@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
@@ -134,15 +136,50 @@ test('a duplicated tab opens another case at once, and the first run goes on', a
   expect(await records(page)).toHaveLength(0);
 });
 
-test('the ratings made so far go with the run, into its record', async ({ context, page }) => {
-  const scale = '"assessment":{"subject":"team","levels":[{"id":"met","label":"Met"},{"id":"not-met","label":"Not met"}],"rows":[{"id":"r1","label":"Row one"}]}';
-  await context.route('**/_next/static/chunks/**/*.js', async (route) => {
-    const response = await route.fetch();
-    await route.fulfill({ response, body: (await response.text()).replaceAll('{"id":"induction-hypotension"', `{${scale},"id":"induction-hypotension"`) });
-  });
-  await begin(context, page);
+const SAVED_KEY = 'capno:custom-scenarios:v1';
+const savedCase = (summary: string) =>
+  JSON.stringify([
+    {
+      id: 'saved-case',
+      versions: [
+        {
+          savedAtIso: '2026-01-01T00:00:00.000Z',
+          scenario: {
+            ...JSON.parse(readFileSync(join(__dirname, '..', 'src/scenarios/laryngospasm-lma.json'), 'utf8')),
+            id: 'saved-case',
+            summary,
+            assessment: {
+              subject: 'team',
+              levels: [
+                { id: 'met', label: 'Met' },
+                { id: 'not-met', label: 'Not met' },
+              ],
+              rows: [{ id: 'r1', label: 'Row one' }],
+            },
+          },
+        },
+      ],
+    },
+  ]);
+const save = (page: Page, summary: string) => page.evaluate(([at, saved]) => localStorage.setItem(at, saved), [SAVED_KEY, savedCase(summary)]);
+
+/** A run of a case saved in this browser, and a duplicate of its tab. It has
+ *  no rules: with a learner station its run is one that is kept. */
+async function beginSaved(context: BrowserContext, page: Page): Promise<Page> {
+  await page.goto('/');
+  await save(page, 'As it began.');
+  await page.goto('/faculty/run/saved-case');
+  await page.locator('[data-station="on"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await page.getByLabel('New note').fill('Before the move');
+  await page.keyboard.press('Enter');
   const copy = await duplicate(context, page);
   await expect(elsewhere(copy)).toBeVisible();
+  return copy;
+}
+
+test('the ratings made so far go with the run, into its record', async ({ context, page }) => {
+  const copy = await beginSaved(context, page);
   // Rated after the copy was made, so it can only have come with the move.
   await page.bringToFront();
   await page.getByRole('tab', { name: 'Record', exact: true }).click();
@@ -151,7 +188,31 @@ test('the ratings made so far go with the run, into its record', async ({ contex
   await copy.bringToFront();
   await copy.getByRole('button', { name: 'Move it here' }).click();
   await end(copy);
-  const [record] = await records(copy);
-  expect(JSON.parse(record).assessment.ratings).toMatchObject([{ rowId: 'r1', levelId: 'met' }]);
-  await context.unrouteAll({ behavior: 'ignoreErrors' });
+  const kept = await records(copy);
+  expect(kept).toHaveLength(1);
+  expect(kept[0]).toContain('Before the move');
+  expect(JSON.parse(kept[0]).assessment.ratings).toMatchObject([{ rowId: 'r1', levelId: 'met' }]);
 });
+
+for (const where of ['on every page', 'on the page it is moved to'] as const) {
+  test(`a run whose case has changed ${where} is not moved, and nothing of it is lost`, async ({ context, page }) => {
+    const copy = await beginSaved(context, page);
+    if (where === 'on every page') await save(page, 'Edited while it ran.');
+    else
+      await copy.evaluate(
+        ([at, saved]) => {
+          const read = Storage.prototype.getItem;
+          Storage.prototype.getItem = function (key: string) {
+            return key === at ? saved : read.call(this, key);
+          };
+        },
+        [SAVED_KEY, savedCase('Another version.')],
+      );
+    await copy.getByRole('button', { name: 'Move it here' }).click();
+    await expect(elsewhere(copy).getByRole('alert')).toContainText('has changed since');
+    await end(page);
+    const kept = await records(page);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toContain('Before the move');
+  });
+}

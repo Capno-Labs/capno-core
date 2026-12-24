@@ -29,7 +29,9 @@ export function RunElsewhere({ host: { state, move, carryOn, startOther } }: { h
             <p className="text-sm font-semibold text-ink" role="alert">
               {state.failed === 'no-room'
                 ? 'Not moved: this browser has no room to keep it here. It goes on where it was.'
-                : 'Not moved: the other page did not answer. Go to that page, then try again.'}
+                : state.failed === 'changed'
+                  ? 'Not moved: the scenario or the app has changed since the session began. It goes on where it was. If the app was updated, reload this page and try again.'
+                  : 'Not moved: the other page did not answer. Go to that page, then try again.'}
             </p>
           )}
           <div className="flex flex-wrap gap-2">

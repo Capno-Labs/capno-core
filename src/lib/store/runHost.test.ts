@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NameLocks } from '../station/device';
-import { ANSWER_MS, ARRIVED_MS, holdRun, lendRun, takeRun, type Handed, type Line } from './runHost';
+import { ANSWER_MS, ARRIVED_MS, holdRun, lendRun, takeRun, type Handed, type Kept, type Line } from './runHost';
 
 /** The browser's locks: one holder to a name, and the rest wait or are told. */
 function fakeLocks(): NameLocks {
@@ -66,6 +66,7 @@ describe('one page hosts a run', () => {
   /** What the first page is doing, and how often it hosted again. */
   let first: { hosting: boolean; ended: boolean; back: number };
   let kept: Handed[];
+  let lendStays: boolean;
   let free: () => void;
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -73,10 +74,12 @@ describe('one page hosts a run', () => {
     line = fakeLine();
     first = { hosting: true, ended: false, back: 0 };
     kept = [];
+    lendStays = false;
     free = (await holdRun(locks, NAME, 0))!;
     lendRun(line.page(), {
       lend: () => {
-        if (first.ended) return null;
+        if (lendStays) return 'stays';
+        if (first.ended) return 'over';
         first.hosting = false;
         return HANDED;
       },
@@ -89,11 +92,11 @@ describe('one page hosts a run', () => {
   });
   afterEach(() => void vi.useRealTimers());
 
-  const keep = (ok = true) => (handed: Handed) => {
-    if (ok) kept.push(handed);
-    return ok;
+  const keep = (how: Kept = 'kept') => (handed: Handed) => {
+    if (how === 'kept') kept.push(handed);
+    return how;
   };
-  const take = async (ok = true, id = 'q1') => {
+  const take = async (ok: Kept = 'kept', id = 'q1') => {
     const taken = takeRun(locks, NAME, line.page(), id, keep(ok));
     await vi.advanceTimersByTimeAsync(ARRIVED_MS + ANSWER_MS + 1);
     return taken;
@@ -133,11 +136,11 @@ describe('one page hosts a run', () => {
     expect(await isHeld()).toBe(true);
     // And can be asked for again.
     line.lose.clear();
-    expect(await take(true, 'q2')).toMatchObject({ ok: true });
+    expect(await take('kept', 'q2')).toMatchObject({ ok: true });
   });
 
-  it('stays with the first when the second has no room for it', async () => {
-    expect(await take(false)).toEqual({ ok: false, why: 'no-room' });
+  it.each(['no-room', 'changed'] as const)('stays with the first when the second cannot keep it (%s)', async (why) => {
+    expect(await take(why)).toEqual({ ok: false, why });
     expect(first).toMatchObject({ hosting: true, back: 1 });
   });
 
@@ -148,6 +151,13 @@ describe('one page hosts a run', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(await take()).toEqual({ ok: false, why: 'free' });
     expect(kept).toEqual([]);
+  });
+
+  it('is not given when the first says that it stays', async () => {
+    lendStays = true;
+    expect(await take()).toEqual({ ok: false, why: 'changed' });
+    expect(first).toMatchObject({ hosting: true, back: 0 });
+    expect(await isHeld()).toBe(true);
   });
 
   it('goes to one of two that ask at once', async () => {
