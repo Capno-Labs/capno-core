@@ -6,7 +6,7 @@ import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
 import { SoloLink } from '@/components/controller/SoloLink';
 import { StationLink } from '@/components/controller/StationLink';
-import { cloudEligible } from '@/lib/cloud/outbox';
+import { uploadsAs } from '@/lib/cloud/outbox';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
 import { caseFor, stationCaseFor } from '@/lib/rules/builtin';
@@ -27,7 +27,7 @@ import { useControllerStore, type HostedRules } from '@/lib/store/controllerStor
  * screen) is offered only then. Nothing here gates the Start button.
  */
 export function RunSetup() {
-  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, setPreBrief, changeSession } =
+  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, startedBy, setPreBrief, changeSession } =
     useControllerStore();
   // The scenario as the library has it: with rules on, the engine's copy is
   // the case's, which may carry events of its own.
@@ -61,11 +61,22 @@ export function RunSetup() {
   const scriptedCount = scenario.events.filter((e) => e.autoAtSec !== undefined).length;
   // Two storage tiers exist today: local-only, or outbox pushes to the
   // institution archive (Supabase configured + signed-in faculty account).
-  const storage = cloudEligible()
+  // A run that has started is uploaded for the account that started it.
+  const as = uploadsAs();
+  const runBy = startedBy === undefined ? as : startedBy;
+  const storage = runBy
     ? {
         label: 'Institution archive enabled',
-        detail: 'The debrief saves on this device and syncs to your institution archive.',
+        detail:
+          runBy === as
+            ? 'The debrief saves on this device and syncs to your institution archive.'
+            : 'The debrief saves on this device. It uploads when the account that started this session is signed in here.',
       }
+    : as
+      ? {
+          label: 'This device only',
+          detail: 'Nobody was signed in when this session started. The debrief saves in this browser; if you ran the session, you can upload it from there.',
+        }
     : {
         label: 'This device only',
         detail: 'The debrief saves in this browser. Sign in on the Account page to enable the institution archive.',

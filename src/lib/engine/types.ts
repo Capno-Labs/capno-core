@@ -980,6 +980,10 @@ export interface ActionRecord {
   status: ActionStatus;
   /** Elapsed seconds when marked (undefined while pending). */
   markedAtSec?: number;
+  /** Said at the debrief, by an instructor, on a record known to lack part
+   *  of what was done (`recordGapAt`): there, `missed` is otherwise not
+   *  known. */
+  judged?: true;
 }
 
 export interface AlarmState {
@@ -1172,6 +1176,12 @@ export interface ArchivedSession {
    *  ids are short, and another run on the device had come to have that one.
    *  Its row in an institution's archive keeps the first. */
   firstId?: string;
+  /** The institution account that started it, or one that has since said it
+   *  ran it: its upload goes under that one only. Absent when nobody was
+   *  signed in when it started, and in older archives. */
+  facultyId?: string;
+  /** Read from a backup file on this device, and not run on it. */
+  imported?: boolean;
   /**
    * The code students typed to join (the sync channel name). Usually equals
    * sessionId; differs when the code was reused for back-to-back runs so the

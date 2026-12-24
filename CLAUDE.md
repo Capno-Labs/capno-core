@@ -71,6 +71,11 @@ maintainer instead of working around it.
    with rules on is kept in its tab (`src/lib/store/keptRun.ts`,
    `sessionStorage`, never shared between tabs) and comes back after a
    reload by replaying its inputs: still one authority, the tab that had it.
+   A tab with no room left keeps it in the browser's database under a name
+   only that page writes to (`store/spareRoom.ts`; a duplicated tab starts
+   with a copy of the first one's storage, name and all); a sender is told
+   its entry is in
+   once it is written, and a run that lost something says so in its record.
    The room screen (`src/app/room`) hosts a run the same way with nobody
    at the controls; it is a screen learners see, so like a display it
    never shows the case's title, a mark or the score. A solo run

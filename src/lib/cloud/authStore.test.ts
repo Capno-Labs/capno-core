@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * signInWithTokenHash is the receiving end of a cross-origin sign-in link.
@@ -99,5 +99,55 @@ describe('signInWithTokenHash', () => {
 
     expect(result).toEqual({ ok: false, error: 'expired' });
     expect(real.auth.setSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('another account on the same device', () => {
+  type Listener = (event: string, session: { user: { id: string; email: string } } | null) => void;
+  const user = (id: string) => ({ user: { id, email: `${id}@example.org` } });
+  beforeEach(() => void vi.stubGlobal('window', {}));
+  afterEach(() => void vi.unstubAllGlobals());
+
+  it('signed in from another tab: it is the one here too, with its own profile', async () => {
+    let tell: Listener = () => {};
+    real.auth.getSession.mockResolvedValue({ data: { session: user('ana') } });
+    real.auth.onAuthStateChange.mockImplementation((listener: Listener) => void (tell = listener));
+    const { useAuthStore, isCloudFaculty } = await freshStore();
+    useAuthStore.getState().init();
+    await vi.waitFor(() => expect(isCloudFaculty()).toBe(true));
+
+    tell('SIGNED_IN', user('ben')); // this tab was not told that Ana signed out
+    expect(useAuthStore.getState().user?.id).toBe('ben');
+    expect(isCloudFaculty()).toBe(false); // not on Ana's profile
+    await vi.waitFor(() => expect(isCloudFaculty()).toBe(true));
+  });
+
+  it('a profile that comes after its account has signed out is not taken for the next one', async () => {
+    const answers: (() => void)[] = [];
+    real.auth.signInWithPassword.mockImplementation(async ({ email }: { email: string }) => ({ data: { user: { id: email, email } }, error: null }));
+    real.auth.signOut.mockResolvedValue({ error: null });
+    real.from.mockReturnValue({
+      select: () => ({
+        eq: (_: string, id: string) => ({
+          single: () =>
+            new Promise((answer) => answers.push(() => answer({ data: { display_name: id, role: id === 'ana' ? 'faculty' : 'student' }, error: null }))),
+        }),
+      }),
+    });
+    const { useAuthStore, onSignedIn, isCloudFaculty } = await freshStore();
+    const listener = vi.fn();
+    onSignedIn(listener);
+    const ana = useAuthStore.getState().signIn('ana', 'x');
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    await useAuthStore.getState().signOut();
+    const ben = useAuthStore.getState().signIn('ben', 'x');
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0]();
+    await ana;
+    expect(isCloudFaculty()).toBe(false);
+    expect(listener).not.toHaveBeenCalled();
+    answers[1]();
+    await ben;
+    expect(useAuthStore.getState().profile?.displayName).toBe('ben');
   });
 });

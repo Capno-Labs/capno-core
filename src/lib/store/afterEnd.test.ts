@@ -8,7 +8,7 @@ import type { ArchivedSession } from '../engine/types';
 const queued = vi.hoisted(() => [] as string[]);
 vi.mock('../cloud/outbox', async (original) => ({
   ...(await original<typeof import('../cloud/outbox')>()),
-  cloudEligible: () => true,
+  uploadsAs: () => 'ana',
   enqueue: (_kind: string, id: string) => void queued.push(id),
   drain: async () => {},
 }));
@@ -30,6 +30,7 @@ const run = (minute: number, learner: string) =>
   ({
     sessionId: 'ABCD',
     endedAtIso: `2026-01-01T00:0${minute}:00.000Z`,
+    facultyId: 'ana',
     learnerNames: [learner],
     snapshot: { sessionId: 'ABCD', notes: [], actions: [] },
   }) as unknown as ArchivedSession;
@@ -48,6 +49,12 @@ it('goes into its own record, and that is sent', () => {
   expect(endedRecord()?.snapshot.notes).toEqual([late.note]);
   expect(queued).toEqual(['ABCD']);
   expect(said).toEqual([]);
+});
+
+it('of a run nobody has said is theirs goes into its record, and is not sent as anybody’s', () => {
+  has({ ...run(1, 'First Learner'), facultyId: undefined });
+  expect(amendEnded(late)?.snapshot.notes).toEqual([late.note]);
+  expect(queued).toEqual([]);
 });
 
 it.each([

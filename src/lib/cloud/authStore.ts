@@ -53,6 +53,8 @@ export function onSignedIn(listener: () => void): () => void {
   return () => signInListeners.delete(listener);
 }
 
+/** Null when it is not known. "No such row" is no answer either: it is what
+ *  is said while the account's token has run out and is not renewed yet. */
 async function fetchProfile(userId: string): Promise<AuthProfile | null> {
   const supabase = getSupabase();
   if (!supabase) return null;
@@ -65,16 +67,46 @@ async function fetchProfile(userId: string): Promise<AuthProfile | null> {
   return { displayName: data.display_name ?? '', role: (data.role as Role) ?? null };
 }
 
-/** Shared tail of every explicit sign-in: adopt the user, load the profile,
- *  run the sign-in listeners (outbox drain). */
+/** Shared tail of every sign-in: adopt the user, load the profile, run the
+ *  sign-in listeners (outbox drain). */
 async function completeSignIn(
   set: (partial: Partial<AuthState>) => void,
+  get: () => AuthState,
   user: { id: string; email?: string },
 ): Promise<void> {
-  set({ status: 'signed_in', user: { id: user.id, email: user.email ?? '' } });
-  const profile = await fetchProfile(user.id);
-  set({ profile: profile ?? { displayName: '', role: null } });
-  for (const l of signInListeners) l();
+  if (get().status !== 'signed_in' || get().user?.id !== user.id) {
+    set({ status: 'signed_in', user: { id: user.id, email: user.email ?? '' }, profile: null });
+  }
+  const adopted = get().user;
+  // The fetch can fail offline — degrade to role:null; the PIN gate still
+  // works, cloud pushes stay queued, and it is asked again until it is known.
+  const ask = async (wait: number): Promise<void> => {
+    const profile = await fetchProfile(user.id).catch(() => null);
+    // Signed out since, or another account is in: not that one's profile.
+    if (get().user !== adopted) return;
+    // Every sign-in is told of twice, and each asks: one that failed does not
+    // take back what the other was told.
+    set({ profile: profile ?? get().profile ?? { displayName: '', role: null } });
+    if (!profile && !get().profile?.role) setTimeout(() => get().user === adopted && !get().profile?.role && void ask(Math.min(wait * 2, ASK_MOST_MS)), wait);
+    for (const l of signInListeners) l();
+  };
+  await ask(ASK_FIRST_MS);
+}
+
+const ASK_FIRST_MS = 15_000;
+const ASK_MOST_MS = 5 * 60_000;
+
+/** Where supabase-js keeps the session. It does not say, but a sign-out it
+ *  gives up on, and a session it cannot renew for now, are both still there. */
+function storedSession(): { key: string; user: { id: string; email?: string } | null } | null {
+  const key = (getSupabase()?.auth as unknown as { storageKey?: string } | undefined)?.storageKey;
+  if (!key) return null;
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(key) ?? 'null') as { user?: { id?: string; email?: string } } | null;
+    return { key, user: stored?.user?.id ? { id: stored.user.id, email: stored.user.email } : null };
+  } catch {
+    return { key, user: null };
+  }
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
@@ -95,20 +127,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         set({ status: 'signed_out', user: null, profile: null });
         return;
       }
-      set({
-        status: 'signed_in',
-        user: { id: sessionUser.id, email: sessionUser.email ?? '' },
-      });
-      // Profile fetch can fail offline — degrade to role:null; the PIN gate
-      // still works and cloud pushes stay queued.
-      const profile = await fetchProfile(sessionUser.id);
-      set({ profile: profile ?? { displayName: '', role: null } });
-      for (const l of signInListeners) l();
+      await completeSignIn(set, get, sessionUser);
     };
-    void supabase.auth.getSession().then(({ data }) => apply(data.session?.user ?? null));
+    // What is made before it is known who is in is that account's.
+    const stored = storedSession();
+    if (stored?.user) set({ user: { id: stored.user.id, email: stored.user.email ?? '' } });
+    // With no connection a token that has run out cannot be renewed yet: the
+    // account is signed in all the same, unless its session was ended.
+    void supabase.auth
+      .getSession()
+      .then(({ data, error }) => apply(data.session?.user ?? (error ? (storedSession()?.user ?? null) : null)));
+    // Signed out in another tab that had no connection.
+    window.addEventListener?.('storage', (event) => {
+      if (stored && event.key === stored.key && !storedSession()?.user) set({ status: 'signed_out', user: null, profile: null });
+    });
     supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        if (get().status !== 'signed_in') void apply(session?.user ?? null);
+        // Another account can have signed in from another tab.
+        if (get().status !== 'signed_in' || (session && session.user.id !== get().user?.id)) void apply(session?.user ?? null);
       } else if (event === 'SIGNED_OUT') {
         set({ status: 'signed_out', user: null, profile: null });
       }
@@ -122,7 +158,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (error || !data.user) {
       return { ok: false, error: error?.message ?? 'Sign-in failed.' };
     }
-    await completeSignIn(set, data.user);
+    await completeSignIn(set, get, data.user);
     return { ok: true };
   },
 
@@ -153,13 +189,21 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       refresh_token: data.session.refresh_token,
     });
     if (adopted.error) return { ok: false, error: adopted.error.message };
-    await completeSignIn(set, data.user);
+    await completeSignIn(set, get, data.user);
     return { ok: true };
   },
 
   signOut: async () => {
     const supabase = getSupabase();
-    if (supabase) await supabase.auth.signOut();
+    const who = get().user?.id;
+    const answer = await supabase?.auth.signOut().catch((error: unknown) => ({ error }));
+    // It could not be reached, and supabase-js then keeps the session: the
+    // next one to use this device would be signed in as this account.
+    const kept = answer?.error ? storedSession() : null;
+    // It can take a while, and another account be in by then.
+    if (kept && kept.user?.id === who) window.localStorage.removeItem(kept.key);
+    const now = get().user;
+    if (now && now.id !== who) return;
     set({ status: 'signed_out', user: null, profile: null });
   },
 }));

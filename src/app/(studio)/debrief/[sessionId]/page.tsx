@@ -6,13 +6,13 @@ import { FacultyGate } from '@/components/FacultyGate';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageSkeleton } from '@/components/ui/Skeleton';
+import { ClaimUpload } from '@/components/debrief/ClaimUpload';
 import { DebriefDeck } from '@/components/debrief/DebriefDeck';
 import { DebriefReport, type DebriefAmend } from '@/components/debrief/DebriefReport';
 import { NotSaved } from '@/components/debrief/NotSaved';
 import { Eyebrow } from '@/components/ui/PageHead';
 import { isCloudFaculty, useAuthStore } from '@/lib/cloud/authStore';
-import { cloudEligible, drain, enqueue } from '@/lib/cloud/outbox';
-import '@/lib/cloud/sessionCloud'; // registers the session push handler
+import { pushSaved } from '@/lib/cloud/saveUnsaved';
 import { amendment, type Amendment } from '@/lib/debrief/amend';
 import { DECK_COPY } from '@/lib/debrief/deckCopy';
 import { downloadJson } from '@/lib/download';
@@ -85,12 +85,7 @@ export default function DebriefSessionPage() {
 
   // Amended sessions re-push to the institution archive: an update of the row
   // this device created, never a new row (a deleted session stays deleted).
-  const repush = (sessionId: string) => {
-    if (cloudEligible()) {
-      enqueue('session', sessionId);
-      void drain();
-    }
-  };
+  const repush = (sessionId: string) => pushSaved([sessionId]);
 
   /** Post-hoc changes: each is made to the session as it is saved by then,
    *  so that what another tab changed of it stays. */
@@ -161,6 +156,7 @@ export default function DebriefSessionPage() {
     <FacultyGate>
       <div className="mx-auto max-w-4xl space-y-4">
         <NotSaved sessionId={session.sessionId} onChange={() => setSession(asItIs() ?? null)} />
+        <ClaimUpload session={session} onClaimed={setSession} />
         <header className="no-print card flex flex-wrap items-center justify-between gap-x-6 gap-y-4 !p-5">
           <div className="min-w-0">
             <div className="mb-1.5">

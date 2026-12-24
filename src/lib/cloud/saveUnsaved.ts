@@ -1,14 +1,19 @@
 import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
 import { deleteSession, dropUnsaved, getSession, listSessions, saveUnsaved, unsaved } from '../store/sessionArchive';
-import { cloudEligible, drain, enqueue, unqueue } from './outbox';
-import './sessionCloud'; // registers the session push handler
+import { drain, enqueue, nameRows, unqueue } from './outbox';
+import { sessionWasPushed } from './sessionCloud';
 
-/** Sessions saved on this device late go to the institution's archive as any
- *  saved session does: the first try may have found nowhere to queue. */
+/** Sessions saved on this device late, or changed after their end, go to the
+ *  institution's archive as any saved session does: the first try may have
+ *  found nowhere to queue. One of which it is not known whose it is does not
+ *  become that of whoever is in by now, or changes it: it waits for somebody
+ *  to say so (`claimSession`). */
 export function pushSaved(sessionIds: string[]): void {
-  if (sessionIds.length === 0 || !cloudEligible()) return;
-  for (const id of sessionIds) enqueue('session', id);
+  for (const id of sessionIds) {
+    const session = getSession(id);
+    if (session && (session.facultyId || sessionWasPushed(session))) enqueue('session', id);
+  }
   void drain();
 }
 
@@ -23,6 +28,7 @@ export function saveSessionAgain(sessionId: string, options?: { over?: boolean }
  *  have been sent this one, so it is sent the saved one again. */
 export function takeSavedCopy(sessionId: string): void {
   const session = getSession(sessionId);
+  nameRows(); // while it is here
   dropUnsaved(sessionId);
   if (getSession(sessionId)) pushSaved([sessionId]);
   else notSent(session);
@@ -33,6 +39,7 @@ export function takeSavedCopy(sessionId: string): void {
  *  now is sent. False when the device refused. */
 export function deleteHere(sessionId: string): boolean {
   const session = getSession(sessionId);
+  nameRows(); // while it is here
   const recovered = deleteSession(sessionId);
   if (recovered === null) return false;
   notSent(session);

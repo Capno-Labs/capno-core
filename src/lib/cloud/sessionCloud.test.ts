@@ -451,7 +451,8 @@ describe('a run whose code comes to be another run’s', () => {
    *  store has it. */
   const end = async (app: App) => {
     localFull = true;
-    expect(app.archive.archiveSession(first).ok).toBe(false);
+    // As the controller store keeps it: with the account that is signed in.
+    expect(app.archive.archiveSession({ ...first, ...(db.faculty ? { facultyId: 'ana' } : {}) }).ok).toBe(false);
     app.queue.enqueue('session', first.sessionId);
     await app.queue.drain();
     localFull = false;
@@ -664,12 +665,17 @@ describe('a run whose code comes to be another run’s', () => {
   describe('with what an older version left', () => {
     const queueByCode = (queuedAtIso: string) =>
       store.set('capno:cloud-outbox:v1', JSON.stringify([{ kind: 'session', id: 'WXYZ', queuedAtIso, attempts: 1 }]));
+    /** It says of none whose it is: somebody has. */
+    const drainClaimed = ({ queue }: Awaited<ReturnType<typeof load>>) => {
+      queue.claim(queue.notMine().unowned[0]);
+      return queue.drain();
+    };
 
     it('sends what it queued by the code, when that can only be one run', async () => {
       const app = await load(newTab());
       app.archive.archiveSession(first);
       queueByCode('2026-05-01T10:00:01.000Z');
-      expect(await app.queue.drain()).toMatchObject({ pushed: 1, dropped: [] });
+      expect(await drainClaimed(app)).toMatchObject({ pushed: 1, dropped: [] });
       expect(inArchive()).toEqual([`${firstRow} First learner`]);
     });
 
@@ -681,8 +687,11 @@ describe('a run whose code comes to be another run’s', () => {
       db.offline = false;
       here.show();
       queueByCode('2026-05-01T10:00:01.000Z');
-      expect((await here.queue.drain()).dropped).toHaveLength(1);
+      // Which it is of cannot be said, so nobody can say it is theirs.
+      expect(await drainClaimed(here)).toMatchObject({ pushed: 0, failed: 0 });
+      expect(here.queue.notMine().unowned).toMatchObject([{ id: 'WXYZ' }]);
       expect(inArchive()).toEqual([]);
+      here.queue.unqueue('session', 'WXYZ'); // as "Remove" does
       // Saved again, it is queued as what it is.
       await saveAgain(here);
       expect(inArchive()).toEqual([`${firstRow} First learner`]);
@@ -692,7 +701,8 @@ describe('a run whose code comes to be another run’s', () => {
       const app = await load(newTab());
       app.archive.archiveSession(first);
       queueByCode('2026-04-30T12:00:00.000Z');
-      expect((await app.queue.drain()).dropped).toHaveLength(1);
+      expect(await drainClaimed(app)).toMatchObject({ pushed: 0, failed: 0 });
+      expect(app.queue.notMine().unowned).toMatchObject([{ id: 'WXYZ' }]);
       expect(inArchive()).toEqual([]);
     });
 

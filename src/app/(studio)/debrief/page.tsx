@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
+import { UploadsWaiting } from '@/components/debrief/UploadsWaiting';
 import { UnreadableArchive } from '@/components/debrief/UnreadableArchive';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -284,6 +285,8 @@ export default function DebriefListPage() {
             }}
           />
         )}
+
+        <UploadsWaiting />
 
         {savedHere >= BACKUP_REMINDER_AT && (
           <p className="text-sm text-muted" data-testid="backup-reminder">

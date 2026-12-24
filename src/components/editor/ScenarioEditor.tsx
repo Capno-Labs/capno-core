@@ -10,6 +10,9 @@ import {
   enqueue,
   getPushedAt,
   getSyncMeta,
+  uploadsAs,
+  waitsForOther,
+  waitsHere,
   type CloudScenarioStatus,
 } from '@/lib/cloud/outbox';
 import { approveScenario, refreshScenarioStatus } from '@/lib/cloud/scenarioCloud';
@@ -121,7 +124,7 @@ export function ScenarioEditor({
   const [errors, setErrors] = useState<string[]>([]);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [history, setHistory] = useState<ScenarioVersion[]>([]);
-  const [cloudState, setCloudState] = useState<'idle' | 'syncing' | 'synced' | 'failed'>('idle');
+  const [cloudState, setCloudState] = useState<'idle' | 'syncing' | 'synced' | 'failed' | 'other'>('idle');
   /** Review state of the cloud head (null: never synced or unknown). */
   const [cloudStatus, setCloudStatus] = useState<CloudScenarioStatus | null>(null);
   const [approving, setApproving] = useState(false);
@@ -388,13 +391,13 @@ export function ScenarioEditor({
     setErrors([]);
     toast('Version saved', 'success');
     // Cloud is additive: local save already succeeded, push in the background.
-    if (cloudEligible()) {
+    if (uploadsAs()) {
       enqueue('scenario', doc.id);
       setCloudState('syncing');
       const id = doc.id;
       void drain().then((r) => {
-        if (r.dropped.length > 0) setErrors((prev) => [...prev, ...r.dropped]);
-        setCloudState(getPushedAt('scenario', id) ? 'synced' : 'failed');
+        if (r.dropped.length > 0) setErrors((prev) => [...new Set([...prev, ...r.dropped])]);
+        setCloudState(waitsForOther(id) ? 'other' : getPushedAt('scenario', id) && !waitsHere('scenario', id) ? 'synced' : 'failed');
         setCloudStatus(getSyncMeta('scenario', id)?.cloudStatus ?? null);
       });
     }
@@ -719,6 +722,9 @@ export function ScenarioEditor({
             Saved {savedAt}
             {cloudState === 'syncing' && <span className="text-muted"> · syncing…</span>}
             {cloudState === 'synced' && <span className="text-brand-strong"> · synced to cloud</span>}
+            {cloudState === 'other' && (
+              <span className="text-muted"> · waits for the account that changed it before (see Debriefs)</span>
+            )}
             {cloudState === 'failed' && (
               <span className="text-warn-strong"> · cloud sync pending (will retry)</span>
             )}

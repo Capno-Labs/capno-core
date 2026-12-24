@@ -3,6 +3,7 @@ import { scoreSession } from '../engine/scoring';
 import type { ActionStatus, ArchivedSession, FacultyNote } from '../engine/types';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import { amendment, noteAt, type Amendment } from './amend';
+import { GAP_NOTE } from './recordGap';
 
 const scenario = BUILT_IN_SCENARIOS.find((s) => s.expectedActions.filter((a) => a.points > 0).length > 1)!;
 const [first, second] = scenario.expectedActions.map((a) => a.id);
@@ -15,7 +16,7 @@ const session = (): ArchivedSession => {
     sessionId: 'AB12',
     scenario,
     endedAtIso: '2026-01-01T00:00:00.000Z',
-    snapshot: { elapsedSec: 300, actions, notes: [live] },
+    snapshot: { elapsedSec: 300, log: [], actions, notes: [live] },
     score: scoreSession(scenario, actions),
   } as unknown as ArchivedSession;
 };
@@ -91,4 +92,16 @@ describe('a note changed elsewhere', () => {
     expect(noteAt(seen, added('B'), 0)).toBe(2);
     expect(noteAt(seen, added('C'), 0)).toBe(-1);
   });
+});
+
+it('on a record that lacks part of what was done, a mark is told from one never made', () => {
+  const gap = { t: 60, kind: 'note' as const, label: GAP_NOTE };
+  const whole = after({ ...mark, to: 'missed' });
+  expect(whole.snapshot.actions[0]).toEqual({ actionId: first, status: 'missed' });
+  const lacking = { ...session(), snapshot: { ...session().snapshot, log: [gap] } };
+  const patch = amendment(lacking, { ...mark, to: 'missed' });
+  expect(patch?.snapshot?.actions.slice(0, 2)).toEqual([
+    { actionId: first, status: 'missed', judged: true },
+    { actionId: second, status: 'missed' },
+  ]);
 });
