@@ -26,8 +26,7 @@ const KEY = 'capno:assessment:v1';
 interface Kept {
   sessionId: string;
   record: AssessmentRecord;
-  /** There was more, that the tab had no room for. Always written: `true` is
-   *  the shorter word, so that it fits wherever `false` did. */
+  /** There was more, that the tab had no room for. */
   lost: boolean;
   /** Room for the first of them, taken as the run starts. */
   room?: string;
@@ -36,14 +35,24 @@ interface Kept {
 /** Characters set aside for ratings to come: a scale's worth of them. */
 const ROOM = 2000;
 
+/** With something lost, in shorter words than without: a tab with no room
+ *  takes that word too, in place of what it had. */
+const written = ({ sessionId, record, lost, room }: Kept): string =>
+  JSON.stringify(lost ? { id: sessionId, r: record, lost: 1 } : { sessionId, record, room });
+
+function parsed(raw: string | null): Kept | null {
+  const kept = raw ? (JSON.parse(raw) as Partial<Kept> & { id?: string; r?: AssessmentRecord }) : null;
+  const sessionId = kept?.sessionId ?? kept?.id;
+  const record = kept?.record ?? kept?.r;
+  if (!sessionId || !Array.isArray(record?.subjects) || !Array.isArray(record?.ratings)) return null;
+  return { sessionId, record, lost: Boolean(kept?.lost) };
+}
+
 function readKept(sessionId: string): Kept | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = window.sessionStorage.getItem(KEY);
-    const kept = raw ? (JSON.parse(raw) as Kept) : null;
-    if (!kept || kept.sessionId !== sessionId) return null;
-    if (!Array.isArray(kept.record?.subjects) || !Array.isArray(kept.record?.ratings)) return null;
-    return kept;
+    const kept = parsed(window.sessionStorage.getItem(KEY));
+    return kept?.sessionId === sessionId ? kept : null;
   } catch {
     return null;
   }
@@ -53,7 +62,7 @@ function readKept(sessionId: string): Kept | null {
 function writeKept(kept: Kept | null): boolean {
   if (typeof window === 'undefined') return false;
   try {
-    if (kept) window.sessionStorage.setItem(KEY, JSON.stringify(kept));
+    if (kept) window.sessionStorage.setItem(KEY, written(kept));
     else window.sessionStorage.removeItem(KEY);
     return true;
   } catch {
@@ -67,11 +76,7 @@ function writeKept(kept: Kept | null): boolean {
 function keep(now: Kept): boolean {
   if (writeKept(now) || (giveUpRoom() && writeKept(now))) return true;
   const before = readKept(now.sessionId);
-  if (before) {
-    const left = { sessionId: now.sessionId, record: stillStands(before.record, now.record), lost: true };
-    // Kept before the word was always written: it may be what does not fit.
-    if (!writeKept(left)) writeKept(null);
-  }
+  if (before) writeKept({ sessionId: now.sessionId, record: stillStands(before.record, now.record), lost: true });
   return false;
 }
 
@@ -123,10 +128,10 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
       const { sessionId, record, notKept } = get();
       if (!sessionId || notKept || readKept(sessionId)) return;
       const none = { sessionId, record, lost: false };
-      // Brought back with not even the word that there were none: the tab
-      // was too full for it, and nothing can say what else was.
+      if (writeKept({ ...none, room: ' '.repeat(ROOM) }) || writeKept(none)) return;
+      // Brought back with not a word of any, and no room for one: nothing
+      // can say whether there were some.
       if (resumed) set({ lost: true });
-      else if (!writeKept({ ...none, room: ' '.repeat(ROOM) })) writeKept(none);
     },
     rate: (rowId, subject, what) => change(rate(get().record, rowId, subject, what)),
     setSubjects: (subjects) => change(setSubjects(get().record, subjects)),

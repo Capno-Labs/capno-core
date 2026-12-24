@@ -157,3 +157,23 @@ test('a scale nobody touched says nothing after a reload', async ({ page }) => {
   await expect(level(page, 'r1', 'met')).toHaveAttribute('aria-pressed', 'false');
   await expect(warning(page)).toHaveCount(0);
 });
+
+test('ratings kept by an earlier version of the app stand when a later one does not fit', async ({ page }) => {
+  await begin(page, true);
+  await level(page, 'r1', 'met').click();
+  // As that version wrote them, with no room to spare.
+  await page.evaluate((key) => {
+    const { sessionId, record } = JSON.parse(sessionStorage.getItem(key)!);
+    sessionStorage.setItem(key, JSON.stringify({ sessionId, record }));
+  }, 'capno:assessment:v1');
+  await fill(page, 'test:full');
+  await page.reload();
+  await openScale(page);
+  await level(page, 'r2', 'not-met').click();
+  await expect(warning(page)).toContainText('If the page is reloaded it is lost');
+  await page.reload();
+  await openScale(page);
+  await expect(folded(page, 'r1')).toContainText('Met');
+  await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
+  expect(await endedWith(page)).toEqual({ r1: 'met' });
+});
