@@ -26,9 +26,15 @@ const KEY = 'capno:assessment:v1';
 interface Kept {
   sessionId: string;
   record: AssessmentRecord;
-  /** There was more, that the tab had no room for. */
-  lost?: true;
+  /** There was more, that the tab had no room for. Always written: `true` is
+   *  the shorter word, so that it fits wherever `false` did. */
+  lost: boolean;
+  /** Room for the first of them, taken as the run starts. */
+  room?: string;
 }
+
+/** Characters set aside for ratings to come: a scale's worth of them. */
+const ROOM = 2000;
 
 function readKept(sessionId: string): Kept | null {
   if (typeof window === 'undefined') return null;
@@ -62,9 +68,9 @@ function keep(now: Kept): boolean {
   if (writeKept(now) || (giveUpRoom() && writeKept(now))) return true;
   const before = readKept(now.sessionId);
   if (before) {
-    const left = { sessionId: now.sessionId, record: stillStands(before.record, now.record) };
-    // The word that there was more may be what does not fit.
-    if (!writeKept({ ...left, lost: true }) && !writeKept(left)) writeKept(null);
+    const left = { sessionId: now.sessionId, record: stillStands(before.record, now.record), lost: true };
+    // Kept before the word was always written: it may be what does not fit.
+    if (!writeKept(left)) writeKept(null);
   }
   return false;
 }
@@ -80,6 +86,9 @@ interface AssessmentState {
   /** Point the store at a session: a new one starts empty, the one this tab
    *  was already rating (or had kept before a reload) keeps its ratings. */
   attend: (sessionId: string) => void;
+  /** The run being rated is under way: take room for its ratings while there
+   *  is some. `resumed`: it was brought back after a reload. */
+  underWay: (resumed: boolean) => void;
   rate: (rowId: string, subject: string | undefined, change: RatingChange) => void;
   setSubjects: (subjects: string[]) => void;
   setRatedBy: (name: string) => void;
@@ -92,7 +101,7 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
   };
   const keepNow = () => {
     const { sessionId, record, lost } = get();
-    const notKept = !keep({ sessionId, record, ...(lost ? { lost } : {}) });
+    const notKept = !keep({ sessionId, record, lost });
     if (typeof window !== 'undefined') window[notKept ? 'addEventListener' : 'removeEventListener']('pagehide', onceMore);
     set({ notKept });
   };
@@ -109,6 +118,15 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
       if (!sessionId || sessionId === get().sessionId) return;
       const kept = readKept(sessionId);
       set({ sessionId, record: kept?.record ?? emptyRecord(), notKept: false, lost: kept?.lost === true });
+    },
+    underWay: (resumed) => {
+      const { sessionId, record, notKept } = get();
+      if (!sessionId || notKept || readKept(sessionId)) return;
+      const none = { sessionId, record, lost: false };
+      // Brought back with not even the word that there were none: the tab
+      // was too full for it, and nothing can say what else was.
+      if (resumed) set({ lost: true });
+      else if (!writeKept({ ...none, room: ' '.repeat(ROOM) })) writeKept(none);
     },
     rate: (rowId, subject, what) => change(rate(get().record, rowId, subject, what)),
     setSubjects: (subjects) => change(setSubjects(get().record, subjects)),

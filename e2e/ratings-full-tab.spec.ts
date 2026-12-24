@@ -104,7 +104,7 @@ for (const roomBack of [true, false]) {
       await expect(warning(page)).toHaveCount(0);
     } else {
       await expect(level(page, 'r1', 'met')).toHaveAttribute('aria-pressed', 'false');
-      await expect(warning(page)).toContainText('was lost when the page was reloaded');
+      await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
     }
     await empty(page);
     expect(await endedWith(page)).toEqual(roomBack ? { r1: 'not-met', r2: 'met' } : { r2: 'met' });
@@ -118,4 +118,42 @@ test('with no room at all, ending without a reload saves the change', async ({ p
   await level(page, 'r1', 'not-met').click();
   await expect(warning(page)).toBeVisible();
   expect(await endedWith(page)).toEqual({ r1: 'not-met' });
+});
+
+test('the first rating of all, in a crowded tab that has since become full, is kept over a reload', async ({ page }) => {
+  await begin(page, true);
+  await fill(page, 'test:full');
+  await level(page, 'r1', 'not-met').click();
+  await page.reload();
+  await openScale(page);
+  await expect(folded(page, 'r1')).toContainText('Not met');
+  await expect(warning(page)).toHaveCount(0);
+  expect(await endedWith(page)).toEqual({ r1: 'not-met' });
+});
+
+test('where not even a word fits, a run brought back says that ratings may be lost', async ({ page }) => {
+  await page.addInitScript(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === 'capno:assessment:v1') throw new DOMException('full', 'QuotaExceededError');
+      write.call(this, key, value);
+    };
+  });
+  await begin(page, false);
+  await expect(warning(page)).toHaveCount(0);
+  await level(page, 'r1', 'not-met').click();
+  await expect(warning(page)).toContainText('If the page is reloaded it is lost');
+  await page.reload();
+  await openScale(page);
+  await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
+  expect(await endedWith(page)).toEqual({});
+});
+
+test('a scale nobody touched says nothing after a reload', async ({ page }) => {
+  await begin(page, true);
+  await fill(page, 'test:full');
+  await page.reload();
+  await openScale(page);
+  await expect(level(page, 'r1', 'met')).toHaveAttribute('aria-pressed', 'false');
+  await expect(warning(page)).toHaveCount(0);
 });

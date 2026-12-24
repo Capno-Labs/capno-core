@@ -18,15 +18,20 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 export function AssessmentRail() {
   const engine = useControllerStore((s) => s.engine);
   const snapshot = useControllerStore((s) => s.snapshot);
-  const { sessionId, record, notKept, lost, attend, rate, setSubjects, setRatedBy } = useAssessmentStore();
+  const { sessionId, record, notKept, lost, attend, underWay, rate, setSubjects, setRatedBy } = useAssessmentStore();
   const runId = snapshot?.sessionId ?? '';
   useEffect(() => attend(runId), [attend, runId]);
+  const resumed = useControllerStore((s) => s.resumed);
+  const live = snapshot?.status === 'running' || snapshot?.status === 'paused';
+  const rated = live && engine?.scenario.assessment !== undefined && sessionId === runId;
+  useEffect(() => {
+    if (rated) underWay(resumed);
+  }, [rated, resumed, underWay]);
 
   const assessment = engine?.scenario.assessment;
   if (!engine || !snapshot || !assessment) return null;
   // Until the store is on this run, show nothing rather than another run's ratings.
   if (sessionId !== runId) return null;
-  const live = snapshot.status === 'running' || snapshot.status === 'paused';
   const ended = snapshot.status === 'ended';
   const inRecord = (change: Amendment) => {
     const kept = amendEnded(change);
@@ -60,7 +65,7 @@ export function AssessmentRail() {
         <p className="shrink-0 text-xs font-semibold leading-tight text-red" role="alert" data-ratings-warning>
           {notKept
             ? 'The last change here is on this page only: this tab is full. If the page is reloaded it is lost. Ending the session saves it.'
-            : 'Some of what was entered here was lost when the page was reloaded. Check it before you end the session.'}
+            : 'Something entered here may have been lost when the page was reloaded. Check it before you end the session.'}
         </p>
       )}
       <p className="truncate text-[10px] text-faint">Learners never see this. You can finish it at the debrief.</p>
