@@ -4,6 +4,7 @@ import type { ActionRecord, ActionStatus, LogEntry, Scenario, SimSnapshot } from
 import laryngospasm from '../../scenarios/laryngospasm-lma.json';
 import { buildDebriefDeck, pickKeyMoments, MAX_KEY_MOMENTS, type DeckCard, type DeckInput } from './deck';
 import { DECK_PHASES } from './deckCopy';
+import { GAP_NOTE } from './recordGap';
 import type { TurningPoint } from './turningPoints';
 
 const scenario = laryngospasm as unknown as Scenario;
@@ -32,6 +33,15 @@ const ofKind = <K extends DeckCard['kind']>(cards: DeckCard[], kind: K) =>
 const critical = scenario.expectedActions.filter((a) => a.critical);
 
 describe('buildDebriefDeck', () => {
+  it('looks at no critical action as left undone that a record with a part missing says nothing of', () => {
+    const actions = scenario.expectedActions.map((a) => ({ actionId: a.id, status: 'missed' as const }));
+    const whole = buildDebriefDeck(session({ actions }));
+    expect(ofKind(whole, 'gap')).toHaveLength(critical.length);
+    const cards = buildDebriefDeck(session({ actions, log: [{ t: 60, kind: 'note', label: GAP_NOTE }] }));
+    expect(ofKind(cards, 'gap')).toEqual([]);
+    expect(ofKind(cards, 'otherGaps')[0].outcomes.map((o) => o.status)).toEqual(actions.map(() => 'unknown'));
+  });
+
   it('walks the five phases in order without going back', () => {
     const cards = buildDebriefDeck(session({ actions: marks('done') }));
     const order = DECK_PHASES.map((p) => p.id);

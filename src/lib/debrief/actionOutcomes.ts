@@ -1,4 +1,5 @@
-import type { ActionStatus, ExpectedAction, LogEntry, Scenario, ScenarioEvent, SimSnapshot } from '../engine/types';
+import type { ActionRecord, ActionStatus, ExpectedAction, LogEntry, Scenario, ScenarioEvent, SimSnapshot } from '../engine/types';
+import { recordGapAt } from './recordGap';
 
 /**
  * What became of each expected action, read straight from the archive: the
@@ -7,8 +8,9 @@ import type { ActionStatus, ExpectedAction, LogEntry, Scenario, ScenarioEvent, S
  * app made, and nothing reads the stored score.
  */
 
-/** A finished session has no pending actions: unmarked reads as missed. */
-export type OutcomeStatus = Exclude<ActionStatus, 'pending'>;
+/** A finished session has no pending actions: unmarked reads as missed. In
+ *  a record that lacks part of what was done it reads as `unknown`. */
+export type OutcomeStatus = Exclude<ActionStatus, 'pending'> | 'unknown';
 
 export interface ActionOutcome {
   action: ExpectedAction;
@@ -50,8 +52,17 @@ function firstFiredAt(event: ScenarioEvent, namesakes: readonly ScenarioEvent[],
   return own && !namesakes.some((e) => e !== event && canBe(e, own)) ? own.t : undefined;
 }
 
+/** Without a mark, or marked as missed by the rules of the case after part
+ *  of the record was lost, an action may have been done all the same. */
+function statusOf(record: ActionRecord | undefined, gapAt: number | null): OutcomeStatus {
+  const status = !record || record.status === 'pending' ? 'missed' : record.status;
+  if (status !== 'missed' || gapAt === null || record?.judged) return status;
+  return record?.markedAtSec !== undefined && record.markedAtSec < gapAt ? 'missed' : 'unknown';
+}
+
 export function deriveActionOutcomes(session: ActionOutcomeInput): ActionOutcome[] {
   const { scenario, snapshot } = session;
+  const gapAt = recordGapAt(snapshot);
   const recordById = new Map(snapshot.actions.map((r) => [r.actionId, r]));
   const phaseLabelById = new Map(scenario.phases.map((p) => [p.id, p.label]));
 
@@ -67,7 +78,7 @@ export function deriveActionOutcomes(session: ActionOutcomeInput): ActionOutcome
 
   return scenario.expectedActions.map((action) => {
     const record = recordById.get(action.id);
-    const status: OutcomeStatus = !record || record.status === 'pending' ? 'missed' : record.status;
+    const status = statusOf(record, gapAt);
     const phaseLabel = action.phase ? phaseLabelById.get(action.phase) : undefined;
     const trigger = triggerFor(action.id);
     return {

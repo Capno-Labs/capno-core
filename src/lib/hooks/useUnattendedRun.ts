@@ -6,7 +6,9 @@ import type { OpeningLine } from '@/lib/rules/case/view';
 import type { SessionMode } from '@/lib/rules/protocol';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
+import { fetchKeptRun, keptRunIsAway } from '@/lib/store/keptRun';
 import { resumable } from '@/lib/store/resumeRun';
+import { sweepSpares } from '@/lib/store/spareRoom';
 import { useBeforeUnload } from './useBeforeUnload';
 import { useWakeLock } from './useWakeLock';
 
@@ -44,6 +46,8 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
   const [found, setFound] = useState<Found>('looking');
   /** Bumped to host a fresh session of the same case. */
   const [again, setAgain] = useState(0);
+  /** What this tab kept elsewhere for want of room has been looked for. */
+  const [fetched, setFetched] = useState(false);
   /** The case's opening for learners, as its learner station is sent it:
    *  the page that hosts the run draws it on its start card. */
   const [opening, setOpening] = useState<readonly OpeningLine[]>([]);
@@ -54,6 +58,11 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
       setFound('no-scenario');
       return;
     }
+    if (keptRunIsAway()) {
+      void fetchKeptRun().then(() => setFetched(true));
+      return;
+    }
+    sweepSpares();
     // A run this tab was already hosting comes here as it stands: set up
     // on the controller and handed over, or this page reloaded.
     // Not one with a station and no rules: somebody has to run that case.
@@ -78,7 +87,7 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
     setOpening(shipped.view.opening ?? []);
     setFound('ready');
     return () => teardown();
-  }, [scenarioId, again, alone, mode, loadScenario, teardown]);
+  }, [scenarioId, again, alone, mode, fetched, loadScenario, teardown]);
 
   // Nobody is here to accept a suggestion: whatever level a run came in
   // at, on this screen the rules do everything by themselves.

@@ -1,4 +1,5 @@
 import type { ArchivedSession } from '../engine/types';
+import { giveUpRoom } from './keptRun';
 
 /**
  * Sessions, or changes to them, that the device could not store. They are
@@ -74,7 +75,8 @@ export function setAside(next: Aside[]): void {
   const gone = before.filter((e) => !next.some((n) => idOf(n) === idOf(e)));
   const had = (entry: Aside) =>
     before.find((e) => idOf(e) === idOf(entry)) ?? gone.find((e) => e.session.endedAtIso === entry.session.endedAtIso);
-  if (toTab(next, next.some((e) => !had(e)))) {
+  const all = () => toTab(next, next.some((e) => !had(e)));
+  if (all() || (giveUpRoom() && all())) {
     inTab = new Set(next.map(idOf));
     return;
   }

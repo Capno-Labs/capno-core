@@ -489,7 +489,12 @@ afresh. **Run next student**, or opening another scenario in that tab, asks
 first: save the unfinished session in Debriefs and start a new one, or go
 back to it. A run with neither is still lost by
 a reload, as before. A learner station that is reloaded also comes back,
-and sends again anything it had not got through.
+and sends again anything it had not got through. If the browser has no room
+left to keep the session up to date, a red line beside **End session** says
+from what time on a reload would lose what is done; ending the session saves
+all of it. A run that did come back without its last part says so in its
+record: the debrief is headed **This record is incomplete**, and an action
+with no mark reads **not recorded**, not missed, until you set it.
 
 **With nobody at the controls: the room screen.** A case with rules can
 run by itself, for practice without an instructor. With rules on, **Hand

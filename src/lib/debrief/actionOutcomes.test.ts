@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ActionRecord, ExpectedAction, LogEntry, ScenarioEvent } from '../engine/types';
 import { deriveActionOutcomes, isGap, type ActionOutcomeInput } from './actionOutcomes';
+import { GAP_NOTE } from './recordGap';
 
 const action = (id: string, over: Partial<ExpectedAction> = {}): ExpectedAction => ({
   id,
@@ -150,5 +151,27 @@ describe('isGap', () => {
       }),
     );
     expect(outcomes.map(isGap)).toEqual([false, true, true, true]);
+  });
+});
+
+describe('a record that lacks the last of what was done before a reload', () => {
+  const records: ActionRecord[] = [
+    { actionId: 'done', status: 'done', markedAtSec: 20 },
+    { actionId: 'missed before', status: 'missed', markedAtSec: 30 },
+    { actionId: 'late after', status: 'delayed', markedAtSec: 90 },
+    // By the rules of the case, which did not see what was lost.
+    { actionId: 'missed after', status: 'missed', markedAtSec: 90 },
+    { actionId: 'never marked', status: 'missed' },
+    { actionId: 'said at the debrief', status: 'missed', judged: true },
+  ];
+  const statuses = (log: LogEntry[]) =>
+    deriveActionOutcomes(input({ actions: [...records.map((r) => action(r.actionId)), action('not there')], records, log })).map((o) => o.status);
+
+  it('says nothing of an action that is not in it', () => {
+    expect(statuses([{ t: 60, kind: 'note', label: GAP_NOTE }])).toEqual(['done', 'missed', 'delayed', 'unknown', 'unknown', 'missed', 'unknown']);
+  });
+
+  it('is told from a whole one, where unmarked reads as missed', () => {
+    expect(statuses([{ t: 60, kind: 'event', label: GAP_NOTE }])).toEqual(['done', 'missed', 'delayed', 'missed', 'missed', 'missed', 'missed']);
   });
 });
