@@ -57,11 +57,17 @@ function canGoOn(run: KeptRun): boolean {
 async function takeUp({ run, ratings, said, script }: Handed): Promise<Kept> {
   // Asked first: what this page could not bring back would be lost with it.
   if (!canGoOn(run)) return 'changed';
-  if (!(await adoptKeptRun(run))) return 'no-room';
-  adoptRatings(run.sessionId, ratings);
-  writeTicks('said', run.sessionId, new Set(said));
-  writeTicks('script', run.sessionId, new Set(script));
-  return 'kept';
+  // All of it or none. The run last: where the tab is full it has the spare
+  // room to go to, and the rest has only the tab.
+  clearKeptRun();
+  const whole =
+    adoptRatings(run.sessionId, ratings) &&
+    writeTicks('said', run.sessionId, new Set(said)) &&
+    writeTicks('script', run.sessionId, new Set(script)) &&
+    (await adoptKeptRun(run));
+  if (whole) return 'kept';
+  adoptRatings(run.sessionId, null);
+  return 'no-room';
 }
 
 const locksHere = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);

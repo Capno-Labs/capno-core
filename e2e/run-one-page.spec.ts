@@ -216,3 +216,70 @@ for (const where of ['on every page', 'on the page it is moved to'] as const) {
     expect(kept[0]).toContain('Before the move');
   });
 }
+
+const RATINGS_KEY = 'capno:assessment:v1';
+const rateAs = async (page: Page, level: 'met' | 'not-met') => {
+  await page.bringToFront();
+  await page.getByRole('tab', { name: 'Record', exact: true }).click();
+  await page.getByRole('tab', { name: 'Rating scale', exact: true }).click();
+  await page.locator(`[data-rating-level="${level}"]`).click();
+  await expect.poll(() => page.evaluate((key) => sessionStorage.getItem(key), RATINGS_KEY)).toContain(`"${level}"`);
+};
+/** Take the tab's room up to its last `spare` characters. */
+const fillTab = (page: Page, key: string, spare: number) =>
+  page.evaluate(([at, left]) => {
+    let [fits, not] = [0, 9 * 1024 * 1024];
+    while (fits + 1 < not) {
+      const next = (fits + not) >>> 1;
+      try {
+        sessionStorage.setItem(at as string, '.'.repeat(next));
+        fits = next;
+      } catch {
+        not = next;
+      }
+    }
+    sessionStorage.setItem(at as string, '.'.repeat(Math.max(0, fits - (left as number))));
+  }, [key, spare] as const);
+
+test('moved into a tab with no room, the ratings are kept there over a reload', async ({ context, page }) => {
+  await page.goto('/');
+  // Too full for the room a run sets aside, so there is none to give up.
+  await fillTab(page, 'test:before', 16_000);
+  const copy = await beginSaved(context, page);
+  await rateAs(page, 'met');
+  await fillTab(copy, 'test:full', 0);
+  await copy.bringToFront();
+  await copy.getByRole('button', { name: 'Move it here' }).click();
+  await expect(elsewhere(page)).toContainText('moved to another page');
+  await copy.evaluate(() => ['test:before', 'test:full'].forEach((key) => sessionStorage.removeItem(key)));
+  await copy.reload();
+  await end(copy);
+  const kept = await records(copy);
+  expect(kept).toHaveLength(1);
+  expect(kept[0]).toContain('Before the move');
+  expect(JSON.parse(kept[0]).assessment.ratings).toMatchObject([{ rowId: 'r1', levelId: 'met' }]);
+});
+
+test('a tab that cannot keep the ratings does not take the run, and keeps no earlier ones', async ({ context, page }) => {
+  const first = await beginSaved(context, page);
+  await first.close();
+  await rateAs(page, 'not-met');
+  const copy = await duplicate(context, page);
+  await expect(elsewhere(copy)).toBeVisible();
+  await rateAs(page, 'met');
+  await copy.evaluate((refused) => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === refused) throw new DOMException('full', 'QuotaExceededError');
+      write.call(this, key, value);
+    };
+  }, RATINGS_KEY);
+  await copy.bringToFront();
+  await copy.getByRole('button', { name: 'Move it here' }).click();
+  await expect(elsewhere(copy).getByRole('alert')).toContainText('no room');
+  expect(await copy.evaluate((key) => sessionStorage.getItem(key), RATINGS_KEY)).toBeNull();
+  await end(page);
+  const kept = await records(page);
+  expect(kept).toHaveLength(1);
+  expect(JSON.parse(kept[0]).assessment.ratings).toMatchObject([{ rowId: 'r1', levelId: 'met' }]);
+});
