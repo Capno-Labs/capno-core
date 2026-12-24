@@ -42,7 +42,7 @@ export function tabStorage(): TabStorage | null {
 }
 
 /** `here`: the station is drawn on the page that hosts its run, so its end
- *  of the line stays on this machine. `pad`: it is not on a line at all,
+ *  of the line stays in this page. `pad`: it is not on a line at all,
  *  but at the instructor's pad on the run screen, which opens this end
  *  (`learnerPad` of the controller store). */
 export function useStation(
