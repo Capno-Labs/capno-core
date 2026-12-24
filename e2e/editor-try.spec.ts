@@ -37,6 +37,7 @@ test('a draft with unsaved changes is tried and ended: the draft is intact and n
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(TITLE);
   await expect(page.getByTestId('run-setup')).toContainText('A try: nothing is kept');
   await expect(page.getByTestId('solo-link')).toHaveCount(0);
+  await expect(page.getByTestId('run-setup')).toContainText('A try is on this device only: a display joins from another tab or window of this browser.');
 
   await page.locator('[data-tour="start"]').click();
   const fire = page.locator('[data-fire]').first();

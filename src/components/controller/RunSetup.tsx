@@ -175,7 +175,9 @@ export function RunSetup() {
           </span>
         </div>
         <p className="text-xs text-faint">
-          {crossDevice
+          {tryRun
+            ? 'A try is on this device only: a display joins from another tab or window of this browser.'
+            : crossDevice
             ? 'Cross-device sync is on — displays can join from any device with the link or code.'
             : 'Displays join from this device or another tab of this browser. Joining from a different device needs the cloud realtime backend on both sides.'}
         </p>
