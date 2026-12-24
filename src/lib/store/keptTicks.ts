@@ -1,8 +1,11 @@
+import { aTryIsOn } from './trySession';
+
 /**
  * What the instructor ticked off on the run screen (lines said, lines of the
  * script), kept in the tab so that a reload does not put it all back. A
  * place-marker on this screen: not in the record, and sent nowhere. One
- * session's only, so the next learner starts with none.
+ * session's only, so the next learner starts with none. A try's ticks
+ * stay in the page: the tab keeps nothing of a try.
  */
 
 /** The lists there are: each screen that ticks has its own. */
@@ -11,6 +14,9 @@ export type TickList = 'said' | 'script';
 const key = (list: TickList) => `capno:ticks:${list}:v1`;
 
 function storage(): Storage | null {
+  // While the page runs a try, the tab is not written to: its ticks last as
+  // long as the page, and those kept of another run stay as they were.
+  if (aTryIsOn()) return null;
   try {
     return globalThis.sessionStorage ?? null;
   } catch {

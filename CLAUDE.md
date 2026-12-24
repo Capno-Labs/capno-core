@@ -34,7 +34,8 @@ two-column window, the run screen with no shell
 around it, the run screen with a case's rules on (a mark cleared, the
 patient returned to its start values), a solo run,
 a learner station beside the room screen, a learner station on a case
-with no rules, the case editor's Rules step. A change to one of those
+with no rules, the case editor's Rules step and its checklist, a draft
+tried from the editor. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill
 (`.claude/skills/verify/SKILL.md`) has the canonical browser smoke flow
@@ -82,7 +83,8 @@ maintainer instead of working around it.
    decides: the first page lets go only once the other has the run, and
    until then it is the first's. A page that has found it held never takes the
    run up by itself once the page that ran it has gone. A new screen that hosts an
-   instructor's run asks `useRunHost` before it loads one.
+   instructor's run asks `useRunHost` before it loads one. A try asks
+   nothing (`rehearsing`).
    The room screen (`src/app/room`) hosts a run the same way with nobody
    at the controls; it is a screen learners see, so like a display it
    never shows the case's title, a mark or the score. A solo run
@@ -241,6 +243,22 @@ instead of guessing in either direction.
   the full set). If you change a stored shape, add a new versioned key
   and migrate; don't mutate the old shape in place (`legacyStorage.ts`
   migrates the old `labsim:*` keys).
+- A **try** is not a record. The editor's "Try it" hands its draft to the
+  run screen in the tab's own storage (`capno:try:v1`,
+  `src/lib/store/tryRun.ts`; read back as untrusted) and the run page
+  loads it with `tryRun` set in the controller store. A try writes no
+  archive, queues no upload, is not kept in the tab for a reload
+  (`keptRun`), keeps its ratings and ticked lines in the page's memory
+  only (`trySession.ts`), leaves a run the tab had kept and everything
+  kept beside it alone, and is told to this machine only, at both ends:
+  its station and display links carry `here=1`, and the window each opens
+  then speaks on this machine's channel and no other
+  (`stationEndOnThisMachine`, `join(code, true)`; `tryLinks.test.ts`). A
+  new link a run hands out carries that word on a try too. The record's one door is `keep` in
+  `controllerStore.ts`, and the flag is read there: anything new that a
+  finished or a running session writes goes through that door or asks
+  `tryRun` first (`controllerStore.try.test.ts`, `e2e/editor-try.spec.ts`).
+  Only the host sets the flag, as it loads the case.
 - The LLM co-pilot never gets new engine surface: it emits `CopilotCommand`s
   that are validated/clamped in `src/lib/llm/copilot.ts` and applied through
   existing `controllerStore` actions only (propose + confirm — the faculty

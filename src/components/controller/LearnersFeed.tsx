@@ -54,6 +54,7 @@ export function LearnersLast() {
  * instructor entered it.
  */
 export function LearnersFeed() {
+  const tryRun = useControllerStore((s) => s.tryRun);
   // One more than is shown, to know whether there are earlier ones.
   const found = useFeed(FEED_LINES + 1);
   const lines = found.slice(0, FEED_LINES);
@@ -74,7 +75,9 @@ export function LearnersFeed() {
           ))}
         </ol>
       )}
-      {found.length > FEED_LINES && <p className="text-xs text-faint">Earlier entries are in the debrief.</p>}
+      {found.length > FEED_LINES && (
+        <p className="text-xs text-faint">{tryRun ? 'Only the latest entries are listed.' : 'Earlier entries are in the debrief.'}</p>
+      )}
     </section>
   );
 }

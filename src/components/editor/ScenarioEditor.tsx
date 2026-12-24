@@ -45,6 +45,7 @@ import {
 import { NEW_SCENARIO_ID, scenarioIdFromTitle } from '@/lib/scenarios/scenarioId';
 import { confirmDialog } from '@/lib/store/dialogStore';
 import { toast } from '@/lib/store/toastStore';
+import { tryHref, writeTry } from '@/lib/store/tryRun';
 import { DraftPreviewCard } from './DraftPreviewCard';
 import { EditorRail, type SectionIssueCounts } from './EditorRail';
 import { JsonPanel } from './JsonPanel';
@@ -404,10 +405,28 @@ export function ScenarioEditor({
     return doc.id;
   };
 
-  /** Test run always runs what is on screen: unsaved edits are saved first. */
-  const testRun = async () => {
-    const id = formDirty || savedId === null ? await save() : savedId;
-    if (id) router.push(`/faculty/run/${id}`);
+  /**
+   * Try it runs what is on screen and keeps nothing: no version is saved,
+   * and the run leaves no record (`tryRun.ts`). The draft goes to the run
+   * screen in this tab's own storage; the working draft is written first,
+   * so that coming back finds every unsaved edit.
+   */
+  const tryIt = () => {
+    if (formDirty) {
+      pendingDraft.current = null;
+      const stored = saveDraft(draftKey.current, scenario);
+      setDraftStored(stored);
+      if (!stored) {
+        toast('This device could not store your draft, so leaving to try it would lose your unsaved changes. Save a version first.', 'error');
+        return;
+      }
+    }
+    const back = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (!writeTry(scenario, back)) {
+      toast('This tab is out of room, so the try could not be opened. Save a version and run the case from the library.', 'error');
+      return;
+    }
+    router.push(tryHref(scenario.id));
   };
 
   /** Throw away the restored draft and return to the saved case. */
@@ -653,7 +672,7 @@ export function ScenarioEditor({
                 ? { status: cloudStatus, busy: approving, blocked: publishBlocked, onApprove: () => void approve() }
                 : null
             }
-            onTestRun={() => void testRun()}
+            onTryIt={tryIt}
             freshRubric={freshRubric.current}
             onEditJson={toggleJson}
             onExport={exportFile}
@@ -678,17 +697,18 @@ export function ScenarioEditor({
         </button>
         <button
           className="btn-ghost"
-          onClick={() => void testRun()}
+          onClick={tryIt}
           disabled={!validation.ok || jsonDirty}
+          data-testid="try-it"
           title={
             !validation.ok
               ? 'Sort out what is marked “Must fix” first'
-              : formDirty || savedId === null
-                ? 'Saves a version, then opens the run screen'
-                : 'Opens the run screen with this case'
+              : jsonDirty
+                ? 'Apply or discard your JSON edits first'
+                : 'Opens the run screen on the case as it stands here, unsaved changes included. Nothing is saved: no version, no debrief.'
           }
         >
-          <Icon name="play" size={16} /> Test run
+          <Icon name="play" size={16} /> Try it
         </button>
         <span className="flex items-center">
           <button

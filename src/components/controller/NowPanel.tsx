@@ -60,7 +60,7 @@ export function NowPanel({
   ticked: ReadonlySet<string>;
   onTick: (cueId: string) => void;
 }) {
-  const { engine, snapshot, markAction } = useControllerStore();
+  const { engine, snapshot, markAction, tryRun } = useControllerStore();
   const [held, setHeld] = useState<Record<string, Place>>({});
   const [markedOpen, setMarkedOpen] = useState(false);
   const quiet = useRef<number | undefined>(undefined);
@@ -303,7 +303,11 @@ export function NowPanel({
         {earlier.length > 0 && group('Earlier, still to mark', rows(earlier, 'open'), 'earlier')}
         {now.length === 0 && ahead.length === 0 && earlier.length === 0 && (
           <p className="px-0.5 text-[13px] text-muted">
-            {over ? 'The case has ended. Marks can be changed in the debrief.' : 'Nothing to mark right now.'}
+            {over
+              ? tryRun
+                ? 'The case has ended. This was a try: nothing is kept.'
+                : 'The case has ended. Marks can be changed in the debrief.'
+              : 'Nothing to mark right now.'}
           </p>
         )}
 

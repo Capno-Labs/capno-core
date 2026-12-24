@@ -44,7 +44,7 @@ export function ReviewSection({
   versions,
   onRestore,
   publish,
-  onTestRun,
+  onTryIt,
   freshRubric,
   onEditJson,
   onExport,
@@ -62,7 +62,8 @@ export function ReviewSection({
   versions: ScenarioVersion[];
   onRestore: (version: ScenarioVersion) => void;
   publish: PublishControls | null;
-  onTestRun: () => void;
+  /** Rehearse the case as it stands: nothing is saved (`tryRun.ts`). */
+  onTryIt: () => void;
   freshRubric: Set<string>;
   onEditJson: () => void;
   onExport: () => void;
@@ -108,8 +109,8 @@ export function ReviewSection({
           </>
         )}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-          <button type="button" className="btn-secondary" disabled={fixes > 0} onClick={onTestRun}>
-            <Icon name="play" size={16} /> Test run
+          <button type="button" className="btn-secondary" disabled={fixes > 0} onClick={onTryIt} title="Opens the run screen on the case as it stands here. Nothing is saved: no version, no debrief.">
+            <Icon name="play" size={16} /> Try it
           </button>
           {publish && (
             <>

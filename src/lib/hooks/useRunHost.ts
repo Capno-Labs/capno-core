@@ -79,9 +79,14 @@ const locksHere = () => (typeof navigator === 'undefined' ? undefined : navigato
  * fetched by then. `fresh`: the page is asked for a new session, so a copy
  * in this tab of another page's run is of no use to it, as it is to a page
  * asked for another scenario. Not `enabled`: a run that goes on in a
- * duplicated tab, apart from the first (a solo run).
+ * duplicated tab, apart from the first (a solo run). `rehearsing`: a try of
+ * a draft, which hosts nothing and leaves alone what the tab has kept.
  */
-export function useRunHost(scenarioId: string, { enabled = true, fresh }: { enabled?: boolean; fresh?: () => boolean } = {}): RunHost {
+export function useRunHost(
+  scenarioId: string,
+  { enabled: ownsRun = true, rehearsing = false, fresh }: { enabled?: boolean; rehearsing?: boolean; fresh?: () => boolean } = {},
+): RunHost {
+  const enabled = ownsRun && !rehearsing;
   const [state, setState] = useState<HostState>({ at: 'asking' });
   const held = useRef<{ name: string; letGo: () => void; stop?: () => void } | null>(null);
   /** The run another page hosts. */
@@ -135,7 +140,7 @@ export function useRunHost(scenarioId: string, { enabled = true, fresh }: { enab
       return free ? gone(name) : { at: 'elsewhere' };
     };
     // Nothing kept: nothing to ask about, and the page opens at once.
-    if (!keptRunIsAway() && !readKeptRun()) setState(HERE);
+    if (rehearsing || (!keptRunIsAway() && !readKeptRun())) setState(HERE);
     else {
       setState({ at: 'asking' });
       void ask().then((next) => live && setState(next));
@@ -145,7 +150,7 @@ export function useRunHost(scenarioId: string, { enabled = true, fresh }: { enab
       mounted.current = false;
       letGo();
     };
-  }, [scenarioId, enabled, gone, letGo]);
+  }, [scenarioId, enabled, rehearsing, gone, letGo]);
 
   // The run on this page, held in its own name, and given up when asked.
   // What listens for that lasts as long as the lock, not the run: a run

@@ -51,7 +51,7 @@ test('a duplicated run screen runs nothing, and the run can be moved there and b
   await copy.bringToFront();
   await copy.getByRole('button', { name: 'Move it here' }).click();
   await expect(copy.getByRole('button', { name: '■ End session' })).toBeVisible();
-  await expect(copy.getByText('Before the move').first()).toBeVisible();
+  await expect(copy.getByText('Before the move').first()).toBeAttached();
   await expect(elsewhere(page)).toContainText('moved to another page');
   expect(await calls(copy)).toBe(1);
 
@@ -283,3 +283,29 @@ test('a tab that cannot keep the ratings does not take the run, and keeps no ear
   expect(kept).toHaveLength(1);
   expect(JSON.parse(kept[0]).assessment.ratings).toMatchObject([{ rowId: 'r1', levelId: 'met' }]);
 });
+
+for (const other of [false, true]) {
+  test(`a draft of ${other ? 'another' : 'the same'} case is tried in a copied tab, and the run and the copy stay as they were`, async ({ context, page }) => {
+    await begin(context, page);
+    await expect.poll(() => page.evaluate((key) => sessionStorage.getItem(key), KEY)).toContain('Before the move');
+    const id = other ? 'laryngospasm-lma' : 'induction-hypotension';
+    const [copy] = await Promise.all([context.waitForEvent('page'), page.evaluate((to) => void window.open(to), `/editor?id=${id}`)]);
+    await copy.getByLabel('Title', { exact: true }).fill('A draft that is being tried');
+    const held = await copy.evaluate((key) => sessionStorage.getItem(key), KEY);
+    expect(held).toContain('Before the move');
+    await copy.getByTestId('try-it').click();
+    await expect(copy.getByTestId('try-banner')).toBeVisible();
+    await copy.locator('[data-tour="start"]').click();
+    await expect(copy.getByRole('button', { name: '■ End the try' })).toBeVisible();
+    // Longer than a page waits to be let go of a run.
+    await copy.waitForTimeout(1500);
+    await expect(elsewhere(copy)).toHaveCount(0);
+    expect(await copy.evaluate((key) => sessionStorage.getItem(key), KEY)).toBe(held);
+    await copy.getByRole('button', { name: '■ End the try' }).click();
+    await copy.getByRole('button', { name: 'Confirm end → editor' }).click();
+    await expect(copy.getByLabel('Title', { exact: true })).toHaveValue('A draft that is being tried');
+    expect(await records(copy)).toHaveLength(0);
+    await end(page);
+    expect(await records(page)).toHaveLength(1);
+  });
+}

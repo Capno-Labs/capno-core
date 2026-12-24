@@ -38,9 +38,26 @@ export function isStationSecret(value: string | null | undefined): value is stri
 }
 
 /** The station's link: the code in the query, the secret after the `#`,
- *  which a browser does not send to a server. */
-export function stationUrl(origin: string, code: string, secret: string): string {
-  return `${origin}/station?code=${encodeURIComponent(code)}#k=${secret}`;
+ *  which a browser does not send to a server. `thisMachine`: the run is
+ *  told to its own machine only (a try of a draft), and the link says so,
+ *  so that the station it opens keeps to this machine too. */
+export function stationUrl(origin: string, code: string, secret: string, thisMachine = false): string {
+  return `${origin}/station?code=${encodeURIComponent(code)}${thisMachine ? `&${THIS_MACHINE}=1` : ''}#k=${secret}`;
+}
+
+/** The word in a station's or a display's link for a run kept to its own machine. */
+export const THIS_MACHINE = 'here';
+
+/** Whether a link's query says its run is kept to this machine. */
+export const saysThisMachine = (search: string): boolean => new URLSearchParams(search).get(THIS_MACHINE) === '1';
+
+/**
+ * A station's end of the line, in a window of its own, of a run that is
+ * told to its own machine only: this machine's channel between windows and
+ * no other, whatever is configured. Nothing it sends leaves the machine.
+ */
+export function stationEndOnThisMachine(code: string, secret: string): LineEnd<StationMessage, HostMessage> {
+  return stationEndOver(fixedTransports([broadcastTransport(localName(code, secret))]));
 }
 
 /** The secret a station's link carries after the `#`, if it carries one. */
