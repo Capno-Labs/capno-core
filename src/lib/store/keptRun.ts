@@ -14,9 +14,10 @@ import { dropSpare, getSpare, hasSpareRoom, putSpare } from './spareRoom';
  *
  * It is the tab's own (`sessionStorage`): it is gone when the tab is
  * closed, and no other tab writes to it. A tab that the browser duplicates
- * begins with a copy of it, though, and hosts the run from there on beside
- * the first: what each took since is kept apart. What is read back is checked for shape here and its inputs are
- * parsed again by the session, as any input is.
+ * begins with a copy of it, though: one of them hosts an instructor's run
+ * (`runHost.ts`), and a learner's solo run goes on in both, apart. What is
+ * read back is checked for shape here and its inputs are parsed again by
+ * the session, as any input is.
  */
 
 const KEY = 'capno:rules-run:v1';
@@ -37,6 +38,8 @@ const ROOM_CHARS = 100_000;
  * more can still say so.
  */
 const BEHIND = 'capno:rules-run:behind';
+/** The run kept here is a copy: another page was found hosting it. */
+const COPY = 'capno:rules-run:copy';
 interface Mark {
   behind: boolean;
   slot: string;
@@ -318,13 +321,50 @@ export function keptRunIsBehind(): boolean {
   }
 }
 
+/** Note that what this tab keeps is a copy of a run another page hosts: once
+ *  that page is gone, it is not to be taken for the run as it was left. */
+export function noteCopy(name: string): void {
+  const store = storage();
+  if (store) put(store, COPY, name);
+}
+
+export function isCopy(name: string): boolean {
+  try {
+    return storage()?.getItem(COPY) === name;
+  } catch {
+    return false;
+  }
+}
+
+/** It is this page's to host from here on. */
+export function noCopy(): void {
+  try {
+    storage()?.removeItem(COPY);
+  } catch {
+    // Nothing noted where there is no storage.
+  }
+}
+
+/** Keep a run another page has handed over, in place of what is here. */
+export function adoptKeptRun(run: KeptRun): boolean | Promise<boolean> {
+  const checked = parse(JSON.stringify(run));
+  if (!checked) return false;
+  clearKeptRun();
+  const written = writeKeptRun(checked);
+  const orNothing = (kept: boolean) => {
+    if (!kept) clearKeptRun();
+    return kept;
+  };
+  return typeof written === 'boolean' ? orNothing(written) : written.then(orNothing);
+}
+
 export function clearKeptRun(): void {
   spare = null;
   try {
     if (own && readMark(storage())?.behind) dropSpare(own);
     // The next run's copy is not to be taken for this one's.
     own = null;
-    for (const key of [KEY, ROOM, BEHIND]) storage()?.removeItem(key);
+    for (const key of [KEY, ROOM, BEHIND, COPY]) storage()?.removeItem(key);
   } catch {
     // Nothing to clear where there is no storage.
   }
