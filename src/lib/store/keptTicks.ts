@@ -1,4 +1,4 @@
-import { isTry } from './trySession';
+import { aTryIsOn } from './trySession';
 
 /**
  * What the instructor ticked off on the run screen (lines said, lines of the
@@ -14,6 +14,9 @@ export type TickList = 'said' | 'script';
 const key = (list: TickList) => `capno:ticks:${list}:v1`;
 
 function storage(): Storage | null {
+  // While the page runs a try, the tab is not written to: its ticks last as
+  // long as the page, and those kept of another run stay as they were.
+  if (aTryIsOn()) return null;
   try {
     return globalThis.sessionStorage ?? null;
   } catch {
@@ -56,7 +59,7 @@ function fromTab(list: TickList, sessionId: string): ReadonlySet<string> {
 export function writeTicks(list: TickList, sessionId: string, ids: ReadonlySet<string>): void {
   page.set(list, { sessionId, ids });
   try {
-    if (!isTry(sessionId)) storage()?.setItem(key(list), JSON.stringify({ sessionId, ids: [...ids] }));
+    storage()?.setItem(key(list), JSON.stringify({ sessionId, ids: [...ids] }));
   } catch {
     // Refused or full: the ticks are on the screen all the same.
   }

@@ -165,10 +165,10 @@ export function RunSetup() {
           </span>
           <SyncHealthBadge health={syncHealth} />
           <span className="flex basis-full flex-wrap items-center gap-2">
-            <CopyJoinLinkButton sessionId={sessionCode} />
+            <CopyJoinLinkButton sessionId={sessionCode} thisMachine={tryRun} />
             <button
               className="btn-secondary btn-sm"
-              onClick={() => window.open(joinUrl(sessionCode), '_blank', 'noopener')}
+              onClick={() => window.open(joinUrl(sessionCode, tryRun), '_blank', 'noopener')}
             >
               Open display ↗
             </button>
@@ -265,7 +265,7 @@ export function RunSetup() {
           {stationSecret && !over && (
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
               <span className="font-semibold text-ink">Learner station</span>
-              <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} />
+              <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} thisMachine={tryRun} />
               <span className="basis-full text-xs text-faint">
                 Where learners give the drugs, turn the controls and report each step. {stationHow}
               </span>
@@ -328,7 +328,7 @@ export function RunSetup() {
           {question('station')}
           {withStation && stationSecret && !over && (
             <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="station-link">
-              <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} />
+              <StationLink code={sessionCode} secret={stationSecret} otherDevices={crossDevice && !stationsHere} thisMachine={tryRun} />
               <span className="basis-full text-xs text-faint">
                 {stationHow} When learners tell you instead, enter it in the Learners tab.
               </span>

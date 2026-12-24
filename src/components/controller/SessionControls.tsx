@@ -144,7 +144,7 @@ export function SessionControls() {
           <MenuItem icon="copy" onSelect={() => void copy(sessionCode, 'Code copied')}>
             Copy the session code
           </MenuItem>
-          <MenuItem icon="link" onSelect={() => void copy(joinUrl(sessionCode), 'Join link copied')}>
+          <MenuItem icon="link" onSelect={() => void copy(joinUrl(sessionCode, tryRun), 'Join link copied')}>
             Copy the display’s join link
           </MenuItem>
           <MenuItem icon={snapshot.autoEventsEnabled ? 'check' : 'play'} onSelect={() => setAutoEvents(!snapshot.autoEventsEnabled)}>

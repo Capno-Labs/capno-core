@@ -242,7 +242,11 @@ instead of guessing in either direction.
   archive, queues no upload, is not kept in the tab for a reload
   (`keptRun`), keeps its ratings and ticked lines in the page's memory
   only (`trySession.ts`), leaves a run the tab had kept and everything
-  kept beside it alone, and is told to this machine only. The record's one door is `keep` in
+  kept beside it alone, and is told to this machine only, at both ends:
+  its station and display links carry `here=1`, and the window each opens
+  then speaks on this machine's channel and no other
+  (`stationEndOnThisMachine`, `join(code, true)`; `tryLinks.test.ts`). A
+  new link a run hands out carries that word on a try too. The record's one door is `keep` in
   `controllerStore.ts`, and the flag is read there: anything new that a
   finished or a running session writes goes through that door or asks
   `tryRun` first (`controllerStore.try.test.ts`, `e2e/editor-try.spec.ts`).

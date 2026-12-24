@@ -75,6 +75,15 @@ test('a try with the draft’s rules on: a station on this device only, a reload
   await expect(page.getByTestId('try-banner')).toBeVisible();
   await expect(page.getByTestId('station-link')).toContainText('Open it in another window of this browser.');
   await expect(page.getByTestId('open-room')).toHaveCount(0);
+  // Both links say that the run is kept to this machine, so the window each
+  // opens keeps to it too: the station joins, and its address still says so.
+  const [station] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('open-station').click()]);
+  await expect(station).toHaveURL(/\/station\?code=[A-Z0-9]{4}&here=1$/);
+  await expect(station.getByText('This link has no key in it.')).toHaveCount(0);
+  await station.close();
+  const [display] = await Promise.all([page.waitForEvent('popup'), page.getByRole('button', { name: 'Open display ↗' }).click()]);
+  await expect(display).toHaveURL(/\/student\?code=[A-Z0-9]{4}&here=1/);
+  await display.close();
   await page.locator('[data-tour="start"]').click();
   await expect(page.locator('[data-run-clock]')).not.toHaveText('0:00');
   expect((await kept(page)).run, 'a try is not kept in the tab').toBeNull();

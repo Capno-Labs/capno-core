@@ -13,3 +13,6 @@ export function noteTry(sessionId: string | null): void {
 }
 
 export const isTry = (sessionId: string): boolean => tried !== null && tried === sessionId;
+
+/** Whether the session this page is running is a try. */
+export const aTryIsOn = (): boolean => tried !== null;

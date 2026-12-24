@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import type { LearnerView } from '@/lib/rules/case/view';
 import { keepNextSeq, keepWaitingInputs, nextSeq, waitingInputs, type TabStorage } from '@/lib/station/device';
-import { stationEnd, type LineEnd } from '@/lib/station/line';
+import { type LineEnd, stationEnd, stationEndOnThisMachine } from '@/lib/station/line';
 import { Outbox } from '@/lib/station/outbox';
 import { StationTablet } from '@/lib/station/tablet';
 import type { HostMessage, SessionState, StationMessage } from '@/lib/station/wire';
@@ -49,7 +49,7 @@ export function useStation(
   code: string,
   secret: string,
   device: string,
-  here = false,
+  here: boolean | 'machine' = false,
   pad?: () => LineEnd<StationMessage, HostMessage> | null,
 ): Linked | null {
   const [linked, setLinked] = useState<Linked | null>(null);
@@ -59,7 +59,8 @@ export function useStation(
     const changed = () => redraw((n) => n + 1);
     const storage = tabStorage();
     // A pad with no run to enter into is not replaced by a line: nothing is drawn.
-    const line = pad ? pad() : stationEnd(code, secret, here);
+    // 'machine': a window of its own, on a run kept to its machine (a try).
+    const line = pad ? pad() : here === 'machine' ? stationEndOnThisMachine(code, secret) : stationEnd(code, secret, here);
     if (!line) return;
     const setTimer = (run: () => void, ms: number) => window.setTimeout(run, ms);
     const clearTimer = (timer: unknown) => window.clearTimeout(timer as number);
