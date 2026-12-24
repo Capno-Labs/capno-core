@@ -128,6 +128,9 @@ const keptRunSchema = z
       .string()
       .regex(/^[0-9a-f]{8}$/)
       .optional(),
+    /** The institution account that started it: its record is that one's,
+     *  whoever is signed in when it is brought back or ends. */
+    startedBy: id.optional(),
     /** The instructor does not let learners operate the alarm setup, which
      *  this run cannot offer: for the next one that can. */
     learnerAlarmsOff: z.literal(true).optional(),

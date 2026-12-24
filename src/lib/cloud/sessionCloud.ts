@@ -1,17 +1,24 @@
 'use client';
 
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
-import { getSession, listSessions } from '../store/sessionArchive';
+import { getSession, listSessions, updateSession } from '../store/sessionArchive';
 import { validateArchivedSession } from '../store/sessionExport';
 import { getSupabase } from '../sync/supabase';
-import { useAuthStore } from './authStore';
+import { isCloudFaculty, onSignedIn, useAuthStore } from './authStore';
 import {
+  account,
   cloudEligible,
+  drain,
+  dropUploadsOf,
+  enqueue,
   getPushedAt,
   getSyncMeta,
+  inTurn,
   markCloudDeleted,
   markPushed,
+  queuedOwner,
   registerPushHandler,
   type OutboxOp,
 } from './outbox';
@@ -97,7 +104,7 @@ const WAIT_FOR_RUN_MS = 24 * 60 * 60 * 1000;
 /** The run a queued push is of, whatever its code is by now, or undefined.
  *  Another run with the code it had is never taken for it. Of two copies of
  *  the run, the one it was queued for. */
-function sessionOf({ id, rowId, queuedAtIso }: OutboxOp): ArchivedSession | undefined {
+export function sessionOf({ id, rowId, queuedAtIso }: OutboxOp): ArchivedSession | undefined {
   if (rowId !== undefined) {
     const copies = listSessions().filter((s) => sessionCloudId(s) === rowId);
     return copies.find((s) => s.sessionId === id) ?? copies[0];
@@ -121,6 +128,10 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
   }
   const { sessionId } = session;
   const rowId = sessionCloudId(session);
+  if (session.facultyId && session.facultyId !== op.owner) {
+    // Such as a backup of the run, opened here since: it says whose it is.
+    return { ok: false, permanent: true, error: `Session ${sessionId} is another account's and was not uploaded under this one.` };
+  }
   if (rowWasDeleted(session)) {
     return {
       ok: false,
@@ -128,7 +139,6 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
       error: `Session ${sessionId} was deleted from the institution archive on this device and is not uploaded again. The debrief remains on this device.`,
     };
   }
-  const uid = useAuthStore.getState().user?.id;
   // scenario_id only when the scenario row is known to exist (FK); the frozen
   // scenario_snapshot preserves the full definition either way.
   const scenarioPushed = Boolean(getPushedAt('scenario', session.scenario.id));
@@ -146,7 +156,9 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
     sim_snapshot: session.firstId ? { ...session.snapshot, sessionId: session.firstId } : session.snapshot,
     score: session.score,
     history: session.history ?? null,
-    faculty_id: uid,
+    // Never whoever is signed in by now: under another account the database
+    // refuses the row, and it waits.
+    faculty_id: op.owner,
     learner_names: session.learnerNames ?? [],
     session_code: session.sessionCode ?? null,
     ended_at: session.endedAtIso,
@@ -173,15 +185,67 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
   } else {
     let { error } = await supabase.from('sessions').upsert({ id: rowId, ...fields, ...replay });
     if (error && lacksReplayColumn(error)) ({ error } = await supabase.from('sessions').upsert({ id: rowId, ...fields }));
+    // Deleted while this was on its way, by a tab that did not wait for it.
+    // It can have landed although no answer came.
+    if (rowWasDeleted(session)) await supabase.from('sessions').delete().eq('id', rowId).select('id');
     if (error) return classifyError(error, sessionId);
   }
-  markPushed('session', rowId, { cloudRowId: rowId });
+  markPushed('session', rowId, { cloudRowId: rowId, cloudOwnerId: op.owner });
   return { ok: true };
 }
 
-registerPushHandler('session', pushSession, (id) => {
-  const session = getSession(id);
-  return session && sessionCloudId(session);
+registerPushHandler(
+  'session',
+  pushSession,
+  (id, op) => {
+    const session = op ? sessionOf(op) : getSession(id);
+    return session && { rowId: sessionCloudId(session), owner: session.facultyId, imported: session.imported };
+  },
+  // Said of an upload that waits, it is said of the run: its debrief asks nobody again.
+  (op, owner) => {
+    const session = sessionOf(op);
+    if (!session) return;
+    updateSession(session.sessionId, (current) =>
+      sessionCloudId(current) === sessionCloudId(session) && !current.facultyId ? { facultyId: owner } : null,
+    );
+  },
+);
+
+/** The account that can say this session is its own: nobody was signed in when
+ *  it was started, or an older version did not write down who was, and it has
+ *  not been uploaded from here, nor deleted from the archive, and no account
+ *  has said so of its upload, which can still wait. */
+export function mayClaim(a: ArchivedSession): string | null {
+  const known = a.facultyId ?? queuedOwner('session', sessionCloudId(a));
+  return known || sessionWasPushed(a) || rowWasDeleted(a) ? null : account();
+}
+
+/** `by` says that this run is theirs. The word is that account's, on this
+ *  run: with another signed in by now, or another run under its code, it
+ *  says nothing. */
+export function claimSession(a: ArchivedSession, by: string): ArchivedSession | null {
+  if (account() !== by) return null;
+  let claimed = false;
+  const now = updateSession(a.sessionId, (current) => {
+    if (sessionCloudId(current) !== sessionCloudId(a) || mayClaim(current) !== by) return null;
+    claimed = true;
+    return { facultyId: by };
+  });
+  if (!claimed || !now) return null;
+  enqueue('session', now.sessionId, by);
+  void drain();
+  return now;
+}
+
+// Opened with no connection, an account can pass for a faculty one until its
+// role is known. What it ran is then nobody's upload, as if run signed out.
+onSignedIn(() => {
+  const { user, profile } = useAuthStore.getState();
+  if (!user || !profile?.role || isCloudFaculty()) return;
+  dropUploadsOf(user.id);
+  for (const { sessionId, facultyId } of listSessions()) {
+    if (facultyId === user.id) updateSession(sessionId, () => ({ facultyId: undefined }));
+  }
 });
 
 export interface CloudSessionSummary {
@@ -259,6 +323,12 @@ export type CloudDeleteResult =
    */
   | { ok: false; reason: 'refused' | 'unavailable' | 'error'; error: string };
 
+const SIGNED_OUT: CloudDeleteResult = {
+  ok: false,
+  reason: 'unavailable',
+  error: 'Sign in with a faculty account to delete from the institution archive.',
+};
+
 /**
  * Delete one session from the institution archive. The database decides who
  * may (the account that ran the session, or an administrator; a hosted
@@ -268,39 +338,39 @@ export type CloudDeleteResult =
  *
  * Needs the network: a delete is never queued. Copies on devices are not
  * touched; the row is marked so that no copy on this device, here now or
- * later, puts it back.
+ * later, puts it back. An upload that is under way is waited for: it could
+ * land after the delete.
  */
 export async function deleteCloudSession(cloudId: string): Promise<CloudDeleteResult> {
   const supabase = getSupabase();
-  if (!supabase || !cloudEligible()) {
-    return {
-      ok: false,
-      reason: 'unavailable',
-      error: 'Sign in with a faculty account to delete from the institution archive.',
-    };
-  }
+  const as = account();
+  if (!supabase || !as) return SIGNED_OUT;
   try {
-    const { data, error } = await supabase.from('sessions').delete().eq('id', cloudId).select('id');
-    if (error) return { ok: false, reason: 'error', error: error.message ?? 'unknown error' };
-    if (data && data.length > 0) {
-      // Whether or not a copy is seen here: one can wait to be saved in
-      // another tab.
-      markCloudDeleted('session', cloudId);
-      return { ok: true, outcome: 'deleted' };
-    }
-    const still = await supabase.from('sessions').select('id').eq('id', cloudId).maybeSingle();
-    if (still.error) {
-      return { ok: false, reason: 'error', error: still.error.message ?? 'unknown error' };
-    }
-    if (still.data) {
-      return {
-        ok: false,
-        reason: 'refused',
-        error: 'This account is not allowed to delete that session.',
-      };
-    }
-    return { ok: true, outcome: 'not-found' };
+    return await inTurn(async () => (account() === as ? deleteRow(supabase, cloudId) : SIGNED_OUT));
   } catch (e) {
     return { ok: false, reason: 'error', error: e instanceof Error ? e.message : 'unknown error' };
   }
+}
+
+async function deleteRow(supabase: SupabaseClient, cloudId: string): Promise<CloudDeleteResult> {
+  const { data, error } = await supabase.from('sessions').delete().eq('id', cloudId).select('id');
+  if (error) return { ok: false, reason: 'error', error: error.message ?? 'unknown error' };
+  if (data && data.length > 0) {
+    // Whether or not a copy is seen here: one can wait to be saved in
+    // another tab.
+    markCloudDeleted('session', cloudId);
+    return { ok: true, outcome: 'deleted' };
+  }
+  const still = await supabase.from('sessions').select('id').eq('id', cloudId).maybeSingle();
+  if (still.error) {
+    return { ok: false, reason: 'error', error: still.error.message ?? 'unknown error' };
+  }
+  if (still.data) {
+    return {
+      ok: false,
+      reason: 'refused',
+      error: 'This account is not allowed to delete that session.',
+    };
+  }
+  return { ok: true, outcome: 'not-found' };
 }

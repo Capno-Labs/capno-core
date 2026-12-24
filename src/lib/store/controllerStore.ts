@@ -29,7 +29,8 @@ import type {
 } from '../engine/types';
 import { formatClock } from '../format';
 import { useAuthStore } from '../cloud/authStore';
-import { cloudEligible, drain, enqueue, pinnedVersionId } from '../cloud/outbox';
+import { cloudEligible, drain, enqueue, pinnedVersionId, uploadsAs } from '../cloud/outbox';
+import { pushSaved } from '../cloud/saveUnsaved';
 import '../cloud/sessionCloud'; // registers the session push handler
 import { getVersionHistory } from '../scenarios/customStore';
 import { createSyncChannels, type SyncChannel, type TransportHealth } from '../sync';
@@ -167,6 +168,9 @@ interface ControllerState {
   archivedEndIso: string | null;
   /** Set when the session archive could not be persisted (storage full). */
   archiveWarning: string | null;
+  /** The institution account the run is for: the one that started it. Null
+   *  when that is not known, undefined until it has started. */
+  startedBy: string | null | undefined;
   /** Per-transport sync state for the health indicator. */
   syncHealth: TransportHealth[];
   /** The case's rules, when this run is on them; null when faculty run the
@@ -400,6 +404,10 @@ const stationSeen = new Map<string, number>();
 const padHandlers = new Set<(message: HostMessage) => void>();
 /** The last message taken from the pad, by its own count. */
 let padSeen = 0;
+/** The institution account that started this run, whichever control did it:
+ *  the record is that one's. Null when nobody was signed in then, or it is
+ *  not known; undefined until it has started. */
+let startedBy: string | null | undefined;
 /**
  * Tell the instructor's pad something. It hears it after the call that
  * caused it has returned, as a station hears its line: a station's sender
@@ -583,8 +591,17 @@ const standOf = (engine: SimulationEngine): SetupStand => ({
 const moment = (snapshot: SimSnapshot) => `${snapshot.status}:${Math.floor(snapshot.elapsedSec / (TICK_MS / 1000))}`;
 
 export const useControllerStore = create<ControllerState>((set, get) => {
+  /** Whose run it is, once: that of the account that has it as it starts.
+   *  What is set up before belongs to nobody yet. */
+  const noteStart = () => {
+    if (startedBy !== undefined || !get().engine || waiting()) return;
+    startedBy = uploadsAs();
+    set({ startedBy });
+  };
+
   const publish = () => {
     if (changing) return;
+    noteStart();
     if (run) {
       const snapshot = run.snapshot();
       set({
@@ -659,6 +676,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(padSeen > 0 ? { padSeen } : {}),
       ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
+      ...(startedBy ? { startedBy } : {}),
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
@@ -976,10 +994,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     // are on is in the archived scenario.
     const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
     const sessionId = freeSessionId(archive.sessionId);
+    // Whoever has the device by now, it is for the account that started it,
+    // unless that one turned out not to be faculty's. Where that is not
+    // known, it is uploaded only when somebody says it is theirs.
+    const facultyId = startedBy === useAuthStore.getState().user?.id ? uploadsAs() : startedBy;
     const result = archiveSession({
       ...archive,
       ...(sessionId === archive.sessionId ? {} : { sessionId, snapshot: { ...archive.snapshot, sessionId } }),
       sessionCode: get().sessionCode,
+      ...(facultyId ? { facultyId } : {}),
       ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
       ...(assessment ? { assessment } : {}),
     });
@@ -991,10 +1014,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         : 'Not saved: this device could not store it. Open the debrief to export it or save it again.',
     });
     // Cloud is additive and non-blocking: the debrief navigation must not wait.
-    if (cloudEligible()) {
-      for (const id of [sessionId, ...(result.alsoSaved ?? [])]) enqueue('session', id);
+    if (facultyId) {
+      enqueue('session', sessionId);
       void drain();
     }
+    pushSaved(result.alsoSaved ?? []);
     // A finished run is in the archive: there is nothing left to resume.
     dropKept();
     // It gave up its room in the tab, which the record may need.
@@ -1009,6 +1033,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     sessionCode: '',
     archivedEndIso: null,
     archiveWarning: null,
+    startedBy: undefined,
     ending: null,
     syncHealth: [],
     rules: null,
@@ -1077,6 +1102,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.
       if (!rules?.resume) dropKept();
+      startedBy = rules?.resume?.started ? (rules.resume.startedBy ?? null) : undefined;
+      set({ startedBy });
       if (rules) {
         // The pack's scenario, the pack's own timeline: the case decides
         // whether its authored events fire on the clock.
@@ -1245,14 +1272,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       return [];
     },
 
-    start: () =>
+    start: () => {
       control(
         (e) => e.start(),
         () => {
           if (run?.state === 'waiting') sendRun({ type: 'start' });
           else if (run?.state === 'paused') sendRun({ type: 'resume' });
         },
-      ),
+      );
+    },
     pause: () =>
       control(
         (e) => e.pause(),

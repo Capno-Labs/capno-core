@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { DocumentInput } from '@/components/ui/DocumentInput';
-import { cloudEligible, drain, enqueue } from '@/lib/cloud/outbox';
+import { drain, enqueue, uploadsAs } from '@/lib/cloud/outbox';
 import { generateScenario, prepareDocument } from '@/lib/llm/generator';
 import { getLlmProvider } from '@/lib/llm/settings';
 import { extractSyllabusLabs, type SyllabusLab } from '@/lib/llm/syllabus';
@@ -141,7 +141,7 @@ export function SyllabusImportPanel({ onChanged }: { onChanged: () => void }) {
         break;
       }
       taken.add(id);
-      if (cloudEligible()) enqueue('scenario', id);
+      if (uploadsAs()) enqueue('scenario', id);
       // The draft is saved either way — record it before the collection
       // write so a create failure can't mislabel the run as fully failed.
       pushOutcome({ title: lab.title, ok: true });
@@ -168,7 +168,7 @@ export function SyllabusImportPanel({ onChanged }: { onChanged: () => void }) {
         `Drafted ${okCount} of ${selected.length} scenario${selected.length === 1 ? '' : 's'} into “${fallbackTitle}” — review before use with learners`,
         'success',
       );
-      if (cloudEligible()) void drain();
+      void drain();
     }
     onChanged();
   };

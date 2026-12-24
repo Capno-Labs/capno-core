@@ -1008,6 +1008,19 @@ debrief.
 > the Debrief page (read-only from other devices; amendments happen on the
 > device that ran the session and re-sync automatically).
 >
+> **Several instructors on one device.** What waits to upload belongs to the
+> account that made it: a session, to the account that started the run (with
+> Start, or with the first event or mark), even if a colleague set it up or has
+> signed in by the time it ends. If nobody was signed in when it started, it
+> stays on the device: open its debrief and press **I ran it: upload it** to
+> send it under your account. If you sign out before it is sent, it stays on the
+> device and uploads when you sign in there again, never under a colleague's
+> account; their own sessions upload meanwhile. A change a colleague makes to
+> your session goes with it. A change they make to a backup of your session,
+> opened on another device, stays on that device. Debriefs says when something waits for another
+> account. After an update it may ask **Whose uploads are these?** about
+> changes that waited since before: press **Upload as mine** only for your own.
+>
 > **Deleting from the Institution archive.** Each archive row has a **⋯** menu
 > with **Delete from archive**. It removes the session from the shared archive
 > for everyone and cannot be undone. The instructor who ran the session can do
