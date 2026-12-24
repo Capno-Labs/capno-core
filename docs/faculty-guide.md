@@ -944,6 +944,11 @@ A note changed in both is kept as two. The same holds when two tabs save at the
 same moment, for example a run that ends in one while you edit a debrief in the
 other: both are kept, and a session you deleted stays deleted.
 
+**Ratings stay on the device that ran the session.** The institution archive
+does not store them. A debrief opened from there says so in place of the
+rating scale; it does not mean that nobody was rated. **Export JSON** keeps the
+ratings with the session.
+
 **🖨 Export PDF** opens the browser's print dialog — choose "Save as PDF". The
 amend controls are hidden in print.
 

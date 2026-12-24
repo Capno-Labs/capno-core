@@ -107,7 +107,7 @@ export default function CloudDebriefPage() {
             }
           />
         )}
-        {authStatus === 'signed_in' && session && <DebriefReport session={session} />}
+        {authStatus === 'signed_in' && session && <DebriefReport session={session} ratings="not-in-archive" />}
       </div>
       {/* Read-only walkthrough: no take-aways are saved from the archive. */}
       {authStatus === 'signed_in' && session && (
