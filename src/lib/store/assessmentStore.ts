@@ -1,8 +1,9 @@
 'use client';
 
 import { create } from 'zustand';
-import { emptyRecord, rate, setSubjects, type RatingChange } from '../assessment/rating';
+import { emptyRecord, rate, setSubjects, stillStands, type RatingChange } from '../assessment/rating';
 import type { AssessmentRecord } from '../engine/types';
+import { giveUpRoom } from './keptRun';
 
 /**
  * The ratings being made on the session this tab is running.
@@ -15,7 +16,9 @@ import type { AssessmentRecord } from '../engine/types';
  * archive is the record, and the debrief amends it there.
  *
  * Kept in this tab's sessionStorage as they are made, so that a run brought
- * back after a reload (a run with rules) has its ratings back too.
+ * back after a reload (a run with rules) has its ratings back too. In a tab
+ * with no room for a change, the page says so (`notKept`) and tries again as
+ * it is left; what the change replaced is not left there to come back.
  */
 
 const KEY = 'capno:assessment:v1';
@@ -23,35 +26,57 @@ const KEY = 'capno:assessment:v1';
 interface Kept {
   sessionId: string;
   record: AssessmentRecord;
+  /** There was more, that the tab had no room for. */
+  lost?: true;
 }
 
-function readKept(sessionId: string): AssessmentRecord | null {
+function readKept(sessionId: string): Kept | null {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.sessionStorage.getItem(KEY);
     const kept = raw ? (JSON.parse(raw) as Kept) : null;
     if (!kept || kept.sessionId !== sessionId) return null;
     if (!Array.isArray(kept.record?.subjects) || !Array.isArray(kept.record?.ratings)) return null;
-    return kept.record;
+    return kept;
   } catch {
     return null;
   }
 }
 
-function writeKept(kept: Kept | null): void {
-  if (typeof window === 'undefined') return;
+/** False when they could not be kept: what was here before is here still. */
+function writeKept(kept: Kept | null): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     if (kept) window.sessionStorage.setItem(KEY, JSON.stringify(kept));
     else window.sessionStorage.removeItem(KEY);
+    return true;
   } catch {
     // Storage full or unavailable: the ratings stay in memory for this page.
+    return false;
   }
+}
+
+/** Keep them, if need be in the room set aside for the run, which has
+ *  another place to go. False: only what still stands of them is kept. */
+function keep(now: Kept): boolean {
+  if (writeKept(now) || (giveUpRoom() && writeKept(now))) return true;
+  const before = readKept(now.sessionId);
+  if (before) {
+    const left = { sessionId: now.sessionId, record: stillStands(before.record, now.record) };
+    // The word that there was more may be what does not fit.
+    if (!writeKept({ ...left, lost: true }) && !writeKept(left)) writeKept(null);
+  }
+  return false;
 }
 
 interface AssessmentState {
   /** The session these ratings are for ('' before any). */
   sessionId: string;
   record: AssessmentRecord;
+  /** The last change is on this page only: a reload would lose it. */
+  notKept: boolean;
+  /** A reload did lose something. */
+  lost: boolean;
   /** Point the store at a session: a new one starts empty, the one this tab
    *  was already rating (or had kept before a reload) keeps its ratings. */
   attend: (sessionId: string) => void;
@@ -63,14 +88,27 @@ interface AssessmentState {
 export const useAssessmentStore = create<AssessmentState>((set, get) => {
   const change = (next: AssessmentRecord) => {
     set({ record: next });
-    writeKept({ sessionId: get().sessionId, record: next });
+    keepNow();
+  };
+  const keepNow = () => {
+    const { sessionId, record, lost } = get();
+    const notKept = !keep({ sessionId, record, ...(lost ? { lost } : {}) });
+    if (typeof window !== 'undefined') window[notKept ? 'addEventListener' : 'removeEventListener']('pagehide', onceMore);
+    set({ notKept });
+  };
+  // There may be room by the time the page is left.
+  const onceMore = () => {
+    if (get().notKept) keepNow();
   };
   return {
     sessionId: '',
     record: emptyRecord(),
+    notKept: false,
+    lost: false,
     attend: (sessionId) => {
       if (!sessionId || sessionId === get().sessionId) return;
-      set({ sessionId, record: readKept(sessionId) ?? emptyRecord() });
+      const kept = readKept(sessionId);
+      set({ sessionId, record: kept?.record ?? emptyRecord(), notKept: false, lost: kept?.lost === true });
     },
     rate: (rowId, subject, what) => change(rate(get().record, rowId, subject, what)),
     setSubjects: (subjects) => change(setSubjects(get().record, subjects)),
@@ -93,13 +131,14 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
  */
 export function discardAssessment(sessionId: string): void {
   const state = useAssessmentStore.getState();
-  if (state.sessionId === sessionId) useAssessmentStore.setState({ record: emptyRecord() });
+  if (state.sessionId === sessionId) useAssessmentStore.setState({ record: emptyRecord(), notKept: false, lost: false });
   if (readKept(sessionId)) writeKept(null);
 }
 
 export function takeAssessment(sessionId: string): AssessmentRecord {
   const state = useAssessmentStore.getState();
-  const record = state.sessionId === sessionId ? state.record : (readKept(sessionId) ?? emptyRecord());
+  const record = state.sessionId === sessionId ? state.record : (readKept(sessionId)?.record ?? emptyRecord());
   writeKept(null);
+  if (state.sessionId === sessionId) useAssessmentStore.setState({ notKept: false });
   return record;
 }

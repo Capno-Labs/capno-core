@@ -496,6 +496,11 @@ all of it. A run that did come back without its last part says so in its
 record: the debrief is headed **This record is incomplete**, and an action
 with no mark reads **not recorded**, not missed, until you set it.
 
+If a change on the rating scale cannot be kept either, a red line under the
+scale says so. Reloaded then, that rating is empty, not what it was before
+the change, and the line says that something was lost: check the scale before
+you end the session.
+
 **With nobody at the controls: the room screen.** A case with rules can
 run by itself, for practice without an instructor. With rules on, **Hand
 this run to the room screen** in the panel opens the room screen with the

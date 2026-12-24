@@ -1,0 +1,121 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+/**
+ * A rating changed in a tab with no room must not come back after a reload
+ * as what it was before the change.
+ */
+const levels = [
+  { id: 'met', label: 'Met' },
+  { id: 'not-met', label: 'Not met' },
+];
+const rows = ['r1', 'r2'].map((id) => ({ id, label: `Row ${id}` }));
+const scenario = {
+  ...JSON.parse(readFileSync(join(__dirname, '..', 'src/scenarios/laryngospasm-lma.json'), 'utf8')),
+  id: 'saved-case',
+  assessment: { subject: 'team', levels, rows },
+};
+
+/** Take the tab's room, all but `spare` characters of it. */
+const fill = (page: Page, key: string, spare = 0) =>
+  page.evaluate(
+    ([at, left]) => {
+      let [fits, not] = [0, 9 * 1024 * 1024];
+      while (fits + 1 < not) {
+        const next = (fits + not) >>> 1;
+        try {
+          sessionStorage.setItem(at, '.'.repeat(next));
+          fits = next;
+        } catch {
+          not = next;
+        }
+      }
+      sessionStorage.setItem(at, '.'.repeat(Math.max(0, fits - left)));
+    },
+    [key, spare] as [string, number],
+  );
+const empty = (page: Page) =>
+  page.evaluate(() => Object.keys(sessionStorage).filter((key) => key.startsWith('test:')).forEach((key) => sessionStorage.removeItem(key)));
+const level = (page: Page, row: string, id: string) => page.locator(`[data-rating-row="${row}"] [data-rating-level="${id}"]`);
+/** A rated row is folded to its name and its level; one not rated stands open. */
+const folded = (page: Page, row: string) => page.locator(`[data-rating-row="${row}"]`).getByRole('button', { name: /^Change rating/ });
+const warning = (page: Page) => page.locator('[data-ratings-warning]');
+
+async function openScale(page: Page) {
+  await page.getByRole('tab', { name: 'Record', exact: true }).click();
+  await page.getByRole('tab', { name: 'Rating scale', exact: true }).click();
+}
+
+/** A run under way on its rating scale, `crowded` so that no room was set aside for it. */
+async function begin(page: Page, crowded: boolean) {
+  await page.goto('/');
+  await page.evaluate(
+    (s) => localStorage.setItem('capno:custom-scenarios:v1', JSON.stringify([{ id: s.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: s }] }])),
+    scenario,
+  );
+  if (crowded) await fill(page, 'test:before', 16_000);
+  await page.goto('/faculty/run/saved-case');
+  await page.locator('[data-station="on"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('capno:rules-run:v1') ?? '{}').started)).toBe(true);
+  await openScale(page);
+}
+
+async function endedWith(page: Page): Promise<Record<string, string>> {
+  await page.getByRole('button', { name: '■ End session' }).click();
+  await page.getByRole('button', { name: 'Confirm end → debrief' }).click();
+  await expect(page.getByRole('button', { name: 'Start debrief' })).toBeVisible();
+  const all = await page.evaluate(() => JSON.parse(localStorage.getItem('capno:sessions:v1') ?? '[]'));
+  expect(all).toHaveLength(1);
+  return Object.fromEntries((all[0].assessment?.ratings ?? []).map((r: { rowId: string; levelId: string }) => [r.rowId, r.levelId]));
+}
+
+test('in a tab that has become full, a changed rating and a first one are kept over a reload', async ({ page }) => {
+  await begin(page, false);
+  await level(page, 'r1', 'met').click();
+  await fill(page, 'test:full');
+  await level(page, 'r1', 'not-met').click();
+  await level(page, 'r2', 'met').click();
+  await expect(warning(page)).toHaveCount(0);
+  await page.reload();
+  await openScale(page);
+  await expect(folded(page, 'r1')).toContainText('Not met');
+  await expect(warning(page)).toHaveCount(0);
+  expect(await endedWith(page)).toEqual({ r1: 'not-met', r2: 'met' });
+});
+
+for (const roomBack of [true, false]) {
+  test(`with no room at all the page says so, and ${roomBack ? 'keeps the change if there is room as it is left' : 'the old rating does not come back'}`, async ({ page }) => {
+    await begin(page, true);
+    await level(page, 'r1', 'met').click();
+    await level(page, 'r2', 'met').click();
+    await expect(warning(page)).toHaveCount(0);
+    await fill(page, 'test:full');
+    await level(page, 'r1', 'not-met').click();
+    await expect(warning(page)).toContainText('If the page is reloaded it is lost');
+    if (roomBack) await empty(page);
+    await page.reload();
+    await openScale(page);
+    await expect(folded(page, 'r2')).toContainText('Met');
+    if (roomBack) {
+      await expect(folded(page, 'r1')).toContainText('Not met');
+      await expect(warning(page)).toHaveCount(0);
+    } else {
+      await expect(level(page, 'r1', 'met')).toHaveAttribute('aria-pressed', 'false');
+      await expect(warning(page)).toContainText('was lost when the page was reloaded');
+    }
+    await empty(page);
+    expect(await endedWith(page)).toEqual(roomBack ? { r1: 'not-met', r2: 'met' } : { r2: 'met' });
+  });
+}
+
+test('with no room at all, ending without a reload saves the change', async ({ page }) => {
+  await begin(page, true);
+  await level(page, 'r1', 'met').click();
+  await fill(page, 'test:full');
+  await level(page, 'r1', 'not-met').click();
+  await expect(warning(page)).toBeVisible();
+  expect(await endedWith(page)).toEqual({ r1: 'not-met' });
+});

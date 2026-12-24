@@ -18,7 +18,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 export function AssessmentRail() {
   const engine = useControllerStore((s) => s.engine);
   const snapshot = useControllerStore((s) => s.snapshot);
-  const { sessionId, record, attend, rate, setSubjects, setRatedBy } = useAssessmentStore();
+  const { sessionId, record, notKept, lost, attend, rate, setSubjects, setRatedBy } = useAssessmentStore();
   const runId = snapshot?.sessionId ?? '';
   useEffect(() => attend(runId), [attend, runId]);
 
@@ -56,6 +56,13 @@ export function AssessmentRail() {
           onRatedBy={(to, from) => (ended ? inRecord({ kind: 'rated-by', from, to }) : setRatedBy(to))}
         />
       </div>
+      {!ended && (notKept || lost) && (
+        <p className="shrink-0 text-xs font-semibold leading-tight text-red" role="alert" data-ratings-warning>
+          {notKept
+            ? 'The last change here is on this page only: this tab is full. If the page is reloaded it is lost. Ending the session saves it.'
+            : 'Some of what was entered here was lost when the page was reloaded. Check it before you end the session.'}
+        </p>
+      )}
       <p className="truncate text-[10px] text-faint">Learners never see this. You can finish it at the debrief.</p>
     </section>
   );
