@@ -49,22 +49,26 @@ export function UploadsWaiting() {
             your own: they go to your institution under {user?.email}.
           </p>
           <ul className="mt-2 space-y-2">
-            {unowned.map((op) => (
+            {unowned.map((op) => {
+              // What the button says is what it does, whatever has come here since.
+              const here = isHere(op);
+              return (
               <li key={`${op.kind} ${op.rowId ?? op.id}`} className="flex flex-wrap items-center justify-between gap-2">
                 <span>{nameOf(op)}</span>
                 <Button
                   size="sm"
-                  aria-label={`${isHere(op) ? 'Upload as mine' : 'Remove'}: ${nameOf(op)}`}
+                  aria-label={`${here ? 'Upload as mine' : 'Remove'}: ${nameOf(op)}`}
                   onClick={() => {
-                    if (isHere(op)) claim(op);
+                    if (here) claim(op);
                     else unqueue(op.kind, op.rowId ?? op.id);
                     read();
                   }}
                 >
-                  {isHere(op) ? 'Upload as mine' : 'Remove'}
+                  {here ? 'Upload as mine' : 'Remove'}
                 </Button>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </>
       )}

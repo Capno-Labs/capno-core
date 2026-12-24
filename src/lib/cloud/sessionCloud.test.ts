@@ -687,8 +687,11 @@ describe('a run whose code comes to be another run’s', () => {
       db.offline = false;
       here.show();
       queueByCode('2026-05-01T10:00:01.000Z');
-      expect((await drainClaimed(here)).dropped).toHaveLength(1);
+      // Which it is of cannot be said, so nobody can say it is theirs.
+      expect(await drainClaimed(here)).toMatchObject({ pushed: 0, failed: 0 });
+      expect(here.queue.notMine().unowned).toMatchObject([{ id: 'WXYZ' }]);
       expect(inArchive()).toEqual([]);
+      here.queue.unqueue('session', 'WXYZ'); // as "Remove" does
       // Saved again, it is queued as what it is.
       await saveAgain(here);
       expect(inArchive()).toEqual([`${firstRow} First learner`]);
@@ -698,7 +701,8 @@ describe('a run whose code comes to be another run’s', () => {
       const app = await load(newTab());
       app.archive.archiveSession(first);
       queueByCode('2026-04-30T12:00:00.000Z');
-      expect((await drainClaimed(app)).dropped).toHaveLength(1);
+      expect(await drainClaimed(app)).toMatchObject({ pushed: 0, failed: 0 });
+      expect(app.queue.notMine().unowned).toMatchObject([{ id: 'WXYZ' }]);
       expect(inArchive()).toEqual([]);
     });
 

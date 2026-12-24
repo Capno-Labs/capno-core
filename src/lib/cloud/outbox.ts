@@ -194,7 +194,7 @@ export function markCloudDeleted(kind: OutboxKind, cloudRowId: string): void {
   meta[key] = { ...meta[key], cloudDeletedRowId: cloudRowId };
   writeSyncMeta(meta);
   const ops = readOutbox();
-  const kept = ops.filter((op) => !(op.kind === kind && subject(op) === cloudRowId));
+  const kept = ops.filter((op) => !(op.kind === kind && rowOf(op) === cloudRowId));
   if (kept.length !== ops.length) writeOutbox(kept);
 }
 
@@ -249,10 +249,27 @@ export function waitsHere(kind: OutboxKind, id: string): boolean {
   return as !== null && readOutbox().some((op) => op.kind === kind && (op.id === id || op.rowId === id) && op.owner === as);
 }
 
+/**
+ * What an older version queued by a short code is written down as what it is
+ * of, while that is here to be asked. The code can be another run's later, and
+ * what is said of this one, or its deletion, must not come to be of that.
+ */
+export function nameRows(): OutboxOp[] {
+  let named = false;
+  const ops = readOutbox().map((op) => {
+    const target = op.rowId === undefined ? targetOf.get(op.kind)?.(op.id, op) : undefined;
+    if (!target) return op;
+    named = true;
+    return { ...op, rowId: target.rowId };
+  });
+  if (named) writeOutbox(ops);
+  return ops;
+}
+
 /** What waits and is not sent while this account is signed in: that of other
  *  accounts, and that of which it is not known whose it is. */
 export function notMine(): { others: number; unowned: OutboxOp[] } {
-  const ops = readOutbox();
+  const ops = nameRows();
   const as = account();
   return {
     others: ops.filter((op) => op.owner !== undefined && op.owner !== as).length,
@@ -265,12 +282,15 @@ export function queuedOwner(kind: OutboxKind, rowId: string): string | undefined
   return readOutbox().find((op) => op.kind === kind && op.owner !== undefined && rowOf(op) === rowId)?.owner;
 }
 
-/** Somebody signed in says that it is theirs. Said once: what has come to be
+/** Somebody signed in says that it is theirs: of what they were shown, and of
+ *  nothing else that has its short code by now. Said once: what has come to be
  *  another account's since it was shown stays that account's. */
 export function claim(op: OutboxOp): void {
   const as = account();
   if (!as) return;
   const target = targetOf.get(op.kind)?.(op.id, op);
+  // A run that is not here, or was not named when it was shown.
+  if (targetOf.has(op.kind) && (!target || op.rowId === undefined)) return;
   const owner = target?.owner ?? as;
   // A backup of another account's session is not sent for it.
   if (owner !== as && target?.imported) return;

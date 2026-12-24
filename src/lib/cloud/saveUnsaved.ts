@@ -1,7 +1,7 @@
 import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
 import { deleteSession, dropUnsaved, getSession, listSessions, saveUnsaved, unsaved } from '../store/sessionArchive';
-import { drain, enqueue, unqueue } from './outbox';
+import { drain, enqueue, nameRows, unqueue } from './outbox';
 import { sessionWasPushed } from './sessionCloud';
 
 /** Sessions saved on this device late, or changed after their end, go to the
@@ -28,6 +28,7 @@ export function saveSessionAgain(sessionId: string, options?: { over?: boolean }
  *  have been sent this one, so it is sent the saved one again. */
 export function takeSavedCopy(sessionId: string): void {
   const session = getSession(sessionId);
+  nameRows(); // while it is here
   dropUnsaved(sessionId);
   if (getSession(sessionId)) pushSaved([sessionId]);
   else notSent(session);
@@ -38,6 +39,7 @@ export function takeSavedCopy(sessionId: string): void {
  *  now is sent. False when the device refused. */
 export function deleteHere(sessionId: string): boolean {
   const session = getSession(sessionId);
+  nameRows(); // while it is here
   const recovered = deleteSession(sessionId);
   if (recovered === null) return false;
   notSent(session);

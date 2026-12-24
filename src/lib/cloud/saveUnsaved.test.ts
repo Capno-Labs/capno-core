@@ -12,6 +12,7 @@ vi.mock('./outbox', () => ({
   drain: vi.fn(),
   enqueue: (_kind: string, id: string) => queued.push(id),
   unqueue: vi.fn(),
+  nameRows: vi.fn(),
 }));
 vi.mock('./sessionCloud', () => ({ sessionWasPushed: (s: { sessionId: string }) => s.sessionId === 'P' }));
 vi.mock('../store/sessionArchive', () => ({

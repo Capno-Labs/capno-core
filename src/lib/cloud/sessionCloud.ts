@@ -128,6 +128,10 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
   }
   const { sessionId } = session;
   const rowId = sessionCloudId(session);
+  if (session.facultyId && session.facultyId !== op.owner) {
+    // Such as a backup of the run, opened here since: it says whose it is.
+    return { ok: false, permanent: true, error: `Session ${sessionId} is another account's and was not uploaded under this one.` };
+  }
   if (rowWasDeleted(session)) {
     return {
       ok: false,

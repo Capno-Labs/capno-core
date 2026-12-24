@@ -986,6 +986,74 @@ describe('whose a run is, asked of its waiting upload and in its debrief: said o
     expect(world.rows.get(row('AAAA'))?.by).toBe('ana');
   });
 
+  describe('and never of another run that has its short code by then', () => {
+    const EARLIER = '2026-04-01T10:00:00.000Z';
+    /** Another instructor's run, from a backup that is opened here. */
+    const backup = (endedAtIso = EARLIER) => ({ ...session('AAAA', 'ben'), endedAtIso, imported: true as const });
+
+    for (const withRow of [true, false])
+      describe(withRow ? 'queued with its row' : 'queued by its code', () => {
+        it.each(['list', 'debrief'])('claimed in the %s, not sent, and deleted signed out', async (where) => {
+          const tab = await openTab();
+          tab.archive.archiveSession(session('AAAA'));
+          old('AAAA', withRow);
+          signIn('ana');
+          await quiet();
+          if (where === 'list') tab.queue.claim(tab.queue.notMine().unowned[0]);
+          else tab.cloud.claimSession(tab.archive.getSession('AAAA')!, 'ana');
+          (await sending()).land('offline');
+          await settle();
+          signOut();
+          expect(tab.late.deleteHere('AAAA')).toBe(true);
+          expect(tab.queue.queuedCount()).toBe(0);
+          tab.archive.archiveSession(backup());
+          signIn('ana');
+          await landAll();
+          expect(world.rows.size).toBe(0);
+          expect(tab.archive.getSession('AAAA')?.facultyId).toBe('ben');
+        });
+
+        it('deleted before anybody claimed it, with the list still on the screen', async () => {
+          const tab = await openTab();
+          tab.archive.archiveSession(session('AAAA'));
+          old('AAAA', withRow);
+          signIn('ana');
+          await quiet();
+          const [listed] = tab.queue.notMine().unowned;
+          expect(tab.late.deleteHere('AAAA')).toBe(true);
+          expect(tab.queue.queuedCount()).toBe(0);
+          tab.archive.archiveSession({ ...session('AAAA'), endedAtIso: EARLIER });
+          tab.queue.claim(listed);
+          await landAll();
+          expect([world.rows.size, tab.archive.getSession('AAAA')?.facultyId]).toEqual([0, undefined]);
+        });
+      });
+
+    it('nor of one that was not here when the list was shown', async () => {
+      const tab = await openTab();
+      old('AAAA', false);
+      signIn('ana');
+      await quiet();
+      const [listed] = tab.queue.notMine().unowned; // offered to be removed
+      tab.archive.archiveSession({ ...session('AAAA'), endedAtIso: EARLIER });
+      tab.queue.claim(listed);
+      await landAll();
+      expect([world.rows.size, tab.archive.getSession('AAAA')?.facultyId]).toEqual([0, undefined]);
+    });
+
+    it('nor under one account when a backup of the run itself says another', async () => {
+      const tab = await openTab();
+      tab.archive.archiveSession(session('AAAA', 'ana'));
+      device.set('capno:cloud-outbox:v1', JSON.stringify([{ kind: 'session', id: 'AAAA', rowId: row('AAAA'), owner: 'ana', change: 'a', queuedAtIso: ENDED, attempts: 1 }]));
+      // Deleted by a tab of an older version, which leaves its upload.
+      tab.archive.deleteSession('AAAA');
+      tab.archive.archiveSession(backup(ENDED));
+      signIn('ana');
+      await landAll();
+      expect([world.rows.size, tab.queue.queuedCount()]).toEqual([0, 0]);
+    });
+  });
+
   it('is not said of another run that has its short code', async () => {
     const tab = await openTab();
     const later = { ...session('AAAA'), endedAtIso: '2026-05-02T10:00:00.000Z' };
