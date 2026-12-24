@@ -591,8 +591,9 @@ const quote = (text: string) => `“${text}”`;
 export function explain(error: string, file: CaseFile | undefined, scenario: Scenario): Problem {
   const colon = error.indexOf(': ');
   const place = colon > 0 ? error.slice(0, colon) : '';
-  // A place is a path with no spaces in it, or a library item by name.
-  if (place === '' || (/\s/.test(place) && !/^library "/.test(place))) return { where: '', what: error };
+  // A place is a path with no spaces in it, or a library item by name, or
+  // a named criterion, whose name is the author's and may be several words.
+  if (place === '' || (/\s/.test(place) && !/^library "/.test(place) && !/^named\./.test(place))) return { where: '', what: error };
   const what = error.slice(colon + 2);
   const [head, key, ...rest] = place.split('.');
   const nth = (word: string) => `${word} ${Number(key) + 1}`;
@@ -627,7 +628,7 @@ export function explain(error: string, file: CaseFile | undefined, scenario: Sce
   if (head === 'ends') return { where: 'When the case ends', what };
   if (head === 'statements') return { where: 'What learners can say', what };
   if (head === 'copies') return { where: key === undefined ? 'Copied events' : nth('Copied event'), what };
-  if (head === 'named' && key !== undefined) return { where: `The named criterion ${quote(key)}`, what };
+  if (head === 'named' && key !== undefined) return { where: `The named criterion ${quote(place.slice('named.'.length))}`, what };
   if (head === 'medications' && key !== undefined) return { where: `The medication ${quote(key)}`, what };
   if (head === 'machine' && key !== undefined) return { where: `The control ${quote(key)}`, what };
   if (head === 'opening') return { where: 'The opening for learners', what };

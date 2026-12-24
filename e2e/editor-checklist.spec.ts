@@ -42,6 +42,22 @@ test('rules that do not run: each problem is on the checklist where the Rules st
   await expect(problem).toContainText('is not one of the case\'s steps');
   await expect(problem).not.toContainText('actions.verify-iv');
 
+  // The Rules step's own card says the same, in the same words, and its
+  // Show me goes to the row: a page that has the form and no checklist has this.
+  const card = page.getByTestId('rules-errors');
+  await expect(card).toContainText('These rules do not run yet.');
+  await expect(card.locator('[data-rule-problem]')).toHaveCount(1);
+  await expect(card).toContainText('What counts as');
+  await expect(card).toContainText("is not one of the case's steps");
+  // The checker's own words are kept, closed, for whoever writes the file by hand.
+  await expect(card.getByTestId('rules-errors-raw')).not.toHaveAttribute('open', '');
+  await expect(card.locator('[data-rule-problem]')).not.toContainText('actions.verify-iv');
+  await card.getByTestId('rules-errors-raw').locator('summary').click();
+  await expect(card.getByTestId('rules-errors-raw')).toContainText('actions.verify-iv');
+  await expect(page.getByTestId('rules-as-text').locator('summary')).toHaveText('Advanced: the case file');
+  await card.getByRole('button', { name: /^Show me: What counts as/ }).click();
+  await expect(page.locator('[data-action="verify-iv"]').getByRole('combobox', { name: 'Counts when' })).toBeFocused();
+
   // From Review & publish, Show me opens the Rules step at that action's row.
   await rail.getByRole('button', { name: /Review/ }).click();
   await page.locator('[data-readiness] li').filter({ hasText: 'What counts as' }).getByRole('button', { name: 'Show me' }).click();
