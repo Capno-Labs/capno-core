@@ -10,6 +10,9 @@ import {
   enqueue,
   getPushedAt,
   getSyncMeta,
+  uploadsAs,
+  waitsForOther,
+  waitsHere,
   type CloudScenarioStatus,
 } from '@/lib/cloud/outbox';
 import { approveScenario, refreshScenarioStatus } from '@/lib/cloud/scenarioCloud';
@@ -17,10 +20,10 @@ import { Callout } from '@/components/ui/Callout';
 import { Icon } from '@/components/ui/Icon';
 import { downloadJson } from '@/lib/download';
 import { lintScenario } from '@/lib/engine/lint';
-import { compileRulesFor } from '@/lib/rules/builtin';
+import { BUILT_IN_LIBRARY, caseFileFor } from '@/lib/rules/builtin';
+import { standing, type Draft } from '@/lib/rules/case';
 import { validateScenario, parseScenario } from '@/lib/engine/schema';
 import type { Scenario } from '@/lib/engine/types';
-import { DEFAULT_VITALS } from '@/lib/engine/vitals';
 import { AI_GENERATED_TAG, type GenerateResult } from '@/lib/llm/generator';
 import { useLeaveGuard } from '@/lib/hooks/useBeforeUnload';
 import { getScenario, listAllScenarios } from '@/lib/scenarios';
@@ -42,11 +45,13 @@ import {
 import { NEW_SCENARIO_ID, scenarioIdFromTitle } from '@/lib/scenarios/scenarioId';
 import { confirmDialog } from '@/lib/store/dialogStore';
 import { toast } from '@/lib/store/toastStore';
+import { tryHref, writeTry } from '@/lib/store/tryRun';
 import { DraftPreviewCard } from './DraftPreviewCard';
 import { EditorRail, type SectionIssueCounts } from './EditorRail';
 import { JsonPanel } from './JsonPanel';
 import { ReadinessList } from './ReadinessList';
-import { itemsFor, readinessItems, type ReadinessItem } from './readiness';
+import { itemsFor, readinessItems, ruleItems, type ReadinessItem } from './readiness';
+import { blankScenario } from './startingText';
 import { SECTIONS, sectionOfHash, sectionOfIssue, type SectionId } from './sections';
 import { BasicsSection } from './sections/BasicsSection';
 import { AssessmentSection } from './sections/AssessmentSection';
@@ -54,7 +59,7 @@ import { DebriefSection } from './sections/DebriefSection';
 import { PatientSection } from './sections/PatientSection';
 import { ProgressionSection, noFreshIds } from './sections/ProgressionSection';
 import { ReviewSection } from './sections/ReviewSection';
-import { RulesSection } from './sections/RulesSection';
+import { LearnerStationSection } from './sections/LearnerStationSection';
 import { StartSection } from './sections/StartSection';
 import { showField } from './showField';
 
@@ -79,42 +84,6 @@ import { showField } from './showField';
 
 /** Delay before an edit is written to the working draft. */
 const DRAFT_DEBOUNCE_MS = 400;
-
-export function blankScenario(): Scenario {
-  return {
-    id: NEW_SCENARIO_ID,
-    version: '1.0.0',
-    title: 'New scenario',
-    summary: 'Describe the scenario in one or two sentences.',
-    tags: { topics: ['general'], difficulty: 'beginner', trainingLevels: ['resident_junior'] },
-    learningObjectives: ['State the first learning objective.'],
-    setup: ['Standard OR setup with anesthesia machine and monitor.'],
-    patient: {
-      name: 'Alex Doe',
-      age: 45,
-      sex: 'male',
-      weightKg: 80,
-      heightCm: 175,
-      asa: 2,
-      allergies: [],
-      medications: [],
-      pmh: [],
-      airway: { mallampati: 1 },
-    },
-    baselineVitals: { ...DEFAULT_VITALS },
-    phases: [{ id: 'main', label: 'Main phase' }],
-    events: [],
-    expectedActions: [
-      { id: 'example-action', label: 'Example expected action', critical: false, points: 10 },
-    ],
-    expectedProgression: [],
-    correctManagement: [],
-    commonErrors: [],
-    debrief: { points: [], questions: [] },
-    rubric: [{ id: 'management', label: 'Management', actionIds: ['example-action'] }],
-    estimatedMinutes: 15,
-  };
-}
 
 export interface ScenarioEditorProps {
   /** Document to open; omitted for a blank new case. */
@@ -156,7 +125,7 @@ export function ScenarioEditor({
   const [errors, setErrors] = useState<string[]>([]);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [history, setHistory] = useState<ScenarioVersion[]>([]);
-  const [cloudState, setCloudState] = useState<'idle' | 'syncing' | 'synced' | 'failed'>('idle');
+  const [cloudState, setCloudState] = useState<'idle' | 'syncing' | 'synced' | 'failed' | 'other'>('idle');
   /** Review state of the cloud head (null: never synced or unknown). */
   const [cloudStatus, setCloudStatus] = useState<CloudScenarioStatus | null>(null);
   const [approving, setApproving] = useState(false);
@@ -306,6 +275,11 @@ export function ScenarioEditor({
     if (item.section && selectSection(item.section)) setShown({ item });
   };
 
+  /** A fix the checklist makes itself: one edit, undone like any other. */
+  const fixItem = (item: ReadinessItem) => {
+    if (item.fix) update(item.fix.patch);
+  };
+
   const toggleJson = () => {
     if (jsonOpen) {
       if (jsonDirty) {
@@ -418,23 +392,41 @@ export function ScenarioEditor({
     setErrors([]);
     toast('Version saved', 'success');
     // Cloud is additive: local save already succeeded, push in the background.
-    if (cloudEligible()) {
+    if (uploadsAs()) {
       enqueue('scenario', doc.id);
       setCloudState('syncing');
       const id = doc.id;
       void drain().then((r) => {
-        if (r.dropped.length > 0) setErrors((prev) => [...prev, ...r.dropped]);
-        setCloudState(getPushedAt('scenario', id) ? 'synced' : 'failed');
+        if (r.dropped.length > 0) setErrors((prev) => [...new Set([...prev, ...r.dropped])]);
+        setCloudState(waitsForOther(id) ? 'other' : getPushedAt('scenario', id) && !waitsHere('scenario', id) ? 'synced' : 'failed');
         setCloudStatus(getSyncMeta('scenario', id)?.cloudStatus ?? null);
       });
     }
     return doc.id;
   };
 
-  /** Test run always runs what is on screen: unsaved edits are saved first. */
-  const testRun = async () => {
-    const id = formDirty || savedId === null ? await save() : savedId;
-    if (id) router.push(`/faculty/run/${id}`);
+  /**
+   * Try it runs what is on screen and keeps nothing: no version is saved,
+   * and the run leaves no record (`tryRun.ts`). The draft goes to the run
+   * screen in this tab's own storage; the working draft is written first,
+   * so that coming back finds every unsaved edit.
+   */
+  const tryIt = () => {
+    if (formDirty) {
+      pendingDraft.current = null;
+      const stored = saveDraft(draftKey.current, scenario);
+      setDraftStored(stored);
+      if (!stored) {
+        toast('This device could not store your draft, so leaving to try it would lose your unsaved changes. Save a version first.', 'error');
+        return;
+      }
+    }
+    const back = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (!writeTry(scenario, back)) {
+      toast('This tab is out of room, so the try could not be opened. Save a version and run the case from the library.', 'error');
+      return;
+    }
+    router.push(tryHref(scenario.id));
   };
 
   /** Throw away the restored draft and return to the saved case. */
@@ -461,6 +453,17 @@ export function ScenarioEditor({
     if (history.length === 0) {
       toast('Save a version first', 'error');
       return;
+    }
+    // Approving is what puts a case in front of the institution: words a
+    // new case begins with are asked about first, each one by where it is.
+    const starting = [...new Set(readinessItems(scenario, [], []).map((item) => item.where))];
+    if (starting.length > 0) {
+      const ok = await confirmDialog({
+        title: 'Approve with the starting text still in it?',
+        body: `${starting.length === 1 ? 'One field still holds' : `${starting.length} fields still hold`} the text a new case starts with: ${starting.join('; ')}. The checklist on this page shows each one.`,
+        confirmLabel: 'Approve anyway',
+      });
+      if (!ok) return;
     }
     setApproving(true);
     try {
@@ -581,23 +584,21 @@ export function ScenarioEditor({
   // Lint runs even while the scenario has validation errors: the editor's
   // state is always a structurally complete Scenario, and a half-built event
   // (e.g. a fresh preset with no id yet) is exactly when the nudges help.
-  const warnings = useMemo(() => {
-    const found = lintScenario(scenario);
-    // Rules that do not compile do not stop the case being saved or run by
-    // hand, but they are not offered at the start of a run: worth a look.
-    if (scenario.rules === undefined) return found;
-    const rules = compileRulesFor(scenario);
-    return rules.ok
-      ? found
-      : [...found, { severity: 'warning' as const, path: 'rules', message: `The rules do not run (${rules.errors.length} to fix in Rules).` }];
-  }, [scenario]);
+  const warnings = useMemo(() => lintScenario(scenario), [scenario]);
+  // Rules that do not run do not stop the case being saved or run by hand,
+  // but they are not offered at the start of a run: each thing that stops
+  // them is worth a look, said where the Rules step shows it.
+  const rulesStand = useMemo(
+    () => (scenario.rules === undefined ? null : standing(caseFileFor(scenario) as Draft, scenario, BUILT_IN_LIBRARY)),
+    [scenario],
+  );
   const aiDraft = scenario.tags.topics.includes(AI_GENERATED_TAG);
 
   // The checklist: every error and note in the editor's own words. The rail
   // badges, each section's own list and Review & publish all read from it.
   const items = useMemo(
-    () => readinessItems(scenario, validation.errors, warnings),
-    [scenario, validation, warnings],
+    () => [...readinessItems(scenario, validation.errors, warnings), ...ruleItems(scenario, rulesStand)],
+    [scenario, validation, warnings, rulesStand],
   );
   const fixCount = items.filter((item) => item.level === 'fix').length;
   const lookCount = items.length - fixCount;
@@ -651,7 +652,7 @@ export function ScenarioEditor({
       case 'debrief':
         return <DebriefSection scenario={scenario} update={update} />;
       case 'rules':
-        return <RulesSection scenario={scenario} update={update} />;
+        return <LearnerStationSection scenario={scenario} update={update} />;
       case 'assessment':
         return <AssessmentSection scenario={scenario} update={update} savedId={savedId} />;
       case 'review':
@@ -663,6 +664,7 @@ export function ScenarioEditor({
             unsaved={formDirty}
             items={items}
             onShow={showItem}
+            onFix={fixItem}
             versions={history}
             onRestore={restoreVersion}
             publish={
@@ -670,7 +672,7 @@ export function ScenarioEditor({
                 ? { status: cloudStatus, busy: approving, blocked: publishBlocked, onApprove: () => void approve() }
                 : null
             }
-            onTestRun={() => void testRun()}
+            onTryIt={tryIt}
             freshRubric={freshRubric.current}
             onEditJson={toggleJson}
             onExport={exportFile}
@@ -695,17 +697,18 @@ export function ScenarioEditor({
         </button>
         <button
           className="btn-ghost"
-          onClick={() => void testRun()}
+          onClick={tryIt}
           disabled={!validation.ok || jsonDirty}
+          data-testid="try-it"
           title={
             !validation.ok
               ? 'Sort out what is marked “Must fix” first'
-              : formDirty || savedId === null
-                ? 'Saves a version, then opens the run screen'
-                : 'Opens the run screen with this case'
+              : jsonDirty
+                ? 'Apply or discard your JSON edits first'
+                : 'Opens the run screen on the case as it stands here, unsaved changes included. Nothing is saved: no version, no debrief.'
           }
         >
-          <Icon name="play" size={16} /> Test run
+          <Icon name="play" size={16} /> Try it
         </button>
         <span className="flex items-center">
           <button
@@ -739,6 +742,9 @@ export function ScenarioEditor({
             Saved {savedAt}
             {cloudState === 'syncing' && <span className="text-muted"> · syncing…</span>}
             {cloudState === 'synced' && <span className="text-brand-strong"> · synced to cloud</span>}
+            {cloudState === 'other' && (
+              <span className="text-muted"> · waits for the account that changed it before (see Debriefs)</span>
+            )}
             {cloudState === 'failed' && (
               <span className="text-warn-strong"> · cloud sync pending (will retry)</span>
             )}
@@ -871,7 +877,7 @@ export function ScenarioEditor({
               {activeItems.length > 0 && (
                 <section className="card space-y-2" aria-label="Things to check on this page">
                   <h3 className="text-sm font-bold text-ink">On this page</h3>
-                  <ReadinessList items={activeItems} onShow={showItem} />
+                  <ReadinessList items={activeItems} onShow={showItem} onFix={fixItem} />
                 </section>
               )}
               {renderSection()}

@@ -141,6 +141,15 @@ brings, a criterion in plain words, the simple criteria a case offers, the
 edits an author makes, and whether the case still stands after each. `tooMuch` refuses
 a file that is too deep or too large before it is read.
 
+`host.ts` is whose library a case is written against: the library, the
+host's own kinds of patient and paces, and (where a host has them) its own
+listing of what an author can pick and its own check of whether a case
+stands. The editor's learner-station form
+(`src/components/editor/LearnerStationForm.tsx`) reads a library only
+through a host, so a page with a library of its own mounts the same form
+and hands it that library. `OPEN_HOST` (`builtin.ts`) is this app's: the
+built-in library on the scripted patient.
+
 Nothing a case is made of is kept here. The library of items a case can
 `use` (a medication, the machine, a set of steps or findings, a problem
 with what counts as managing it), the kinds of patient besides the

@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { cloudEligible, drain, enqueue } from '../cloud/outbox';
+import { pushSaved } from '../cloud/saveUnsaved';
 import { amendment, type Amendment } from '../debrief/amend';
 import type { ArchivedSession, FacultyNote } from '../engine/types';
 import { useControllerStore } from './controllerStore';
@@ -44,7 +44,12 @@ export function useRunNotes(): FacultyNote[] | undefined {
  */
 export function amendEnded(change: Amendment): ArchivedSession | null {
   let made = false;
-  const { sessionId, archivedEndIso: endedAtIso } = useControllerStore.getState();
+  const { sessionId, archivedEndIso: endedAtIso, tryRun } = useControllerStore.getState();
+  // A try has no record for it to go into.
+  if (tryRun) {
+    toast('Not kept: this was a try of your draft, and nothing of a try is saved.', 'info');
+    return null;
+  }
   const now = updateSession(endedRecord()?.sessionId ?? '', (current) => {
     if (current.endedAtIso !== endedAtIso) return null;
     const patch = amendment(current, change);
@@ -61,9 +66,6 @@ export function amendEnded(change: Amendment): ArchivedSession | null {
       archiveWarning: 'Not saved: this device could not store all of it. Open the debrief to export it or save it again.',
     });
   }
-  if (cloudEligible()) {
-    enqueue('session', now.sessionId);
-    void drain();
-  }
+  pushSaved([now.sessionId]);
   return now;
 }

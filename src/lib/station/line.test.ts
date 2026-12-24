@@ -71,6 +71,45 @@ describe('the line', () => {
     expect(atStation).toEqual([{ t: 'tick', elapsedSec: 0, state: 'waiting' }]);
   });
 
+  it('a station drawn on its host’s page reaches that page only, when another page hosts a run by the same name', async () => {
+    // Another page has a BroadcastChannel in common with this one, and nothing else.
+    const elsewhere = new BroadcastChannel(`capno-station:AB2C:${SECRET}`);
+    const crossed: unknown[] = [];
+    elsewhere.onmessage = (ev: MessageEvent<unknown>) => crossed.push(ev.data);
+    const host = keep(hostEnd('AB2C', SECRET, true));
+    const station = keep(stationEnd('AB2C', SECRET, true));
+    const atHost: StationMessage[] = [];
+    const atStation: HostMessage[] = [];
+    host.onMessage((m) => atHost.push(m));
+    station.onMessage((m) => atStation.push(m));
+    const press: StationMessage = { t: 'input', device: 'here', seq: 1, actions: [{ type: 'call_help' }] };
+    station.send(press);
+    // And what the other page's host says is not taken for this one's.
+    elsewhere.postMessage({ h: 'other', n: 1, m: { t: 'ack', device: 'here', seq: 1 } });
+    await soon();
+    elsewhere.close();
+    expect(atHost).toEqual([press]);
+    expect(crossed).toEqual([]);
+    expect(atStation).toEqual([]);
+  });
+
+  it('a station in another window still reaches a host that has one on its page, once', async () => {
+    const host = keep(hostEnd('AB2C', SECRET, true));
+    const onPage = keep(stationEnd('AB2C', SECRET, true));
+    const window = keep(stationEnd('AB2C', SECRET));
+    const atHost: StationMessage[] = [];
+    const heard: [string, HostMessage][] = [];
+    host.onMessage((m) => atHost.push(m));
+    onPage.onMessage((m) => heard.push(['page', m]));
+    window.onMessage((m) => heard.push(['window', m]));
+    window.send({ t: 'hello', device: 'window' });
+    host.send({ t: 'tick', elapsedSec: 2, state: 'running' });
+    await soon();
+    const tick = { t: 'tick', elapsedSec: 2, state: 'running' };
+    expect(atHost).toEqual([{ t: 'hello', device: 'window' }]);
+    expect(heard.sort()).toEqual([['page', tick], ['window', tick]]);
+  });
+
   it('carries a station’s messages to the controller and the controller’s back', async () => {
     const host = keep(hostEnd('AB2C', SECRET));
     const station = keep(stationEnd('ab2c', SECRET));

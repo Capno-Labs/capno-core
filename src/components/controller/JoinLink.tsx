@@ -1,11 +1,14 @@
 'use client';
 
 import { Dialog } from '@/components/ui/Dialog';
+import { THIS_MACHINE } from '@/lib/station/line';
 import { useEffect, useRef, useState } from 'react';
 
-/** Absolute student-join URL for a session (matches /student's ?code= handling). */
-export function joinUrl(sessionId: string): string {
-  return `${window.location.origin}/student?code=${sessionId}`;
+/** Absolute student-join URL for a session (matches /student's ?code= handling).
+ *  `thisMachine`: the run is told to its own machine only (a try), and the
+ *  link says so, so that the display it opens keeps to this machine too. */
+export function joinUrl(sessionId: string, thisMachine = false): string {
+  return `${window.location.origin}/student?code=${sessionId}${thisMachine ? `&${THIS_MACHINE}=1` : ''}`;
 }
 
 /**
@@ -15,9 +18,11 @@ export function joinUrl(sessionId: string): string {
 export function CopyJoinLinkButton({
   sessionId,
   className = 'btn-ghost btn-sm',
+  thisMachine = false,
 }: {
   sessionId: string;
   className?: string;
+  thisMachine?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
@@ -31,7 +36,7 @@ export function CopyJoinLinkButton({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(joinUrl(sessionId));
+      await navigator.clipboard.writeText(joinUrl(sessionId, thisMachine));
       setCopied(true);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 2000);
@@ -52,7 +57,7 @@ export function CopyJoinLinkButton({
         <input
           className="input mt-3 font-mono"
           readOnly
-          value={joinUrl(sessionId)}
+          value={joinUrl(sessionId, thisMachine)}
           aria-label="Student join link"
           onFocus={(e) => e.currentTarget.select()}
           data-autofocus

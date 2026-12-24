@@ -7,15 +7,19 @@ import { SECTIONS } from './sections';
 /**
  * Checklist rows: what is wrong, where, and a button that goes there.
  * `showSection` prefixes each row with its rail section — wanted on Review
- * & publish, where rows from every section sit together.
+ * & publish, where rows from every section sit together. A row whose fault
+ * no field of the form reaches carries its own fix (`item.fix`), offered as
+ * a second button when the list is given `onFix`.
  */
 export function ReadinessList({
   items,
   onShow,
+  onFix,
   showSection = false,
 }: {
   items: ReadinessItem[];
   onShow: (item: ReadinessItem) => void;
+  onFix?: (item: ReadinessItem) => void;
   showSection?: boolean;
 }) {
   return (
@@ -36,6 +40,11 @@ export function ReadinessList({
               )}
               {item.message}
             </p>
+            {item.fix && onFix && (
+              <button type="button" className="btn-primary btn-sm shrink-0" onClick={() => onFix(item)} data-fix>
+                {item.fix.label}
+              </button>
+            )}
             {item.section && (
               <button type="button" className="btn-secondary btn-sm shrink-0" onClick={() => onShow(item)}>
                 Show me

@@ -39,7 +39,14 @@ interface StudentState {
   phase: StudentPhase;
   /** Per-transport sync state for the health indicator. */
   syncHealth: TransportHealth[];
-  join: (sessionId: string) => void;
+  /** `thisMachine`: the link said the run is kept to its own machine (a try),
+   *  so this display listens and speaks on this machine's channel only. */
+  join: (sessionId: string, thisMachine?: boolean) => void;
+  /** Whether the session joined is one kept to its own machine: what a
+   *  retry and every window opened from this one go by. */
+  thisMachine: boolean;
+  /** Join the same session again, as it was joined: on the same channels. */
+  rejoin: () => void;
   leave: () => void;
   /** Ask the session to operate the monitor's alarm setup. */
   requestMonitor: (request: MonitorRequest) => void;
@@ -73,16 +80,17 @@ function clearWatchdog() {
 
 export const useStudentStore = create<StudentState>((set, get) => ({
   sessionId: '',
+  thisMachine: false,
   snapshot: null,
   phase: 'idle',
   syncHealth: [],
   otherViews: [],
 
-  join: (sessionId) => {
+  join: (sessionId, thisMachine = false) => {
     const code = sessionId.trim().toUpperCase();
     if (!code) return;
     get().leave();
-    channel = createSyncChannels(code);
+    channel = createSyncChannels(code, { here: thisMachine });
     channel.onStatus(() => set({ syncHealth: channel ? channel.getHealth() : [] }));
     channel.onMessage((m) => {
       if (m.type === 'snapshot') {
@@ -110,6 +118,7 @@ export const useStudentStore = create<StudentState>((set, get) => ({
     presence.clear();
     set({
       sessionId: code,
+      thisMachine,
       snapshot: null,
       phase: 'joining',
       syncHealth: channel.getHealth(),
@@ -151,6 +160,12 @@ export const useStudentStore = create<StudentState>((set, get) => ({
     channel?.close();
     channel = null;
     presence.clear();
-    set({ sessionId: '', snapshot: null, phase: 'idle', syncHealth: [], otherViews: [] });
+    set({ sessionId: '', thisMachine: false, snapshot: null, phase: 'idle', syncHealth: [], otherViews: [] });
+  },
+
+  rejoin: () => {
+    // Read before joining, which leaves first.
+    const { sessionId, thisMachine } = get();
+    if (sessionId) get().join(sessionId, thisMachine);
   },
 }));

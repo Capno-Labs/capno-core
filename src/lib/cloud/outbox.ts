@@ -1,7 +1,7 @@
 'use client';
 
-import { isCloudFaculty, onSignedIn } from './authStore';
-import { supabaseConfigured } from '../sync/supabase';
+import { isCloudFaculty, onSignedIn, useAuthStore } from './authStore';
+import { getSupabase, supabaseConfigured } from '../sync/supabase';
 import { migrateLegacyKey } from '../legacyStorage';
 
 /**
@@ -11,7 +11,9 @@ import { migrateLegacyKey } from '../legacyStorage';
  * this device; cloud pushes are queued here and drained opportunistically
  * (app load, sign-in, after each enqueue). Ops reference ids only — the
  * drain re-reads the current local data at push time, so a scenario edited
- * three times while offline pushes once, with the latest state.
+ * three times while offline pushes once, with the latest state. One edited
+ * while it is being pushed stays queued: a push is done with the change it
+ * was of (`OutboxOp.change`), never with a later one.
  *
  * Permission failures (RLS: account lacks the faculty role, or the scenario
  * id belongs to another owner) drop the op with a message; network failures
@@ -29,6 +31,11 @@ export interface OutboxOp {
   /** Session: the `sessions` row it is for. `id` is short, and can be another
    *  run's by the time this is sent. Absent on one queued by an older version. */
   rowId?: string;
+  /** The account whose work it is: sent under no other. Absent on one queued
+   *  by an older version, which is sent once somebody says it is theirs. */
+  owner?: string;
+  /** Another each time it is queued. Absent on one queued by an older version. */
+  change?: string;
   queuedAtIso: string;
   attempts: number;
 }
@@ -65,6 +72,9 @@ export interface SyncMetaEntry {
   cloudRowId?: string;
   /** Session: id of a `sessions` row deleted from this device; never pushed from here again. */
   cloudDeletedRowId?: string;
+  /** The account this device's last push wrote the row under. Only that one
+   *  may change a session's. */
+  cloudOwnerId?: string;
 }
 
 type SyncMeta = Record<string, SyncMetaEntry>;
@@ -78,21 +88,45 @@ export type PushHandler = (
 ) => Promise<{ ok: true } | { ok: false; permanent: boolean; error: string }>;
 
 const pushHandlers = new Map<OutboxKind, PushHandler>();
-const rowIdOf = new Map<OutboxKind, (id: string) => string | undefined>();
+/** The row that what has an id goes to, and the account that made it, where
+ *  that is known. */
+export interface PushTarget {
+  rowId: string;
+  owner?: string;
+  /** From a backup file: the row can hold later changes than this copy. */
+  imported?: boolean;
+}
+/** Of what has this id now, or of what `op` is of. */
+type TargetOf = (id: string, op?: OutboxOp) => PushTarget | undefined;
+const targetOf = new Map<OutboxKind, TargetOf>();
+/** Writes on what `op` is of that it is `owner`'s. */
+type Claimed = (op: OutboxOp, owner: string) => void;
+const claimedOf = new Map<OutboxKind, Claimed>();
 
-/** `rowId`: the row that what has this id now goes to, where an id is not
- *  its own for good. */
+/** `target`: where an id is not its own for good. `claimed`: where what is
+ *  uploaded says itself whose it is. */
 export function registerPushHandler(
   kind: OutboxKind,
   handler: PushHandler,
-  rowId?: (id: string) => string | undefined,
+  target?: TargetOf,
+  claimed?: Claimed,
 ): void {
   pushHandlers.set(kind, handler);
-  if (rowId) rowIdOf.set(kind, rowId);
+  if (target) targetOf.set(kind, target);
+  if (claimed) claimedOf.set(kind, claimed);
 }
 
 /** What a push is of, whatever id that has by now. */
 const subject = (op: Pick<OutboxOp, 'id' | 'rowId'>) => op.rowId ?? op.id;
+
+/** The same, of one queued by an older version too: that can have no row id,
+ *  and which it is of is asked. */
+const rowOf = (op: OutboxOp) => op.rowId ?? targetOf.get(op.kind)?.(op.id, op)?.rowId ?? op.id;
+
+const newMark = () => Math.random().toString(36).slice(2);
+
+/** Which change of it: queued again since, it is another. */
+const changeOf = (op: OutboxOp) => `${op.kind} ${subject(op)} ${op.change ?? op.queuedAtIso}`;
 
 function readOutbox(): OutboxOp[] {
   if (typeof window === 'undefined') return [];
@@ -160,7 +194,7 @@ export function markCloudDeleted(kind: OutboxKind, cloudRowId: string): void {
   meta[key] = { ...meta[key], cloudDeletedRowId: cloudRowId };
   writeSyncMeta(meta);
   const ops = readOutbox();
-  const kept = ops.filter((op) => !(op.kind === kind && subject(op) === cloudRowId));
+  const kept = ops.filter((op) => !(op.kind === kind && rowOf(op) === cloudRowId));
   if (kept.length !== ops.length) writeOutbox(kept);
 }
 
@@ -199,7 +233,80 @@ export function isQueued(kind: OutboxKind, id: string): boolean {
   return readOutbox().some((op) => op.kind === kind && (op.id === id || op.rowId === id));
 }
 
-/** Number of local changes waiting to upload on the next faculty sign-in. */
+/** True while a case waits for another account than the one signed in, or
+ *  for somebody to say whose it is. In the cloud it is its owner's, whatever
+ *  another account's change waits for. */
+export function waitsForOther(scenarioId: string): boolean {
+  const as = account();
+  const ops = readOutbox().filter((op) => op.kind === 'scenario' && op.id === scenarioId);
+  if (!as || ops.some((op) => op.owner === as) || getSyncMeta('scenario', scenarioId)?.cloudOwnerId === as) return false;
+  return ops.length > 0;
+}
+
+/** True while a change to it by the account signed in waits to be uploaded. */
+export function waitsHere(kind: OutboxKind, id: string): boolean {
+  const as = uploadsAs();
+  return as !== null && readOutbox().some((op) => op.kind === kind && (op.id === id || op.rowId === id) && op.owner === as);
+}
+
+/**
+ * What an older version queued by a short code is written down as what it is
+ * of, while that is here to be asked. The code can be another run's later, and
+ * what is said of this one, or its deletion, must not come to be of that.
+ */
+export function nameRows(): OutboxOp[] {
+  let named = false;
+  const ops = readOutbox().map((op) => {
+    const target = op.rowId === undefined ? targetOf.get(op.kind)?.(op.id, op) : undefined;
+    if (!target) return op;
+    named = true;
+    return { ...op, rowId: target.rowId };
+  });
+  if (named) writeOutbox(ops);
+  return ops;
+}
+
+/** What waits and is not sent while this account is signed in: that of other
+ *  accounts, and that of which it is not known whose it is. */
+export function notMine(): { others: number; unowned: OutboxOp[] } {
+  const ops = nameRows();
+  const as = account();
+  return {
+    others: ops.filter((op) => op.owner !== undefined && op.owner !== as).length,
+    unowned: ops.filter((op) => op.owner === undefined),
+  };
+}
+
+/** The account an upload of this row waits for, where one is known. */
+export function queuedOwner(kind: OutboxKind, rowId: string): string | undefined {
+  return readOutbox().find((op) => op.kind === kind && op.owner !== undefined && rowOf(op) === rowId)?.owner;
+}
+
+/** Somebody signed in says that it is theirs: of what they were shown, and of
+ *  nothing else that has its short code by now. Said once: what has come to be
+ *  another account's since it was shown stays that account's. */
+export function claim(op: OutboxOp): void {
+  const as = account();
+  if (!as) return;
+  const target = targetOf.get(op.kind)?.(op.id, op);
+  // A run that is not here, or was not named when it was shown.
+  if (targetOf.has(op.kind) && (!target || op.rowId === undefined)) return;
+  const owner = target?.owner ?? as;
+  // A backup of another account's session is not sent for it.
+  if (owner !== as && target?.imported) return;
+  let claimed = false;
+  const ops = readOutbox().map((o) => {
+    if (o.owner !== undefined || changeOf(o) !== changeOf(op)) return o;
+    claimed = true;
+    return { ...o, owner, change: newMark() };
+  });
+  if (!claimed) return;
+  writeOutbox(ops);
+  if (owner === as) claimedOf.get(op.kind)?.(op, as);
+  void drain();
+}
+
+/** Number of local changes waiting to upload, each under its own account. */
 export function queuedCount(): number {
   return readOutbox().length;
 }
@@ -209,17 +316,51 @@ export function cloudEligible(): boolean {
   return supabaseConfigured() && isCloudFaculty();
 }
 
-export function enqueue(kind: OutboxKind, id: string): void {
+/** The faculty account that is signed in, by its id. */
+export function account(): string | null {
+  return cloudEligible() ? (useAuthStore.getState().user?.id ?? null) : null;
+}
+
+/** The account that what is made now belongs to. Its role can still be unknown
+ *  (the page was opened with no connection): nothing is sent until it is known,
+ *  but what is made meanwhile is that account's. */
+export function uploadsAs(): string | null {
+  const { status, user, profile } = useAuthStore.getState();
+  const mayBe = supabaseConfigured() && (status === 'signed_in' || status === 'loading') && !profile?.role;
+  return account() ?? (mayBe ? (user?.id ?? null) : null);
+}
+
+/**
+ * Whose it is: a session's own account (`PushTarget.owner`), whoever changes
+ * it, or `by`, who asks for this. Once each. Until it has been uploaded, one
+ * that waits keeps its owner. What is in the cloud is its owner's to change,
+ * and this device may not know who that is: a change by another account waits
+ * apart, so that when it is refused the owner's is not lost with it.
+ *
+ * Nothing is queued with no institution, for nobody, or for a backup of
+ * another account's session that somebody else changes: sent later as its
+ * owner's, it could write over what the owner did since.
+ */
+export function enqueue(kind: OutboxKind, id: string, by = uploadsAs() ?? undefined): void {
+  if (!supabaseConfigured()) return;
   const ops = readOutbox();
-  const rowId = rowIdOf.get(kind)?.(id);
-  const own = rowId === undefined ? { id } : { id, rowId };
-  const queued = ops.find((op) => op.kind === kind && subject(op) === subject(own));
-  if (queued) {
-    // Once each. Of two copies of one session, the one changed last.
-    queued.id = id;
-    return writeOutbox(ops);
-  }
-  ops.push({ kind, ...own, queuedAtIso: new Date().toISOString(), attempts: 0 });
+  const target = targetOf.get(kind)?.(id);
+  const own = target ? { id, rowId: target.rowId } : { id };
+  const meta = getSyncMeta(kind, subject(own));
+  const known = kind === 'session' ? (target?.owner ?? meta?.cloudOwnerId) : undefined;
+  const owner = known ?? by;
+  const uploaded = Boolean(meta?.pushedAtIso);
+  if (!owner || (target?.imported && !uploaded && owner !== by)) return;
+  const queued = ops.find(
+    (op) =>
+      op.kind === kind &&
+      rowOf(op) === subject(own) &&
+      (op.owner === undefined || op.owner === owner || !uploaded),
+  );
+  const now = { change: newMark(), queuedAtIso: new Date().toISOString() };
+  // Of two copies of one session, the one changed last.
+  if (queued) Object.assign(queued, own, now, { owner: queued.owner ?? known });
+  else ops.push({ kind, ...own, owner, ...now, attempts: 0 });
   writeOutbox(ops);
 }
 
@@ -230,48 +371,176 @@ export interface DrainResult {
   dropped: string[];
 }
 
-let draining = false;
-
 // Queued ops from a previous offline period drain when the user signs in.
+let signIns = 0;
 onSignedIn(() => {
+  signIns += 1;
   void drain();
 });
 
-export async function drain(): Promise<DrainResult> {
+/** An account that turns out not to be faculty's: what it made before that was
+ *  known is not to be uploaded. */
+export function dropUploadsOf(owner: string): void {
+  const ops = readOutbox();
+  const kept = ops.filter((op) => op.owner !== owner);
+  if (kept.length !== ops.length) writeOutbox(kept);
+}
+
+let running: Promise<DrainResult> | null = null;
+
+/** Send what is queued. While one is under way, that one takes what is
+ *  queued since, and its result is the answer. */
+export function drain(): Promise<DrainResult> {
+  if (!cloudEligible()) return Promise.resolve({ pushed: 0, failed: 0, dropped: [] });
+  running ??= sendAll();
+  return running;
+}
+
+async function sendAll(): Promise<DrainResult> {
   const result: DrainResult = { pushed: 0, failed: 0, dropped: [] };
-  if (draining || !cloudEligible()) return result;
-  draining = true;
+  const tried = new Set<string>();
+  await null; // `running` is set before this can end
   try {
-    const remaining: OutboxOp[] = [];
-    for (const op of readOutbox()) {
-      const handler = pushHandlers.get(op.kind);
-      if (!handler) {
-        remaining.push(op);
-        continue;
-      }
+    for (;;) {
+      // Read again each time: more can be queued, here or in another tab,
+      // while one is being sent.
+      const as = account();
+      const op = readOutbox().find((o) => pushHandlers.has(o.kind) && !tried.has(changeOf(o)) && o.owner === as);
+      if (!op || !as) return result;
+      tried.add(changeOf(op));
       try {
-        const pushed = await handler(op.id, op);
-        if (pushed.ok) {
-          // A session's handler has marked the row it wrote. Its short id
-          // would say it of any run that comes to have it.
-          if (op.kind !== 'session') markPushed(op.kind, op.id);
-          result.pushed += 1;
-        } else if (pushed.permanent) {
-          result.dropped.push(pushed.error);
-        } else {
-          result.failed += 1;
-          remaining.push({ ...op, attempts: op.attempts + 1 });
-        }
-      } catch (e) {
-        // Network or unexpected error — keep queued.
-        result.failed += 1;
-        remaining.push({ ...op, attempts: op.attempts + 1 });
-        void e;
+        await inTurn(() => send(op, result), () => sendAgain(op));
+      } catch {
+        result.failed += 1; // its turn was taken from it: it stays queued
       }
     }
-    writeOutbox(remaining);
   } finally {
-    draining = false;
+    running = null;
+    retryLater(result.failed > 0);
   }
-  return result;
+}
+
+/** It landed after others had their turn: what they sent of the same thing
+ *  may be newer, and has to be the last. */
+function sendAgain(op: OutboxOp): void {
+  const target = targetOf.get(op.kind);
+  if (target && !target(op.id)) return; // deleted here since
+  if (getSyncMeta(op.kind, subject(op))?.cloudDeletedRowId) return;
+  const ops = readOutbox();
+  const queued = ops.find((o) => o.kind === op.kind && subject(o) === subject(op) && o.owner === op.owner);
+  if (queued) queued.change = newMark();
+  else ops.push({ ...op, change: newMark() });
+  writeOutbox(ops);
+  // Not at once: on a slow line two tabs would take each other's turn for good.
+  if (!running) retryLater(true);
+}
+
+/** Whether requests are made as this account. Its token can have run out with
+ *  no way to renew it yet, and another tab can have signed another account in
+ *  without this one knowing: a refusal then says nothing of this account. */
+async function requestsAre(as: string | undefined): Promise<boolean> {
+  try {
+    const answer = await getSupabase()?.auth?.getSession?.();
+    return !answer || answer.data.session?.user.id === as;
+  } catch {
+    return false;
+  }
+}
+
+async function send(op: OutboxOp, result: DrainResult): Promise<void> {
+  const handler = pushHandlers.get(op.kind);
+  const known = await requestsAre(op.owner);
+  // Signed out while it waited, or another account is in by now.
+  const as = account();
+  if (!as || as !== op.owner || !known) {
+    result.failed += 1;
+    return;
+  }
+  // Sent from another tab, changed or deleted, while it waited for its turn.
+  if (!handler || !readOutbox().some((o) => changeOf(o) === changeOf(op))) return;
+  const signIn = signIns;
+  // A network or an unexpected error keeps it queued.
+  const pushed = await handler(op.id, op).catch(() => ({ ok: false, permanent: false, error: '' }) as const);
+  // Nor is a refusal the last word when the account signed out meanwhile.
+  const heard = pushed.ok || (pushed.permanent && (await requestsAre(as)) && account() === as && signIns === signIn);
+  if (!heard) {
+    result.failed += 1;
+    writeOutbox(readOutbox().map((o) => (subject(o) === subject(op) && o.kind === op.kind ? { ...o, attempts: o.attempts + 1 } : o)));
+    return;
+  }
+  // This change is done with. One made to the same thing meanwhile is not.
+  writeOutbox(readOutbox().filter((o) => changeOf(o) !== changeOf(op)));
+  if (!pushed.ok) {
+    result.dropped.push(pushed.error);
+    return;
+  }
+  // A session's handler has marked the row it wrote. Its short id would say
+  // it of any run that comes to have it.
+  if (op.kind !== 'session') markPushed(op.kind, op.id);
+  result.pushed += 1;
+}
+
+const RETRY_FIRST_MS = 30_000;
+const RETRY_MOST_MS = 10 * 60_000;
+let retryMs = RETRY_FIRST_MS;
+let retry: ReturnType<typeof setTimeout> | undefined;
+
+/** What could not be sent is tried again by itself, less and less often. */
+function retryLater(failed: boolean): void {
+  clearTimeout(retry);
+  if (!failed) {
+    retryMs = RETRY_FIRST_MS;
+    return;
+  }
+  retry = setTimeout(() => void drain(), retryMs);
+  retryMs = Math.min(retryMs * 2, RETRY_MOST_MS);
+}
+
+const TURN = 'capno-cloud-write';
+/** A tab the browser has put to sleep can keep its turn. */
+const WAIT_FOR_TURN_MS = 60_000;
+let lastTurn: Promise<unknown> = Promise.resolve();
+
+/**
+ * One write to the institution's rows at a time, over all of this browser's
+ * tabs: of two at once the older could land last, and one under way could
+ * put back a row that is being deleted. Without Web Locks (an old browser, a
+ * page not on HTTPS) it holds for this tab only.
+ *
+ * A turn that takes too long is taken away, and the promise rejects. What the
+ * task had begun can still land: `late` is called when it has ended.
+ */
+export async function inTurn<T>(task: () => Promise<T>, late?: () => void): Promise<T> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks) {
+    const mine = lastTurn.then(task);
+    lastTurn = mine.catch(() => {});
+    return mine;
+  }
+  let work: Promise<T> | undefined;
+  let ended = false;
+  const begin = () => {
+    work = task().finally(() => {
+      ended = true;
+    });
+    return work;
+  };
+  const request = async (options: LockOptions) => {
+    try {
+      return await locks.request(TURN, options, begin);
+    } catch (error) {
+      if (work && !ended && late) void work.then(late, late);
+      throw error;
+    }
+  };
+  const waited = new AbortController();
+  const timer = setTimeout(() => waited.abort(), WAIT_FOR_TURN_MS);
+  try {
+    return await request({ signal: waited.signal });
+  } catch (error) {
+    if (work || !waited.signal.aborted) throw error;
+    return await request({ steal: true });
+  } finally {
+    clearTimeout(timer);
+  }
 }

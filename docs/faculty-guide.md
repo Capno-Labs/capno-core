@@ -489,7 +489,12 @@ afresh. **Run next student**, or opening another scenario in that tab, asks
 first: save the unfinished session in Debriefs and start a new one, or go
 back to it. A run with neither is still lost by
 a reload, as before. A learner station that is reloaded also comes back,
-and sends again anything it had not got through.
+and sends again anything it had not got through. If the browser has no room
+left to keep the session up to date, a red line beside **End session** says
+from what time on a reload would lose what is done; ending the session saves
+all of it. A run that did come back without its last part says so in its
+record: the debrief is headed **This record is incomplete**, and an action
+with no mark reads **not recorded**, not missed, until you set it.
 
 **With nobody at the controls: the room screen.** A case with rules can
 run by itself, for practice without an instructor. With rules on, **Hand
@@ -1003,6 +1008,19 @@ debrief.
 > the Debrief page (read-only from other devices; amendments happen on the
 > device that ran the session and re-sync automatically).
 >
+> **Several instructors on one device.** What waits to upload belongs to the
+> account that made it: a session, to the account that started the run (with
+> Start, or with the first event or mark), even if a colleague set it up or has
+> signed in by the time it ends. If nobody was signed in when it started, it
+> stays on the device: open its debrief and press **I ran it: upload it** to
+> send it under your account. If you sign out before it is sent, it stays on the
+> device and uploads when you sign in there again, never under a colleague's
+> account; their own sessions upload meanwhile. A change a colleague makes to
+> your session goes with it. A change they make to a backup of your session,
+> opened on another device, stays on that device. Debriefs says when something waits for another
+> account. After an update it may ask **Whose uploads are these?** about
+> changes that waited since before: press **Upload as mine** only for your own.
+>
 > **Deleting from the Institution archive.** Each archive row has a **⋯** menu
 > with **Delete from archive**. It removes the session from the shared archive
 > for everyone and cannot be undone. The instructor who ran the session can do
@@ -1097,8 +1115,16 @@ JSON, except for the finer points of the optional **Rules** step:
   and the count in the toolbar opens the checklist.
 - **Scoring** on that page is optional: points for each action (a new action
   starts at 0) and, if you report scores by category, the rubric categories.
-- **▶ Test run** saves a version if you have unsaved changes, then opens the
-  controller on it (enabled once nothing is marked Must fix).
+- **▶ Try it** opens the run screen on the case exactly as it stands in the
+  editor, unsaved changes included, so you can rehearse it (enabled once
+  nothing is marked Must fix). A try keeps nothing: no version of the case
+  is saved, ending it makes no debrief and uploads nothing, and it is shown
+  on this device only (a student display or a learner station in another
+  window of this browser still joins it). The run screen says "Trying your
+  draft" while it is one, and **End the try** brings you back to the editor
+  with your unsaved changes picked up again (the editor says so; Undo
+  starts afresh from there). To run the case for a record, save a
+  version and start it from the case library.
 - **Review & publish → Advanced** holds the case ID, the version label and
   the case as a file: **Export JSON / Import JSON** move scenario files
   between machines, and **Edit JSON** shows the whole case as text in place

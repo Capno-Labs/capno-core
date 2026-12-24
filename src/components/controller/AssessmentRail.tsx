@@ -18,6 +18,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 export function AssessmentRail() {
   const engine = useControllerStore((s) => s.engine);
   const snapshot = useControllerStore((s) => s.snapshot);
+  const tryRun = useControllerStore((s) => s.tryRun);
   const { sessionId, record, attend, rate, setSubjects, setRatedBy } = useAssessmentStore();
   const runId = snapshot?.sessionId ?? '';
   useEffect(() => attend(runId), [attend, runId]);
@@ -56,7 +57,9 @@ export function AssessmentRail() {
           onRatedBy={(to, from) => (ended ? inRecord({ kind: 'rated-by', from, to }) : setRatedBy(to))}
         />
       </div>
-      <p className="truncate text-[10px] text-faint">Learners never see this. You can finish it at the debrief.</p>
+      <p className="truncate text-[10px] text-faint">
+        {tryRun ? 'Learners never see this. A try keeps no ratings.' : 'Learners never see this. You can finish it at the debrief.'}
+      </p>
     </section>
   );
 }

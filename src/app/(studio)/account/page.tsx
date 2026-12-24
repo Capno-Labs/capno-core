@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
+import { UploadsWaiting } from '@/components/debrief/UploadsWaiting';
 import { Callout } from '@/components/ui/Callout';
 import { Field } from '@/components/ui/Field';
 import { Pill } from '@/components/ui/Pill';
@@ -85,8 +86,8 @@ export default function AccountPage() {
   //
   // It is used without asking only when the account portal itself opened
   // this page AND nothing on this device is waiting to upload. Anything else
-  // — a link from an email or another site, or unsynced work that would
-  // upload to the link's account — gets an explicit "Sign in as …?" that
+  // — a link from an email or another site, or unsynced work, which may be
+  // another account's — gets an explicit "Sign in as …?" that
   // names the account.
   useEffect(() => {
     if (!link?.tokenHash || linkPhase !== 'idle' || status === 'loading') return;
@@ -165,8 +166,9 @@ export default function AccountPage() {
             {queued > 0 && (
               <>
                 {' '}
-                This device has {queued} unsynced {queued === 1 ? 'change' : 'changes'}; after
-                signing in, {queued === 1 ? 'it' : 'they'} will upload to that account.
+                This device has {queued} unsynced {queued === 1 ? 'change' : 'changes'}.{' '}
+                {queued === 1 ? 'It uploads' : 'They upload'} only under the account that made{' '}
+                {queued === 1 ? 'it' : 'them'}.
               </>
             )}
           </Callout>
@@ -266,6 +268,8 @@ export default function AccountPage() {
             </p>
           </form>
         )}
+
+        <UploadsWaiting />
 
         {status === 'signed_in' && user && (
           <div className="card space-y-4">

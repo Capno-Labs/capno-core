@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAuthStore } from './authStore';
 import {
   enqueue,
   getPushedAt,
   getSyncMeta,
   isCloudScenarioStatus,
+  isQueued,
   markPushed,
   pinnedVersionId,
 } from './outbox';
@@ -15,6 +17,10 @@ let store: Map<string, string>;
 
 beforeEach(() => {
   store = new Map<string, string>();
+  // Signed in with an institution account: nothing is queued for nobody.
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'http://db.test');
+  vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon');
+  useAuthStore.setState({ status: 'signed_in', user: { id: 'ana', email: '' }, profile: { displayName: '', role: 'faculty' } });
   vi.stubGlobal('window', {
     localStorage: {
       getItem: (k: string) => store.get(k) ?? null,
@@ -24,7 +30,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
 
 describe('sync meta', () => {
   it('round-trips cloudVersionId and review state through storage', () => {
@@ -101,4 +110,10 @@ describe('pinnedVersionId', () => {
     enqueue('scenario', 'airway');
     expect(pinnedVersionId('airway', { savedAtIso: saved, print: 'a' })).toBeNull();
   });
+});
+
+it('nothing is queued for nobody', () => {
+  useAuthStore.setState({ status: 'signed_out', user: null, profile: null });
+  enqueue('scenario', 'airway');
+  expect(isQueued('scenario', 'airway')).toBe(false);
 });

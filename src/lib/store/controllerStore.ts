@@ -29,7 +29,8 @@ import type {
 } from '../engine/types';
 import { formatClock } from '../format';
 import { useAuthStore } from '../cloud/authStore';
-import { cloudEligible, drain, enqueue, pinnedVersionId } from '../cloud/outbox';
+import { cloudEligible, drain, enqueue, pinnedVersionId, uploadsAs } from '../cloud/outbox';
+import { pushSaved } from '../cloud/saveUnsaved';
 import '../cloud/sessionCloud'; // registers the session push handler
 import { getVersionHistory } from '../scenarios/customStore';
 import { createSyncChannels, type SyncChannel, type TransportHealth } from '../sync';
@@ -52,12 +53,14 @@ import { sourceName } from '../station/feed';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { entryOf, HOLD_MS } from '../station/tablet';
 import { forStation, turnedAway, type HostMessage, type StationMessage, type StationOut } from '../station/wire';
-import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
+import { clearKeptRun, keptRunIsBehind, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
+import { GAP_NOTE } from '../debrief/recordGap';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput, type RunState } from './rulesRun';
 import { freeSessionId, newSessionId } from './newSessionId';
 import { setupLost, type SetupStand } from './setupKept';
 import { archiveSession } from './sessionArchive';
+import { noteTry } from './trySession';
 import { holdInTab } from './unsavedSessions';
 import { toast } from './toastStore';
 
@@ -166,6 +169,9 @@ interface ControllerState {
   archivedEndIso: string | null;
   /** Set when the session archive could not be persisted (storage full). */
   archiveWarning: string | null;
+  /** The institution account the run is for: the one that started it. Null
+   *  when that is not known, undefined until it has started. */
+  startedBy: string | null | undefined;
   /** Per-transport sync state for the health indicator. */
   syncHealth: TransportHealth[];
   /** The case's rules, when this run is on them; null when faculty run the
@@ -207,6 +213,9 @@ interface ControllerState {
   displaysHere: boolean;
   /** This run was brought back after the page that hosted it was reloaded. */
   resumed: boolean;
+  /** The tab has no room for the run as it stands: since when, in session
+   *  seconds, a reload would lose what is done. Null while it is kept. */
+  notKeptSinceSec: number | null;
   /**
    * Whether "Return to start values" can be offered. True on a case run
    * by hand. On a run with rules it is the session's answer: true for a
@@ -214,6 +223,15 @@ interface ControllerState {
    * computes its own numbers, which has no start values to go back to.
    */
   returnsToStart: boolean;
+  /**
+   * The run is a try of a draft from the case editor (`tryRun.ts`): it
+   * leaves no record. Ending it writes nothing to the archive and queues no
+   * upload, it is not kept in the tab for a reload, its ratings are dropped,
+   * and it is told to this machine only (its displays and its stations).
+   * The host says so as it loads the case; nothing a display or a station
+   * sends can set it.
+   */
+  tryRun: boolean;
 
   /** `rules` turns a case's rules on for the run: its pack, how much the
    *  rules do by themselves to begin with, what a learner station is sent
@@ -230,6 +248,8 @@ interface ControllerState {
     rules?: HostedRules,
     /** The attempt this carries on, before its start (`changeSession`); a new one otherwise. */
     attempt?: { sessionId: string; displayTag: string; stationSecret: string | null },
+    /** True for a try of a draft (`tryRun`). */
+    asTry?: boolean,
   ) => void;
   /**
    * Before the start, load the same case on another kind of session (with a
@@ -396,6 +416,10 @@ const stationSeen = new Map<string, number>();
 const padHandlers = new Set<(message: HostMessage) => void>();
 /** The last message taken from the pad, by its own count. */
 let padSeen = 0;
+/** The institution account that started this run, whichever control did it:
+ *  the record is that one's. Null when nobody was signed in then, or it is
+ *  not known; undefined until it has started. */
+let startedBy: string | null | undefined;
 /**
  * Tell the instructor's pad something. It hears it after the call that
  * caused it has returned, as a station hears its line: a station's sender
@@ -423,8 +447,21 @@ let lastStationTick = '';
 /** What of the run was last kept for a reload: how many inputs, and when. */
 let keptInputs = -1;
 let keptAtMs = 0;
+/** The session second of the last copy that was kept. */
+let keptAtSec = 0;
 /** Keeps the run now; set by the store. */
 let keepNow: () => void = () => {};
+/** A copy is on its way to the browser's spare room. Until it is there, no
+ *  sender is told that what it sent is in. */
+let keeping: Promise<void> | null = null;
+const dropKept = () => {
+  keeping = null;
+  clearKeptRun();
+};
+const onceKept = (then: () => void): void => {
+  if (keeping) void keeping.then(then);
+  else then();
+};
 
 /**
  * Keep the run as it stands at this moment. The page calls this as it is
@@ -472,6 +509,8 @@ let changing = false;
 /** Set while a setup is tried on a session nobody sees: nothing is told to
  *  a screen, a display or a station, and refusals are counted. */
 let trying: { engine: SimulationEngine; refused: number } | null = null;
+/** The run is a try (`tryRun` in the store): it is not kept and leaves no record. */
+let aTry = false;
 /** How many controls the session has refused: one that was is not part of
  *  the setup, and is not to be done after all on another kind of session. */
 let refusals = 0;
@@ -522,7 +561,7 @@ function answer(
   }
   const outs = seq === seen.get(device) ? away.get(device) : undefined;
   if (outs) line.send({ t: 'out', outs });
-  line.send({ t: 'ack', device, seq });
+  onceKept(() => line.send({ t: 'ack', device, seq }));
 }
 
 /** Of what was turned away, the entries nobody has been told of yet. */
@@ -566,8 +605,17 @@ const standOf = (engine: SimulationEngine): SetupStand => ({
 const moment = (snapshot: SimSnapshot) => `${snapshot.status}:${Math.floor(snapshot.elapsedSec / (TICK_MS / 1000))}`;
 
 export const useControllerStore = create<ControllerState>((set, get) => {
+  /** Whose run it is, once: that of the account that has it as it starts.
+   *  What is set up before belongs to nobody yet. */
+  const noteStart = () => {
+    if (startedBy !== undefined || !get().engine || waiting()) return;
+    startedBy = uploadsAs();
+    set({ startedBy });
+  };
+
   const publish = () => {
     if (changing) return;
+    noteStart();
     if (run) {
       const snapshot = run.snapshot();
       set({
@@ -620,11 +668,12 @@ export const useControllerStore = create<ControllerState>((set, get) => {
 
   /** Keep where the run stands, in this tab, for a reload of the page. */
   const keepRun = () => {
-    if (!run) return;
+    // A try is not kept for a reload: the draft it runs is the editor's.
+    if (!run || aTry) return;
     const place = run.place();
-    if (!place) return clearKeptRun();
+    if (!place) return dropKept();
     const { sessionId, sessionCode, stationSecret, stationsHere, displaysHere } = get();
-    writeKeptRun({
+    const written = writeKeptRun({
       scenarioId: run.pack.scenario.id,
       packId: run.pack.id,
       packVersion: run.pack.version,
@@ -642,18 +691,35 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(padSeen > 0 ? { padSeen } : {}),
       ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
+      ...(startedBy ? { startedBy } : {}),
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
+    const at = run.elapsedSec;
+    const told = (kept: boolean) => {
+      if (kept) keptAtSec = at;
+      const since = kept ? null : keptAtSec;
+      if (get().notKeptSinceSec !== since) set({ notKeptSinceSec: since });
+    };
+    keeping = null;
+    if (typeof written === 'boolean') return told(written);
+    const mine: Promise<void> = written.then((kept) => {
+      // Another copy, or another run, has come since: that one's to tell.
+      if (keeping !== mine) return;
+      keeping = null;
+      told(kept);
+    });
+    keeping = mine;
   };
   keepNow = keepRun;
 
   /**
    * The session took something: kept at once. What a learner did is kept
    * with its number before the sender is told, because once told it does not
-   * send it again: a page that died in between would have lost it. Where the
-   * tab keeps nothing the sender is told all the same, as the run could not
-   * come back either.
+   * send it again: a page that died in between would have lost it. Where it
+   * cannot be kept at all the sender is told all the same: it sends one
+   * message at a time, and would be held up from then on. The instructor is
+   * told instead (`notKeptSinceSec`).
    */
   const taken = () => {
     dirty = true;
@@ -769,7 +835,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const outs = hand(message, run.instructor, 'voice');
       if (outs.length > 0) toPad({ t: 'out', outs });
     }
-    toPad({ t: 'ack', device: message.device, seq: message.seq });
+    onceKept(() => toPad({ t: 'ack', device: message.device, seq: message.seq }));
     settle();
   };
 
@@ -934,6 +1000,13 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   /** Keep a finished session, once: on this device, and in the institution
    *  archive when there is one. `sessionId` is then what it is kept under. */
   const keep = (archive: ArchivedSession): string => {
+    // The one door a finished run's record goes through. A try makes none:
+    // nothing in the archive, nothing queued for upload, its ratings
+    // dropped, and whatever this tab has kept of another run left alone.
+    if (aTry) {
+      discardAssessment(archive.sessionId);
+      return archive.sessionId;
+    }
     // Pin the archive to the cloud version row of the case as it was loaded,
     // while that is the version last pushed. One saved since, by an edit or
     // from the cloud, is not the case that ran: then nothing is pinned
@@ -943,10 +1016,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     // are on is in the archived scenario.
     const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
     const sessionId = freeSessionId(archive.sessionId);
+    // Whoever has the device by now, it is for the account that started it,
+    // unless that one turned out not to be faculty's. Where that is not
+    // known, it is uploaded only when somebody says it is theirs.
+    const facultyId = startedBy === useAuthStore.getState().user?.id ? uploadsAs() : startedBy;
     const result = archiveSession({
       ...archive,
       ...(sessionId === archive.sessionId ? {} : { sessionId, snapshot: { ...archive.snapshot, sessionId } }),
       sessionCode: get().sessionCode,
+      ...(facultyId ? { facultyId } : {}),
       ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
       ...(assessment ? { assessment } : {}),
     });
@@ -958,12 +1036,13 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         : 'Not saved: this device could not store it. Open the debrief to export it or save it again.',
     });
     // Cloud is additive and non-blocking: the debrief navigation must not wait.
-    if (cloudEligible()) {
-      for (const id of [sessionId, ...(result.alsoSaved ?? [])]) enqueue('session', id);
+    if (facultyId) {
+      enqueue('session', sessionId);
       void drain();
     }
+    pushSaved(result.alsoSaved ?? []);
     // A finished run is in the archive: there is nothing left to resume.
-    clearKeptRun();
+    dropKept();
     // It gave up its room in the tab, which the record may need.
     if (!result.ok) holdInTab();
     return sessionId;
@@ -976,6 +1055,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     sessionCode: '',
     archivedEndIso: null,
     archiveWarning: null,
+    startedBy: undefined,
     ending: null,
     syncHealth: [],
     rules: null,
@@ -985,7 +1065,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     stationsHere: false,
     displaysHere: false,
     resumed: false,
+    notKeptSinceSec: null,
     returnsToStart: true,
+    tryRun: false,
 
     sessionLog: () => run?.log() ?? get().engine?.getFullLog() ?? [],
 
@@ -1009,7 +1091,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       };
     },
 
-    loadScenario: (scenario, code, rules, attempt) => {
+    loadScenario: (scenario, code, rules, attempt, asTry = false) => {
       // The instructor's settings carry over from the run this replaces (a
       // Reset, a scenario switch): read before teardown, which drops it.
       // Auto-fire defaults off in the controller (the instructor is the
@@ -1027,6 +1109,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       // among it; what a case's own timeline had set is the case's.
       if (attempt) carried.autoEvents = carried.preBrief = false;
       get().teardown();
+      aTry = asTry;
+      set({ tryRun: asTry });
       attemptSecret = attempt?.stationSecret ?? null;
       const head = getVersionHistory(scenario.id)[0];
       const print = scenarioPrint(scenario);
@@ -1039,16 +1123,22 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       // sync channel so student displays from the previous run reconnect on
       // the next snapshot without re-joining ("Run next student").
       const freshSessionId = attempt?.sessionId ?? newSessionId();
+      // What the tab keeps beside a run (ratings, ticks) keeps nothing of a try.
+      noteTry(asTry ? freshSessionId : null);
       const trimmed = code?.trim().toUpperCase() ?? '';
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.
-      if (!rules?.resume) clearKeptRun();
+      // A try replaces nothing: a run this tab has kept is still there after it.
+      if (!rules?.resume && !asTry) dropKept();
+      startedBy = rules?.resume?.started ? (rules.resume.startedBy ?? null) : undefined;
+      set({ startedBy });
       if (rules) {
         // The pack's scenario, the pack's own timeline: the case decides
         // whether its authored events fire on the clock.
         // A run brought back after a reload is the same session: its id (the
         // archive's key), its code and its stations' key are the ones it had.
         const kept = rules.resume;
+        const behind = kept !== undefined && keptRunIsBehind();
         const sessionId = kept?.sessionId ?? freshSessionId;
         const sessionCode = kept?.sessionCode ?? freshSessionCode;
         displayTag = kept?.displayTag ?? attempt?.displayTag ?? attemptTag();
@@ -1078,7 +1168,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         padSeen = kept?.padSeen ?? 0;
         // A run brought back tells its monitor where it did: a reload does
         // not open a run to other devices, or close it to them.
-        const displaysHere = kept ? kept.displaysHere === true : rules.displaysHere === true;
+        // A try is told to this machine only: a draft opens no line to another device.
+        const displaysHere = asTry || (kept ? kept.displaysHere === true : rules.displaysHere === true);
         channel = createSyncChannels(sessionCode, { here: displaysHere });
         // A display that joins late asks for the monitor at once. What a
         // display asks of the alarms is not taken on a run with rules.
@@ -1090,7 +1181,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // by a secret made for this run.
         // A run brought back keeps its stations where they were: a reload
         // does not open a run to other devices, or close it to them.
-        const here = kept ? kept.stationsHere === true : rules.stationsHere === true;
+        const here = asTry || (kept ? kept.stationsHere === true : rules.stationsHere === true);
         let secret: string | null = null;
         if (session.view) {
           secret =
@@ -1120,6 +1211,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // record still replays.
         if (kept) {
           heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
+          if (behind) heard(session.send([{ type: 'command', command: { name: 'add_note', text: GAP_NOTE } }]));
           if (!kept.started) setup.push(() => get().addNote(RESUMED_NOTE));
         }
         keepRun();
@@ -1149,7 +1241,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       displayTag = attempt?.displayTag ?? attemptTag();
       const engine = new SimulationEngine(scenario, sessionId, carried);
       atFirst = standOf(engine);
-      channel = createSyncChannels(sessionCode);
+      channel = createSyncChannels(sessionCode, { here: asTry });
       const freshRequest = createRequestGate();
       // Late-joining student displays send 'hello' to get an immediate snapshot.
       channel.onMessage((m) => {
@@ -1160,7 +1252,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         if (m.type === 'monitor' && freshRequest(m.id) && applyMonitorRequest(engine, m.request)) publish();
       });
       channel.onStatus(() => set({ syncHealth: channel ? channel.getHealth() : [] }));
-      set({ engine, sessionId, sessionCode, syncHealth: channel.getHealth() });
+      set({ engine, sessionId, sessionCode, syncHealth: channel.getHealth(), displaysHere: asTry, stationsHere: asTry });
       tickHandle = setInterval(() => {
         engine.tick(TICK_MS / 1000);
         publish();
@@ -1197,7 +1289,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const attempt = { sessionId, displayTag, stationSecret: attemptSecret };
       changing = true;
       try {
-        get().loadScenario(scenario, sessionCode, rules, attempt);
+        get().loadScenario(scenario, sessionCode, rules, attempt, aTry);
         setup = done;
         const { engine: built } = get();
         if (built) setUp(built, run);
@@ -1209,14 +1301,15 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       return [];
     },
 
-    start: () =>
+    start: () => {
       control(
         (e) => e.start(),
         () => {
           if (run?.state === 'waiting') sendRun({ type: 'start' });
           else if (run?.state === 'paused') sendRun({ type: 'resume' });
         },
-      ),
+      );
+    },
     pause: () =>
       control(
         (e) => e.pause(),
@@ -1242,7 +1335,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const { engine, sessionId, sessionCode } = get();
       if (!engine) return;
       discardAssessment(sessionId);
-      get().loadScenario(engine.scenario, sessionCode);
+      get().loadScenario(engine.scenario, sessionCode, undefined, undefined, aTry);
     },
 
     endAndArchive: () => {
@@ -1450,6 +1543,13 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       control((e) => trying && e.setVital(key, e.scenario.baselineVitals[key], overSec), () => command({ name: 'release_vital', key, overSec })),
 
     teardown: () => {
+      // A try that is left unfinished leaves nothing either: its ratings go
+      // with it. (Not while the same attempt is being loaded again.)
+      if (aTry && !changing) discardAssessment(get().sessionId);
+      if (!changing) {
+        aTry = false;
+        noteTry(null);
+      }
       if (tickHandle) {
         clearInterval(tickHandle);
         tickHandle = null;
@@ -1480,6 +1580,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       toldLost.clear();
       missing = [];
       padSeen = 0;
+      keptAtSec = 0;
       clearing.clear();
       lastStationTick = '';
       keptInputs = -1;
@@ -1494,7 +1595,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         stationsHere: false,
         displaysHere: false,
         resumed: false,
+        notKeptSinceSec: null,
         returnsToStart: true,
+        tryRun: false,
         engine: null,
         snapshot: null,
         sessionId: '',

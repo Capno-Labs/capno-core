@@ -10,12 +10,16 @@ import { copyText } from '@/lib/clipboard';
 import { formatClock } from '@/lib/format';
 import { endedRecord } from '@/lib/store/afterEnd';
 import { useControllerStore } from '@/lib/store/controllerStore';
+import { clearTry, editorOf, readTry } from '@/lib/store/tryRun';
 import { toast } from '@/lib/store/toastStore';
 
 /**
  * The session's controls in the run screen's bar (`RunCockpit`): the
  * session code with how it is syncing, Start or Resume or Pause, a menu of
  * what is used now and then, and End. Elapsed time is the bar's own.
+ *
+ * A try of a draft (`tryRun`) ends back in the case editor, not in a
+ * debrief: it has no record to open.
  *
  * In the menu: copying the code and the display's join link, Auto events,
  * skipping ahead, and Reset. A run with a case's rules on, or with a
@@ -40,6 +44,8 @@ export function SessionControls() {
     skipAhead,
     setAutoEvents,
     archiveWarning,
+    notKeptSinceSec,
+    tryRun,
   } = useControllerStore();
   if (!snapshot) return null;
 
@@ -52,12 +58,19 @@ export function SessionControls() {
     if (record) router.push(`/debrief/${record.sessionId}`);
     else toast('The original record of this run is no longer on this device. It may have been deleted in another tab: look under Debriefs.', 'error');
   };
-  const handleEnd = () => endSession(openDebrief);
+  /** A try has no record: it goes back to the draft it came from. */
+  const backToEditor = () => {
+    const back = readTry()?.back ?? editorOf(snapshot.scenarioId);
+    clearTry();
+    router.push(back);
+  };
+  const afterEnd = tryRun ? backToEditor : openDebrief;
+  const handleEnd = () => endSession(afterEnd);
   const handleEndNow = () => {
     const byRules = ending?.byRules;
     const id = endAndArchive();
     // Ended by its rules, the run screen stays, as it does without the wait.
-    if (id && !byRules) openDebrief();
+    if (id && !byRules) afterEnd();
   };
   const copy = async (text: string, done: string) => {
     const ok = await copyText(text);
@@ -75,8 +88,10 @@ export function SessionControls() {
           <div className="card absolute left-0 top-full z-40 mt-2 w-80 max-w-[calc(100vw-7rem)] space-y-2 !p-3 text-sm shadow-lg fit:left-auto fit:right-0" role="alert" data-entry-missing>
             <p className="font-semibold text-ink">An entry has not arrived</p>
             <p className="text-ink-2">
-              {who}. The clock is stopped. It is still taken if it comes. If you end without it, the record says that it is
-              missing, and you can correct the marks in the debrief.
+              {who}. The clock is stopped. It is still taken if it comes.{' '}
+              {tryRun
+                ? 'This is a try, so nothing is kept either way.'
+                : 'If you end without it, the record says that it is missing, and you can correct the marks in the debrief.'}
             </p>
             <div className="flex flex-wrap gap-2">
               <button className="btn-danger" onClick={handleEndNow}>
@@ -129,7 +144,7 @@ export function SessionControls() {
           <MenuItem icon="copy" onSelect={() => void copy(sessionCode, 'Code copied')}>
             Copy the session code
           </MenuItem>
-          <MenuItem icon="link" onSelect={() => void copy(joinUrl(sessionCode), 'Join link copied')}>
+          <MenuItem icon="link" onSelect={() => void copy(joinUrl(sessionCode, tryRun), 'Join link copied')}>
             Copy the display’s join link
           </MenuItem>
           <MenuItem icon={snapshot.autoEventsEnabled ? 'check' : 'play'} onSelect={() => setAutoEvents(!snapshot.autoEventsEnabled)}>
@@ -156,11 +171,17 @@ export function SessionControls() {
         // Wrapper span carries the tour anchor — ConfirmButton is shared UI.
         <span data-tour="end">
           <ConfirmButton
-            label="■ End session"
-            confirmLabel="Confirm end → debrief"
+            label={tryRun ? '■ End the try' : '■ End session'}
+            confirmLabel={tryRun ? 'Confirm end → editor' : 'Confirm end → debrief'}
             onConfirm={handleEnd}
             className="btn-danger"
           />
+        </span>
+      )}
+      {status !== 'ended' && notKeptSinceSec !== null && (
+        <span role="alert" className="max-w-72 text-xs font-semibold leading-tight text-red" data-testid="not-kept">
+          The browser has no room to keep this session up to date. If this page is reloaded, what was done after{' '}
+          {formatClock(notKeptSinceSec)} is lost. Ending the session saves it.
         </span>
       )}
       {/* A case can end by itself: nobody is on the debrief yet to read it. */}
@@ -170,8 +191,8 @@ export function SessionControls() {
         </span>
       )}
       {status === 'ended' && (
-        <button className="btn-primary" onClick={openDebrief}>
-          Open debrief →
+        <button className="btn-primary" onClick={afterEnd}>
+          {tryRun ? 'Back to the editor →' : 'Open debrief →'}
         </button>
       )}
     </div>

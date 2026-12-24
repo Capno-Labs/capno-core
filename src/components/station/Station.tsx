@@ -60,6 +60,7 @@ export function Station({
   secret,
   device,
   embedded: embeddedHere = false,
+  thisMachine = false,
   pad,
   judged = true,
 }: {
@@ -67,6 +68,8 @@ export function Station({
   secret: string;
   device: string;
   embedded?: boolean;
+  /** In a window of its own, on a run kept to its machine (a try): its end of the line stays on this machine. */
+  thisMachine?: boolean;
   pad?: () => LineEnd<StationMessage, HostMessage> | null;
   /** For the pad: whether the case has rules that judge what is entered. */
   judged?: boolean;
@@ -75,7 +78,7 @@ export function Station({
   // Beside a monitor it fills the height it is given and scrolls inside it.
   // The pad stands in a panel that scrolls itself, so it is as tall as it is.
   const fills = embeddedHere && pad === undefined;
-  const station = useStation(code, secret, device, embedded, pad);
+  const station = useStation(code, secret, device, thisMachine && !embedded ? 'machine' : embedded, pad);
   const view = station?.view ?? null;
   const running = view !== null && station?.state === 'running' && !station.lost;
   const [calling, setCalling] = useState(false);
