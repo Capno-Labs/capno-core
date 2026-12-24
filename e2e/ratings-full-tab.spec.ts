@@ -327,7 +327,7 @@ test('a try of a draft takes no room for ratings, keeps none, and warns of nothi
   await openScale(copy);
   await fill(copy, 'test:full');
   await level(copy, 'r1', 'not-met').click();
-  await expect(folded(copy, 'r1')).toContainText('Not met');
+  await expect(level(copy, 'r1', 'not-met')).toHaveAttribute('aria-pressed', 'true');
   await expect(warning(copy)).toHaveCount(0);
   expect(await held(copy)).toEqual(before);
 });
