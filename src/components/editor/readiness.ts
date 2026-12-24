@@ -1,7 +1,10 @@
 import type { LintWarning } from '@/lib/engine/lint';
 import type { NumericVitals, Scenario } from '@/lib/engine/types';
+import { explain, type Standing } from '@/lib/rules/case';
+import { idFromLabel } from '@/lib/scenarios/progression';
 import { FIELD_LABELS, GROUP_LABELS, VITAL_NAMES } from './fieldLabels';
 import { sectionOfPath, type SectionId } from './sections';
+import { startingText } from './startingText';
 
 /**
  * The readiness checklist: every schema error and authoring note about a
@@ -30,6 +33,12 @@ export interface ReadinessItem {
   anchorId?: string;
   /** Visible label of the field to focus. */
   field?: string;
+  /** Where "Show me" lands when the place is a row and not a labelled
+   *  field: a CSS selector for it, on the item's section. */
+  selector?: string;
+  /** A fix the checklist can make by itself, for a fault no field of the
+   *  form reaches: the button's words, and the change. */
+  fix?: { label: string; patch: Partial<Scenario> };
 }
 
 interface Place {
@@ -199,12 +208,38 @@ export function plainMessage(message: string, path = ''): string {
     return 'It is placed in a phase that no longer exists. Open its details and pick a phase.';
   }
   if ((m = /^duplicate event id "(.*)"/.exec(message))) {
-    return `Another event has the same ID (“${m[1]}”). Change one of them under Advanced, Edit JSON.`;
+    return `Another event has the same ID (“${m[1]}”), so the case cannot tell them apart.`;
   }
   if (/^event references unknown action/.test(message)) {
-    return 'It is linked to an action that no longer exists. Remove the link under Advanced, Edit JSON.';
+    return 'It is linked to an action that no longer exists.';
   }
   return sentence(message);
+}
+
+/**
+ * The change that puts right a fault no field of the form reaches, for the
+ * two the schema can report: two events with one id (an import or a pasted
+ * case can bring that), and an event linked to an action that is gone.
+ * Each is made to the one event the item is about and to nothing else.
+ */
+function fixFor(path: string, message: string, s: Scenario): ReadinessItem['fix'] {
+  const [head, i, key] = path.split('.');
+  if (head !== 'events' || !isIndex(i)) return undefined;
+  const index = Number(i);
+  const event = s.events[index];
+  if (!event) return undefined;
+  if (key === 'id' && /^duplicate event id /.test(message)) {
+    const id = idFromLabel(event.label || event.id, s.events.map((e) => e.id), 'event');
+    return { label: 'Give it its own ID', patch: { events: s.events.map((e, at) => (at === index ? { ...e, id } : e)) } };
+  }
+  if (key === 'actionIds' && /^event references unknown action/.test(message)) {
+    const known = new Set(s.expectedActions.map((a) => a.id));
+    const actionIds = (event.actionIds ?? []).filter((id) => known.has(id));
+    // An empty link list is written as absent, never [].
+    const { actionIds: _dropped, ...rest } = event;
+    return { label: 'Remove the link', patch: { events: s.events.map((e, at) => (at !== index ? e : actionIds.length > 0 ? { ...e, actionIds } : rest)) } };
+  }
+  return undefined;
 }
 
 /** Split a `validateScenario` error ("dot.path: message") into its two parts. */
@@ -222,7 +257,11 @@ export function readinessItems(scenario: Scenario, errors: string[], warnings: L
   const fixes = errors.map((issue): ReadinessItem => {
     const { path, message } = splitIssue(issue);
     if (!path) return { level: 'fix', section: null, where: '', message: sentence(message), path };
-    return { level: 'fix', section: sectionOfPath(path), path, message: plainMessage(message, path), ...place(path, scenario) };
+    const fix = fixFor(path, message, scenario);
+    // The button is named only where there is one: `plainMessage` is also
+    // read where the checklist's own fixes are not offered.
+    const said = plainMessage(message, path);
+    return { level: 'fix', section: sectionOfPath(path), path, message: fix ? `${said} “${fix.label}” puts this one right.` : said, ...place(path, scenario), ...(fix ? { fix } : {}) };
   });
   const looks = warnings.map(
     (w): ReadinessItem => ({
@@ -233,7 +272,56 @@ export function readinessItems(scenario: Scenario, errors: string[], warnings: L
       ...place(w.path, scenario),
     }),
   );
-  return [...fixes, ...looks];
+  // Words a new case begins with, still standing: never a reason not to
+  // save, and never what anyone meant to teach from.
+  const starting = startingText(scenario).map(
+    (found): ReadinessItem => ({
+      level: 'look',
+      section: sectionOfPath(found.path),
+      path: found.path,
+      message: `This is still the text a new case starts with (“${found.text}”). Write the case’s own.`,
+      ...place(found.path, scenario),
+    }),
+  );
+  return [...fixes, ...starting, ...looks];
+}
+
+/** How many of a case's rule problems the checklist lists one by one. */
+const RULE_ITEMS = 12;
+
+/**
+ * What stops a case's rules running, one item each, said the way the Rules
+ * step shows a case: which action's criterion or which event's rule, then
+ * what is wrong with it. "Show me" lands on that action's or event's row.
+ * `stands` is the rules checked against the case (`standing`); none, or
+ * one with no errors, is nothing to list.
+ *
+ * They are worth a look and never block saving: a case whose rules do not
+ * run is still run by hand, and is offered no rules at the start of a run.
+ */
+export function ruleItems(scenario: Scenario, stands: Pick<Standing, 'errors' | 'file'> | null): ReadinessItem[] {
+  if (!stands || stands.errors.length === 0) return [];
+  const items = stands.errors.slice(0, RULE_ITEMS).map((error): ReadinessItem => {
+    const found = explain(error, stands.file, scenario);
+    // Only an id that can stand in a selector as it is: a case being
+    // written can hold one that is not an id at all.
+    const row = (attribute: string, id: string | undefined) => (id !== undefined && /^[a-z0-9][a-z0-9_-]*$/.test(id) ? `[${attribute}="${id}"]` : undefined);
+    const selector = row('data-action', found.action) ?? row('data-event', found.event);
+    // The schema's own words for a part it cannot read name choices and
+    // types; here there is no list to pick from.
+    const said = /^Invalid input|^Invalid option|^Unrecognized key|^Too (small|big)/.test(found.what) ? 'This part is not written in a way the rules can read.' : plainMessage(found.what);
+    return {
+      level: 'look',
+      section: 'rules',
+      path: 'rules',
+      where: found.where || 'Rules',
+      message: `The rules do not run until this is put right. ${said}`,
+      ...(selector ? { selector } : {}),
+    };
+  });
+  const more = stands.errors.length - items.length;
+  if (more > 0) items.push({ level: 'look', section: 'rules', path: 'rules', where: 'Rules', message: `And ${more} more to put right in the rules.` });
+  return items;
 }
 
 /** Items on one rail section. */

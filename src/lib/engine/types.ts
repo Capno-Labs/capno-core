@@ -980,6 +980,10 @@ export interface ActionRecord {
   status: ActionStatus;
   /** Elapsed seconds when marked (undefined while pending). */
   markedAtSec?: number;
+  /** Said at the debrief, by an instructor, on a record known to lack part
+   *  of what was done (`recordGapAt`): there, `missed` is otherwise not
+   *  known. */
+  judged?: true;
 }
 
 export interface AlarmState {

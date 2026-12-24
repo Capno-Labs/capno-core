@@ -14,7 +14,9 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { hasSeenDemo } from '@/lib/demoTour';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
+import { fetchKeptRun, keptRunIsAway } from '@/lib/store/keptRun';
 import { leftBehind, resumable, type LeftRun } from '@/lib/store/resumeRun';
+import { sweepSpares } from '@/lib/store/spareRoom';
 import { toast } from '@/lib/store/toastStore';
 
 /** What the address said has been used, and is not to be used again. */
@@ -38,6 +40,8 @@ export default function FacultyRunPage() {
   const [notFound, setNotFound] = useState(false);
   // An unfinished run this tab holds that the session asked for would replace.
   const [left, setLeft] = useState<LeftRun | null>(null);
+  /** What this tab kept elsewhere for want of room has been looked for. */
+  const [fetched, setFetched] = useState(false);
   // ?code=XXXX from the "Run next student" turnover, read exactly once per
   // page instance (null = read, none present). The ref keeps the load effect
   // idempotent under StrictMode's double-invocation.
@@ -69,6 +73,11 @@ export default function FacultyRunPage() {
       // Self-open only on first sight; returning users get the Restart button.
       if (!hasSeenDemo()) setTourOpen(true);
     }
+    if (keptRunIsAway()) {
+      void fetchKeptRun().then(() => setFetched(true));
+      return;
+    }
+    sweepSpares();
     // Asked for the next learner, or for another case, with a run unfinished
     // in this tab: neither is given up, or taken for the other, unasked.
     const unfinished = leftBehind(scenario, Boolean(turnoverCode.current));
@@ -83,7 +92,7 @@ export default function FacultyRunPage() {
     if (back) loadScenario(scenario, undefined, back);
     else loadScenario(scenario, turnoverCode.current ?? undefined);
     return () => teardown();
-  }, [params.scenarioId, loadScenario, teardown]);
+  }, [params.scenarioId, fetched, loadScenario, teardown]);
 
   if (notFound) {
     return (

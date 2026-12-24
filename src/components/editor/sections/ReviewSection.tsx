@@ -40,6 +40,7 @@ export function ReviewSection({
   unsaved,
   items,
   onShow,
+  onFix,
   versions,
   onRestore,
   publish,
@@ -57,6 +58,7 @@ export function ReviewSection({
   unsaved: boolean;
   items: ReadinessItem[];
   onShow: (item: ReadinessItem) => void;
+  onFix: (item: ReadinessItem) => void;
   versions: ScenarioVersion[];
   onRestore: (version: ScenarioVersion) => void;
   publish: PublishControls | null;
@@ -102,7 +104,7 @@ export function ReviewSection({
                 : ''}
               {looks > 0 ? '“Worth a look” items are often intended and never stop you saving.' : ''}
             </p>
-            <ReadinessList items={items} onShow={onShow} showSection />
+            <ReadinessList items={items} onShow={onShow} onFix={onFix} showSection />
           </>
         )}
         <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">

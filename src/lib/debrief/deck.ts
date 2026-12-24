@@ -170,7 +170,7 @@ export function buildDebriefDeck(session: DeckInput): DeckCard[] {
       cue: DECK_COPY.doneWell.cue,
     });
   }
-  const criticalGaps = outcomes.filter((o) => isGap(o) && o.action.critical);
+  const criticalGaps = outcomes.filter((o) => isGap(o) && o.action.critical && o.status !== 'unknown');
   criticalGaps.forEach((outcome, i) => {
     cards.push({
       id: `gap-${outcome.action.id}`,
@@ -182,7 +182,8 @@ export function buildDebriefDeck(session: DeckInput): DeckCard[] {
       cue: DECK_COPY.gap.cue,
     });
   });
-  const otherGaps = outcomes.filter((o) => isGap(o) && !o.action.critical);
+  // One that may have been done is not looked at as one that was not.
+  const otherGaps = outcomes.filter((o) => isGap(o) && !criticalGaps.includes(o));
   if (otherGaps.length > 0) {
     cards.push({
       id: 'other-gaps',

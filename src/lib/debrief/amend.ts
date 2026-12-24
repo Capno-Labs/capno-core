@@ -1,6 +1,7 @@
 import { rate, ratingFor, setSubjects, emptyRecord, type RatingChange } from '../assessment/rating';
 import { scoreSession } from '../engine/scoring';
 import type { ActionStatus, ArchivedSession, FacultyNote } from '../engine/types';
+import { recordGapAt } from './recordGap';
 
 /**
  * A change made at the debrief, as what it changes and not as a whole new
@@ -43,7 +44,8 @@ export function amendment(current: ArchivedSession, change: Amendment): Partial<
     case 'action': {
       const now = snapshot.actions.find((a) => a.actionId === change.actionId)?.status;
       if (now !== change.from && now !== change.to) return null;
-      const actions = snapshot.actions.map((a) => (a.actionId === change.actionId ? { ...a, status: change.to } : a));
+      const judged = recordGapAt(snapshot) === null ? {} : ({ judged: true } as const);
+      const actions = snapshot.actions.map((a) => (a.actionId === change.actionId ? { ...a, status: change.to, ...judged } : a));
       // The score is no longer shown in the app. It is still worked out from
       // the marks saved with it, so that the record (JSON export, institution
       // archive, cohort analytics) stays true to them.

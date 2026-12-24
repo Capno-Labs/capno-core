@@ -2,6 +2,7 @@ import type { Scenario } from '../engine';
 import { compileCase, learnerView, learnerViewSchema, loadCase, type LearnerView } from './case';
 import inductionHypotension from './cases/induction-hypotension.json';
 import library from './cases/library.json';
+import type { RulesHost } from './host';
 import type { Pack } from './session';
 
 /**
@@ -16,6 +17,10 @@ import type { Pack } from './session';
  * written here: the behaviour is left out and stays the instructor's.
  */
 export const BUILT_IN_LIBRARY: Record<string, unknown> = library;
+
+/** The app's own host for the editor's learner-station form (`host.ts`):
+ *  its built-in library, on the scripted patient. */
+export const OPEN_HOST: RulesHost = { library: BUILT_IN_LIBRARY };
 
 /** Each shipped case file, by the id of the scenario it is written for. */
 export const BUILT_IN_CASES: Record<string, unknown> = {

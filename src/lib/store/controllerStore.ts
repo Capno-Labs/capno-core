@@ -53,7 +53,8 @@ import { sourceName } from '../station/feed';
 import { hostEnd, SECRET_LENGTH, stationSecret as newStationSecret, type LineEnd } from '../station/line';
 import { entryOf, HOLD_MS } from '../station/tablet';
 import { forStation, turnedAway, type HostMessage, type StationMessage, type StationOut } from '../station/wire';
-import { clearKeptRun, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
+import { clearKeptRun, keptRunIsBehind, placeOf, scenarioPrint, writeKeptRun, type KeptRun } from './keptRun';
+import { GAP_NOTE } from '../debrief/recordGap';
 import { discardAssessment, takeAssessment } from './assessmentStore';
 import { RulesRun, type HeldVital, type RunInput, type RunState } from './rulesRun';
 import { freeSessionId, newSessionId } from './newSessionId';
@@ -211,6 +212,9 @@ interface ControllerState {
   displaysHere: boolean;
   /** This run was brought back after the page that hosted it was reloaded. */
   resumed: boolean;
+  /** The tab has no room for the run as it stands: since when, in session
+   *  seconds, a reload would lose what is done. Null while it is kept. */
+  notKeptSinceSec: number | null;
   /**
    * Whether "Return to start values" can be offered. True on a case run
    * by hand. On a run with rules it is the session's answer: true for a
@@ -431,8 +435,21 @@ let lastStationTick = '';
 /** What of the run was last kept for a reload: how many inputs, and when. */
 let keptInputs = -1;
 let keptAtMs = 0;
+/** The session second of the last copy that was kept. */
+let keptAtSec = 0;
 /** Keeps the run now; set by the store. */
 let keepNow: () => void = () => {};
+/** A copy is on its way to the browser's spare room. Until it is there, no
+ *  sender is told that what it sent is in. */
+let keeping: Promise<void> | null = null;
+const dropKept = () => {
+  keeping = null;
+  clearKeptRun();
+};
+const onceKept = (then: () => void): void => {
+  if (keeping) void keeping.then(then);
+  else then();
+};
 
 /**
  * Keep the run as it stands at this moment. The page calls this as it is
@@ -530,7 +547,7 @@ function answer(
   }
   const outs = seq === seen.get(device) ? away.get(device) : undefined;
   if (outs) line.send({ t: 'out', outs });
-  line.send({ t: 'ack', device, seq });
+  onceKept(() => line.send({ t: 'ack', device, seq }));
 }
 
 /** Of what was turned away, the entries nobody has been told of yet. */
@@ -639,9 +656,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   const keepRun = () => {
     if (!run) return;
     const place = run.place();
-    if (!place) return clearKeptRun();
+    if (!place) return dropKept();
     const { sessionId, sessionCode, stationSecret, stationsHere, displaysHere } = get();
-    writeKeptRun({
+    const written = writeKeptRun({
       scenarioId: run.pack.scenario.id,
       packId: run.pack.id,
       packVersion: run.pack.version,
@@ -663,15 +680,31 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
+    const at = run.elapsedSec;
+    const told = (kept: boolean) => {
+      if (kept) keptAtSec = at;
+      const since = kept ? null : keptAtSec;
+      if (get().notKeptSinceSec !== since) set({ notKeptSinceSec: since });
+    };
+    keeping = null;
+    if (typeof written === 'boolean') return told(written);
+    const mine: Promise<void> = written.then((kept) => {
+      // Another copy, or another run, has come since: that one's to tell.
+      if (keeping !== mine) return;
+      keeping = null;
+      told(kept);
+    });
+    keeping = mine;
   };
   keepNow = keepRun;
 
   /**
    * The session took something: kept at once. What a learner did is kept
    * with its number before the sender is told, because once told it does not
-   * send it again: a page that died in between would have lost it. Where the
-   * tab keeps nothing the sender is told all the same, as the run could not
-   * come back either.
+   * send it again: a page that died in between would have lost it. Where it
+   * cannot be kept at all the sender is told all the same: it sends one
+   * message at a time, and would be held up from then on. The instructor is
+   * told instead (`notKeptSinceSec`).
    */
   const taken = () => {
     dirty = true;
@@ -787,7 +820,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const outs = hand(message, run.instructor, 'voice');
       if (outs.length > 0) toPad({ t: 'out', outs });
     }
-    toPad({ t: 'ack', device: message.device, seq: message.seq });
+    onceKept(() => toPad({ t: 'ack', device: message.device, seq: message.seq }));
     settle();
   };
 
@@ -987,7 +1020,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     }
     pushSaved(result.alsoSaved ?? []);
     // A finished run is in the archive: there is nothing left to resume.
-    clearKeptRun();
+    dropKept();
     // It gave up its room in the tab, which the record may need.
     if (!result.ok) holdInTab();
     return sessionId;
@@ -1010,6 +1043,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     stationsHere: false,
     displaysHere: false,
     resumed: false,
+    notKeptSinceSec: null,
     returnsToStart: true,
 
     sessionLog: () => run?.log() ?? get().engine?.getFullLog() ?? [],
@@ -1067,7 +1101,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const trimmed = code?.trim().toUpperCase() ?? '';
       const freshSessionCode = isValidSessionCode(trimmed) ? trimmed : freshSessionId;
       // A run that is not being brought back replaces whatever was kept.
-      if (!rules?.resume) clearKeptRun();
+      if (!rules?.resume) dropKept();
       startedBy = rules?.resume?.started ? (rules.resume.startedBy ?? null) : undefined;
       set({ startedBy });
       if (rules) {
@@ -1076,6 +1110,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // A run brought back after a reload is the same session: its id (the
         // archive's key), its code and its stations' key are the ones it had.
         const kept = rules.resume;
+        const behind = kept !== undefined && keptRunIsBehind();
         const sessionId = kept?.sessionId ?? freshSessionId;
         const sessionCode = kept?.sessionCode ?? freshSessionCode;
         displayTag = kept?.displayTag ?? attempt?.displayTag ?? attemptTag();
@@ -1147,6 +1182,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         // record still replays.
         if (kept) {
           heard(session.send([{ type: 'command', command: { name: 'add_note', text: RESUMED_NOTE } }]));
+          if (behind) heard(session.send([{ type: 'command', command: { name: 'add_note', text: GAP_NOTE } }]));
           if (!kept.started) setup.push(() => get().addNote(RESUMED_NOTE));
         }
         keepRun();
@@ -1508,6 +1544,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       toldLost.clear();
       missing = [];
       padSeen = 0;
+      keptAtSec = 0;
       clearing.clear();
       lastStationTick = '';
       keptInputs = -1;
@@ -1522,6 +1559,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         stationsHere: false,
         displaysHere: false,
         resumed: false,
+        notKeptSinceSec: null,
         returnsToStart: true,
         engine: null,
         snapshot: null,
