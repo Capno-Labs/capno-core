@@ -72,9 +72,14 @@ const KIND_LABEL: Record<LogEntry['kind'], string> = {
 export function DebriefReport({
   session,
   amend,
+  ratings = 'here',
 }: {
   session: ArchivedSession;
   amend?: DebriefAmend;
+  /** `here-only`: the session also goes to an institution's archive, which
+   *  does not take ratings. `not-in-archive`: this copy is from there, so
+   *  whether anyone was rated is not known. */
+  ratings?: 'here' | 'here-only' | 'not-in-archive';
 }) {
   const { scenario, snapshot } = session;
   // `from`: the names as the instructor began to change them.
@@ -378,6 +383,19 @@ export function DebriefReport({
           return (
             <section data-debrief-assessment>
               <h2 className="mb-2 text-lg font-bold">{scale.title?.trim() || 'Assessment'}</h2>
+              {ratings === 'not-in-archive' ? (
+                <p role="note" className="text-sm text-ink-2" data-ratings-not-here>
+                  The institution archive does not store ratings, so this copy cannot say whether the learners were
+                  rated. Any ratings are in the debrief on the device that ran the session.
+                </p>
+              ) : (
+              <>
+              {ratings === 'here-only' && (
+                <p className="mb-2 text-sm text-ink-2" data-ratings-here-only>
+                  Ratings are kept on this device only: the institution archive does not store them. Export JSON keeps
+                  a copy.
+                </p>
+              )}
               <p className="mb-2 text-sm text-ink-2">
                 {scale.subject === 'learner'
                   ? record.subjects.length > 0
@@ -414,6 +432,8 @@ export function DebriefReport({
                 ))}
                 {rated.length === 0 && <AssessmentTable assessment={scale} />}
               </div>
+              </>
+              )}
             </section>
           );
         })()}

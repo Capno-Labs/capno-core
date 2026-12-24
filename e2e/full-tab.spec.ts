@@ -74,6 +74,29 @@ for (const elsewhere of [true, false]) {
   });
 }
 
+test('a full tab with an unfinished run: asked for the next learner, it is saved whole', async ({ context, page }) => {
+  await page.goto('/faculty/run/induction-hypotension');
+  await page.locator('[data-rules="automatic"]').click();
+  const [station] = await Promise.all([context.waitForEvent('page'), page.getByTestId('open-station').click()]);
+  await expect(station.getByTestId('station-status')).toHaveText('Waiting to start');
+  await page.bringToFront();
+  await page.locator('[data-tour="start"]').click();
+  await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('capno:rules-run:v1') ?? '{}').started)).toBe(true);
+  await fill(page);
+  await station.bringToFront();
+  await give(station, 'propofol');
+  await expect(station.locator('[data-entry="sent"]')).toHaveCount(1);
+  await page.bringToFront();
+  await page.goto('/faculty/run/laryngospasm-lma');
+  await expect(page.getByTestId('unfinished-run')).toContainText('is not finished');
+  await page.getByRole('button', { name: 'Save it and start a new session' }).click();
+  await expect(page.locator('[data-tour="start"]')).toBeVisible();
+  const all = await page.evaluate(() => JSON.parse(localStorage.getItem('capno:sessions:v1') ?? '[]') as { snapshot: { log: { label: string }[] } }[]);
+  expect(all).toHaveLength(1);
+  expect(all[0].snapshot.log.filter((l) => /propofol/i.test(l.label)).length).toBeGreaterThan(0);
+  expect(JSON.stringify(all[0].snapshot.log)).not.toContain('no room to keep');
+});
+
 test('a full tab that is duplicated: each comes back after a reload with what was entered in it', async ({ context, page }) => {
   await page.goto('/faculty/run/induction-hypotension');
   await page.locator('[data-rules="automatic"]').click();

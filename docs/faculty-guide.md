@@ -485,7 +485,9 @@ record. The clock does not run while the page is away. The learner station
 and the student display carry on by themselves. This works in the same
 browser tab only (a reload, or leaving the page and coming back to this
 scenario): closing the tab ends it, and a scenario edited since starts
-afresh. A run with neither is still lost by
+afresh. **Run next student**, or opening another scenario in that tab, asks
+first: save the unfinished session in Debriefs and start a new one, or go
+back to it. A run with neither is still lost by
 a reload, as before. A learner station that is reloaded also comes back,
 and sends again anything it had not got through. If the browser has no room
 left to keep the session up to date, a red line beside **End session** says
@@ -816,6 +818,10 @@ fires, Now goes back to its top. If one fires by itself just as you tap, a tap
 on a row that has just moved is not taken: it was meant for what stood there
 before. A quick second press of Fire or N is not taken either.
 
+A case can end by its own rules while you are on this screen. Now then says
+so, and nothing in Now, the script or All events can be fired or marked any
+more. The marks are there to read; you change them in the debrief.
+
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with
 a caption where the case moves into a new phase and a colour dot for the
@@ -939,7 +945,14 @@ are chipped "added at debrief" so the record stays honest), the scenario's
 each is added to what the other saved. If both change the same thing (a mark,
 a rating, the names), the second is not saved over the first: the report shows
 the newer version and keeps what you typed, for you to save over it or let go.
-A note changed in both is kept as two.
+A note changed in both is kept as two. The same holds when two tabs save at the
+same moment, for example a run that ends in one while you edit a debrief in the
+other: both are kept, and a session you deleted stays deleted.
+
+**Ratings stay on the device that ran the session.** The institution archive
+does not store them. A debrief opened from there says so in place of the
+rating scale; it does not mean that nobody was rated. **Export JSON** keeps the
+ratings with the session.
 
 **🖨 Export PDF** opens the browser's print dialog — choose "Save as PDF". The
 amend controls are hidden in print.
