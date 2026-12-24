@@ -1,5 +1,6 @@
 import type { ArchivedSession } from '../engine/types';
 import { SESSION_CODE_ALPHABET, SESSION_CODE_LENGTH } from '../engine/engine';
+import { stamp, type Change } from './archiveStamp';
 import { markOf } from './unsavedSessions';
 
 /**
@@ -90,9 +91,21 @@ export function readStored(): ArchivedSession[] | null {
 
 /** The whole archive or nothing: a write that is refused leaves it as it
  *  was. It is under one name after a write: the old one while there is no
- *  room for it beside what is there. */
-export function writeAll(sessions: ArchivedSession[]): boolean {
+ *  room for it beside what is there. `did`: which sessions this changes, for
+ *  the other tabs (`archiveStamp.ts`). */
+export function writeAll(sessions: ArchivedSession[], did: Change[] = []): boolean {
   const text = JSON.stringify(sessions);
+  try {
+    const done = stamp(window.localStorage.getItem(ARCHIVE_KEY), text, did);
+    const written = writeText(text);
+    done(written);
+    return written;
+  } catch {
+    return false;
+  }
+}
+
+function writeText(text: string): boolean {
   const write = (to: string, from: string) => {
     window.localStorage.setItem(to, text);
     window.localStorage.removeItem(from);

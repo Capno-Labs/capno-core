@@ -56,6 +56,9 @@ export interface SyncMetaEntry {
   cloudVersionId?: number;
   /** Scenario: `savedAtIso` of the local head when `cloudVersionId` was recorded. */
   pushedSavedAtIso?: string;
+  /** Scenario: what that version says (`scenarioPrint`). A saving time is not
+   *  a version's own: two saves can have the same. Absent on an older entry. */
+  pushedPrint?: string;
   /** Scenario: review state of the cloud head as last seen. */
   cloudStatus?: CloudScenarioStatus;
   /** Session: id of the `sessions` row this device's last push wrote. */
@@ -179,13 +182,15 @@ export function getSyncMeta(kind: OutboxKind, id: string): SyncMetaEntry | null 
 /**
  * The cloud version row a run of this scenario should pin to, or null when
  * the cloud copy may differ from the local head (never pushed, edited since
- * the last push, or a push still queued). `headSavedAtIso` is the local head's
- * `savedAtIso`; the pin is only trusted when it matches the push record.
+ * the last push, or a push still queued). `ran` is the local version that was
+ * run; the pin is only trusted when the push record is of that one, by when it
+ * was saved and by what it says. A record that does not have what it said
+ * names no version.
  */
-export function pinnedVersionId(scenarioId: string, headSavedAtIso: string | undefined): number | null {
+export function pinnedVersionId(scenarioId: string, ran: { savedAtIso: string; print: string } | undefined): number | null {
   const entry = getSyncMeta('scenario', scenarioId);
   if (!entry || entry.cloudVersionId === undefined) return null;
-  if (!headSavedAtIso || entry.pushedSavedAtIso !== headSavedAtIso) return null;
+  if (!ran || entry.pushedSavedAtIso !== ran.savedAtIso || entry.pushedPrint !== ran.print) return null;
   if (isQueued('scenario', scenarioId)) return null;
   return entry.cloudVersionId;
 }

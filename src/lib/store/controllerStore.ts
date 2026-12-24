@@ -126,7 +126,7 @@ export interface PatientView {
 const KEEP_EVERY_MS = 2000;
 
 /** Written in the record when a run is brought back after a reload. */
-const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
+export const RESUMED_NOTE = 'This session was resumed after the page hosting it was reloaded or left. Its clock did not run while the page was away.';
 
 /** What is not there while the rules are on, as the controller says it.
  *  The run screen does not draw the last two on such a run; they are said
@@ -443,6 +443,11 @@ let lastPublishMs = 0;
 let lastTold = '';
 /** A control has been sent that the session carries out on its next step. */
 let dirty = false;
+
+/** The version of the case this run was loaded with: when it was saved here, and what it says;
+ *  undefined for a case that is not in this device's library, or not as it
+ *  was loaded. */
+let loadedVersion: { savedAtIso: string; print: string } | undefined;
 
 /** The attempt's word for its results on the displays (`forDisplays`):
  *  new with each attempt, the same for a run brought back after a reload. */
@@ -929,12 +934,11 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   /** Keep a finished session, once: on this device, and in the institution
    *  archive when there is one. `sessionId` is then what it is kept under. */
   const keep = (archive: ArchivedSession): string => {
-    // Pin the archive to the cloud version row this scenario's local head
-    // was last pushed as — only when the local head is exactly what the
-    // cloud has (bundled scenarios and unsynced edits pin nothing).
-    const versionId = cloudEligible()
-      ? pinnedVersionId(archive.scenario.id, getVersionHistory(archive.scenario.id)[0]?.savedAtIso)
-      : null;
+    // Pin the archive to the cloud version row of the case as it was loaded,
+    // while that is the version last pushed. One saved since, by an edit or
+    // from the cloud, is not the case that ran: then nothing is pinned
+    // (nor for bundled scenarios and unsynced edits).
+    const versionId = cloudEligible() ? pinnedVersionId(archive.scenario.id, loadedVersion) : null;
     // The ratings made during the run go into its record; the scale they
     // are on is in the archived scenario.
     const assessment = archive.scenario.assessment ? takeAssessment(archive.sessionId) : undefined;
@@ -1024,6 +1028,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       if (attempt) carried.autoEvents = carried.preBrief = false;
       get().teardown();
       attemptSecret = attempt?.stationSecret ?? null;
+      const head = getVersionHistory(scenario.id)[0];
+      const print = scenarioPrint(scenario);
+      loadedVersion = head && scenarioPrint(head.scenario) === print ? { savedAtIso: head.savedAtIso, print } : undefined;
       if (!rules || (rules.pack.byHand && !rules.resume)) {
         if (carried.autoEvents) setup.push(() => get().setAutoEvents(true));
         if (carried.preBrief) setup.push(() => get().setPreBrief(true));

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Scenario } from '../engine/types';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import { getVersionHistory, saveCustomScenario } from '../scenarios/customStore';
+import { scenarioPrint } from '../store/keptRun';
 import { getSyncMeta, isQueued } from './outbox';
 import { mergeCloudScenarios, type CloudScenario } from './scenarioCloud';
 
@@ -55,6 +56,7 @@ describe('mergeCloudScenarios', () => {
       cloudVersionId: 9,
       cloudStatus: 'published',
       pushedSavedAtIso: head.savedAtIso,
+      pushedPrint: scenarioPrint(head.scenario),
     });
   });
 
