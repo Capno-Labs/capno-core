@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { FacultyGate } from '@/components/FacultyGate';
+import { RunElsewhere } from '@/components/controller/RunElsewhere';
 import { StationLink } from '@/components/controller/StationLink';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
 import { EarlierRecords, EndedRecord } from '@/components/station/EndedRecord';
@@ -37,7 +38,7 @@ export default function RoomPage() {
 
 function Room() {
   const params = useParams<{ scenarioId: string }>();
-  const { found, runAgain, opening, engine, snapshot, sessionId, sessionCode, stationSecret, stationsHere, syncHealth, rules, start, endAndArchive } =
+  const { found, runAgain, host, opening, engine, snapshot, sessionId, sessionCode, stationSecret, stationsHere, syncHealth, rules, start, endAndArchive } =
     useUnattendedRun(params.scenarioId);
 
   if (found === 'no-scenario' || found === 'no-rules') {
@@ -56,6 +57,13 @@ function Room() {
           {found === 'no-rules' ? 'Open the controller' : 'Case library'}
         </Link>
       </Centered>
+    );
+  }
+  if (host.state.at === 'elsewhere' || host.state.at === 'gone') {
+    return (
+      <main className="min-h-screen px-4">
+        <RunElsewhere host={host} />
+      </main>
     );
   }
   if (found !== 'ready' || !engine || !snapshot) return <main className="min-h-screen" />;

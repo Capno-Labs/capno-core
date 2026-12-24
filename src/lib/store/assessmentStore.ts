@@ -103,3 +103,15 @@ export function takeAssessment(sessionId: string): AssessmentRecord {
   writeKept(null);
   return record;
 }
+
+/** The ratings made on this session, to go with it to another page. */
+export function ratingsOf(sessionId: string): AssessmentRecord | null {
+  const { sessionId: of, record } = useAssessmentStore.getState();
+  return of === sessionId ? record : readKept(sessionId);
+}
+
+/** Ratings that came with a session from another page, in place of any here. */
+export function adoptRatings(sessionId: string, record: AssessmentRecord | null): void {
+  writeKept(record && { sessionId, record });
+  useAssessmentStore.setState({ sessionId, record: record ?? emptyRecord() });
+}
