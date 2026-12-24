@@ -298,6 +298,18 @@ group('where a problem is, in the page’s words', () => {
     expect(explain('events: Too big: expected array to have <=200 items', undefined, s).where).toBe('What sets off the events');
   });
 
+  it('a named criterion is placed by its name, which may be several words', () => {
+    const s = withRules();
+    // The name is made up for the test.
+    expect(explain('named.the fall has come: the scenario gives "made-up" no time of its own', undefined, s)).toEqual({
+      where: 'The named criterion “the fall has come”',
+      what: 'the scenario gives "made-up" no time of its own',
+    });
+    expect(explain('named.low: Invalid input', undefined, s).where).toBe('The named criterion “low”');
+    // Any other sentence with spaces before its colon is still left whole.
+    expect(explain('a rule here: is wrong', undefined, s)).toEqual({ where: '', what: 'a rule here: is wrong' });
+  });
+
   it('a file whose shape is wrong is placed by the draft’s own numbering, and a sentence with no place is left whole', () => {
     const s = withRules();
     (s.rules!.events as Record<string, unknown>[])[2].when = 7;

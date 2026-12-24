@@ -77,6 +77,14 @@ maintainer instead of working around it.
    with a copy of the first one's storage, name and all); a sender is told
    its entry is in
    once it is written, and a run that lost something says so in its record.
+   One page hosts an instructor's run (`store/runHost.ts`, `useRunHost`):
+   it holds a browser lock in the run's name, and a duplicated tab that
+   finds it held loads nothing and offers to move the run there. The lock
+   decides: the first page lets go only once the other has the run, and
+   until then it is the first's. A page that has found it held never takes the
+   run up by itself once the page that ran it has gone. A new screen that hosts an
+   instructor's run asks `useRunHost` before it loads one. A try asks
+   nothing (`rehearsing`).
    The room screen (`src/app/room`) hosts a run the same way with nobody
    at the controls; it is a screen learners see, so like a display it
    never shows the case's title, a mark or the score. A solo run

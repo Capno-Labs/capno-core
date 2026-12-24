@@ -1,20 +1,21 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
 import { CopilotPanel } from '@/components/controller/CopilotPanel';
 import { RunCockpit } from '@/components/controller/RunCockpit';
+import { RunElsewhere } from '@/components/controller/RunElsewhere';
 import { RunSetup } from '@/components/controller/RunSetup';
 import { UnfinishedRun } from '@/components/controller/UnfinishedRun';
 import { SyncPill } from '@/components/shell/SyncPill';
 import { DemoTour } from '@/components/tour/DemoTour';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { hasSeenDemo } from '@/lib/demoTour';
+import { useRunHost } from '@/lib/hooks/useRunHost';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
-import { fetchKeptRun, keptRunIsAway } from '@/lib/store/keptRun';
 import { leftBehind, resumable, type LeftRun } from '@/lib/store/resumeRun';
 import { sweepSpares } from '@/lib/store/spareRoom';
 import { toast } from '@/lib/store/toastStore';
@@ -45,24 +46,25 @@ export default function FacultyRunPage() {
   const [notFound, setNotFound] = useState(false);
   /** A try was asked for and this tab has no draft for it. */
   const [tryGone, setTryGone] = useState(false);
-  // ?try=1 from the case editor, read once like the rest of the address.
-  const tryFlag = useRef(false);
+  // Read the draft flag from the route before the ownership check runs.
+  const rehearsing = useSearchParams().has('try');
   // An unfinished run this tab holds that the session asked for would replace.
   const [left, setLeft] = useState<LeftRun | null>(null);
-  /** What this tab kept elsewhere for want of room has been looked for. */
-  const [fetched, setFetched] = useState(false);
   // ?code=XXXX from the "Run next student" turnover, read exactly once per
   // page instance (null = read, none present). The ref keeps the load effect
   // idempotent under StrictMode's double-invocation.
   const turnoverCode = useRef<string | null | undefined>(undefined);
+  // Asked for the next learner's session: a copy of another page's run is
+  // no use to it.
+  const host = useRunHost(params.scenarioId, { rehearsing, fresh: () => Boolean(turnoverCode.current ?? new URLSearchParams(window.location.search).get('code')) });
+  const mayHost = rehearsing || host.state.at === 'here';
   // ?demo=1 from the homepage CTA, consumed in the same one-shot read.
   const demoFlag = useRef(false);
   const [demoRequested, setDemoRequested] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
 
   useEffect(() => {
-    if (turnoverCode.current === undefined) tryFlag.current = new URLSearchParams(window.location.search).get('try') !== null;
-    if (tryFlag.current) {
+    if (rehearsing) {
       // The address keeps `try`: reloaded, the page tries the draft again
       // from its start, and never opens the saved case as a real session.
       const draft = readTry();
@@ -95,10 +97,7 @@ export default function FacultyRunPage() {
       // Self-open only on first sight; returning users get the Restart button.
       if (!hasSeenDemo()) setTourOpen(true);
     }
-    if (keptRunIsAway()) {
-      void fetchKeptRun().then(() => setFetched(true));
-      return;
-    }
+    if (!mayHost) return;
     sweepSpares();
     // Asked for the next learner, or for another case, with a run unfinished
     // in this tab: neither is given up, or taken for the other, unasked.
@@ -114,7 +113,7 @@ export default function FacultyRunPage() {
     if (back) loadScenario(scenario, undefined, back);
     else loadScenario(scenario, turnoverCode.current ?? undefined);
     return () => teardown();
-  }, [params.scenarioId, fetched, loadScenario, teardown]);
+  }, [params.scenarioId, rehearsing, mayHost, loadScenario, teardown]);
 
   if (tryGone) {
     return (
@@ -137,6 +136,14 @@ export default function FacultyRunPage() {
           Back to library
         </Link>
       </div>
+    );
+  }
+
+  if (host.state.at === 'elsewhere' || host.state.at === 'gone') {
+    return (
+      <FacultyGate>
+        <RunElsewhere host={host} />
+      </FacultyGate>
     );
   }
 

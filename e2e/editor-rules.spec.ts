@@ -68,6 +68,9 @@ test('the Rules step: the shipped rules are copied in, changed by picking and by
   // A rule that names something the case does not have is said at once.
   await text.fill(JSON.stringify({ ...typed, use: ['no/such-item'] }, null, 2));
   await expect(page.getByTestId('rules-errors')).toBeVisible();
+  await expect(page.getByTestId('rules-errors').locator('[data-rule-problem]')).toHaveText('From the library. The library has no "no/such-item".');
+  // It is on no row of the form, so there is none to show.
+  await expect(page.getByTestId('rules-errors').getByRole('button', { name: /Show me/ })).toHaveCount(0);
   await expect(page.getByTestId('rules-run')).toHaveCount(0);
 
   // Removed, the case is back on the shipped rules, checked as they are.

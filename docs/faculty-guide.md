@@ -496,6 +496,18 @@ all of it. A run that did come back without its last part says so in its
 record: the debrief is headed **This record is incomplete**, and an action
 with no mark reads **not recorded**, not missed, until you set it.
 
+**If the controller's tab is duplicated.** A run that comes back after a
+reload is run by one page at a time, and so is one on the room screen. The
+duplicate says that the session is open on another page, and records
+nothing. **Move it here** takes the session over with everything done so
+far: marks, notes, ratings, ticked lines and the same learner station. The
+other page stops, and can take it back the same way. If the first page has
+been closed meanwhile, the duplicate says at what time its own copy stands,
+and goes on from there only if you choose to. A session
+whose scenario was edited after it began, or a page left from before an
+update of the app, cannot be moved: the page says so, and the session goes on
+where it was. This needs a page opened over HTTPS (or on the computer itself).
+
 **With nobody at the controls: the room screen.** A case with rules can
 run by itself, for practice without an instructor. With rules on, **Hand
 this run to the room screen** in the panel opens the room screen with the
@@ -1057,9 +1069,12 @@ JSON, except for the finer points of the optional **Rules** step:
   thing a learner does that counts as each action; **Events** lets you
   choose the one thing that sets each off, or its own time. **Do they
   run** says "These rules run" with what the station will have, or lists
-  what does not fit. What the lists cannot say (an amount, a combination,
+  what stops them in plain words; a problem that is on one of the rows
+  below has a **Show me** button that goes to it, and the checker's own
+  words are under **Advanced** there for whoever writes the case file by
+  hand. What the lists cannot say (an amount, a combination,
   a rule that answers every time, a condition such as "while the pressure
-  is low") is written in **The case file**, the same rules as JSON,
+  is low") is written in **Advanced: the case file**, the same rules as JSON,
   checked as you type; it also lists the ids a rule can name. Rules that do not run do
   not stop the case being saved; they are simply not offered at the start
   of a run. Every number in a rule is clinical content: say where each
