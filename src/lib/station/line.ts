@@ -15,11 +15,13 @@ import { hostMessageSchema, stationMessageSchema, type HostMessage, type Station
  * - a BroadcastChannel, always: the tabs and windows of one browser
  *   profile on one machine, with no network. Its name carries the secret
  *   and never leaves the machine;
+ * - the page itself, for a station drawn on the page that hosts its run
+ *   (a solo run): that page's own, and no other window's;
  * - Supabase Realtime broadcast, when it is configured: any device. Its
  *   channel is named from a hash of the secret, so the secret itself is
  *   not sent to the server. Nothing is stored there.
  *
- * With two transports a message can arrive twice. The controller numbers
+ * A station in another window can hear a message twice. The controller numbers
  * what it sends and a station takes each number once; what a station
  * sends is numbered by the station already (`seq`), and a repeated
  * `hello` only has the controller say the same again.
@@ -112,6 +114,43 @@ export function broadcastTransport(name: string): Transport {
   };
 }
 
+/** The ends in this page, by the name of their line. */
+const inPage = new Map<string, Set<(raw: unknown) => void>>();
+
+/**
+ * This page and nothing else. A browser that duplicates a tab copies the
+ * run it keeps, with its code and its secret, so two pages can host a run
+ * by one name: what is pressed at the station drawn on one of them is that
+ * page's, and is not to reach the other. Delivered a moment later and as a
+ * copy, as a BroadcastChannel does.
+ */
+export function pageTransport(name: string): Transport {
+  const ends = inPage.get(name) ?? new Set<(raw: unknown) => void>();
+  inPage.set(name, ends);
+  const handlers = new Set<(raw: unknown) => void>();
+  const hear = (raw: unknown) => {
+    for (const h of handlers) h(raw);
+  };
+  ends.add(hear);
+  return {
+    send(raw) {
+      const copy = JSON.stringify(raw);
+      queueMicrotask(() => {
+        for (const end of [...ends]) if (end !== hear) end(JSON.parse(copy));
+      });
+    },
+    onMessage(handler) {
+      handlers.add(handler);
+      return () => handlers.delete(handler);
+    },
+    close() {
+      handlers.clear();
+      ends.delete(hear);
+      if (ends.size === 0 && inPage.get(name) === ends) inPage.delete(name);
+    },
+  };
+}
+
 /** Any device, through Supabase Realtime broadcast: ephemeral, nothing is
  *  written. Null when Supabase is not configured. */
 export function realtimeTransport(name: string): Transport | null {
@@ -153,9 +192,17 @@ export interface Transports {
   close(): void;
 }
 
-/** The transports a line runs over by default. */
-export function lineTransports(code: string, secret: string): Transports {
-  const live: Transport[] = [broadcastTransport(localName(code, secret))];
+/** The controller's transports on this machine: the station on its own page,
+ *  and those in other windows. */
+const hostTransports = (code: string, secret: string): Transport[] => [
+  pageTransport(localName(code, secret)),
+  broadcastTransport(localName(code, secret)),
+];
+
+/** The transports a line runs over by default. `local` are those on this
+ *  machine. */
+export function lineTransports(code: string, secret: string, local = [broadcastTransport(localName(code, secret))]): Transports {
+  const live: Transport[] = [...local];
   const joiners = new Set<(transport: Transport) => void>();
   let closed = false;
   if (supabaseConfigured()) {
@@ -280,21 +327,19 @@ function hostName(): string {
 
 /**
  * The controller's end of a run's line. With `here`, the line runs over
- * this machine's transport and no other, whatever is configured: a station
+ * this machine's transports and no other, whatever is configured: a station
  * on another device cannot reach the run, with its link or without.
  */
 export function hostEnd(code: string, secret: string, here = false): LineEnd<HostMessage, StationMessage> {
-  const transports = here ? fixedTransports([broadcastTransport(localName(code, secret))]) : lineTransports(code, secret);
-  return hostEndOver(transports, hostName());
+  const local = hostTransports(code, secret);
+  return hostEndOver(here ? fixedTransports(local) : lineTransports(code, secret, local), hostName());
 }
 
 /**
- * A station's end of the line its link names. With `here`, it runs over
- * this machine's transport and no other, as the controller's end can: a
- * station drawn on the page that hosts its run has nothing to reach on
- * another device.
+ * A station's end of the line its link names. With `here`, the station is
+ * drawn on the page that hosts its run, and its end stays in that page: it
+ * has nothing to reach on another device, or in another window.
  */
 export function stationEnd(code: string, secret: string, here = false): LineEnd<StationMessage, HostMessage> {
-  const transports = here ? fixedTransports([broadcastTransport(localName(code, secret))]) : lineTransports(code, secret);
-  return stationEndOver(transports);
+  return stationEndOver(here ? fixedTransports([pageTransport(localName(code, secret))]) : lineTransports(code, secret));
 }
