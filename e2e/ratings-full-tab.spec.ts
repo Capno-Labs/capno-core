@@ -49,7 +49,7 @@ async function openScale(page: Page) {
 }
 
 /** A run under way on its rating scale, `crowded` so that no room was set aside for it. */
-async function begin(page: Page, crowded: boolean) {
+async function begin(page: Page, crowded: boolean, start = true) {
   await page.goto('/');
   await page.evaluate(
     (s) => localStorage.setItem('capno:custom-scenarios:v1', JSON.stringify([{ id: s.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: s }] }])),
@@ -58,6 +58,7 @@ async function begin(page: Page, crowded: boolean) {
   if (crowded) await fill(page, 'test:before', 16_000);
   await page.goto('/faculty/run/saved-case');
   await page.locator('[data-station="on"]').click();
+  if (!start) return;
   await page.locator('[data-tour="start"]').click();
   await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('capno:rules-run:v1') ?? '{}').started)).toBe(true);
   await openScale(page);
@@ -176,4 +177,43 @@ test('ratings kept by an earlier version of the app stand when a later one does 
   await expect(folded(page, 'r1')).toContainText('Met');
   await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
   expect(await endedWith(page)).toEqual({ r1: 'met' });
+});
+
+for (const again of [false, true]) {
+  test(`where the tab stops taking ratings, the one before a change does not come back${again ? ', also when it takes them again' : ''}`, async ({ page }) => {
+    // Refused from when the test says so; over a reload only if it is to last.
+    await page.addInitScript((lasts) => {
+      const write = Storage.prototype.setItem;
+      const refusing = () => (window as { refuse?: boolean }).refuse || (lasts && sessionStorage.getItem('test:refuse'));
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key === 'capno:assessment:v1' && refusing()) throw new DOMException('refused', 'QuotaExceededError');
+        write.call(this, key, value);
+      };
+    }, !again);
+    await begin(page, false);
+    await level(page, 'r1', 'met').click();
+    await page.evaluate(() => {
+      (window as { refuse?: boolean }).refuse = true;
+      sessionStorage.setItem('test:refuse', '1');
+    });
+    await level(page, 'r1', 'not-met').click();
+    await expect(warning(page)).toContainText('If the page is reloaded it is lost');
+    await page.reload();
+    await openScale(page);
+    await expect(level(page, 'r1', 'met')).toHaveAttribute('aria-pressed', 'false');
+    await expect(warning(page)).toContainText('may have been lost when the page was reloaded');
+    expect(await endedWith(page)).toEqual({});
+  });
+}
+
+test('a run reloaded before its start, and then started, says nothing of ratings lost', async ({ page }) => {
+  await begin(page, false, false);
+  await page.getByLabel('New note').fill('Before the start');
+  await page.keyboard.press('Enter');
+  await page.reload();
+  await expect(page.getByTestId('resumed')).toBeAttached();
+  await page.locator('[data-tour="start"]').click();
+  await openScale(page);
+  await expect(level(page, 'r1', 'met')).toHaveAttribute('aria-pressed', 'false');
+  await expect(warning(page)).toHaveCount(0);
 });

@@ -20,13 +20,13 @@ export function AssessmentRail() {
   const snapshot = useControllerStore((s) => s.snapshot);
   const { sessionId, record, notKept, lost, attend, underWay, rate, setSubjects, setRatedBy } = useAssessmentStore();
   const runId = snapshot?.sessionId ?? '';
-  useEffect(() => attend(runId), [attend, runId]);
-  const resumed = useControllerStore((s) => s.resumed);
   const live = snapshot?.status === 'running' || snapshot?.status === 'paused';
+  const broughtBack = useControllerStore((s) => s.resumed) && live;
+  useEffect(() => attend(runId, broughtBack), [attend, runId, broughtBack]);
   const rated = live && engine?.scenario.assessment !== undefined && sessionId === runId;
   useEffect(() => {
-    if (rated) underWay(resumed);
-  }, [rated, resumed, underWay]);
+    if (rated) underWay();
+  }, [rated, underWay]);
 
   const assessment = engine?.scenario.assessment;
   if (!engine || !snapshot || !assessment) return null;

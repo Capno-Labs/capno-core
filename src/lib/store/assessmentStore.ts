@@ -72,11 +72,12 @@ function writeKept(kept: Kept | null): boolean {
 }
 
 /** Keep them, if need be in the room set aside for the run, which has
- *  another place to go. False: only what still stands of them is kept. */
+ *  another place to go. False: only what still stands of them is kept, or
+ *  nothing where the tab takes no word at all; never what has changed. */
 function keep(now: Kept): boolean {
   if (writeKept(now) || (giveUpRoom() && writeKept(now))) return true;
   const before = readKept(now.sessionId);
-  if (before) writeKept({ sessionId: now.sessionId, record: stillStands(before.record, now.record), lost: true });
+  if (before && !writeKept({ sessionId: now.sessionId, record: stillStands(before.record, now.record), lost: true })) writeKept(null);
   return false;
 }
 
@@ -89,11 +90,13 @@ interface AssessmentState {
   /** A reload did lose something. */
   lost: boolean;
   /** Point the store at a session: a new one starts empty, the one this tab
-   *  was already rating (or had kept before a reload) keeps its ratings. */
-  attend: (sessionId: string) => void;
+   *  was already rating (or had kept before a reload) keeps its ratings.
+   *  `broughtBack`: it was under way before a reload, so there is a word of
+   *  them in the tab, or something was lost. */
+  attend: (sessionId: string, broughtBack?: boolean) => void;
   /** The run being rated is under way: take room for its ratings while there
-   *  is some. `resumed`: it was brought back after a reload. */
-  underWay: (resumed: boolean) => void;
+   *  is some. */
+  underWay: () => void;
   rate: (rowId: string, subject: string | undefined, change: RatingChange) => void;
   setSubjects: (subjects: string[]) => void;
   setRatedBy: (name: string) => void;
@@ -119,19 +122,16 @@ export const useAssessmentStore = create<AssessmentState>((set, get) => {
     record: emptyRecord(),
     notKept: false,
     lost: false,
-    attend: (sessionId) => {
+    attend: (sessionId, broughtBack = false) => {
       if (!sessionId || sessionId === get().sessionId) return;
       const kept = readKept(sessionId);
-      set({ sessionId, record: kept?.record ?? emptyRecord(), notKept: false, lost: kept?.lost === true });
+      set({ sessionId, record: kept?.record ?? emptyRecord(), notKept: false, lost: kept ? kept.lost : broughtBack });
     },
-    underWay: (resumed) => {
-      const { sessionId, record, notKept } = get();
+    underWay: () => {
+      const { sessionId, record, notKept, lost } = get();
       if (!sessionId || notKept || readKept(sessionId)) return;
-      const none = { sessionId, record, lost: false };
-      if (writeKept({ ...none, room: ' '.repeat(ROOM) }) || writeKept(none)) return;
-      // Brought back with not a word of any, and no room for one: nothing
-      // can say whether there were some.
-      if (resumed) set({ lost: true });
+      const none = { sessionId, record, lost };
+      if (!writeKept({ ...none, room: ' '.repeat(ROOM) })) writeKept(none);
     },
     rate: (rowId, subject, what) => change(rate(get().record, rowId, subject, what)),
     setSubjects: (subjects) => change(setSubjects(get().record, subjects)),
