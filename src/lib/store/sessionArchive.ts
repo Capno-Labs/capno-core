@@ -73,6 +73,18 @@ export function idOfRun(sessionId: string, endedAtIso: string): string {
   return id;
 }
 
+/** This run as it is on this device, or undefined: another with its short id
+ *  is not it. */
+export function getRun(sessionId: string, endedAtIso: string): ArchivedSession | undefined {
+  const now = getSession(idOfRun(sessionId, endedAtIso));
+  return now?.endedAtIso === endedAtIso ? now : undefined;
+}
+
+/** The address of a run's debrief. It says which run is meant: by the time
+ *  it is opened, another can have the short id. */
+export const debriefHref = ({ sessionId, endedAtIso }: Pick<ArchivedSession, 'sessionId' | 'endedAtIso'>): string =>
+  `/debrief/${encodeURIComponent(sessionId)}?ended=${encodeURIComponent(endedAtIso)}`;
+
 /** The `base` of one that another tab saved, with changes this one has not. */
 const SAVED_ELSEWHERE = 'elsewhere';
 
@@ -337,6 +349,13 @@ export function updateSession(
     setAside([{ session: updated, base: markOf(saved) }, ...others]);
   }
   return updated;
+}
+
+/** What a deletion would remove, in short: the saved copy of a session and
+ *  the one that waits here. It differs once either has changed. */
+export function versionOf(sessionId: string): string {
+  const aside = readAside().find((e) => e.session.sessionId === sessionId);
+  return JSON.stringify([markOf(find(readStored() ?? [], sessionId)), markOf(aside?.session)]);
 }
 
 /** Told when another tab has written the archive. Returns how to stop. */
