@@ -118,11 +118,20 @@ function written(id: string, raw: unknown, brought: Brought | undefined): Questi
   };
 }
 
-/** Whether anything the case writes waits for this question to be asked: taking it out then stops the rules. */
-export function waitedFor(draft: Draft, id: string): boolean {
+/**
+ * Whether taking one of the case's own questions out would leave something
+ * the case writes waiting for a question that is no longer there, which
+ * stops the rules. Not so for what the question's own answers wait on (they
+ * go with it), nor for one that stands in place of a library item's: taken
+ * out, the item's is there again to be asked.
+ */
+export function waitedFor(draft: Draft, id: string, brought: Brought | undefined): boolean {
+  if (brought && own(brought.findings, id)) return false;
   const { findings: _own, ...rest } = draft;
   const asks = `"ask":${JSON.stringify(id)}`;
-  const inOthers = Object.entries(record<unknown>(draft.findings)).some(([, f]) => JSON.stringify(record<unknown>(f).instead ?? null).includes(asks));
+  const inOthers = Object.entries(record<unknown>(draft.findings)).some(
+    ([other, f]) => other !== id && JSON.stringify(record<unknown>(f).instead ?? null).includes(asks),
+  );
   return JSON.stringify(rest).includes(asks) || inOthers;
 }
 

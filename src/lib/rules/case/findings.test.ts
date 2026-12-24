@@ -83,7 +83,7 @@ describe('a question written into a case', () => {
       expect(withAnswer(odd, 'q', undefined, { tell: 'x' })).toBe(odd);
       expect(withoutAnswer(odd, 'q', 0)).toBe(odd);
       expect(() => questions(odd, undefined)).not.toThrow();
-      expect(waitedFor(odd, 'q')).toBe(false);
+      expect(waitedFor(odd, 'q', undefined)).toBe(false);
     }
   });
 });
@@ -225,15 +225,53 @@ describe('the order the form lists questions in', () => {
 });
 
 describe('a question something waits for', () => {
+  const none = { findings: {}, cast: {} };
+
   it('is said to be waited for, by an action, an event or another question’s answer, and not otherwise', () => {
     const base: Draft = { findings: { q: { label: 'Words', tell: 'Answer' }, r: { label: 'Other words', tell: 'Other answer' } } };
-    expect(waitedFor(base, 'q')).toBe(false);
-    expect(waitedFor({ ...base, actions: { a: { done: { ask: 'q' } } } }, 'q')).toBe(true);
-    expect(waitedFor({ ...base, actions: { a: { done: { ask: 'q' } } } }, 'r')).toBe(false);
-    expect(waitedFor({ ...base, events: [{ fire: 'e', when: { all: [{ ask: 'q' }] } }] }, 'q')).toBe(true);
-    expect(waitedFor(withAnswer(base, 'r', undefined, { when: { ask: 'q' }, tell: 'x' }), 'q')).toBe(true);
-    // Its own answers waiting on itself do not hold it there.
-    expect(waitedFor(withAnswer(base, 'q', undefined, { when: { ask: 'r' }, tell: 'x' }), 'q')).toBe(false);
+    expect(waitedFor(base, 'q', none)).toBe(false);
+    expect(waitedFor({ ...base, actions: { a: { done: { ask: 'q' } } } }, 'q', none)).toBe(true);
+    expect(waitedFor({ ...base, actions: { a: { done: { ask: 'q' } } } }, 'r', none)).toBe(false);
+    expect(waitedFor({ ...base, events: [{ fire: 'e', when: { all: [{ ask: 'q' }] } }] }, 'q', none)).toBe(true);
+    expect(waitedFor(withAnswer(base, 'r', undefined, { when: { ask: 'q' }, tell: 'x' }), 'q', none)).toBe(true);
+    // What its own answers wait on is another question's business, not its own.
+    expect(waitedFor(withAnswer(base, 'q', undefined, { when: { ask: 'r' }, tell: 'x' }), 'q', none)).toBe(false);
+    expect(waitedFor(withAnswer(base, 'q', undefined, { when: { ask: 'r' }, tell: 'x' }), 'r', none)).toBe(true);
+    // And where what the library brings is not known, nothing is assumed to come back.
+    expect(waitedFor({ ...base, actions: { a: { done: { ask: 'q' } } } }, 'q', undefined)).toBe(true);
+  });
+
+  it('is not said of a question whose own other answer waits for it: that answer goes with it', () => {
+    const s = scenario();
+    const draft = withAnswer(withQuestion(shipped(), 'made-up-question', { label: 'A made-up question', tell: 'A made-up answer.' }), 'made-up-question', undefined, {
+      when: { ask: 'made-up-question' },
+      tell: 'A made-up answer the second time.',
+    });
+    expect(stands(s, draft).errors).toEqual([]);
+    expect(waitedFor(draft, 'made-up-question', brings(s, draft))).toBe(false);
+    // The warning would have been false: the case runs before and after the removal.
+    expect(stands(s, withoutQuestion(draft, 'made-up-question')).errors).toEqual([]);
+  });
+
+  it('is not said of one that stands in place of a library question: removed, the library’s is there to be asked', () => {
+    const s = scenario();
+    const [libraryId] = Object.keys(brings(s, shipped())!.findings);
+    let draft = withQuestion(shipped(), libraryId, { label: 'A made-up replacement', tell: 'A made-up answer.' });
+    draft = withQuestion(draft, 'made-up-question', { label: 'A made-up question', tell: 'A made-up answer.' });
+    draft = withAnswer(draft, 'made-up-question', undefined, { when: { ask: libraryId }, tell: 'A made-up answer after the other is asked.' });
+    expect(stands(s, draft).errors).toEqual([]);
+    expect(waitedFor(draft, libraryId, brings(s, draft))).toBe(false);
+    expect(stands(s, withoutQuestion(draft, libraryId)).errors).toEqual([]);
+  });
+
+  it('is said where the removal really would stop the rules, and the rules do then stop', () => {
+    const s = scenario();
+    let draft = withQuestion(shipped(), 'made-up-question', { label: 'A made-up question', tell: 'A made-up answer.' });
+    draft = withQuestion(draft, 'another-made-up', { label: 'Another made-up question', tell: 'Another made-up answer.' });
+    draft = withAnswer(draft, 'another-made-up', undefined, { when: { ask: 'made-up-question' }, tell: 'A made-up answer after the other is asked.' });
+    expect(stands(s, draft).errors).toEqual([]);
+    expect(waitedFor(draft, 'made-up-question', brings(s, draft))).toBe(true);
+    expect(stands(s, withoutQuestion(draft, 'made-up-question')).errors.join('\n')).toContain('"made-up-question" is not one of the case\'s findings');
   });
 });
 
@@ -258,7 +296,7 @@ describe('an id for a new question', () => {
     expect(id).toBe('constructor');
     const draft = withQuestion({}, id, { label: 'Constructor', tell: 'A made-up answer.' });
     expect(questions(draft, { findings: {}, cast: {} })).toEqual([{ id: 'constructor', label: 'Constructor', tell: 'A made-up answer.', instead: [], mine: true }]);
-    expect(waitedFor(draft, 'constructor')).toBe(false);
+    expect(waitedFor(draft, 'constructor', { findings: {}, cast: {} })).toBe(false);
     expect(withoutQuestion(draft, 'constructor')).toEqual({});
     expect(withoutQuestion({}, 'constructor')).toEqual({});
     expect(stands(scenario(), draft).errors).toEqual([]);

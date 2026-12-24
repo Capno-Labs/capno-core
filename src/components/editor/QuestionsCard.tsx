@@ -102,7 +102,7 @@ export function QuestionsCard({
                 who={who}
                 file={words}
                 scenario={scenario}
-                waitedFor={waitedFor(draft, question.id)}
+                waitedFor={waitedFor(draft, question.id, brought)}
                 offered={offered}
                 onLabel={(to) => onChange(withQuestion(draft, question.id, { label: to }))}
                 onTell={(to) => onChange(withQuestion(draft, question.id, { tell: to }))}
