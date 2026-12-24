@@ -10,7 +10,18 @@ import { useEffect, useRef, useState } from 'react';
  * machine. The link carries the run's join secret after the `#`, so it is
  * handed to the learners' device and to nothing else.
  */
-export function StationLink({ code, secret, otherDevices }: { code: string; secret: string; otherDevices: boolean }) {
+export function StationLink({
+  code,
+  secret,
+  otherDevices,
+  thisMachine = false,
+}: {
+  code: string;
+  secret: string;
+  otherDevices: boolean;
+  /** The run is told to its own machine only (a try): the link opens a station that keeps to it. */
+  thisMachine?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
   const [qr, setQr] = useState(false);
@@ -21,7 +32,7 @@ export function StationLink({ code, secret, otherDevices }: { code: string; secr
     },
     [],
   );
-  const url = () => stationUrl(window.location.origin, code, secret);
+  const url = () => stationUrl(window.location.origin, code, secret, thisMachine);
 
   const copy = async () => {
     try {

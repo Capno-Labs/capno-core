@@ -18,7 +18,7 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * into the record that was kept.
  */
 export function NoteBox() {
-  const { snapshot, addNote } = useControllerStore();
+  const { snapshot, addNote, tryRun } = useControllerStore();
   // The session with a learner station takes a note up to this long.
   const longest = useControllerStore((s) => (s.rules ? 2000 : undefined));
   const [text, setText] = useState('');
@@ -44,7 +44,9 @@ export function NoteBox() {
         placeholder={
           last
             ? `Last note at ${formatClock(last.t)}: ${last.text}`
-            : 'Note for the debrief, e.g. asked for cricoid pressure without indication'
+            : tryRun
+              ? 'A note, as in a real session. A try keeps none.'
+              : 'Note for the debrief, e.g. asked for cricoid pressure without indication'
         }
         value={text}
         onChange={(e) => setText(e.target.value)}

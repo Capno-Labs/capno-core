@@ -1115,8 +1115,16 @@ JSON, except for the finer points of the optional **Rules** step:
   and the count in the toolbar opens the checklist.
 - **Scoring** on that page is optional: points for each action (a new action
   starts at 0) and, if you report scores by category, the rubric categories.
-- **▶ Test run** saves a version if you have unsaved changes, then opens the
-  controller on it (enabled once nothing is marked Must fix).
+- **▶ Try it** opens the run screen on the case exactly as it stands in the
+  editor, unsaved changes included, so you can rehearse it (enabled once
+  nothing is marked Must fix). A try keeps nothing: no version of the case
+  is saved, ending it makes no debrief and uploads nothing, and it is shown
+  on this device only (a student display or a learner station in another
+  window of this browser still joins it). The run screen says "Trying your
+  draft" while it is one, and **End the try** brings you back to the editor
+  with your unsaved changes picked up again (the editor says so; Undo
+  starts afresh from there). To run the case for a record, save a
+  version and start it from the case library.
 - **Review & publish → Advanced** holds the case ID, the version label and
   the case as a file: **Export JSON / Import JSON** move scenario files
   between machines, and **Edit JSON** shows the whole case as text in place

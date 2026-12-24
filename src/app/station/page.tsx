@@ -6,6 +6,7 @@ import { StationNotice } from '@/components/station/StationNotice';
 import { tabStorage } from '@/components/station/useStation';
 import { isValidSessionCode } from '@/lib/engine';
 import { claimDevice, readStationLink } from '@/lib/station/device';
+import { saysThisMachine } from '@/lib/station/line';
 
 /**
  * The learner station: `/station?code=XXXX#k=<secret>`, the link the
@@ -18,7 +19,7 @@ import { claimDevice, readStationLink } from '@/lib/station/device';
  * copied with the address; a reload finds it there.
  */
 
-type Opened = { code: string; secret: string; device: string } | 'no-key';
+type Opened = { code: string; secret: string; device: string; thisMachine: boolean } | 'no-key';
 
 export default function StationPage() {
   // Read once the page is in the browser: the link's fragment never
@@ -41,8 +42,11 @@ export default function StationPage() {
     if (link.fromLink) {
       window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     }
+    // A run kept to its own machine says so in the link's query, which
+    // stays in the address: a reload keeps to this machine too.
+    const thisMachine = saysThisMachine(window.location.search);
     void claimDevice(storage, (bytes) => crypto.getRandomValues(bytes), navigator.locks ?? null).then((device) =>
-      setOpened({ code: link.code, secret: link.secret, device }),
+      setOpened({ code: link.code, secret: link.secret, device, thisMachine }),
     );
   }, []);
 
@@ -55,5 +59,5 @@ export default function StationPage() {
       </StationNotice>
     );
   }
-  return <Station code={opened.code} secret={opened.secret} device={opened.device} />;
+  return <Station code={opened.code} secret={opened.secret} device={opened.device} thisMachine={opened.thisMachine} />;
 }

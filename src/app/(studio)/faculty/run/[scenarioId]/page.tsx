@@ -18,6 +18,7 @@ import { fetchKeptRun, keptRunIsAway } from '@/lib/store/keptRun';
 import { leftBehind, resumable, type LeftRun } from '@/lib/store/resumeRun';
 import { sweepSpares } from '@/lib/store/spareRoom';
 import { toast } from '@/lib/store/toastStore';
+import { editorOf, readTry } from '@/lib/store/tryRun';
 
 /** What the address said has been used, and is not to be used again. */
 const usedAddress = () => {
@@ -32,12 +33,20 @@ const usedAddress = () => {
  * drawn here; this page hands it the pieces that are the studio's own:
  * the tour and its button, its piece of the Set up tab, the co-pilot,
  * and the shell's sync pill and theme toggle.
+ *
+ * With `?try=1` it hosts a try instead: the case editor's draft, which
+ * this tab was handed (`tryRun.ts`), run so that nothing is kept of it.
+ * A try asks nothing of a run this tab has kept and does not touch it.
  */
 export default function FacultyRunPage() {
   const params = useParams<{ scenarioId: string }>();
   const router = useRouter();
-  const { engine, snapshot, loadScenario, teardown } = useControllerStore();
+  const { engine, snapshot, tryRun, loadScenario, teardown } = useControllerStore();
   const [notFound, setNotFound] = useState(false);
+  /** A try was asked for and this tab has no draft for it. */
+  const [tryGone, setTryGone] = useState(false);
+  // ?try=1 from the case editor, read once like the rest of the address.
+  const tryFlag = useRef(false);
   // An unfinished run this tab holds that the session asked for would replace.
   const [left, setLeft] = useState<LeftRun | null>(null);
   /** What this tab kept elsewhere for want of room has been looked for. */
@@ -52,6 +61,19 @@ export default function FacultyRunPage() {
   const [tourOpen, setTourOpen] = useState(false);
 
   useEffect(() => {
+    if (turnoverCode.current === undefined) tryFlag.current = new URLSearchParams(window.location.search).get('try') !== null;
+    if (tryFlag.current) {
+      // The address keeps `try`: reloaded, the page tries the draft again
+      // from its start, and never opens the saved case as a real session.
+      const draft = readTry();
+      turnoverCode.current = null;
+      if (!draft || draft.scenario.id !== params.scenarioId) {
+        setTryGone(true);
+        return;
+      }
+      loadScenario(draft.scenario, undefined, undefined, undefined, true);
+      return () => teardown();
+    }
     const scenario = getScenario(params.scenarioId);
     if (!scenario) {
       setNotFound(true);
@@ -93,6 +115,19 @@ export default function FacultyRunPage() {
     else loadScenario(scenario, turnoverCode.current ?? undefined);
     return () => teardown();
   }, [params.scenarioId, fetched, loadScenario, teardown]);
+
+  if (tryGone) {
+    return (
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3" data-testid="try-gone">
+        <p className="max-w-md text-center text-ink-2">
+          This tab has no draft to try here. Your unsaved changes are kept in the editor: open the case there and press Try it again.
+        </p>
+        <Link href={editorOf(params.scenarioId)} className="btn-primary">
+          Back to the editor
+        </Link>
+      </div>
+    );
+  }
 
   if (notFound) {
     return (
@@ -144,6 +179,7 @@ export default function FacultyRunPage() {
         // The shell gives the screen its width and, when the window has
         // room, its height.
         framed
+        eyebrow={tryRun ? <span data-testid="try-banner">Trying your draft · nothing is kept</span> : undefined}
         beforeControls={
           demoRequested &&
           !tourOpen && (
