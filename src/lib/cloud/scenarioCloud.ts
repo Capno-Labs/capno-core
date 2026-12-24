@@ -7,6 +7,7 @@ import {
   getVersionHistory,
   saveCustomScenario,
 } from '../scenarios/customStore';
+import { scenarioPrint } from '../store/keptRun';
 import { getSupabase } from '../sync/supabase';
 import { useAuthStore } from './authStore';
 import {
@@ -103,6 +104,7 @@ async function pushScenarioById(
   markPushed('scenario', id, {
     cloudVersionId: versionId,
     pushedSavedAtIso: head?.savedAtIso,
+    pushedPrint: scenarioPrint(scenario),
     cloudStatus: isCloudScenarioStatus(headRow?.status) ? headRow.status : undefined,
   });
   return { ok: true, versionId };
@@ -181,6 +183,7 @@ function metaFor(pulled: CloudScenario, headSavedAtIso: string | undefined): Syn
   if (pulled.status === 'published' && pulled.approvedVersionId !== undefined) {
     patch.cloudVersionId = pulled.approvedVersionId;
     patch.pushedSavedAtIso = headSavedAtIso;
+    patch.pushedPrint = scenarioPrint(pulled.scenario);
   }
   return patch;
 }
