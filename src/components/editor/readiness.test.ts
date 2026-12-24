@@ -6,7 +6,7 @@ import type { Scenario } from '@/lib/engine/types';
 import { BUILT_IN_SCENARIOS } from '@/lib/scenarios/registry';
 import { BUILT_IN_LIBRARY, caseFileFor } from '@/lib/rules/builtin';
 import { standing, type Draft } from '@/lib/rules/case';
-import { itemsFor, plainMessage, readinessItems, ruleItems } from './readiness';
+import { itemsFor, plainMessage, readinessItems, ruleItems, ruleProblems } from './readiness';
 import { blankScenario, STARTING_TEXT, startingText } from './startingText';
 
 const anaphylaxis = () =>
@@ -364,5 +364,88 @@ describe('rules that do not run', () => {
     const items = ruleItems(s, stands(s));
     expect(items).toHaveLength(13);
     expect(items.at(-1)!.message).toBe('And 3 more to put right in the rules.');
+    expect(ruleProblems(s, stands(s)).more).toBe(3);
+    expect(ruleProblems(s, stands(s)).problems).toHaveLength(12);
+  });
+
+  it('the learner-station form’s own card is told each problem with its place, its words and its row', () => {
+    const s = induction();
+    // Made up for the test, as above.
+    s.rules = {
+      actions: { 'verify-iv': { done: { step: 'made_up_step' } } },
+      events: [{ fire: 'surgical-incision', when: { give: 'made_up_drug' } }],
+      ends: [{ outcome: 'time', when: { atScenarioEnd: true } }],
+    };
+    expect(ruleProblems(s, stands(s))).toEqual({
+      problems: [
+        {
+          where: `What sets off “${s.events.find((e) => e.id === 'surgical-incision')!.label}”`,
+          what: '"made_up_drug" is not one of the case\'s medications.',
+          selector: '[data-event="surgical-incision"]',
+        },
+        {
+          where: `What counts as “${s.expectedActions.find((a) => a.id === 'verify-iv')!.label}”`,
+          what: '"made_up_step" is not one of the case\'s steps.',
+          selector: '[data-action="verify-iv"]',
+        },
+      ],
+      more: 0,
+    });
+    expect(ruleProblems(s, null)).toEqual({ problems: [], more: 0 });
+  });
+
+  it('a library item the app does not have is a problem with no row to show', () => {
+    const s = induction();
+    s.rules = { use: ['no/such-item'] };
+    expect(ruleProblems(s, stands(s)).problems).toEqual([{ where: 'From the library', what: 'The library has no "no/such-item".' }]);
+  });
+
+  it('a part with a name the rules do not know is named, so a misspelling can be found', () => {
+    const s = induction();
+    s.rules = { actoins: {}, use: [] };
+    expect(ruleProblems(s, stands(s)).problems).toEqual([
+      { where: 'This case', what: 'It has a part named “actoins”, which the rules do not know. Check the spelling, or take it out.' },
+    ]);
+    s.rules = { actoins: {}, evnets: [] };
+    expect(ruleProblems(s, stands(s)).problems[0].what).toBe(
+      'It has parts named “actoins”, “evnets”, which the rules do not know. Check the spelling, or take them out.',
+    );
+  });
+
+  it('a list that is too long is said as a size', () => {
+    const s = induction();
+    s.rules = { opening: Array.from({ length: 13 }, (_, i) => ({ text: `Line ${i + 1}, made up for the test` })) };
+    expect(ruleProblems(s, stands(s)).problems).toEqual([{ where: 'The opening for learners', what: 'No more than 12 allowed.' }]);
+  });
+
+  it('one place said several times over by the checker is listed once', () => {
+    const s = induction();
+    // A prompt written with the wrong parts: the checker has four things to say of it.
+    s.rules = { actions: { 'verify-iv': { done: { calledForHelp: true }, hints: [{ after: 'soon', text: '' }] } } };
+    const raw = stands(s).errors;
+    expect(raw.length).toBeGreaterThan(1);
+    const { problems, more } = ruleProblems(s, stands(s));
+    expect(new Set(problems.map((p) => `${p.where}|${p.what}`)).size).toBe(problems.length);
+    expect(problems.length).toBeLessThan(raw.length);
+    expect(more).toBe(0);
+  });
+
+  it('two rows with the same label and the same problem are two problems, each with its own row', () => {
+    const s = induction();
+    // Made up for the test: two actions and two events given one label each.
+    s.expectedActions[1].label = s.expectedActions[0].label;
+    s.events[1].label = s.events[0].label;
+    const [a, b] = s.expectedActions.map((x) => x.id);
+    const [e, f] = s.events.map((x) => x.id);
+    s.rules = {
+      actions: { [a]: { done: { step: 'made_up_step' } }, [b]: { done: { step: 'made_up_step' } } },
+      events: [
+        { fire: e, when: { give: 'made_up_drug' } },
+        { fire: f, when: { give: 'made_up_drug' } },
+      ],
+    };
+    const selectors = ruleProblems(s, stands(s)).problems.map((p) => p.selector);
+    expect(selectors.sort()).toEqual([`[data-action="${a}"]`, `[data-action="${b}"]`, `[data-event="${e}"]`, `[data-event="${f}"]`].sort());
+    expect(ruleItems(s, stands(s)).map((x) => x.selector).sort()).toEqual(selectors.sort());
   });
 });

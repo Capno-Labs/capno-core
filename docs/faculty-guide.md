@@ -1057,9 +1057,12 @@ JSON, except for the finer points of the optional **Rules** step:
   thing a learner does that counts as each action; **Events** lets you
   choose the one thing that sets each off, or its own time. **Do they
   run** says "These rules run" with what the station will have, or lists
-  what does not fit. What the lists cannot say (an amount, a combination,
+  what stops them in plain words; a problem that is on one of the rows
+  below has a **Show me** button that goes to it, and the checker's own
+  words are under **Advanced** there for whoever writes the case file by
+  hand. What the lists cannot say (an amount, a combination,
   a rule that answers every time, a condition such as "while the pressure
-  is low") is written in **The case file**, the same rules as JSON,
+  is low") is written in **Advanced: the case file**, the same rules as JSON,
   checked as you type; it also lists the ids a rule can name. Rules that do not run do
   not stop the case being saved; they are simply not offered at the start
   of a run. Every number in a rule is clinical content: say where each

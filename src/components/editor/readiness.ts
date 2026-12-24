@@ -300,8 +300,60 @@ const RULE_ITEMS = 12;
  * run is still run by hand, and is offered no rules at the start of a run.
  */
 export function ruleItems(scenario: Scenario, stands: Pick<Standing, 'errors' | 'file'> | null): ReadinessItem[] {
-  if (!stands || stands.errors.length === 0) return [];
-  const items = stands.errors.slice(0, RULE_ITEMS).map((error): ReadinessItem => {
+  const { problems, more } = ruleProblems(scenario, stands);
+  const items = problems.map(
+    ({ where, what, selector }): ReadinessItem => ({
+      level: 'look',
+      section: 'rules',
+      path: 'rules',
+      where: where || 'Rules',
+      message: `The rules do not run until this is put right. ${what}`,
+      ...(selector ? { selector } : {}),
+    }),
+  );
+  if (more > 0) items.push({ level: 'look', section: 'rules', path: 'rules', where: 'Rules', message: `And ${more} more to put right in the rules.` });
+  return items;
+}
+
+/**
+ * What the rules checker said of a part, in the form's words. The schema's
+ * own words for a part it cannot read name choices and types, and here
+ * there is no list to pick from: a part with a name the rules do not know
+ * is named, a size is said as a size, and the rest is said to be unreadable.
+ */
+function ruleWords(what: string): string {
+  const unknown = /^Unrecognized keys?: (.+)$/.exec(what);
+  if (unknown) {
+    const names = [...unknown[1].matchAll(/"([^"]*)"/g)].map((m) => `“${m[1]}”`);
+    if (names.length === 1) return `It has a part named ${names[0]}, which the rules do not know. Check the spelling, or take it out.`;
+    if (names.length > 1) return `It has parts named ${names.join(', ')}, which the rules do not know. Check the spelling, or take them out.`;
+  }
+  if (/^Too (small|big)/.test(what)) {
+    const sized = plainMessage(what);
+    if (sized !== what) return sized;
+  }
+  if (/^Invalid input|^Invalid option|^Unrecognized key|^Too (small|big)/.test(what)) return 'This part is not written in a way the rules can read.';
+  return plainMessage(what);
+}
+
+/** One thing that stops a case's rules running, as an author is told it. */
+export interface RuleProblem {
+  /** The place, as the form names it ("What counts as “Give oxygen”"); '' when it has none. */
+  where: string;
+  /** What is wrong, in plain words. */
+  what: string;
+  /** The row of the learner-station form it is on, when it is on one. */
+  selector?: string;
+}
+
+/**
+ * What stops a case's rules running, in plain words, for the checklist and
+ * for the learner-station form's own card: the two say the same thing. At
+ * most `RULE_ITEMS` of them, and how many more there are.
+ */
+export function ruleProblems(scenario: Scenario, stands: Pick<Standing, 'errors' | 'file'> | null): { problems: RuleProblem[]; more: number } {
+  if (!stands || stands.errors.length === 0) return { problems: [], more: 0 };
+  const problems = stands.errors.slice(0, RULE_ITEMS).map((error): RuleProblem => {
     const found = explain(error, stands.file, scenario);
     // Only an id that can stand in a selector as it is: a case being
     // written can hold one that is not an id at all.
@@ -309,19 +361,15 @@ export function ruleItems(scenario: Scenario, stands: Pick<Standing, 'errors' | 
     const selector = row('data-action', found.action) ?? row('data-event', found.event);
     // The schema's own words for a part it cannot read name choices and
     // types; here there is no list to pick from.
-    const said = /^Invalid input|^Invalid option|^Unrecognized key|^Too (small|big)/.test(found.what) ? 'This part is not written in a way the rules can read.' : plainMessage(found.what);
-    return {
-      level: 'look',
-      section: 'rules',
-      path: 'rules',
-      where: found.where || 'Rules',
-      message: `The rules do not run until this is put right. ${said}`,
-      ...(selector ? { selector } : {}),
-    };
+    return { where: found.where, what: ruleWords(found.what), ...(selector ? { selector } : {}) };
   });
-  const more = stands.errors.length - items.length;
-  if (more > 0) items.push({ level: 'look', section: 'rules', path: 'rules', where: 'Rules', message: `And ${more} more to put right in the rules.` });
-  return items;
+  // The checker can say one thing of one place several times over (once for
+  // each part of it that is wrong): said once here. Two rows that share a
+  // label are two places, each with its own row to show.
+  const once = problems.filter(
+    (p, i) => problems.findIndex((q) => q.where === p.where && q.what === p.what && q.selector === p.selector) === i,
+  );
+  return { problems: once, more: stands.errors.length - problems.length };
 }
 
 /** Items on one rail section. */
