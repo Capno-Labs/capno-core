@@ -99,19 +99,29 @@ export interface PushTarget {
 /** Of what has this id now, or of what `op` is of. */
 type TargetOf = (id: string, op?: OutboxOp) => PushTarget | undefined;
 const targetOf = new Map<OutboxKind, TargetOf>();
+/** Writes on what `op` is of that it is `owner`'s. */
+type Claimed = (op: OutboxOp, owner: string) => void;
+const claimedOf = new Map<OutboxKind, Claimed>();
 
-/** `target`: where an id is not its own for good. */
+/** `target`: where an id is not its own for good. `claimed`: where what is
+ *  uploaded says itself whose it is. */
 export function registerPushHandler(
   kind: OutboxKind,
   handler: PushHandler,
   target?: TargetOf,
+  claimed?: Claimed,
 ): void {
   pushHandlers.set(kind, handler);
   if (target) targetOf.set(kind, target);
+  if (claimed) claimedOf.set(kind, claimed);
 }
 
 /** What a push is of, whatever id that has by now. */
 const subject = (op: Pick<OutboxOp, 'id' | 'rowId'>) => op.rowId ?? op.id;
+
+/** The same, of one queued by an older version too: that can have no row id,
+ *  and which it is of is asked. */
+const rowOf = (op: OutboxOp) => op.rowId ?? targetOf.get(op.kind)?.(op.id, op)?.rowId ?? op.id;
 
 const newMark = () => Math.random().toString(36).slice(2);
 
@@ -250,11 +260,29 @@ export function notMine(): { others: number; unowned: OutboxOp[] } {
   };
 }
 
-/** Somebody signed in says that it is theirs. */
+/** The account an upload of this row waits for, where one is known. */
+export function queuedOwner(kind: OutboxKind, rowId: string): string | undefined {
+  return readOutbox().find((op) => op.kind === kind && op.owner !== undefined && rowOf(op) === rowId)?.owner;
+}
+
+/** Somebody signed in says that it is theirs. Said once: what has come to be
+ *  another account's since it was shown stays that account's. */
 export function claim(op: OutboxOp): void {
   const as = account();
   if (!as) return;
-  writeOutbox(readOutbox().map((o) => (o.owner === undefined && changeOf(o) === changeOf(op) ? { ...o, owner: as, change: newMark() } : o)));
+  const target = targetOf.get(op.kind)?.(op.id, op);
+  const owner = target?.owner ?? as;
+  // A backup of another account's session is not sent for it.
+  if (owner !== as && target?.imported) return;
+  let claimed = false;
+  const ops = readOutbox().map((o) => {
+    if (o.owner !== undefined || changeOf(o) !== changeOf(op)) return o;
+    claimed = true;
+    return { ...o, owner, change: newMark() };
+  });
+  if (!claimed) return;
+  writeOutbox(ops);
+  if (owner === as) claimedOf.get(op.kind)?.(op, as);
   void drain();
 }
 
@@ -306,8 +334,7 @@ export function enqueue(kind: OutboxKind, id: string, by = uploadsAs() ?? undefi
   const queued = ops.find(
     (op) =>
       op.kind === kind &&
-      // One queued by an older version can have no row id: which it is of is asked.
-      (op.rowId ?? targetOf.get(kind)?.(op.id, op)?.rowId ?? op.id) === subject(own) &&
+      rowOf(op) === subject(own) &&
       (op.owner === undefined || op.owner === owner || !uploaded),
   );
   const now = { change: newMark(), queuedAtIso: new Date().toISOString() };

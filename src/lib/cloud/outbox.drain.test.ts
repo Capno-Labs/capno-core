@@ -902,3 +902,99 @@ describe('a case', () => {
     expect(world.versions).toEqual(['One']);
   });
 });
+
+describe('whose a run is, asked of its waiting upload and in its debrief: said once', () => {
+  /** What an older version queued: with its row, or by the short code only. */
+  const old = (id: string, withRow: boolean) =>
+    device.set('capno:cloud-outbox:v1', JSON.stringify([{ kind: 'session', id, ...(withRow ? { rowId: row(id) } : {}), queuedAtIso: ENDED, attempts: 0 }]));
+
+  for (const withRow of [true, false])
+    describe(withRow ? 'queued with its row' : 'queued by its code', () => {
+      it.each(['ok', 'offline', 'no answer'] as const)('said of the upload, which then ends "%s": its debrief asks no other account', async (outcome) => {
+        const tab = await openTab();
+        tab.archive.archiveSession(session('AAAA'));
+        const shown = tab.archive.getSession('AAAA')!;
+        old('AAAA', withRow);
+        signIn('ana');
+        await quiet();
+        tab.queue.claim(tab.queue.notMine().unowned[0]);
+        (await sending()).land(outcome === 'ok' ? undefined : outcome);
+        await settle();
+        expect(tab.archive.getSession('AAAA')?.facultyId).toBe('ana');
+
+        signOut();
+        signIn('ben');
+        await quiet();
+        expect(tab.cloud.mayClaim(tab.archive.getSession('AAAA')!)).toBeNull();
+        // Nor by a button that was on the screen before.
+        expect(tab.cloud.claimSession(shown, 'ben')).toBeNull();
+        await landAll();
+        expect(tab.archive.getSession('AAAA')?.facultyId).toBe('ana');
+
+        signOut();
+        signIn('ana');
+        await landAll();
+        expect([...world.rows.entries()].map(([id, { by: who }]) => [id, who])).toEqual([[row('AAAA'), 'ana']]);
+        expect(tab.queue.queuedCount()).toBe(0);
+      });
+
+      it('said in the debrief: a list still on the screen does not say it again', async () => {
+        const tab = await openTab();
+        tab.archive.archiveSession(session('AAAA'));
+        old('AAAA', withRow);
+        signIn('ana');
+        await quiet();
+        const [listed] = tab.queue.notMine().unowned;
+        expect(tab.cloud.claimSession(tab.archive.getSession('AAAA')!, 'ana')?.facultyId).toBe('ana');
+        (await sending()).land('offline');
+        await settle();
+        signOut();
+        signIn('ben');
+        await quiet();
+        tab.queue.claim(listed);
+        await landAll();
+        expect([tab.archive.getSession('AAAA')?.facultyId, tab.queue.notMine()]).toEqual(['ana', { others: 1, unowned: [] }]);
+        expect(world.rows.size).toBe(0);
+      });
+    });
+
+  it('where the run could not be marked, its waiting upload still says whose it is', async () => {
+    const tab = await openTab();
+    tab.archive.archiveSession(session('AAAA'));
+    device.set('capno:cloud-outbox:v1', JSON.stringify([{ kind: 'session', id: 'AAAA', rowId: row('AAAA'), owner: 'ana', change: 'a', queuedAtIso: ENDED, attempts: 1 }]));
+    signOut();
+    signIn('ben');
+    await quiet();
+    const kept = tab.archive.getSession('AAAA')!;
+    expect(kept.facultyId).toBeUndefined();
+    expect([tab.cloud.mayClaim(kept), tab.cloud.claimSession(kept, 'ben')]).toEqual([null, null]);
+  });
+
+  it('where the queue could not be written, the run still says whose it is', async () => {
+    const tab = await openTab();
+    tab.archive.archiveSession({ ...session('AAAA'), facultyId: 'ana' });
+    old('AAAA', true);
+    signOut();
+    signIn('ben');
+    await quiet();
+    tab.queue.claim(tab.queue.notMine().unowned[0]);
+    await landAll();
+    expect([tab.queue.notMine().others, world.rows.size]).toEqual([1, 0]);
+    signOut();
+    signIn('ana');
+    await landAll();
+    expect(world.rows.get(row('AAAA'))?.by).toBe('ana');
+  });
+
+  it('is not said of another run that has its short code', async () => {
+    const tab = await openTab();
+    const later = { ...session('AAAA'), endedAtIso: '2026-05-02T10:00:00.000Z' };
+    tab.archive.archiveSession(later);
+    device.set('capno:cloud-outbox:v1', JSON.stringify([{ kind: 'session', id: 'AAAA', rowId: row('AAAA'), owner: 'ana', change: 'a', queuedAtIso: ENDED, attempts: 1 }]));
+    signOut();
+    signIn('ben');
+    await quiet();
+    expect(tab.cloud.mayClaim(tab.archive.getSession('AAAA')!)).toBe('ben');
+    expect(tab.cloud.claimSession(tab.archive.getSession('AAAA')!, 'ben')?.facultyId).toBe('ben');
+  });
+});

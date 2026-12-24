@@ -18,6 +18,7 @@ import {
   inTurn,
   markCloudDeleted,
   markPushed,
+  queuedOwner,
   registerPushHandler,
   type OutboxOp,
 } from './outbox';
@@ -189,16 +190,30 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
   return { ok: true };
 }
 
-registerPushHandler('session', pushSession, (id, op) => {
-  const session = op ? sessionOf(op) : getSession(id);
-  return session && { rowId: sessionCloudId(session), owner: session.facultyId, imported: session.imported };
-});
+registerPushHandler(
+  'session',
+  pushSession,
+  (id, op) => {
+    const session = op ? sessionOf(op) : getSession(id);
+    return session && { rowId: sessionCloudId(session), owner: session.facultyId, imported: session.imported };
+  },
+  // Said of an upload that waits, it is said of the run: its debrief asks nobody again.
+  (op, owner) => {
+    const session = sessionOf(op);
+    if (!session) return;
+    updateSession(session.sessionId, (current) =>
+      sessionCloudId(current) === sessionCloudId(session) && !current.facultyId ? { facultyId: owner } : null,
+    );
+  },
+);
 
 /** The account that can say this session is its own: nobody was signed in when
  *  it was started, or an older version did not write down who was, and it has
- *  not been uploaded from here, nor deleted from the archive. */
+ *  not been uploaded from here, nor deleted from the archive, and no account
+ *  has said so of its upload, which can still wait. */
 export function mayClaim(a: ArchivedSession): string | null {
-  return a.facultyId || sessionWasPushed(a) || rowWasDeleted(a) ? null : account();
+  const known = a.facultyId ?? queuedOwner('session', sessionCloudId(a));
+  return known || sessionWasPushed(a) || rowWasDeleted(a) ? null : account();
 }
 
 /** `by` says that this run is theirs. The word is that account's, on this
