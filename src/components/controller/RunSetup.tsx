@@ -15,6 +15,7 @@ import type { RulesLevel, SessionMode } from '@/lib/rules/protocol';
 import { COACHING_ORDER, COACHING_TEXT, RULES_TEXT } from '@/lib/rules/words';
 import { getBuiltInScenario, getCustomScenario, getScenario } from '@/lib/scenarios';
 import { useControllerStore, type HostedRules } from '@/lib/store/controllerStore';
+import { readTry } from '@/lib/store/tryRun';
 
 /**
  * The studio's piece in the run screen's Set up tab (`RunCockpit`): connect
@@ -27,12 +28,16 @@ import { useControllerStore, type HostedRules } from '@/lib/store/controllerStor
  * screen) is offered only then. Nothing here gates the Start button.
  */
 export function RunSetup() {
-  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, startedBy, setPreBrief, changeSession } =
+  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, startedBy, tryRun, setPreBrief, changeSession } =
     useControllerStore();
   // The scenario as the library has it: with rules on, the engine's copy is
   // the case's, which may carry events of its own.
   const scenarioId = engine?.scenario.id;
-  const authored = useMemo(() => (scenarioId ? getScenario(scenarioId) : undefined), [scenarioId]);
+  // A try runs the editor's draft, which the library does not have.
+  const authored = useMemo(
+    () => (!scenarioId ? undefined : tryRun ? readTry()?.scenario : getScenario(scenarioId)),
+    [scenarioId, tryRun],
+  );
   const shipped = useMemo(() => (authored ? caseFor(authored) : null), [authored]);
   // A case with no rules can take a learner station all the same.
   const tray = useMemo(() => (authored ? stationCaseFor(authored) : null), [authored]);
@@ -54,7 +59,8 @@ export function RunSetup() {
   const over = snapshot.status === 'ended';
   // The pre-brief rides in the snapshot only while idle.
   const preBriefOn = Boolean(snapshot.preBrief);
-  const crossDevice = syncHealth.some((h) => h.kind === 'supabase');
+  // A try is told to this machine only, whatever the device could reach.
+  const crossDevice = !tryRun && syncHealth.some((h) => h.kind === 'supabase');
   const nibpMin = Math.round((scenario.monitoring?.nibpIntervalSec ?? 180) / 60);
   const actionCount = scenario.expectedActions.length;
   const criticalCount = scenario.expectedActions.filter((a) => a.critical).length;
@@ -64,7 +70,9 @@ export function RunSetup() {
   // A run that has started is uploaded for the account that started it.
   const as = uploadsAs();
   const runBy = startedBy === undefined ? as : startedBy;
-  const storage = runBy
+  const storage = tryRun
+    ? { label: 'A try: nothing is kept', detail: 'This is your draft from the case editor. Ending it saves no debrief and uploads nothing, and your draft stays as it is.' }
+    : runBy
     ? {
         label: 'Institution archive enabled',
         detail:
@@ -142,7 +150,9 @@ export function RunSetup() {
   const stationHow = `${
     crossDevice && !stationsHere
       ? 'Open it on the learners’ device with the link or the QR code, or in another window here.'
-      : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'
+      : tryRun
+        ? 'Open it in another window of this browser. A try is on this device only.'
+        : 'Open it in another window of this browser. A station on another device needs the cloud realtime backend on both sides.'
   } The link carries this run’s key, so give it to the learners’ screen only.`;
 
   return (
@@ -257,7 +267,7 @@ export function RunSetup() {
               <span className="basis-full text-xs text-faint">
                 Where learners give the drugs, turn the controls and report each step. {stationHow}
               </span>
-              {idle && (
+              {idle && !tryRun && (
                 <span className="basis-full text-xs text-faint">
                   Nobody at the controls?{' '}
                   <Link className="link" href={`/room/${scenario.id}`} data-testid="open-room">
@@ -268,7 +278,8 @@ export function RunSetup() {
               )}
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="solo-link">
+          {/* A solo run and the room screen open the case as it is saved, not a draft. */}
+          {!tryRun && <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2" data-testid="solo-link">
             <span className="font-semibold text-ink">Solo run</span>
             <SoloLink scenarioId={scenario.id} mode={offersCoaching ? coached : undefined} />
             <span className="basis-full text-xs text-faint">
@@ -280,7 +291,7 @@ export function RunSetup() {
                 ? 'Send the link; it needs no account and no network once the page has loaded.'
                 : 'This case is saved in this browser, so the link opens it only here.'}
             </span>
-          </div>
+          </div>}
         </section>
       )}
 

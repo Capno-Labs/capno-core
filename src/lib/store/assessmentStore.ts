@@ -3,6 +3,7 @@
 import { create } from 'zustand';
 import { emptyRecord, rate, setSubjects, type RatingChange } from '../assessment/rating';
 import type { AssessmentRecord } from '../engine/types';
+import { isTry } from './trySession';
 
 /**
  * The ratings being made on the session this tab is running.
@@ -15,7 +16,9 @@ import type { AssessmentRecord } from '../engine/types';
  * archive is the record, and the debrief amends it there.
  *
  * Kept in this tab's sessionStorage as they are made, so that a run brought
- * back after a reload (a run with rules) has its ratings back too.
+ * back after a reload (a run with rules) has its ratings back too. Those
+ * of a try stay in the page: the tab keeps nothing of one, and what it
+ * kept of another run is left as it was.
  */
 
 const KEY = 'capno:assessment:v1';
@@ -63,7 +66,7 @@ interface AssessmentState {
 export const useAssessmentStore = create<AssessmentState>((set, get) => {
   const change = (next: AssessmentRecord) => {
     set({ record: next });
-    writeKept({ sessionId: get().sessionId, record: next });
+    if (!isTry(get().sessionId)) writeKept({ sessionId: get().sessionId, record: next });
   };
   return {
     sessionId: '',
