@@ -938,7 +938,9 @@ are chipped "added at debrief" so the record stays honest), the scenario's
 each is added to what the other saved. If both change the same thing (a mark,
 a rating, the names), the second is not saved over the first: the report shows
 the newer version and keeps what you typed, for you to save over it or let go.
-A note changed in both is kept as two.
+A note changed in both is kept as two. The same holds when two tabs save at the
+same moment, for example a run that ends in one while you edit a debrief in the
+other: both are kept, and a session you deleted stays deleted.
 
 **🖨 Export PDF** opens the browser's print dialog — choose "Save as PDF". The
 amend controls are hidden in print.
