@@ -115,18 +115,18 @@ describe('the ids a case can name', () => {
 
 describe('the host’s standard tray', () => {
   // A tray of made-up item ids: nothing is looked up in a library here.
-  const host: RulesHost = { library: {}, standardTray: ['tray/a', 'tray/b', 'tray/c'] };
+  const host: RulesHost = { library: {}, standardTray: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] };
   const frozen = <T>(value: T): T => {
     if (value !== null && typeof value === 'object') Object.values(Object.freeze(value)).forEach(frozen);
     return value;
   };
 
   it('is said to be on, partly on, or off for a case, with what is missing in the tray’s order', () => {
-    expect(standardTray(host, { use: ['x', 'tray/a', 'tray/b', 'tray/c'] })).toEqual({ state: 'on', missing: [] });
-    expect(standardTray(host, { use: ['tray/c', 'x'] })).toEqual({ state: 'part', missing: ['tray/a', 'tray/b'] });
-    expect(standardTray(host, { use: ['x'] })).toEqual({ state: 'off', missing: ['tray/a', 'tray/b', 'tray/c'] });
-    expect(standardTray(host, {})).toEqual({ state: 'off', missing: ['tray/a', 'tray/b', 'tray/c'] });
-    expect(standardTray(host, { use: 'tray/a' })).toEqual({ state: 'off', missing: ['tray/a', 'tray/b', 'tray/c'] });
+    expect(standardTray(host, { use: ['x', 'made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] })).toEqual({ state: 'on', missing: [] });
+    expect(standardTray(host, { use: ['made-up/shelf-c', 'x'] })).toEqual({ state: 'part', missing: ['made-up/shelf-a', 'made-up/shelf-b'] });
+    expect(standardTray(host, { use: ['x'] })).toEqual({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] });
+    expect(standardTray(host, {})).toEqual({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] });
+    expect(standardTray(host, { use: 'made-up/shelf-a' })).toEqual({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] });
   });
 
   it('is nothing to offer where the host has none', () => {
@@ -140,29 +140,29 @@ describe('the host’s standard tray', () => {
 
   it('goes in whole and in its own order, last where the case names none of it', () => {
     const draft = frozen<Draft>({ use: ['x', 'y'], events: [] });
-    expect(withStandardTray(host, draft)).toEqual({ use: ['x', 'y', 'tray/a', 'tray/b', 'tray/c'], events: [] });
-    expect(withStandardTray(host, {})).toEqual({ use: ['tray/a', 'tray/b', 'tray/c'] });
+    expect(withStandardTray(host, draft)).toEqual({ use: ['x', 'y', 'made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'], events: [] });
+    expect(withStandardTray(host, {})).toEqual({ use: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] });
   });
 
   it('is completed where the first of it stood, in the tray’s order, and nothing else moves', () => {
-    expect(withStandardTray(host, frozen<Draft>({ use: ['x', 'tray/c', 'y', 'tray/a', 'z'] })).use).toEqual(['x', 'tray/a', 'tray/b', 'tray/c', 'y', 'z']);
-    const whole = frozen<Draft>({ use: ['x', 'tray/a', 'tray/b', 'tray/c', 'y'] });
+    expect(withStandardTray(host, frozen<Draft>({ use: ['x', 'made-up/shelf-c', 'y', 'made-up/shelf-a', 'z'] })).use).toEqual(['x', 'made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c', 'y', 'z']);
+    const whole = frozen<Draft>({ use: ['x', 'made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c', 'y'] });
     expect(withStandardTray(host, whole)).toBe(whole);
   });
 
   it('a host that names an item of its tray twice has it once', () => {
-    const twice: RulesHost = { library: {}, standardTray: ['tray/a', 'tray/a', 'tray/b'] };
-    expect(withStandardTray(twice, {}).use).toEqual(['tray/a', 'tray/b']);
-    expect(standardTray(twice, {})).toEqual({ state: 'off', missing: ['tray/a', 'tray/b'] });
+    const twice: RulesHost = { library: {}, standardTray: ['made-up/shelf-a', 'made-up/shelf-a', 'made-up/shelf-b'] };
+    expect(withStandardTray(twice, {}).use).toEqual(['made-up/shelf-a', 'made-up/shelf-b']);
+    expect(standardTray(twice, {})).toEqual({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b'] });
   });
 
   it('taken off and put back, it stands last: what else the case names keeps its order', () => {
-    const draft = frozen<Draft>({ use: ['tray/a', 'tray/b', 'tray/c', 'x'] });
-    expect(withStandardTray(host, withoutStandardTray(host, draft)).use).toEqual(['x', 'tray/a', 'tray/b', 'tray/c']);
+    const draft = frozen<Draft>({ use: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c', 'x'] });
+    expect(withStandardTray(host, withoutStandardTray(host, draft)).use).toEqual(['x', 'made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c']);
   });
 
   it('comes out whole, and nothing else does', () => {
-    const draft = frozen<Draft>({ use: ['x', 'tray/b', 'y', 'tray/a'], events: [] });
+    const draft = frozen<Draft>({ use: ['x', 'made-up/shelf-b', 'y', 'made-up/shelf-a'], events: [] });
     expect(withoutStandardTray(host, draft)).toEqual({ use: ['x', 'y'], events: [] });
     const without = frozen<Draft>({ use: ['x'] });
     expect(withoutStandardTray(host, without)).toBe(without);
