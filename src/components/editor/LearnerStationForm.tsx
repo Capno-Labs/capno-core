@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { authoredRule, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { authoredRule, broughtBy, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
+import { QuestionsCard } from './QuestionsCard';
 import { ruleProblems } from './readiness';
 import { SectionCard } from './sections/SectionHead';
 
@@ -99,6 +100,10 @@ export function LearnerStationForm({
   const offered = useMemo(() => (file ? choices(file, scenario) : []), [file, scenario]);
   const setOff = useMemo(() => (file ? triggers(file, scenario) : {}), [file, scenario]);
   const library = useMemo(() => namesOf(host, items), [host, items]);
+  // What the case's library items bring of questions and cast: it changes
+  // with the items named and with nothing else that is typed.
+  const named = whole ? JSON.stringify({ id: whole.id, version: whole.version, scenario: whole.scenario, patient: whole.patient, use: whole.use }) : '';
+  const brought = useMemo(() => (named === '' ? undefined : broughtBy(JSON.parse(named) as Draft, host.library)), [host, named]);
   // What stops the rules running, in the words the editor's checklist uses.
   const stopped = useMemo(() => ruleProblems(scenario, stands), [scenario, stands]);
 
@@ -215,6 +220,8 @@ export function LearnerStationForm({
               </div>
             ))}
           </SectionCard>
+
+          <QuestionsCard scenario={scenario} draft={own} brought={brought} file={file} offered={offered} onChange={change} />
 
           <SectionCard
             title="Expected actions: what counts as done"
