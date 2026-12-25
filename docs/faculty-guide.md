@@ -496,6 +496,11 @@ all of it. A run that did come back without its last part says so in its
 record: the debrief is headed **This record is incomplete**, and an action
 with no mark reads **not recorded**, not missed, until you set it.
 
+If a change on the rating scale cannot be kept either, a red line under the
+scale says so. Reloaded then, that rating is empty, not what it was before
+the change, and the line says that something may have been lost: check the
+scale before you end the session.
+
 **If the controller's tab is duplicated.** A run that comes back after a
 reload is run by one page at a time, and so is one on the room screen. The
 duplicate says that the session is open on another page, and records
