@@ -31,6 +31,14 @@ export interface RulesHost {
    * not throw.
    */
   standing?: (draft: Draft, scenario: Scenario) => Standing;
+  /**
+   * The host's standard tray: the library items a new case's learner
+   * station starts with, in the order their shelves are shown. A host with
+   * none offers no standard tray, and a new case starts with an empty one.
+   */
+  standardTray?: readonly string[];
+  /** Something an author should know of that tray before using it, said on its card. */
+  standardTrayNote?: string;
 }
 
 /** One thing an author can put in a case, as the form lists it. */
@@ -96,4 +104,53 @@ export function namesOf(host: RulesHost, listed: ListedItem[]): { id: string; la
   }
   for (const item of listed) if (!out.has(item.id)) out.set(item.id, { id: item.id, label: item.label });
   return [...out.values()];
+}
+
+/** How much of the host's standard tray a case names: all of it, some, or none. */
+export type TrayState = 'on' | 'part' | 'off';
+
+/** The host's tray, each item once. */
+const trayOf = (host: RulesHost): string[] => [...new Set(host.standardTray ?? [])];
+
+const usedBy = (draft: Draft): string[] => (Array.isArray(draft.use) ? (draft.use as unknown[]).filter((u): u is string => typeof u === 'string') : []);
+
+/**
+ * How a case stands to the host's standard tray, or null where the host has
+ * none. `missing` are the items of it the case does not name, in the tray's
+ * order. An item that only came with another (`cameWith`) is not the case's
+ * own word, and is counted as missing: taking the other out would take it too.
+ */
+export function standardTray(host: RulesHost, draft: Draft): { state: TrayState; missing: string[] } | null {
+  const tray = trayOf(host);
+  if (tray.length === 0) return null;
+  const used = new Set(usedBy(draft));
+  const missing = tray.filter((id) => !used.has(id));
+  return { state: missing.length === 0 ? 'on' : missing.length === tray.length ? 'off' : 'part', missing };
+}
+
+/**
+ * Put the host's standard tray in a case: every item of it, together and in
+ * the tray's own order (the order its shelves are shown in), where the first
+ * of them the case already names stands, or last where it names none.
+ * Everything else the case names keeps its place. A case that has all of
+ * it in that order comes back as it was.
+ */
+export function withStandardTray(host: RulesHost, draft: Draft): Draft {
+  const tray = trayOf(host);
+  if (tray.length === 0) return draft;
+  const used = usedBy(draft);
+  const of = new Set(tray);
+  const first = used.findIndex((id) => of.has(id));
+  const rest = used.filter((id) => !of.has(id));
+  const at = first === -1 ? rest.length : used.slice(0, first).filter((id) => !of.has(id)).length;
+  const use = [...rest.slice(0, at), ...tray, ...rest.slice(at)];
+  return use.length === used.length && use.every((id, i) => id === used[i]) && Array.isArray(draft.use) && draft.use.length === use.length ? draft : { ...draft, use };
+}
+
+/** Take the host's standard tray out of a case: every item of it the case names, and nothing else. */
+export function withoutStandardTray(host: RulesHost, draft: Draft): Draft {
+  const of = new Set(trayOf(host));
+  const used = usedBy(draft);
+  const use = used.filter((id) => !of.has(id));
+  return use.length === used.length ? draft : { ...draft, use };
 }

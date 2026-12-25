@@ -148,7 +148,10 @@ stands. The editor's learner-station form
 (`src/components/editor/LearnerStationForm.tsx`) reads a library only
 through a host, so a page with a library of its own mounts the same form
 and hands it that library. `OPEN_HOST` (`builtin.ts`) is this app's: the
-built-in library on the scripted patient.
+built-in library on the scripted patient. A host can name a standard tray
+(`standardTray`: library items a new case's station starts with), which
+the form puts on or takes off as a whole (`withStandardTray`,
+`withoutStandardTray`); this app's is `STATION_TRAY`.
 
 Nothing a case is made of is kept here. The library of items a case can
 `use` (a medication, the machine, a set of steps or findings, a problem

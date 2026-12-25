@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Scenario } from '../engine';
 import scenarioJson from '../../scenarios/induction-hypotension.json';
-import { BUILT_IN_LIBRARY, caseFileFor, OPEN_HOST, shippedRulesFor } from './builtin';
+import { BUILT_IN_LIBRARY, caseFileFor, newRulesFor, OPEN_HOST, shippedRulesFor, STATION_TRAY, stationCaseFor } from './builtin';
 import { blankCase, catalog, standing, type Draft } from './case';
-import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from './host';
+import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
+import { cameWith, listedBy, namesOf, standardTray, standsOn, withoutStandardTray, withStandardTray, type ListedItem, type RulesHost } from './host';
 
 /**
  * EVERYTHING A HOST HOLDS BELOW IS MADE UP FOR THE TEST, NOT TEACHING
@@ -109,5 +110,112 @@ describe('the ids a case can name', () => {
     const names = namesOf(OPEN_HOST, listedBy(OPEN_HOST, scenario, whole));
     expect(names).toEqual(Object.entries(BUILT_IN_LIBRARY).map(([id, value]) => ({ id, label: (value as { label: string }).label })));
     expect(names.every((n) => typeof n.label === 'string' && n.label.length > 0)).toBe(true);
+  });
+});
+
+describe('the host’s standard tray', () => {
+  // A tray of made-up item ids: nothing is looked up in a library here.
+  const host: RulesHost = { library: {}, standardTray: ['tray/a', 'tray/b', 'tray/c'] };
+  const frozen = <T>(value: T): T => {
+    if (value !== null && typeof value === 'object') Object.values(Object.freeze(value)).forEach(frozen);
+    return value;
+  };
+
+  it('is said to be on, partly on, or off for a case, with what is missing in the tray’s order', () => {
+    expect(standardTray(host, { use: ['x', 'tray/a', 'tray/b', 'tray/c'] })).toEqual({ state: 'on', missing: [] });
+    expect(standardTray(host, { use: ['tray/c', 'x'] })).toEqual({ state: 'part', missing: ['tray/a', 'tray/b'] });
+    expect(standardTray(host, { use: ['x'] })).toEqual({ state: 'off', missing: ['tray/a', 'tray/b', 'tray/c'] });
+    expect(standardTray(host, {})).toEqual({ state: 'off', missing: ['tray/a', 'tray/b', 'tray/c'] });
+    expect(standardTray(host, { use: 'tray/a' })).toEqual({ state: 'off', missing: ['tray/a', 'tray/b', 'tray/c'] });
+  });
+
+  it('is nothing to offer where the host has none', () => {
+    for (const none of [{ library: {} }, { library: {}, standardTray: [] }] as RulesHost[]) {
+      expect(standardTray(none, { use: ['x'] })).toBeNull();
+      const draft = frozen<Draft>({ use: ['x'] });
+      expect(withStandardTray(none, draft)).toBe(draft);
+      expect(withoutStandardTray(none, draft)).toBe(draft);
+    }
+  });
+
+  it('goes in whole and in its own order, last where the case names none of it', () => {
+    const draft = frozen<Draft>({ use: ['x', 'y'], events: [] });
+    expect(withStandardTray(host, draft)).toEqual({ use: ['x', 'y', 'tray/a', 'tray/b', 'tray/c'], events: [] });
+    expect(withStandardTray(host, {})).toEqual({ use: ['tray/a', 'tray/b', 'tray/c'] });
+  });
+
+  it('is completed where the first of it stood, in the tray’s order, and nothing else moves', () => {
+    expect(withStandardTray(host, frozen<Draft>({ use: ['x', 'tray/c', 'y', 'tray/a', 'z'] })).use).toEqual(['x', 'tray/a', 'tray/b', 'tray/c', 'y', 'z']);
+    const whole = frozen<Draft>({ use: ['x', 'tray/a', 'tray/b', 'tray/c', 'y'] });
+    expect(withStandardTray(host, whole)).toBe(whole);
+  });
+
+  it('a host that names an item of its tray twice has it once', () => {
+    const twice: RulesHost = { library: {}, standardTray: ['tray/a', 'tray/a', 'tray/b'] };
+    expect(withStandardTray(twice, {}).use).toEqual(['tray/a', 'tray/b']);
+    expect(standardTray(twice, {})).toEqual({ state: 'off', missing: ['tray/a', 'tray/b'] });
+  });
+
+  it('taken off and put back, it stands last: what else the case names keeps its order', () => {
+    const draft = frozen<Draft>({ use: ['tray/a', 'tray/b', 'tray/c', 'x'] });
+    expect(withStandardTray(host, withoutStandardTray(host, draft)).use).toEqual(['x', 'tray/a', 'tray/b', 'tray/c']);
+  });
+
+  it('comes out whole, and nothing else does', () => {
+    const draft = frozen<Draft>({ use: ['x', 'tray/b', 'y', 'tray/a'], events: [] });
+    expect(withoutStandardTray(host, draft)).toEqual({ use: ['x', 'y'], events: [] });
+    const without = frozen<Draft>({ use: ['x'] });
+    expect(withoutStandardTray(host, without)).toBe(without);
+    expect(standardTray(host, withoutStandardTray(host, withStandardTray(host, draft)))?.state).toBe('off');
+  });
+});
+
+describe('the rules a new case starts with in this app', () => {
+  it('have the app’s standard tray, which is the one a case with no rules is given', () => {
+    expect(OPEN_HOST.standardTray).toEqual(STATION_TRAY);
+    const rules = newRulesFor(scenario);
+    expect(rules.use).toEqual([...STATION_TRAY]);
+    expect(standardTray(OPEN_HOST, rules)).toEqual({ state: 'on', missing: [] });
+    // The names a case file takes from its scenario are not written in its rules.
+    expect(Object.keys(rules).sort()).toEqual(['ends', 'events', 'use']);
+  });
+
+  it('stand on every scenario the app has, with the same tray on the station each time and nothing chosen for one', () => {
+    const trays = new Set<string>();
+    for (const bundled of BUILT_IN_SCENARIOS) {
+      const s = { ...bundled, rules: newRulesFor(bundled) } as Scenario;
+      const stands = standsOn(OPEN_HOST, caseFileFor(s) as Draft, s);
+      expect(stands.errors, bundled.id).toEqual([]);
+      trays.add(JSON.stringify([stands.view!.drugs, stands.view!.fluids, stands.view!.counted ?? [], stands.view!.controls, stands.view!.shelves ?? []]));
+      // No mark and no vital comes of the tray: nothing on it is the case's.
+      expect(stands.unmarked, bundled.id).toEqual(bundled.expectedActions.map((a) => a.id));
+    }
+    expect(trays.size, 'one tray for all of them').toBe(1);
+  });
+
+  it('the note on the app’s tray names exactly the things on it that offer an amount with one tap', () => {
+    // Held to the library: if a quick amount is added to or taken off the tray, the note is to be looked at again.
+    const s = { ...scenario, rules: newRulesFor(scenario) } as Scenario;
+    const file = standsOn(OPEN_HOST, caseFileFor(s) as Draft, s).file!;
+    const withAmounts = Object.entries(file.medications)
+      .filter(([, m]) => (m.syringe?.presets.length ?? 0) > 0 || (m.bag?.presets.length ?? 0) > 0)
+      .map(([id]) => id)
+      .sort();
+    expect(withAmounts).toEqual(['crystalloid', 'ephedrine', 'phenylephrine']);
+    for (const word of ['phenylephrine', 'ephedrine', 'crystalloid']) expect(OPEN_HOST.standardTrayNote).toContain(word);
+  });
+
+  it('put the same things on the station as a case with no rules is given', () => {
+    const plain = BUILT_IN_SCENARIOS.find((s) => stationCaseFor(s) !== null)!;
+    const byHand = stationCaseFor(plain)!.view!;
+    const s = { ...plain, rules: newRulesFor(plain) } as Scenario;
+    const written = standsOn(OPEN_HOST, caseFileFor(s) as Draft, s).view!;
+    expect(written.drugs).toEqual(byHand.drugs);
+    expect(written.fluids).toEqual(byHand.fluids);
+    expect(written.counted).toEqual(byHand.counted);
+    expect(written.controls).toEqual(byHand.controls);
+    expect(written.shelves).toEqual(byHand.shelves);
+    expect(written.controls.length, 'the tray has its pumps').toBeGreaterThan(0);
+    expect(written.counted?.length ?? 0, 'and what is counted one at a time').toBeGreaterThan(0);
   });
 });

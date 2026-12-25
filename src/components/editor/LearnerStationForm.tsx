@@ -8,6 +8,7 @@ import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost 
 import { QuestionsCard } from './QuestionsCard';
 import { ruleProblems } from './readiness';
 import { SectionCard } from './sections/SectionHead';
+import { StandardTrayCard } from './StandardTrayCard';
 
 const written = (rules: Draft) => JSON.stringify(rules, null, 2);
 
@@ -197,6 +198,8 @@ export function LearnerStationForm({
 
       {own && (
         <>
+          <StandardTrayCard host={host} draft={own} items={items} onChange={change} />
+
           <SectionCard
             title="From the library"
             hint="What goes on the learner station, and what comes with it. Putting an item in brings its medications, controls, steps and criteria."
