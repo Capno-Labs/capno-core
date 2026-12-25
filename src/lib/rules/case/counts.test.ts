@@ -1,0 +1,277 @@
+import { describe, expect, it } from 'vitest';
+import type { Scenario } from '../../engine';
+import scenarioJson from '../../../scenarios/induction-hypotension.json';
+import { blankCase, choices, standing, type Draft } from './author';
+import { assembleCase } from './compile';
+import {
+  ACTION_PARTS,
+  actionRule,
+  BLANK_HINT,
+  criterionFrom,
+  hintFields,
+  hintFrom,
+  hintMissing,
+  moments,
+  MOST_HINTS,
+  MOST_ROWS,
+  rowsOf,
+  withActionRule,
+  withHint,
+  withoutActionRule,
+  withoutHint,
+  type Hint,
+} from './counts';
+import type { Criterion } from './schema';
+
+/**
+ * EVERYTHING BELOW IS MADE UP FOR THE TEST, NOT TEACHING CONTENT.
+ *
+ * The criteria, times and lines here are arbitrary values chosen to be
+ * easy to tell apart in a test. None of them says what a learner should
+ * do, or by when.
+ *
+ * Simulation only — not for clinical use.
+ */
+const scenario = scenarioJson as unknown as Scenario;
+const blank = blankCase(scenario);
+const ACTION = scenario.expectedActions[0].id;
+const OTHER = scenario.expectedActions[1].id;
+const TIMED = scenario.events.find((e) => e.autoAtSec !== undefined)!.id;
+
+const help: Criterion = { calledForHelp: true };
+const end: Criterion = { atScenarioEnd: true };
+const timed: Criterion = { atItsTime: TIMED };
+
+/** A library of one made-up item that says what counts for one action. */
+const LIBRARY: Record<string, unknown> = {
+  'made-up/rules': { actions: { [ACTION]: { done: help, deadline: end, hints: [{ tier: 1, afterSec: 7, say: 'Made-up prompt' }], note: 'Made up for the test.' } } },
+};
+const using: Draft = { ...blank, use: ['made-up/rules'] };
+const whole = (draft: Draft, library: Record<string, unknown> = {}) => {
+  const made = assembleCase(draft, library);
+  if (!made.ok) throw new Error(made.errors.join('; '));
+  return made.file;
+};
+const errors = (draft: Draft, library: Record<string, unknown> = {}) => standing(draft, scenario, library).errors;
+
+describe('a criterion as rows', () => {
+  it('one thing is one row, and comes back as itself', () => {
+    for (const one of [help, end, timed, 'made-up-name'] as Criterion[]) {
+      expect(rowsOf(one)).toEqual({ join: 'all', rows: [one] });
+      expect(criterionFrom(rowsOf(one)!)).toEqual(one);
+    }
+  });
+
+  it('“all of” and “any of” are rows with their join, and come back as written', () => {
+    for (const written of [{ all: [help, end] }, { any: [help, end, timed] }] as Criterion[]) {
+      const rows = rowsOf(written)!;
+      expect(rows.join).toBe('all' in (written as object) ? 'all' : 'any');
+      expect(criterionFrom(rows)).toEqual(written);
+    }
+  });
+
+  it('what rows cannot show is not taken apart', () => {
+    expect(rowsOf({ not: help })).toBeNull();
+    expect(rowsOf({ all: [help, { any: [end, timed] }] })).toBeNull();
+    expect(rowsOf({ any: [help, { not: end }] })).toBeNull();
+    // A combination no criterion can be: left alone, not read as none.
+    expect(rowsOf({ all: [] })).toBeNull();
+    expect(rowsOf({ all: 'text' } as unknown as Criterion)).toBeNull();
+  });
+
+  it('no rows is no criterion, and rows that cannot be written are refused', () => {
+    expect(criterionFrom({ join: 'any', rows: [] })).toBeUndefined();
+    expect(criterionFrom({ join: 'all', rows: Array.from({ length: MOST_ROWS }, () => help) })).toEqual({ all: Array.from({ length: MOST_ROWS }, () => help) });
+    expect(criterionFrom({ join: 'all', rows: Array.from({ length: MOST_ROWS + 1 }, () => help) })).toBeNull();
+    expect(criterionFrom({ join: 'all', rows: [help, { not: end }] })).toBeNull();
+  });
+
+  it('rows handed out are a copy: changing them changes nothing written', () => {
+    const written = { any: [help, end] };
+    rowsOf(written)!.rows.push(timed);
+    expect(written.any).toEqual([help, end]);
+  });
+});
+
+describe('what counts as an action', () => {
+  it('a blank case says nothing of an action, and “done when” is what starts it', () => {
+    expect(actionRule(blank, whole(blank), ACTION)).toEqual({ from: 'none', parts: {}, hints: [], readable: true });
+    // Nothing else can be said of an action that does not say when it is done.
+    for (const part of ACTION_PARTS.filter((p) => p !== 'done')) expect(withActionRule(blank, whole(blank), ACTION, part, end)).toBe(blank);
+    const done = withActionRule(blank, whole(blank), ACTION, 'done', help);
+    expect(done.actions).toEqual({ [ACTION]: { done: help } });
+    expect(errors(done)).toEqual([]);
+    expect(actionRule(done, whole(done), ACTION)).toEqual({ from: 'case', parts: { done: help }, hints: [], readable: true });
+  });
+
+  it('each part is written and taken away by itself, and everything else is kept', () => {
+    let draft = withActionRule(blank, whole(blank), ACTION, 'done', help);
+    draft = withActionRule(draft, whole(draft), ACTION, 'opens', timed);
+    draft = withActionRule(draft, whole(draft), ACTION, 'deadline', end);
+    draft = withActionRule(draft, whole(draft), ACTION, 'incorrect', { all: [help, end] });
+    expect(draft.actions).toEqual({ [ACTION]: { done: help, opens: timed, deadline: end, incorrect: { all: [help, end] } } });
+    expect(errors(draft)).toEqual([]);
+    // Written by hand beside them: a note, and a word this does not know. Both stay through every edit.
+    const hand: Draft = { ...draft, actions: { [ACTION]: { ...(draft.actions as Record<string, object>)[ACTION], note: 'Made-up note', madeUp: [1] } } };
+    const less = withActionRule(hand, undefined, ACTION, 'opens', undefined);
+    expect(less.actions).toEqual({ [ACTION]: { done: help, deadline: end, incorrect: { all: [help, end] }, note: 'Made-up note', madeUp: [1] } });
+    const changed = withActionRule(less, undefined, ACTION, 'done', { any: [help, timed] });
+    expect((changed.actions as Record<string, Record<string, unknown>>)[ACTION]).toMatchObject({ done: { any: [help, timed] }, note: 'Made-up note', madeUp: [1] });
+    // Taking away a part that is not written changes nothing.
+    expect(withActionRule(less, undefined, ACTION, 'opens', undefined)).toBe(less);
+    // The rest of the draft is the same object, field for field.
+    for (const key of Object.keys(blank)) expect(changed[key]).toBe(blank[key]);
+  });
+
+  it('“done when” is not taken away while anything else is written; the whole of it is, by its own edit', () => {
+    let draft = withActionRule(blank, whole(blank), ACTION, 'done', help);
+    draft = withActionRule(draft, whole(draft), ACTION, 'deadline', end);
+    expect(withActionRule(draft, whole(draft), ACTION, 'done', undefined)).toBe(draft);
+    const bare = withActionRule(draft, whole(draft), ACTION, 'deadline', undefined);
+    // With only “done when” left, taking it away takes the action's rule, and a case with none writes no actions.
+    const none = withActionRule(bare, whole(bare), ACTION, 'done', undefined);
+    expect(none).not.toHaveProperty('actions');
+    expect(none).toEqual(blank);
+    expect(withoutActionRule(draft, ACTION)).toEqual(blank);
+    expect(withoutActionRule(blank, ACTION)).toBe(blank);
+    // Another action's rule is left exactly as it is.
+    const two = withActionRule(draft, whole(draft), OTHER, 'done', timed);
+    expect(withoutActionRule(two, ACTION).actions).toEqual({ [OTHER]: { done: timed } });
+  });
+
+  it('the first edit to an action a library item marks brings the rest of the item’s word along', () => {
+    const file = whole(using, LIBRARY);
+    expect(actionRule(using, file, ACTION)).toMatchObject({ from: 'library', parts: { done: help, deadline: end }, readable: true });
+    expect(actionRule(using, file, ACTION).hints).toHaveLength(1);
+    // The case's entry replaces the item's whole, so one part changed must not lose the others.
+    const edited = withActionRule(using, file, ACTION, 'incorrect', timed);
+    expect(edited.actions).toEqual({ [ACTION]: { done: help, deadline: end, hints: [{ tier: 1, afterSec: 7, say: 'Made-up prompt' }], note: 'Made up for the test.', incorrect: timed } });
+    expect(errors(edited, LIBRARY)).toEqual([]);
+    expect(whole(edited, LIBRARY).actions[ACTION]).toMatchObject({ done: help, deadline: end, incorrect: timed });
+    expect(actionRule(edited, whole(edited, LIBRARY), ACTION).from).toBe('case');
+    // Taken back, the item's stands again as it was.
+    const back = withoutActionRule(edited, ACTION);
+    expect(back).toEqual(using);
+    expect(whole(back, LIBRARY).actions[ACTION]).toEqual(file.actions[ACTION]);
+    // The item's “done when” cannot be taken away from under its other parts, and nothing is written trying.
+    expect(withActionRule(using, file, ACTION, 'done', undefined)).toBe(using);
+    // With the case whole unread, an item's action is not edited blind: only “done when” can be said, as for a new one.
+    expect(withActionRule(using, undefined, ACTION, 'deadline', timed)).toBe(using);
+  });
+
+  it('what the case writes that cannot be read is said so, and no edit touches it', () => {
+    for (const entry of ['text', null, [help], 7]) {
+      const odd: Draft = { ...blank, actions: { [ACTION]: entry } };
+      expect(actionRule(odd, undefined, ACTION)).toEqual({ from: 'case', parts: {}, hints: [], readable: false });
+      expect(withActionRule(odd, undefined, ACTION, 'done', help)).toBe(odd);
+      expect(withHint(odd, undefined, ACTION, { tier: 1, afterSec: 1, say: 'Made-up' })).toBe(odd);
+      expect(withoutHint(odd, undefined, ACTION, 0)).toBe(odd);
+    }
+    // A part that is no criterion: the others are read, and the rule is marked as not wholly readable.
+    const half: Draft = { ...blank, actions: { [ACTION]: { done: help, deadline: { madeUp: true }, hints: 'text' } } };
+    expect(actionRule(half, undefined, ACTION)).toEqual({ from: 'case', parts: { done: help }, hints: [], readable: false });
+    // An edit to another part leaves the unreadable one exactly as written.
+    const edited = withActionRule(half, undefined, ACTION, 'opens', timed);
+    expect((edited.actions as Record<string, Record<string, unknown>>)[ACTION]).toEqual({ done: help, deadline: { madeUp: true }, hints: 'text', opens: timed });
+    // Prompts that are not a list are not added to.
+    expect(withHint(half, undefined, ACTION, { tier: 1, afterSec: 1, say: 'Made-up' })).toBe(half);
+  });
+
+  it('reads whatever a draft holds without throwing', () => {
+    for (const actions of [undefined, null, 'text', [], 7]) {
+      const draft: Draft = { ...blank, actions };
+      expect(actionRule(draft, undefined, ACTION).from).toBe('none');
+      expect(withoutActionRule(draft, ACTION)).toBe(draft);
+      expect(withActionRule(draft, undefined, ACTION, 'done', help).actions).toEqual({ [ACTION]: { done: help } });
+    }
+  });
+});
+
+describe('prompts', () => {
+  const first: Hint = { tier: 1, afterSec: 5, say: 'Made-up first' };
+  const second: Hint = { tier: 2, afterSec: 9, say: 'Made-up second' };
+  const marked = withActionRule(blank, whole(blank), ACTION, 'done', help);
+
+  it('a blank prompt has nothing picked or written, and says what it still needs', () => {
+    expect(BLANK_HINT).toEqual({ tier: '', afterSec: '', say: '' });
+    expect(hintMissing(BLANK_HINT)).toHaveLength(3);
+    expect(hintFrom(BLANK_HINT)).toBeNull();
+    expect(hintMissing({ tier: '2', afterSec: '9', say: ' Made-up second ' })).toEqual([]);
+    expect(hintFrom({ tier: '2', afterSec: '9', say: ' Made-up second ' })).toEqual(second);
+    // A time is seconds as typed, none below nothing, and never guessed from other text.
+    for (const typed of ['', ' ', '-1', '1e3', '0x10', 'nine', '1,5']) expect(hintMissing({ tier: '1', afterSec: typed, say: 'Made-up' }), typed).toHaveLength(1);
+    expect(hintFrom({ tier: '1', afterSec: '0', say: 'Made-up' })!.afterSec).toBe(0);
+    expect(hintFrom({ tier: '1', afterSec: ' 2.5 ', say: 'Made-up' })!.afterSec).toBe(2.5);
+    expect(hintMissing({ tier: '1', afterSec: '1', say: 'x'.repeat(401) })).toHaveLength(1);
+  });
+
+  it('is added after the last, changed in place and taken away, with the others in the order written', () => {
+    const one = withHint(marked, whole(marked), ACTION, first);
+    const two = withHint(one, whole(one), ACTION, second);
+    expect(actionRule(two, whole(two), ACTION).hints).toEqual([first, second]);
+    expect(errors(two)).toEqual([]);
+    const changed = withHint(two, whole(two), ACTION, { ...first, afterSec: 6 }, 0);
+    expect(actionRule(changed, undefined, ACTION).hints).toEqual([{ ...first, afterSec: 6 }, second]);
+    expect(actionRule(withoutHint(changed, undefined, ACTION, 0), undefined, ACTION).hints).toEqual([second]);
+    // The last one taken away: the action writes no prompts, and is otherwise as it was.
+    expect(withoutHint(withoutHint(two, undefined, ACTION, 1), undefined, ACTION, 0)).toEqual(marked);
+    // An index that is not one of its prompts changes nothing.
+    for (const at of [-1, 2, 0.5, Number.NaN]) {
+      expect(withHint(two, undefined, ACTION, first, at)).toBe(two);
+      expect(withoutHint(two, undefined, ACTION, at)).toBe(two);
+    }
+  });
+
+  it('the situation a prompt is for is kept when the rest of it is edited', () => {
+    const situated: Hint = { ...first, when: { not: end } };
+    const draft = withHint(marked, undefined, ACTION, situated);
+    const fields = hintFields(situated);
+    expect(fields).toEqual({ tier: '1', afterSec: '5', say: 'Made-up first' });
+    const edited = withHint(draft, undefined, ACTION, hintFrom({ ...fields, say: 'Made-up changed' }, situated.when)!, 0);
+    expect(actionRule(edited, undefined, ACTION).hints).toEqual([{ ...situated, say: 'Made-up changed' }]);
+    expect(errors(edited)).toEqual([]);
+  });
+
+  it('is not written for an action that does not say when it is done, nor past what an action holds', () => {
+    expect(withHint(blank, whole(blank), ACTION, first)).toBe(blank);
+    let full = marked;
+    for (let i = 0; i < MOST_HINTS; i += 1) full = withHint(full, undefined, ACTION, first);
+    expect(actionRule(full, undefined, ACTION).hints).toHaveLength(MOST_HINTS);
+    expect(errors(full)).toEqual([]);
+    expect(withHint(full, undefined, ACTION, second)).toBe(full);
+    // One in place of another is still taken at the limit.
+    expect(actionRule(withHint(full, undefined, ACTION, second, 3), undefined, ACTION).hints[3]).toEqual(second);
+  });
+
+  it('a prompt added to an action a library item marks keeps the item’s own', () => {
+    const file = whole(using, LIBRARY);
+    const added = withHint(using, file, ACTION, second);
+    expect(actionRule(added, whole(added, LIBRARY), ACTION).hints).toEqual([{ tier: 1, afterSec: 7, say: 'Made-up prompt' }, second]);
+    expect(whole(added, LIBRARY).actions[ACTION]).toMatchObject({ done: help, deadline: end });
+    expect(errors(added, LIBRARY)).toEqual([]);
+    // The library's own item is not changed by any of it.
+    expect((LIBRARY['made-up/rules'] as { actions: Record<string, { hints: unknown[] }> }).actions[ACTION].hints).toHaveLength(1);
+  });
+
+  it('reads a prompt that is not as the format writes one without throwing', () => {
+    expect(hintFields({} as Hint)).toEqual(BLANK_HINT);
+    expect(hintFields({ tier: 4, afterSec: 'x', say: 3 } as unknown as Hint)).toEqual(BLANK_HINT);
+  });
+});
+
+describe('the moments a case has a name for', () => {
+  it('are the criteria the case names, the scenario’s time for its timed events, and its end: nothing written here', () => {
+    const named: Draft = { ...blank, named: { 'made-up-moment': help } };
+    const file = whole(named);
+    const offered = moments(file, scenario);
+    expect(offered.map((m) => m.criterion)).toEqual(['made-up-moment', ...scenario.events.filter((e) => e.autoAtSec !== undefined).map((e) => ({ atItsTime: e.id })), end]);
+    // Each can be written as a part, beside what a learner does, and the case stands.
+    let draft = withActionRule(named, file, ACTION, 'done', choices(file, scenario).find((c) => 'calledForHelp' in (c.criterion as object))!.criterion);
+    for (const moment of offered) {
+      draft = withActionRule(draft, whole(draft), ACTION, 'deadline', moment.criterion);
+      expect(errors(draft), moment.label).toEqual([]);
+    }
+    // No two are offered under the same words.
+    expect(new Set(offered.map((m) => m.label)).size).toBe(offered.length);
+  });
+});

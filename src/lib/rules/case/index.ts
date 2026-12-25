@@ -13,6 +13,31 @@ export { learnerViewSchema, OPENING_LIMITS, SYRINGE_MARKINGS, TRAY_LIMITS, type 
 export { loadCase, type LoadedCase } from './load';
 export { paced, paceSchema, type Pace } from './pace';
 export {
+  ACTION_PARTS,
+  actionRule,
+  BLANK_HINT,
+  criterionFrom,
+  hintFields,
+  hintFrom,
+  hintMissing,
+  moments,
+  MOST_HINTS,
+  MOST_ROWS,
+  MOST_SAY,
+  PART_LABELS,
+  rowsOf,
+  withActionRule,
+  withHint,
+  withoutActionRule,
+  withoutHint,
+  type ActionPart,
+  type ActionRule,
+  type Hint,
+  type HintFields,
+  type Join,
+  type Rows,
+} from './counts';
+export {
   authoredRule,
   blankCase,
   catalog,
