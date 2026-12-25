@@ -57,6 +57,7 @@ export {
 } from './findings';
 export {
   fieldsWith,
+  broughtIn,
   libraryMedication,
   MEDICATION_KINDS,
   medicationFrom,

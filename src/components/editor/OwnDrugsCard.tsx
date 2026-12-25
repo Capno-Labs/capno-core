@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import {
   fieldsWith,
+  broughtIn,
   libraryMedication,
   medicationFrom,
   missingOf,
@@ -121,6 +122,7 @@ export function OwnDrugsCard({
               key={m.id}
               drug={m}
               named={namedInRules(draft, m.id, file)}
+              returns={broughtIn(draft, m.id, library)}
               onSource={(to) => onChange(withSource(draft, m.id, to))}
               inPlaceOf={libraryMedication(m.id, library)}
               onRemove={() => onChange(withoutMedication(draft, file, m.id, library))}
@@ -255,12 +257,15 @@ export function OwnDrugsCard({
 function OwnDrug({
   drug,
   named,
+  returns,
   inPlaceOf,
   onSource,
   onRemove,
 }: {
   drug: OwnMedication;
   named: boolean;
+  /** Whether a library drug of the same id stands in its place once it is removed. */
+  returns: boolean;
   /** The library's name for the medication this one is written in place of, if it is. */
   inPlaceOf: string | undefined;
   onSource: (to: string) => void;
@@ -288,7 +293,6 @@ function OwnDrug({
           data-field="source"
           value={drug.source}
           maxLength={MOST_SOURCE}
-          aria-invalid={!drug.sourced}
           onChange={(e) => onSource(e.target.value)}
         />
       </label>
@@ -304,8 +308,10 @@ function OwnDrug({
         </p>
       )}
       {named && (
-        <p className="text-xs text-ink-2" data-named-in-rules>
-          Something in this case waits for this to be given. Removing it stops the rules running until that is changed.
+        <p className="text-xs text-ink-2" data-named-in-rules={returns ? 'returns' : 'stops'}>
+          {returns
+            ? 'Something in this case waits for this to be given. Removing it puts the library’s in its place: look at the rules that wait for it afterwards, because the library’s may not be what they were written for.'
+            : 'Something in this case waits for this to be given. Removing it stops the rules running until that is changed.'}
         </p>
       )}
     </li>

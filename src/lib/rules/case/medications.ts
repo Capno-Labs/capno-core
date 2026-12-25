@@ -1,6 +1,5 @@
 import { GIVE_UNITS, type GiveUnit } from '../protocol';
 import { withShelved, type Draft } from './author';
-import { assembleCase } from './compile';
 import { questionId } from './findings';
 import type { CaseFile } from './schema';
 import { TRAY_LIMITS } from './view';
@@ -104,6 +103,8 @@ function namedByCase(draft: Draft): string[] {
     else if (value !== null && typeof value === 'object') {
       for (const [key, inner] of Object.entries(value)) {
         if (NAMES_A_MEDICATION.has(key) && typeof inner === 'string') names.push(inner);
+        // A fact a patient keeps of a medication is named `<id>.<what>` (its running total).
+        else if (key === 'fact' && typeof inner === 'string' && inner.includes('.')) names.push(inner.slice(0, inner.lastIndexOf('.')));
         else walk(inner);
       }
     }
@@ -245,6 +246,25 @@ export function libraryMedication(id: string, library: Record<string, unknown>):
 }
 
 /**
+ * Whether a library item this draft uses (by name, or through another
+ * item's own `use`) has a medication or a machine control of this id: what
+ * would stand under the id were the case to write none of its own. Read
+ * from the draft's `use` alone, so it can be asked of a draft that is not a
+ * case whole.
+ */
+export function broughtIn(draft: Draft, id: string, library: Record<string, unknown>): boolean {
+  const seen = new Set<string>();
+  const has = (ids: unknown): boolean =>
+    list<unknown>(ids).some((itemId) => {
+      if (typeof itemId !== 'string' || seen.has(itemId) || !own(library, itemId)) return false;
+      seen.add(itemId);
+      const item = record<unknown>(library[itemId]);
+      return own(record<unknown>(item.medications), id) || own(record<unknown>(item.machine), id) || has(item.use);
+    });
+  return has(draft.use);
+}
+
+/**
  * The shelves a form can put a drug of the author's own on: the ones the
  * case writes itself whose id no shelf of the library has. A shelf the
  * library brings is not one of them, used by this case or not. To add to
@@ -321,15 +341,15 @@ export function withoutMedication(draft: Draft, file: CaseFile | undefined, id: 
   delete medications[id];
   const { medications: _had, ...others } = draft;
   const without: Draft = Object.keys(medications).length > 0 ? { ...others, medications } : others;
-  const after = assembleCase(without, library);
-  const stays = after.ok && own(after.file.medications, id);
-  if (stays) return without;
+  // The library's stands again where an item this case uses has one of this id (a drug, or a
+  // control of the machine's): the shelves are then the library's to say, and are left as written.
+  // It is asked of what the draft names and not of the case put together, because a draft need
+  // not be a case whole (an editor keeps a case's names apart), and need not be readable at all.
+  if (broughtIn(without, id, library)) return without;
   if (!file) {
-    // The case whole could not be read. If it still cannot be once the drug is out, whether a
-    // library drug of this id would stand again cannot be asked of it, so where the library has
-    // one the shelves are left as written. Otherwise
-    // the id comes off the shelves the case writes itself, and a shelf left empty goes.
-    if ((!after.ok && libraryMedication(id, library) !== undefined) || !Array.isArray(draft.shelves)) return without;
+    // The case whole could not be read: the id comes off the shelves the case writes itself,
+    // and a shelf left empty goes.
+    if (!Array.isArray(draft.shelves)) return without;
     const shelves = draft.shelves.flatMap((entry: unknown) => {
       const items = record<unknown>(entry).items;
       if (!Array.isArray(items) || !items.includes(id)) return [entry];
@@ -372,6 +392,7 @@ export function namedInRules(draft: Draft, id: string, file?: CaseFile): boolean
   const written = JSON.stringify(rest);
   const quoted = JSON.stringify(id);
   if (['give', 'total', 'fluid', 'limit', 'respond'].some((key) => written.includes(`"${key}":${quoted}`))) return true;
+  if (written.includes(`"fact":${quoted.slice(0, -1)}.`)) return true;
   const of = record<unknown>(record<unknown>(medications)[id]).class;
   if (typeof of !== 'string' || !written.includes(`"giveClass":${JSON.stringify(of)}`)) return false;
   return !file || !Object.entries(file.medications).some(([other, m]) => other !== id && m.class === of);

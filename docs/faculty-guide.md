@@ -1138,8 +1138,9 @@ JSON, except for the finer points of the optional **Learner station** step:
   marked in the old one's place. A shelf that is full (32 things) is
   shown as full and takes no more. **Remove** takes it off the case and its
   shelf (one written in the case file in place of a library drug gives
-  way to the library's again, on the shelf that was on); a rule of the case that waits for it then stops the rules
-  running until the rule is changed, and the card says so first.
+  way to the library's again, on the shelf it was on); a rule of the case that waits for it then stops the rules
+  running until the rule is changed, and the card says so first (where the library's takes its place, the card
+  says to look at those rules afterwards instead).
 - In **Starting state** the numbers every case sets come first; depth and
   agent, the CO₂ waveform, the anesthesia machine, the twitch monitor, ECG
   detail and alarm limits are in closed groups that say whether anything in
