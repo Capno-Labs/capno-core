@@ -95,7 +95,12 @@ list. What a record gave is kept by the one rule of assembly that is the
 shelves' own: the shelves of what a case uses come first, in the order
 used, then the case's own, and a shelf whose id is already there
 replaces the earlier one where it stood. A case can so restate a shelf
-it was given, its name or what is on it, without moving its tab. Within
+it was given, its name or what is on it, without moving its tab. A
+shelf may be `manualOnly`: what is on it is laid out with no amount one
+tap away (`compile.ts` cuts the layout's `presets` and nothing else: the
+medication's entry, the pack and what a rule reads are what they were),
+and a shelf so marked stays so when a case restates it. The standard
+tray's five shelves are marked. Within
 one file a shelf is written once: two of one id in the same list are
 refused. `case/case.test.ts` holds each of these, the store included.
 

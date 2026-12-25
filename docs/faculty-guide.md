@@ -380,9 +380,10 @@ the amount is read and logged in micrograms, milligrams, grams or units. A shelf
 and says "More below" across its foot until its end is in view. A
 syringe's label has the colour of its drug's class; a drug that reverses
 another (naloxone, sugammadex) has a striped label, and epinephrine and
-succinylcholine have their names on a black bar. Only phenylephrine,
-ephedrine and lactated Ringer's have an amount one tap away, the ones the
-bundled induction case offers; every other amount is set with − and +.
+succinylcholine have their names on a black bar. Nothing on the standard
+tray has an amount one tap away: every amount is set with − and +. (The
+bundled induction case, which has its own six and not this tray, still
+offers its own.)
 Nothing on the tray does anything to the patient or earns a mark by
 itself: giving a drug is recorded, and what it does in your case is for
 your case's rules or for you. Where every strength comes from, and which
