@@ -5,6 +5,7 @@ import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { authoredRule, broughtBy, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
+import { OwnDrugsCard } from './OwnDrugsCard';
 import { QuestionsCard } from './QuestionsCard';
 import { ruleProblems } from './readiness';
 import { SectionCard } from './sections/SectionHead';
@@ -232,6 +233,8 @@ export function LearnerStationForm({
                 </div>
               ))}
             </SectionCard>
+
+            <OwnDrugsCard draft={own} file={file} onChange={change} />
 
             <QuestionsCard scenario={scenario} draft={own} brought={brought} file={file} offered={offered} onChange={change} />
 

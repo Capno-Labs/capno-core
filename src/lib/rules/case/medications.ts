@@ -1,0 +1,207 @@
+import { GIVE_UNITS, type GiveUnit } from '../protocol';
+import { withShelved, type Draft } from './author';
+import { questionId } from './findings';
+import type { CaseFile } from './schema';
+
+/**
+ * A drug or fluid of the author's own on a case's tray, as an authoring
+ * form holds it: the ones a case writes itself, where each one's amounts
+ * come from, and the edits a form makes to them. Every edit is a function
+ * from one draft to the next and changes nothing else in it.
+ *
+ * Nothing here writes a name, a strength or an amount: each is the
+ * author's. Where they come from is kept in the medication's own `note`,
+ * which the format already has. It is the author's and faculty's to read:
+ * a learner station is never sent it, and no rule reads it.
+ */
+
+const record = <T>(value: unknown): Record<string, T> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, T>) : {};
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const own = (of: object, key: string) => Object.prototype.hasOwnProperty.call(of, key);
+
+/** How a medication is held on the tray: it is in one of the three. */
+export const MEDICATION_KINDS = ['syringe', 'bag', 'counted'] as const;
+export type MedicationKind = (typeof MEDICATION_KINDS)[number];
+
+const VOLUMES: readonly GiveUnit[] = ['mL', 'L'];
+
+/** The units a medication of this kind can be given in: a bag holds a volume, and nothing else does. */
+export function unitsFor(kind: MedicationKind): GiveUnit[] {
+  return GIVE_UNITS.filter((unit) => VOLUMES.includes(unit) === (kind === 'bag'));
+}
+
+/** The longest a source note can be (the format's `note`). */
+export const MOST_SOURCE = 2000;
+
+/** One medication the case writes itself, as a form shows it. */
+export interface OwnMedication {
+  id: string;
+  /** Its name, as the tile and the log read. */
+  label: string;
+  unit: string;
+  /** Undefined where the draft's is in none of the three, or in more than one. */
+  kind: MedicationKind | undefined;
+  /** Where its amounts come from, as written. */
+  source: string;
+  /** Whether a source is written: one of only spaces is not. */
+  sourced: boolean;
+}
+
+/**
+ * The medications a case writes itself, in the order written. What its
+ * library items bring is not here: those are the library's, with the
+ * library's sources.
+ */
+export function ownMedications(draft: Draft): OwnMedication[] {
+  return Object.entries(record<unknown>(draft.medications)).map(([id, written]) => {
+    const m = record<unknown>(written);
+    const kinds = MEDICATION_KINDS.filter((kind) => own(m, kind) && m[kind] !== undefined);
+    const source = text(m.note);
+    return { id, label: text(m.label), unit: text(m.unit), kind: kinds.length === 1 ? kinds[0] : undefined, source, sourced: source.trim() !== '' };
+  });
+}
+
+/** The case's own medications with no source written: each is worth a look, and none stops a save. */
+export function unsourced(draft: Draft): OwnMedication[] {
+  return ownMedications(draft).filter((m) => !m.sourced);
+}
+
+/**
+ * The id a new medication of the case's own takes: never one of the tray's
+ * or the machine's, which it would stand in place of with nothing said,
+ * and never the name of a class a medication of the case has, because a
+ * new one is its own class (`medicationFrom`) and must not join another's.
+ * Null while the case whole cannot be read: no drug is named blind.
+ */
+export function newMedicationId(label: string, draft: Draft, file: CaseFile | undefined): string | null {
+  if (!file) return null;
+  return questionId(
+    label,
+    [
+      ...Object.keys(record<unknown>(draft.medications)),
+      ...Object.keys(file.medications),
+      ...Object.keys(file.machine),
+      ...Object.values(file.medications).map((m) => m.class),
+    ],
+    'drug',
+  );
+}
+
+/** What an author fills in for a medication of their own. Numbers are as typed. */
+export interface MedicationFields {
+  label: string;
+  kind: MedicationKind;
+  unit: string;
+  /** A syringe: how much one mL holds, in `unit`. */
+  perMl: string;
+  /** What one press of − or + changes the amount by; for what is counted, what one container holds. */
+  step: string;
+  /** A syringe's label colour. */
+  color: string;
+  /** Where the amounts come from. May be empty: the draft is kept, and says so. */
+  source: string;
+}
+
+/**
+ * What a form holds after one of its fields is changed. A number means
+ * what its unit and its kind say it does (so much in one mL, in this unit;
+ * what one press changes, or what one container holds), so a change of
+ * unit or of kind empties the numbers typed before it: none is carried
+ * into a meaning it was not typed for. A unit the new kind cannot be given
+ * in goes too. Changing to what is already there changes nothing.
+ */
+export function fieldsWith(fields: MedicationFields, change: Partial<MedicationFields>): MedicationFields {
+  const next = { ...fields, ...change };
+  if (next.kind === fields.kind && next.unit === fields.unit) return next;
+  const unit = unitsFor(next.kind).includes(next.unit as GiveUnit) ? next.unit : '';
+  return { ...next, unit, perMl: '', step: '' };
+}
+
+const positive = (typed: string): number | undefined => {
+  const n = typed.trim() === '' ? NaN : Number(typed);
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+};
+
+/** What is still missing of a medication before it can be written, in a form's words. Empty when it can. */
+export function missingOf(fields: MedicationFields): string[] {
+  const missing: string[] = [];
+  if (fields.label.trim() === '') missing.push('its name');
+  if (!unitsFor(fields.kind).includes(fields.unit as GiveUnit)) missing.push('its unit');
+  if (fields.kind === 'syringe' && positive(fields.perMl) === undefined) missing.push('how much one mL holds');
+  if (positive(fields.step) === undefined) missing.push(fields.kind === 'counted' ? 'what one holds' : 'what one press changes');
+  if (fields.kind === 'syringe' && !/^#[0-9a-fA-F]{6}$/.test(fields.color)) missing.push('its label colour');
+  return missing;
+}
+
+/**
+ * A medication as a case file writes one, from what an author filled in,
+ * or null while something is missing (`missingOf`). `id` is the id it will
+ * go under (`newMedicationId`), and is also its class: a drug of the
+ * author's own is of no class but its own, so no criterion written for a
+ * class of the library's ever counts it without the author saying so.
+ *
+ * It offers no amount one tap away: learners set every amount with − and
+ * +. An author who wants amounts offered writes them in the case file,
+ * with the source they come from.
+ */
+export function medicationFrom(id: string, fields: MedicationFields): Record<string, unknown> | null {
+  if (missingOf(fields).length > 0) return null;
+  const step = positive(fields.step)!;
+  const held =
+    fields.kind === 'syringe'
+      ? { syringe: { perMl: positive(fields.perMl)!, presets: [], step, color: fields.color } }
+      : fields.kind === 'bag'
+        ? { bag: { presets: [], step } }
+        : { counted: { presets: [], step } };
+  const source = fields.source.trim();
+  return { label: fields.label.trim(), class: id, unit: fields.unit, ...held, ...(source === '' ? {} : { note: source }) };
+}
+
+/**
+ * Write a medication into the case under `id`, last on its tray. With
+ * `shelfId` it goes on that shelf of the case whole (`file`); with none it
+ * is on no shelf, and a tray that has shelves draws it under "Other".
+ */
+export function withMedication(draft: Draft, file: CaseFile, id: string, medication: Record<string, unknown>, shelfId?: string): Draft {
+  const next: Draft = { ...draft, medications: { ...record<unknown>(draft.medications), [id]: medication } };
+  return shelfId === undefined ? next : withShelved(next, file, id, shelfId);
+}
+
+/**
+ * Take one of the case's own medications out, and off whichever shelf it
+ * was on. With none left the case writes no medications at all. A rule the
+ * case writes that names it is left as written: the check says so, and the
+ * author decides what the rule should then wait for.
+ */
+export function withoutMedication(draft: Draft, file: CaseFile | undefined, id: string): Draft {
+  const medications = { ...record<unknown>(draft.medications) };
+  if (!own(medications, id)) return draft;
+  delete medications[id];
+  const { medications: _had, ...rest } = file ? withShelved(draft, file, id, undefined) : draft;
+  return Object.keys(medications).length > 0 ? { ...rest, medications } : rest;
+}
+
+/**
+ * Write where one of the case's own medications' amounts come from, or
+ * take the note off when nothing is left of it. Everything else the
+ * medication has stays as written.
+ */
+export function withSource(draft: Draft, id: string, source: string): Draft {
+  const medications = { ...record<unknown>(draft.medications) };
+  if (!own(medications, id)) return draft;
+  const { note: _had, ...rest } = record<unknown>(medications[id]);
+  medications[id] = source.trim() === '' ? rest : { ...rest, note: source.slice(0, MOST_SOURCE) };
+  return { ...draft, medications };
+}
+
+/**
+ * Whether something the case writes names this medication (a rule that
+ * waits for it to be given), so that taking it out stops the rules.
+ */
+export function namedInRules(draft: Draft, id: string): boolean {
+  const { medications: _own, shelves: _shelves, ...rest } = draft;
+  const written = JSON.stringify(rest);
+  const quoted = JSON.stringify(id);
+  return ['give', 'total', 'fluid', 'limit', 'respond'].some((key) => written.includes(`"${key}":${quoted}`));
+}

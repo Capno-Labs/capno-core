@@ -55,3 +55,21 @@ export {
   type Question,
   type Speaker,
 } from './findings';
+export {
+  fieldsWith,
+  MEDICATION_KINDS,
+  medicationFrom,
+  missingOf,
+  MOST_SOURCE,
+  namedInRules,
+  newMedicationId,
+  ownMedications,
+  unitsFor,
+  unsourced,
+  withMedication,
+  withoutMedication,
+  withSource,
+  type MedicationFields,
+  type MedicationKind,
+  type OwnMedication,
+} from './medications';

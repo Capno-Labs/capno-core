@@ -6,7 +6,7 @@ import type { Scenario } from '@/lib/engine/types';
 import { BUILT_IN_SCENARIOS } from '@/lib/scenarios/registry';
 import { BUILT_IN_LIBRARY, caseFileFor } from '@/lib/rules/builtin';
 import { standing, type Draft } from '@/lib/rules/case';
-import { itemsFor, plainMessage, readinessItems, ruleItems, ruleProblems } from './readiness';
+import { itemsFor, plainMessage, readinessItems, ruleItems, ruleProblems, sourceItems } from './readiness';
 import { blankScenario, STARTING_TEXT, startingText } from './startingText';
 
 const anaphylaxis = () =>
@@ -447,5 +447,35 @@ describe('rules that do not run', () => {
     const selectors = ruleProblems(s, stands(s)).problems.map((p) => p.selector);
     expect(selectors.sort()).toEqual([`[data-action="${a}"]`, `[data-action="${b}"]`, `[data-event="${e}"]`, `[data-event="${f}"]`].sort());
     expect(ruleItems(s, stands(s)).map((x) => x.selector).sort()).toEqual(selectors.sort());
+  });
+});
+
+describe('a drug of the case’s own with no source', () => {
+  // Made up for the test: "Fixture drug" is not a drug and its numbers are arbitrary.
+  const drug = { label: 'Fixture drug', class: 'fixture-drug', unit: 'mg', syringe: { perMl: 3, presets: [], step: 1, color: '#123abc' } };
+
+  it('is worth a look on the Learner station step, with its row to show, and never something to fix', () => {
+    expect(sourceItems({ medications: { 'fixture-drug': drug } })).toEqual([
+      {
+        level: 'look',
+        section: 'rules',
+        path: 'rules',
+        where: 'Learner station, “Fixture drug”',
+        message: 'This drug of the case’s own has no source yet. Write where its strength and amounts come from before learners use it.',
+        selector: '[data-own-drug="fixture-drug"]',
+      },
+    ]);
+  });
+
+  it('is not listed once a source is written, nor for a case with no rules or none of its own drugs', () => {
+    expect(sourceItems({ medications: { 'fixture-drug': { ...drug, note: 'made-up/source' } } })).toEqual([]);
+    expect(sourceItems({ medications: { 'fixture-drug': { ...drug, note: '  ' } } })).toHaveLength(1);
+    for (const rules of [undefined, null, [], 'text', {}, { use: ['shelves/standard'] }]) expect(sourceItems(rules)).toEqual([]);
+  });
+
+  it('names one with no name, and gives no row for an id that cannot stand in a selector', () => {
+    const [item] = sourceItems({ medications: { 'Not "an" id': { ...drug, label: ' ' } } });
+    expect(item.where).toBe('Learner station, a drug of this case’s own');
+    expect(item).not.toHaveProperty('selector');
   });
 });

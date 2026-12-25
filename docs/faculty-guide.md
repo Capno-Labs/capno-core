@@ -1114,6 +1114,24 @@ JSON, except for the finer points of the optional **Learner station** step:
   rules do not run until it has its words. The card starts empty and
   suggests no wording: every question and answer is yours, and an answer
   that states a clinical fact is clinical content like any other.
+- **Learner station → A drug or fluid of your own** is for something the
+  library does not have. You give its name, how it is held (a syringe, a
+  bag, or counted one at a time), its unit, what one press of − or +
+  changes, for a syringe how much one mL holds and its label colour, and
+  the shelf it goes on if the tray has shelves. It also asks for a
+  **source**: where the strength and amounts come from. A drug can be
+  added and the case saved without one; the card and the checklist then
+  say "No source yet" until it is written, and nothing is blocked. The
+  source is for whoever runs or reviews the case and is never sent to a
+  learner's screen. Changing the unit or how it is held empties the
+  numbers already typed, so none is carried into a meaning it was not
+  typed for. The card starts empty and suggests nothing: every
+  name and number is yours, and is clinical content like any other. A
+  drug added here offers no amount one tap away (learners set it with −
+  and +) and belongs to no class of the library's, so a rule written for
+  a class does not count it. **Remove** takes it off the case and its
+  shelf; a rule of the case that waits for it then stops the rules
+  running until the rule is changed, and the card says so first.
 - In **Starting state** the numbers every case sets come first; depth and
   agent, the CO₂ waveform, the anesthesia machine, the twitch monitor, ECG
   detail and alarm limits are in closed groups that say whether anything in
