@@ -92,3 +92,19 @@ export function clock(sec: number): string {
   const s = Math.max(0, Math.round(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
+
+/**
+ * Of ratings kept earlier, what still stands now: the rest was changed or
+ * taken back since. For where the ratings as they are cannot be kept. One
+ * that is missing is seen to be missing; an old one would pass for the
+ * rater's last word.
+ */
+export function stillStands(earlier: AssessmentRecord, now: AssessmentRecord): AssessmentRecord {
+  const said = (r: Rating) => JSON.stringify(Object.entries(r).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const today = new Set(now.ratings.map(said));
+  return {
+    subjects: earlier.subjects.filter((s) => now.subjects.includes(s)),
+    ratings: earlier.ratings.filter((r) => today.has(said(r))),
+    ...(earlier.ratedBy !== undefined && earlier.ratedBy === now.ratedBy ? { ratedBy: earlier.ratedBy } : {}),
+  };
+}
