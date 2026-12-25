@@ -45,7 +45,18 @@ const BLANK: MedicationFields = { label: '', kind: 'syringe', unit: '', perMl: '
  * `onChange`. `file` is the case whole when it can be read: a new drug is
  * named against it, and its shelves are where one can be put.
  */
-export function OwnDrugsCard({ draft, file, onChange }: { draft: Draft; file: CaseFile | undefined; onChange: (draft: Draft) => void }) {
+export function OwnDrugsCard({
+  draft,
+  file,
+  library,
+  onChange,
+}: {
+  draft: Draft;
+  file: CaseFile | undefined;
+  /** The host's whole library: a new drug takes no name anything in it has. */
+  library: Record<string, unknown>;
+  onChange: (draft: Draft) => void;
+}) {
   const mine = ownMedications(draft);
   const [fields, setFields] = useState<MedicationFields>(BLANK);
   const [shelf, setShelf] = useState('');
@@ -67,7 +78,7 @@ export function OwnDrugsCard({ draft, file, onChange }: { draft: Draft; file: Ca
 
   const add = () => {
     if (!file) return;
-    const id = newMedicationId(fields.label, draft, file);
+    const id = newMedicationId(fields.label, draft, file, library);
     const medication = id === null ? null : medicationFrom(id, fields);
     if (id === null || medication === null) return;
     onChange(withMedication(draft, file, id, medication, onShelf === '' ? undefined : onShelf));
@@ -91,7 +102,7 @@ export function OwnDrugsCard({ draft, file, onChange }: { draft: Draft; file: Ca
             <OwnDrug
               key={m.id}
               drug={m}
-              named={namedInRules(draft, m.id)}
+              named={namedInRules(draft, m.id, file)}
               onSource={(to) => onChange(withSource(draft, m.id, to))}
               onRemove={() => onChange(withoutMedication(draft, file, m.id))}
             />

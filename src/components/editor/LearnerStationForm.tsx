@@ -234,7 +234,7 @@ export function LearnerStationForm({
               ))}
             </SectionCard>
 
-            <OwnDrugsCard draft={own} file={file} onChange={change} />
+            <OwnDrugsCard draft={own} file={file} library={host.library} onChange={change} />
 
             <QuestionsCard scenario={scenario} draft={own} brought={brought} file={file} offered={offered} onChange={change} />
 

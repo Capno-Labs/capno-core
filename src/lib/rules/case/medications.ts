@@ -68,13 +68,42 @@ export function unsourced(draft: Draft): OwnMedication[] {
 }
 
 /**
+ * The names the host's whole library has for things on a tray, whether or
+ * not this case uses the item that has them: every medication's and
+ * control's id, and every medication's class.
+ */
+function libraryNames(library: Record<string, unknown>): string[] {
+  const names: string[] = [];
+  for (const item of Object.values(library)) {
+    const { medications, machine } = record<unknown>(item);
+    names.push(...Object.keys(record<unknown>(machine)));
+    for (const [id, m] of Object.entries(record<unknown>(medications))) {
+      names.push(id);
+      const of = record<unknown>(m).class;
+      if (typeof of === 'string') names.push(of);
+    }
+  }
+  return names;
+}
+
+/**
  * The id a new medication of the case's own takes: never one of the tray's
  * or the machine's, which it would stand in place of with nothing said,
- * and never the name of a class a medication of the case has, because a
- * new one is its own class (`medicationFrom`) and must not join another's.
- * Null while the case whole cannot be read: no drug is named blind.
+ * and never the name of a class a medication has, because a new one is its
+ * own class (`medicationFrom`) and must not join another's.
+ *
+ * The names kept from it are the case's as it stands and the whole of the
+ * host's `library`, used by this case or not: an item put in later (the
+ * standard tray put back on) must not find one of its drugs already
+ * standing in the case under the author's, or one of its classes joined.
+ * So the id is the same whichever was done first. Null while the case
+ * whole cannot be read: no drug is named blind.
+ *
+ * This names only what the form adds. An id an author writes in the case
+ * file is theirs, and one written there over a library drug's still stands
+ * in its place, as the format says.
  */
-export function newMedicationId(label: string, draft: Draft, file: CaseFile | undefined): string | null {
+export function newMedicationId(label: string, draft: Draft, file: CaseFile | undefined, library: Record<string, unknown>): string | null {
   if (!file) return null;
   return questionId(
     label,
@@ -83,6 +112,7 @@ export function newMedicationId(label: string, draft: Draft, file: CaseFile | un
       ...Object.keys(file.medications),
       ...Object.keys(file.machine),
       ...Object.values(file.medications).map((m) => m.class),
+      ...libraryNames(library),
     ],
     'drug',
   );
@@ -196,12 +226,18 @@ export function withSource(draft: Draft, id: string, source: string): Draft {
 }
 
 /**
- * Whether something the case writes names this medication (a rule that
- * waits for it to be given), so that taking it out stops the rules.
+ * Whether something the case writes waits for this medication (a rule that
+ * waits for it to be given), so that taking it out stops the rules: one
+ * that names it, or one that names its class when nothing else of the case
+ * is of that class. `file` is the case whole; with none, a rule for its
+ * class is taken to wait for it.
  */
-export function namedInRules(draft: Draft, id: string): boolean {
-  const { medications: _own, shelves: _shelves, ...rest } = draft;
+export function namedInRules(draft: Draft, id: string, file?: CaseFile): boolean {
+  const { medications, shelves: _shelves, ...rest } = draft;
   const written = JSON.stringify(rest);
   const quoted = JSON.stringify(id);
-  return ['give', 'total', 'fluid', 'limit', 'respond'].some((key) => written.includes(`"${key}":${quoted}`));
+  if (['give', 'total', 'fluid', 'limit', 'respond'].some((key) => written.includes(`"${key}":${quoted}`))) return true;
+  const of = record<unknown>(record<unknown>(medications)[id]).class;
+  if (typeof of !== 'string' || !written.includes(`"giveClass":${JSON.stringify(of)}`)) return false;
+  return !file || !Object.entries(file.medications).some(([other, m]) => other !== id && m.class === of);
 }

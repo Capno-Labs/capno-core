@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Scenario } from '../../engine';
 import scenarioJson from '../../../scenarios/induction-hypotension.json';
 import { OPEN_HOST } from '../builtin';
-import { standsOn, withStandardTray } from '../host';
+import { standsOn, withoutStandardTray, withStandardTray } from '../host';
 import { blankCase, choices, standing, withShelved, type Draft } from './author';
 import {
   fieldsWith,
@@ -41,7 +41,7 @@ const SOURCE = 'made-up/source, page 0';
 const syringe: MedicationFields = { label: 'Fixture drug', kind: 'syringe', unit: 'mg', perMl: '3', step: '1', color: '#123abc', source: SOURCE };
 const add = (draft: Draft, fields: MedicationFields, shelfId?: string) => {
   const file = whole(draft);
-  const id = newMedicationId(fields.label, draft, file)!;
+  const id = newMedicationId(fields.label, draft, file, OPEN_HOST.library)!;
   return { id, draft: withMedication(draft, file, id, medicationFrom(id, fields)!, shelfId) };
 };
 
@@ -131,19 +131,56 @@ describe('a drug of the author’s own', () => {
 
   it('takes an id that is no other thing’s on the tray or the machine, and no class’s, and none while the case cannot be read', () => {
     const file = whole(trayed);
-    expect(newMedicationId('Phenylephrine', trayed, file)).toBe('phenylephrine-2');
+    expect(newMedicationId('Phenylephrine', trayed, file, OPEN_HOST.library)).toBe('phenylephrine-2');
     // The name of a class the tray has: a new drug is its own class and joins no other.
     expect(Object.values(file.medications).some((m) => m.class === 'vasopressor')).toBe(true);
-    expect(newMedicationId('Vasopressor', trayed, file)).toBe('vasopressor-2');
-    expect(newMedicationId('…', trayed, file)).toBe('drug');
-    expect(newMedicationId('123', trayed, file)).toBe('drug-123');
-    expect(newMedicationId('Fixture drug', trayed, undefined)).toBeNull();
+    expect(newMedicationId('Vasopressor', trayed, file, OPEN_HOST.library)).toBe('vasopressor-2');
+    expect(newMedicationId('…', trayed, file, OPEN_HOST.library)).toBe('drug');
+    expect(newMedicationId('123', trayed, file, OPEN_HOST.library)).toBe('drug-123');
+    expect(newMedicationId('Fixture drug', trayed, undefined, OPEN_HOST.library)).toBeNull();
     const { draft } = add(trayed, syringe);
     expect(add(draft, syringe).id).toBe('fixture-drug-2');
     // A rule written for a class of the library's does not count it.
     const ruled = { ...draft, actions: { 'administer-vasopressor': { done: { giveClass: 'vasopressor' } } } };
     expect(standsOn(OPEN_HOST, ruled, scenario).errors).toEqual([]);
     expect(whole(ruled).medications['fixture-drug'].class).toBe('fixture-drug');
+  });
+
+  it('takes the same id whether the library item that has the name is in the case yet or not', () => {
+    // The tray off: nothing of the library is in the case, and its names are still not taken.
+    const off = withoutStandardTray(OPEN_HOST, trayed);
+    expect(Object.keys(whole(off).medications)).toEqual([]);
+    const drug = add(off, { ...syringe, label: 'Phenylephrine' });
+    expect(drug.id).toBe('phenylephrine-2');
+    const classed = add(drug.draft, { ...syringe, label: 'Vasopressor' });
+    expect(classed.id).toBe('vasopressor-2');
+    for (const id of Object.keys(whole(trayed).machine)) expect(newMedicationId(id, off, whole(off), OPEN_HOST.library), id).not.toBe(id);
+    // The tray put back: the library's drug is the library's, as it was, and its class has only its own.
+    const back = withStandardTray(OPEN_HOST, classed.draft);
+    const stands = standsOn(OPEN_HOST, back, scenario);
+    expect(stands.errors).toEqual([]);
+    expect(stands.file!.medications.phenylephrine).toEqual(whole(trayed).medications.phenylephrine);
+    const of = (file: typeof stands.file, name: string) => Object.entries(file!.medications).filter(([, m]) => m.class === name).map(([id]) => id);
+    expect(of(stands.file, 'vasopressor')).toEqual(of(whole(trayed), 'vasopressor'));
+    // An id an author writes in the case file over a library drug's still stands in its place.
+    const written: Draft = { ...trayed, medications: { phenylephrine: medicationFrom('phenylephrine', { ...syringe, label: 'Fixture override' })! } };
+    expect(whole(written).medications.phenylephrine.label).toBe('Fixture override');
+  });
+
+  it('a rule for its class waits for it only while it is the one thing of that class', () => {
+    const { id, draft } = add(trayed, syringe);
+    const ruled: Draft = { ...draft, actions: { 'administer-vasopressor': { done: { giveClass: id } } } };
+    expect(standsOn(OPEN_HOST, ruled, scenario).errors).toEqual([]);
+    expect(namedInRules(ruled, id, whole(ruled))).toBe(true);
+    expect(namedInRules(ruled, id)).toBe(true);
+    expect(standsOn(OPEN_HOST, withoutMedication(ruled, whole(ruled), id), scenario).errors.length).toBeGreaterThan(0);
+    // Written by hand into a class the tray has others of: the rule does not wait for this one.
+    const medications = draft.medications as Record<string, Record<string, unknown>>;
+    const joined: Draft = { ...draft, medications: { [id]: { ...medications[id], class: 'vasopressor' } }, actions: { 'administer-vasopressor': { done: { giveClass: 'vasopressor' } } } };
+    expect(namedInRules(joined, id, whole(joined))).toBe(false);
+    expect(standsOn(OPEN_HOST, withoutMedication(joined, whole(joined), id), scenario).errors).toEqual([]);
+    // A rule for another class is not one that waits for it.
+    expect(namedInRules({ ...draft, actions: { 'administer-vasopressor': { done: { giveClass: 'vasopressor' } } } }, id, whole(draft))).toBe(false);
   });
 
   it('goes on the shelf asked for: by hand on a standard shelf like everything there, and on no shelf otherwise', () => {
