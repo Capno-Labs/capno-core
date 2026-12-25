@@ -87,7 +87,9 @@ maintainer instead of working around it.
    pressed. An app with cases of its own passes `ready`, `isMine`, `canGoOn`
    and its rules for a move (`store/runMove.ts`): the page that hosts the run
    judges who asks before it stops or sends anything, and a page that is
-   given it keeps nothing it was not allowed, or got too late. A new screen that hosts an
+   given it keeps nothing it was not allowed, or got too late. A copy that
+   goes on once no page has the run is asked the same, while it holds the
+   name, and does not where the run has a record by then. A new screen that hosts an
    instructor's run asks `useRunHost` before it loads one. A try asks
    nothing (`rehearsing`).
    The room screen (`src/app/room`) hosts a run the same way with nobody

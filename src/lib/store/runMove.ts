@@ -15,8 +15,9 @@ import { holdRun, runName, RUN_WAIT_MS, type Handed, type Kept, type Refused } f
 
 /**
  * The rules of an app in which not every page that has the case may have the
- * run. What they say is shown to whoever asked, on a screen that learners may
- * see too: no case, no name.
+ * run. A reason is the rest of a sentence that begins "Not moved:", with its
+ * full stop, shown to whoever asked on a screen that learners may see too: no
+ * case, no name.
  */
 export interface MoveRules {
   /** The page that asks: what it would do with the run, in the app's own
@@ -27,8 +28,9 @@ export interface MoveRules {
   refuses: (asks: string | undefined, sessionId: string) => string | null;
   /** The page that asks: null when it may still have it; otherwise why not.
    *  Asked before it asks for the run, and again once it has come, before
-   *  any of it is kept. No answer in time is a no. */
-  check: (sessionId: string) => Promise<string | null>;
+   *  any of it is kept. No answer in time is a no. `resuming`: no page has
+   *  the run any more, and this one would go on with its own copy. */
+  check: (sessionId: string, resuming: boolean) => Promise<string | null>;
 }
 
 export interface PageRules {
@@ -49,7 +51,7 @@ export function ownCase(run: KeptRun): boolean {
 }
 
 /** What the app says of this page having the run: null when it may. */
-export function allowed(rules: MoveRules | undefined, sessionId: string, withinMs: number): Promise<Refused | 'late' | null> {
+export function allowed(rules: MoveRules | undefined, sessionId: string, withinMs: number, resuming = false): Promise<Refused | 'late' | null> {
   if (!rules) return Promise.resolve(null);
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve('late'), withinMs);
@@ -57,7 +59,7 @@ export function allowed(rules: MoveRules | undefined, sessionId: string, withinM
       clearTimeout(timer);
       resolve(answer);
     };
-    rules.check(sessionId).then(
+    rules.check(sessionId, resuming).then(
       (why) => say(why === null ? null : { refused: why }),
       () => say('late'),
     );
@@ -103,6 +105,26 @@ export async function takeUpRun({ canGoOn, moves }: PageRules, { run, ratings, r
   leaveRatings(run.sessionId);
   clearKeptRun();
   return whole ? 'late' : 'no-room';
+}
+
+/**
+ * Go on with this tab's copy of a run that no page hosts, for somebody who
+ * was told so a while ago. Its name is held first, so that nothing can come
+ * of the run elsewhere; then all of it is asked as it is now, for another
+ * copy may have gone on and ended, and the page may no longer have the run.
+ */
+export async function resumeCopy(
+  { canGoOn, moves }: PageRules,
+  { locks, name, recorded, stillHere }: { locks: NameLocks; name: string; recorded: () => boolean; stillHere: () => boolean },
+): Promise<{ ok: true; letGo: () => void } | { ok: false; why: 'elsewhere' | 'recorded' | 'changed' | 'late' | Refused }> {
+  const letGo = await holdRun(locks, name, 0);
+  if (!letGo) return { ok: false, why: 'elsewhere' };
+  const no = await allowed(moves, name.split(':')[0], ASK_CHECK_MS, true);
+  const copy = readKeptRun();
+  const why = !stillHere() ? 'late' : recorded() ? 'recorded' : (no ?? (copy && runName(copy) === name && canGoOn(copy) ? null : 'changed'));
+  if (why === null) return { ok: true, letGo };
+  letGo();
+  return { ok: false, why };
 }
 
 export type Found =

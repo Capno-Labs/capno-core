@@ -26,7 +26,7 @@ import { adoptRatings, ratingsOf } from './assessmentStore';
 import { useControllerStore } from './controllerStore';
 import { forgetPage, isCopy, readKeptRun, type KeptRun } from './keptRun';
 import { holdRun, runName, type Handed } from './runHost';
-import { allowed, findRun, giveRun, KEEP_CHECK_MS, ownCase, takeUpRun, type MoveRules } from './runMove';
+import { allowed, ASK_CHECK_MS, findRun, giveRun, KEEP_CHECK_MS, ownCase, resumeCopy, takeUpRun, type MoveRules } from './runMove';
 
 const RULES = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension') as Scenario;
 const store = () => useControllerStore.getState();
@@ -107,7 +107,7 @@ describe('the page that is given a run', () => {
     const handed = { ...given(), ratings: rated('met'), said: ['one'] };
     const check = vi.fn(async () => null);
     expect(await takeUpRun({ ...page, moves: rules(check) }, handed, always)).toBe('kept');
-    expect(check).toHaveBeenCalledWith(handed.run.sessionId);
+    expect(check).toHaveBeenCalledWith(handed.run.sessionId, false);
     expect(readKeptRun()).toEqual(handed.run);
     expect(ratingsOf(handed.run.sessionId)?.record).toEqual(rated('met'));
   });
@@ -222,5 +222,56 @@ describe('whose the run is that a tab has kept', () => {
     ready();
     expect(await found).toEqual({ at: 'here' });
     expect(readKeptRun()).toBeNull();
+  });
+
+  describe('gone on with, the page that ran it being gone', () => {
+    const resume = (locks: NameLocks, name: string, over: Partial<Parameters<typeof resumeCopy>[1]> & { moves?: MoveRules; canGoOn?: () => boolean } = {}) =>
+      resumeCopy({ canGoOn: over.canGoOn ?? ownCase, moves: over.moves }, { locks, name, recorded: () => false, stillHere: () => true, ...over });
+    const isFree = async (locks: NameLocks, name: string) => (await holdRun(locks, name, 0)) !== null;
+
+    it('is held, and the app is asked as it is now', async () => {
+      const name = await kept();
+      const locks = browser();
+      const check = vi.fn(async () => null);
+      expect(await resume(locks, name, { moves: rules(check) })).toMatchObject({ ok: true });
+      expect(check).toHaveBeenCalledWith(name.split(':')[0], true);
+      expect(await isFree(locks, name)).toBe(false);
+    });
+
+    it('is not, once another copy has gone on and ended, however it was told before', async () => {
+      const name = await kept();
+      const locks = browser();
+      let ended = false;
+      // It ends elsewhere while the app is still answering.
+      const check = async () => ((ended = true), null);
+      expect(await resume(locks, name, { moves: rules(check), recorded: () => ended })).toEqual({ ok: false, why: 'recorded' });
+      expect(await isFree(locks, name)).toBe(true);
+    });
+
+    it('is not while another page has it', async () => {
+      const name = await kept();
+      const locks = browser();
+      await holdRun(locks, name, 0);
+      const check = vi.fn(async () => null);
+      expect(await resume(locks, name, { moves: rules(check) })).toEqual({ ok: false, why: 'elsewhere' });
+      expect(check).not.toHaveBeenCalled();
+    });
+
+    const no: [string, Parameters<typeof resume>[2], unknown][] = [
+      ['the app refuses it now', { moves: rules(() => Promise.resolve('not here.')) }, { refused: 'not here.' }],
+      ['the app never answers', { moves: rules(() => new Promise(() => {})) }, 'late'],
+      ['the page has been left', { stillHere: () => false }, 'late'],
+      ['the case has changed', { canGoOn: () => false }, 'changed'],
+    ];
+    it.each(no)('is not when %s, and the copy and the name are left as they were', async (_what, over, why) => {
+      const name = await kept();
+      const locks = browser();
+      const before = new Map(items);
+      const answer = resume(locks, name, over);
+      await vi.advanceTimersByTimeAsync(ASK_CHECK_MS + 1);
+      expect(await answer).toEqual({ ok: false, why });
+      expect(items).toEqual(before);
+      expect(await isFree(locks, name)).toBe(true);
+    });
   });
 });

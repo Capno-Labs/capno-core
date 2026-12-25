@@ -108,6 +108,27 @@ test('the page that ran it closed, the copy says where it stands and goes on onl
   await expect(copy.getByRole('button', { name: '■ End session' })).toBeVisible();
 });
 
+test('a copy told that it may go on does not, once another has gone on and ended', async ({ context, page }) => {
+  await begin(context, page);
+  const copy = await duplicate(context, page);
+  const third = await duplicate(context, page);
+  await expect(elsewhere(copy)).toBeVisible();
+  await expect(elsewhere(third)).toBeVisible();
+  await page.close({ runBeforeUnload: false });
+  for (const other of [copy, third]) {
+    await other.bringToFront();
+    await other.getByRole('button', { name: 'Move it here' }).click();
+    await expect(other.getByRole('button', { name: /^Go on from/ })).toBeVisible();
+  }
+  await third.getByRole('button', { name: /^Go on from/ }).click();
+  await end(third);
+  await third.close({ runBeforeUnload: false });
+  await copy.bringToFront();
+  await copy.getByRole('button', { name: /^Go on from/ }).click();
+  await expect(elsewhere(copy)).toContainText('This session has ended');
+  expect(await records(copy)).toHaveLength(1);
+});
+
 test('a page that cannot answer keeps the run', async ({ context, page }) => {
   await begin(context, page);
   const copy = await duplicate(context, page);

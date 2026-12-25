@@ -6,20 +6,27 @@ import { leaveRatings } from '@/lib/store/assessmentStore';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { clearKeptRun, keptRunIsAway, noCopy, noteCopy, readKeptRun, type KeptRun } from '@/lib/store/keptRun';
 import { holdRun, lendRun, runLine, runName, RUN_WAIT_MS, takeRun } from '@/lib/store/runHost';
-import { allowed, ASK_CHECK_MS, findRun, giveRun, ownCase, takeUpRun, type MoveRules } from '@/lib/store/runMove';
+import { allowed, ASK_CHECK_MS, findRun, giveRun, ownCase, resumeCopy, takeUpRun, type MoveRules } from '@/lib/store/runMove';
 import { listSessions } from '@/lib/store/sessionArchive';
+
+/** Somebody is moving the run here, or it could not be done: for `refused`,
+ *  `says` is why. */
+interface Trying {
+  moving?: boolean;
+  failed?: 'no-room' | 'changed' | 'no-answer' | 'ending' | 'late' | 'refused';
+  says?: string;
+}
 
 export type HostState =
   | { at: 'asking' }
   /** This page hosts: what the tab kept is its own to bring back. */
   | { at: 'here' }
   /** Another page hosts the run this tab has a copy of. `lent`: it was here
-   *  until somebody moved it there. `failed`: it could not be moved, and for
-   *  `refused` what the app `says` of it. */
-  | { at: 'elsewhere'; lent?: boolean; moving?: boolean; failed?: 'no-room' | 'changed' | 'no-answer' | 'ending' | 'late' | 'refused'; says?: string }
+   *  until somebody moved it there. */
+  | ({ at: 'elsewhere'; lent?: boolean } & Trying)
   /** No page hosts it any more. `recorded`: its record is on this device.
    *  `copyAtSec`: where the copy here stands, if there is one to go on with. */
-  | { at: 'gone'; recorded: boolean; copyAtSec: number | null };
+  | ({ at: 'gone'; recorded: boolean; copyAtSec: number | null } & Trying);
 
 export interface RunHost {
   state: HostState;
@@ -32,6 +39,12 @@ export interface RunHost {
 }
 
 const HERE: HostState = { at: 'here' };
+
+/** Whether the run of that name has a record on this device. */
+const isRecorded = (name: string): boolean => listSessions().some((s) => (s.firstId ?? s.sessionId) === name.split(':')[0]);
+/** Why it was not done, as it is shown. */
+const failure = (why: Exclude<Trying['failed'], 'refused' | undefined> | { refused: string }): Trying =>
+  typeof why === 'string' ? { failed: why } : { failed: 'refused', says: why.refused };
 
 const locksHere = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 
@@ -95,11 +108,10 @@ export function useRunHost(
 
   /** The page that ran it does not now. */
   const gone = useCallback((name: string): HostState => {
-    const id = name.split(':')[0];
     const kept = readKeptRun();
     return {
       at: 'gone',
-      recorded: listSessions().some((s) => (s.firstId ?? s.sessionId) === id),
+      recorded: isRecorded(name),
       copyAtSec: kept && runName(kept) === name && now.current.canGoOn(kept) ? kept.steps * STEP_SEC : null,
     };
   }, []);
@@ -228,23 +240,29 @@ export function useRunHost(
       const { why } = taken;
       if (why === 'free' || why === 'over') return setState(gone(name));
       noteCopy(name);
-      const failed = typeof why === 'string' ? { failed: why } : { failed: 'refused' as const, says: why.refused };
-      setState((s) => ({ at: 'elsewhere', lent: s.at === 'elsewhere' && s.lent, ...failed }));
+      setState((s) => ({ at: 'elsewhere', lent: s.at === 'elsewhere' && s.lent, ...failure(why) }));
     });
   }, [gone]);
 
   const carryOn = useCallback(() => {
     const locks = locksHere();
     const name = theirs.current;
-    if (!locks) return;
-    void holdRun(locks, name, 0).then((free) => {
-      if (!free) return setState({ at: 'elsewhere' });
-      if (!mounted.current) return free();
-      noCopy();
-      held.current = { name, letGo: free };
-      setState(HERE);
+    if (!locks || !name) return;
+    const asked = visit.current;
+    const stillHere = () => mounted.current && visit.current === asked;
+    setState((s) => (s.at === 'gone' ? { at: 'gone', recorded: s.recorded, copyAtSec: s.copyAtSec, moving: true } : s));
+    void resumeCopy(now.current, { locks, name, recorded: () => isRecorded(name), stillHere }).then((resumed) => {
+      if (resumed.ok) {
+        noCopy();
+        held.current = { name, letGo: resumed.letGo };
+        return setState(HERE);
+      }
+      if (!stillHere()) return;
+      const { why } = resumed;
+      if (why === 'elsewhere') return setState({ at: 'elsewhere' });
+      setState(why === 'recorded' ? gone(name) : { ...gone(name), ...failure(why) });
     });
-  }, []);
+  }, [gone]);
 
   const startOther = useCallback(() => {
     clearKeptRun();

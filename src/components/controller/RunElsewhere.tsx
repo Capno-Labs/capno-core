@@ -2,13 +2,13 @@ import { Button } from '@/components/ui/Button';
 import { formatClock } from '@/lib/format';
 import type { RunHost } from '@/lib/hooks/useRunHost';
 
-const NOT_MOVED = {
-  'no-room': 'Not moved: this browser has no room to keep it here. It goes on where it was.',
-  changed:
-    'Not moved: the scenario or the app has changed since the session began. It goes on where it was. If the app was updated, reload this page and try again.',
-  'no-answer': 'Not moved: the other page did not answer. Go to that page, then try again.',
-  ending: 'Not moved: the session is ending. It finishes on the page where it was ended.',
-  late: 'Not moved: it took too long to check whether this page may run it. It goes on where it was. Try again.',
+/** Why it was not done: the rest of the sentence. */
+const WHY = {
+  'no-room': 'this browser has no room to keep it here.',
+  changed: 'the scenario or the app has changed since the session began. If the app was updated, reload this page and try again.',
+  'no-answer': 'the other page did not answer. Go to that page, then try again.',
+  ending: 'the session is ending. It finishes on the page where it was ended.',
+  late: 'it took too long to check whether this page may run it. Try again.',
 };
 
 /**
@@ -25,6 +25,7 @@ export function RunElsewhere({
   recorded?: string;
 }) {
   if (state.at !== 'elsewhere' && state.at !== 'gone') return null;
+  const failed = state.failed && (state.failed === 'refused' ? state.says : WHY[state.failed]);
   const other = (
     <Button variant="secondary" onClick={startOther}>
       Start another session here
@@ -41,9 +42,9 @@ export function RunElsewhere({
             One page at a time runs a session, so nothing is recorded here. Moving it here takes everything done so far
             with it, and the other page stops.
           </p>
-          {state.failed && (
+          {failed && (
             <p className="text-sm font-semibold text-ink" role="alert">
-              {state.failed === 'refused' ? state.says : NOT_MOVED[state.failed]}
+              Not moved: {failed} It goes on where it was.
             </p>
           )}
           <div className="flex flex-wrap gap-2">
@@ -65,13 +66,18 @@ export function RunElsewhere({
                 ? 'The page that ran it was closed or left.'
                 : `The page that ran it was closed or left. The copy in this tab stands at ${formatClock(Math.round(state.copyAtSec))}: nothing done on the other page since is in it.`}
           </p>
+          {failed && (
+            <p className="text-sm font-semibold text-ink" role="alert">
+              Not continued: {failed} The copy in this tab stays as it was.
+            </p>
+          )}
           <div className="flex flex-wrap gap-2">
             {!state.recorded && state.copyAtSec !== null && (
-              <Button variant="primary" onClick={carryOn}>
-                Go on from {formatClock(Math.round(state.copyAtSec))}
+              <Button variant="primary" onClick={carryOn} disabled={state.moving}>
+                {state.moving ? 'Checking…' : `Go on from ${formatClock(Math.round(state.copyAtSec))}`}
               </Button>
             )}
-            {other}
+            {!state.moving && other}
           </div>
         </>
       )}
