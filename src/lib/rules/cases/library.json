@@ -610,7 +610,7 @@
       "medications/phenylephrine",
       "medications/ephedrine"
     ],
-    "shelves": [{ "id": "standard", "label": "Standard", "items": ["midazolam", "fentanyl", "propofol", "lidocaine", "rocuronium", "succinylcholine", "phenylephrine", "ephedrine"] }]
+    "shelves": [{ "id": "standard", "label": "Standard", "items": ["midazolam", "fentanyl", "propofol", "lidocaine", "rocuronium", "succinylcholine", "phenylephrine", "ephedrine"], "manualOnly": true }]
   },
   "shelves/emergency": {
     "label": "Standard tray 2 of 5: Emergency",
@@ -635,7 +635,7 @@
       "medications/albuterol",
       "medications/hydrocortisone"
     ],
-    "shelves": [{ "id": "emergency", "label": "Emergency", "items": ["epinephrine_10", "epinephrine_100", "norepinephrine_infusion", "vasopressin", "atropine", "glycopyrrolate", "calcium_chloride", "sodium_bicarbonate", "amiodarone", "esmolol", "dantrolene", "lipid_emulsion", "sugammadex", "naloxone", "insulin_dextrose", "magnesium_sulfate", "albuterol", "hydrocortisone"] }]
+    "shelves": [{ "id": "emergency", "label": "Emergency", "items": ["epinephrine_10", "epinephrine_100", "norepinephrine_infusion", "vasopressin", "atropine", "glycopyrrolate", "calcium_chloride", "sodium_bicarbonate", "amiodarone", "esmolol", "dantrolene", "lipid_emulsion", "sugammadex", "naloxone", "insulin_dextrose", "magnesium_sulfate", "albuterol", "hydrocortisone"], "manualOnly": true }]
   },
   "shelves/other": {
     "label": "Standard tray 3 of 5: Other",
@@ -655,7 +655,7 @@
       "medications/aspirin",
       "medications/misoprostol"
     ],
-    "shelves": [{ "id": "other", "label": "Other", "items": ["ketamine", "ipratropium", "diphenhydramine", "tranexamic_acid", "oxytocin", "methylergonovine", "carboprost", "ondansetron", "neostigmine", "flumazenil", "adenosine", "aspirin", "misoprostol"] }]
+    "shelves": [{ "id": "other", "label": "Other", "items": ["ketamine", "ipratropium", "diphenhydramine", "tranexamic_acid", "oxytocin", "methylergonovine", "carboprost", "ondansetron", "neostigmine", "flumazenil", "adenosine", "aspirin", "misoprostol"], "manualOnly": true }]
   },
   "shelves/fluids": {
     "label": "Standard tray 4 of 5: Fluids",
@@ -667,7 +667,7 @@
       "medications/plasma",
       "medications/platelets"
     ],
-    "shelves": [{ "id": "fluids", "label": "Fluids", "items": ["crystalloid", "saline", "red_cells", "plasma", "platelets"] }]
+    "shelves": [{ "id": "fluids", "label": "Fluids", "items": ["crystalloid", "saline", "red_cells", "plasma", "platelets"], "manualOnly": true }]
   },
   "shelves/pumps": {
     "label": "Standard tray 5 of 5: Pumps",
@@ -679,7 +679,7 @@
       "pumps/lipid",
       "pumps/propofol"
     ],
-    "shelves": [{ "id": "pumps", "label": "Pumps", "items": ["epinephrine_infusion", "nitroglycerin_infusion", "esmolol_infusion", "lipid_infusion", "propofol_infusion"] }]
+    "shelves": [{ "id": "pumps", "label": "Pumps", "items": ["epinephrine_infusion", "nitroglycerin_infusion", "esmolol_infusion", "lipid_infusion", "propofol_infusion"], "manualOnly": true }]
   },
   "machine/anesthesia-machine": {
     "label": "Anesthesia machine",

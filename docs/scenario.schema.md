@@ -543,9 +543,10 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   one is written, a class and, for a syringe, a label colour (and, on
   seven syringes, a marking). None has a rule or an effect: what
   a drug does in a case is for that case's rules to say. None the tray
-  added has a dose one tap away either; only phenylephrine, ephedrine and
-  lactated Ringer's, which the tray shares with the bundled induction
-  case, keep the amounts that case offers. What is on each shelf, which
+  added has a dose one tap away either, and on the tray's shelves nothing
+  has one: each shelf is `manualOnly` (below), so phenylephrine, ephedrine
+  and lactated Ringer's, which the tray shares with the bundled induction
+  case, offer that case's amounts only off these shelves. What is on each shelf, which
   class each drug is in, and where each strength, size and range comes
   from, is in curriculum.md ("Clinical sources for the standard tray").
   Five things to know when a case's rules name what the tray brings:
@@ -652,6 +653,22 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   ]
   ```
 
+  A shelf may say `"manualOnly": true`: every amount of what is on it is
+  then set with − and + alone. No medication on that shelf offers an
+  amount one tap away, whatever its own `presets` say, whichever library
+  item brought it and in whatever order the case names what it uses. The
+  medication's own entry is not changed and nothing else reads the mark:
+  it is how the tray is drawn, no rule sees it, the session's log does
+  not hold it, a record replays the same with it or without, and it is
+  not sent to a learner's screen (only the empty list of amounts is).
+  The word is written `true` or left out; anything else is refused. The
+  five shelves of the standard tray are written so. The names below are
+  made up to show the shape:
+
+  ```jsonc
+  "shelves": [{ "id": "first", "label": "Example shelf", "items": ["phenylephrine"], "manualOnly": true }]
+  ```
+
   Shelves are a list, where `medications` and `machine` are written by
   id, because the order of the tabs has to be the order written wherever
   a scenario is kept. A store may sort the keys of an object, and none
@@ -668,7 +685,11 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   it stood. So a case can restate a shelf an item brought, with another
   name or other things on it, and its tab does not move; a shelf with a
   new `id` goes after the rest. The earlier shelf is replaced whole, its
-  `items` included. Within one list a shelf is written once: two of one
+  `items` included, but for one thing: a shelf that was `manualOnly`
+  stays so under its `id`, for everything on it, a medication of the
+  case's own included. A case that wants amounts one tap away beside
+  such a shelf puts those things on a shelf of its own, with another
+  `id`. Within one list a shelf is written once: two of one
   `id` in the same file are an error.
 - A medication is drawn up in a `syringe`, hung in a `bag`, or `counted`
   one container at a time, and is in only one of the three. Each may

@@ -330,7 +330,11 @@ export function withShelved(draft: Draft, file: CaseFile, itemId: string, shelfI
   // The case's own shelves as written: a list, each entry read as it is found.
   let shelves = list<unknown>(draft.shelves);
   const is = (id: string) => (entry: unknown) => record<unknown>(entry).id === id;
-  const put = (shelf: Shelf) => {
+  // A shelf's `manualOnly` is written only where the case wrote it. One a
+  // library item brought is not copied in: assembly keeps it on the shelf
+  // by its id, and a case kept without the word reads as it always did.
+  const put = ({ manualOnly: _brought, ...rest }: Shelf) => {
+    const shelf: Shelf = record<unknown>(shelves.find(is(rest.id))).manualOnly === true ? { ...rest, manualOnly: true } : rest;
     shelves = shelves.some(is(shelf.id)) ? shelves.map((entry) => (is(shelf.id)(entry) ? shelf : entry)) : [...shelves, shelf];
   };
   for (const shelf of on) {
