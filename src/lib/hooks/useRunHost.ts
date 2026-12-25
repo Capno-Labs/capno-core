@@ -1,14 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getScenario } from '@/lib/scenarios';
 import { STEP_SEC } from '@/lib/rules/session';
-import { adoptRatings, leaveRatings, ratingsOf } from '@/lib/store/assessmentStore';
-import { keepRunForReload, useControllerStore } from '@/lib/store/controllerStore';
-import { adoptKeptRun, clearKeptRun, fetchKeptRun, isCopy, keptRunIsAway, noCopy, noteCopy, readKeptRun, type KeptRun } from '@/lib/store/keptRun';
-import { readTicks, writeTicks } from '@/lib/store/keptTicks';
-import { resumable } from '@/lib/store/resumeRun';
-import { holdRun, lendRun, runLine, runName, RUN_WAIT_MS, takeRun, type Handed, type Kept } from '@/lib/store/runHost';
+import { leaveRatings } from '@/lib/store/assessmentStore';
+import { useControllerStore } from '@/lib/store/controllerStore';
+import { clearKeptRun, keptRunIsAway, noCopy, noteCopy, readKeptRun, type KeptRun } from '@/lib/store/keptRun';
+import { holdRun, lendRun, runLine, runName, RUN_WAIT_MS, takeRun } from '@/lib/store/runHost';
+import { allowed, ASK_CHECK_MS, findRun, giveRun, ownCase, takeUpRun, type MoveRules } from '@/lib/store/runMove';
 import { listSessions } from '@/lib/store/sessionArchive';
 
 export type HostState =
@@ -16,8 +14,9 @@ export type HostState =
   /** This page hosts: what the tab kept is its own to bring back. */
   | { at: 'here' }
   /** Another page hosts the run this tab has a copy of. `lent`: it was here
-   *  until somebody moved it there. `failed`: it could not be moved. */
-  | { at: 'elsewhere'; lent?: boolean; moving?: boolean; failed?: 'no-room' | 'changed' | 'no-answer' }
+   *  until somebody moved it there. `failed`: it could not be moved, and for
+   *  `refused` what the app `says` of it. */
+  | { at: 'elsewhere'; lent?: boolean; moving?: boolean; failed?: 'no-room' | 'changed' | 'no-answer' | 'ending' | 'late' | 'refused'; says?: string }
   /** No page hosts it any more. `recorded`: its record is on this device.
    *  `copyAtSec`: where the copy here stands, if there is one to go on with. */
   | { at: 'gone'; recorded: boolean; copyAtSec: number | null };
@@ -34,43 +33,6 @@ export interface RunHost {
 
 const HERE: HostState = { at: 'here' };
 
-/** What is kept in this tab, as the page that hosts it gives it away. */
-function handOver(): Handed | 'over' | 'stays' {
-  const { snapshot, teardown } = useControllerStore.getState();
-  if (!snapshot || snapshot.status === 'ended') return 'over';
-  keepRunForReload();
-  const run = readKeptRun();
-  // A case edited since the start: the run goes on here, where it is
-  // loaded, and could be loaded nowhere else, nor here again.
-  if (!run || !canGoOn(run)) return 'stays';
-  teardown();
-  const { sessionId } = run;
-  const ratings = ratingsOf(sessionId);
-  return { run, ratings: ratings?.record ?? null, ratingsLost: ratings?.lost, said: [...readTicks('said', sessionId)], script: [...readTicks('script', sessionId)] };
-}
-
-/** Whether this page's case and app are the ones the run began with. */
-function canGoOn(run: KeptRun): boolean {
-  const scenario = getScenario(run.scenarioId);
-  return scenario !== undefined && resumable(scenario, run) !== null;
-}
-
-async function takeUp({ run, ratings, ratingsLost = false, said, script }: Handed): Promise<Kept> {
-  // Asked first: what this page could not bring back would be lost with it.
-  if (!canGoOn(run)) return 'changed';
-  // All of it or none. The run last: where the tab is full it has the spare
-  // room to go to, and the rest has only the tab.
-  clearKeptRun();
-  const whole =
-    adoptRatings(run.sessionId, ratings, ratingsLost) &&
-    writeTicks('said', run.sessionId, new Set(said)) &&
-    writeTicks('script', run.sessionId, new Set(script)) &&
-    (await adoptKeptRun(run));
-  if (whole) return 'kept';
-  leaveRatings(run.sessionId);
-  return 'no-room';
-}
-
 const locksHere = () => (typeof navigator === 'undefined' ? undefined : navigator.locks);
 
 /**
@@ -82,10 +44,33 @@ const locksHere = () => (typeof navigator === 'undefined' ? undefined : navigato
  * asked for another scenario. Not `enabled`: a run that goes on in a
  * duplicated tab, apart from the first (a solo run). `rehearsing`: a try of
  * a draft, which hosts nothing and leaves alone what the tab has kept.
+ *
+ * An app with cases of its own says when it has found the one the page was
+ * asked for (`ready`: until then nothing is run, asked for or let go of),
+ * whether a kept run is of that case (`isMine`), and whether the page can go
+ * on with it (`canGoOn`). `scenarioId` is then any name for what the page was
+ * asked for: under another, all of it is asked again. `moves`: its rules for
+ * a move, where not every page that has the case may have the run.
  */
 export function useRunHost(
   scenarioId: string,
-  { enabled: ownsRun = true, rehearsing = false, fresh }: { enabled?: boolean; rehearsing?: boolean; fresh?: () => boolean } = {},
+  {
+    enabled: ownsRun = true,
+    rehearsing = false,
+    fresh,
+    ready = true,
+    isMine = (run) => run.scenarioId === scenarioId,
+    canGoOn = ownCase,
+    moves,
+  }: {
+    enabled?: boolean;
+    rehearsing?: boolean;
+    fresh?: () => boolean;
+    ready?: boolean;
+    isMine?: (run: KeptRun) => boolean;
+    canGoOn?: (run: KeptRun) => boolean;
+    moves?: MoveRules;
+  } = {},
 ): RunHost {
   const enabled = ownsRun && !rehearsing;
   const [state, setState] = useState<HostState>({ at: 'asking' });
@@ -93,8 +78,14 @@ export function useRunHost(
   /** The run another page hosts. */
   const theirs = useRef('');
   const mounted = useRef(false);
-  const isFresh = useRef(fresh);
-  isFresh.current = fresh;
+  /** Counts what the page was asked for: an answer to an earlier one is not this one's. */
+  const visit = useRef(0);
+  const now = useRef({ fresh, ready, isMine, canGoOn, moves });
+  now.current = { fresh, ready, isMine, canGoOn, moves };
+  const waiting = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    if (ready) waiting.current.splice(0).forEach((go) => go());
+  }, [ready]);
 
   const letGo = useCallback(() => {
     held.current?.stop?.();
@@ -109,39 +100,29 @@ export function useRunHost(
     return {
       at: 'gone',
       recorded: listSessions().some((s) => (s.firstId ?? s.sessionId) === id),
-      copyAtSec: kept && runName(kept) === name && canGoOn(kept) ? kept.steps * STEP_SEC : null,
+      copyAtSec: kept && runName(kept) === name && now.current.canGoOn(kept) ? kept.steps * STEP_SEC : null,
     };
   }, []);
 
   useEffect(() => {
     let live = true;
     mounted.current = true;
+    visit.current += 1;
+    const untilReady = () => new Promise<void>((go) => (now.current.ready ? go() : waiting.current.push(go)));
     const ask = async (): Promise<HostState> => {
-      if (keptRunIsAway()) await fetchKeptRun();
-      const locks = locksHere();
-      const kept = readKeptRun();
-      if (!enabled || !locks || !kept) return HERE;
-      const name = runName(kept);
-      const free = (await holdRun(locks, name, 0)) ?? (await holdRun(locks, name, RUN_WAIT_MS));
-      if (!live) {
-        free?.();
-        return HERE;
-      }
-      if (free && !isCopy(name)) {
-        held.current = { name, letGo: free };
-        return HERE;
-      }
-      free?.();
-      if (kept.scenarioId !== scenarioId || isFresh.current?.()) {
-        clearKeptRun();
-        return HERE;
-      }
-      noteCopy(name);
-      theirs.current = name;
-      return free ? gone(name) : { at: 'elsewhere' };
+      const found = await findRun({
+        locks: enabled ? locksHere() : undefined,
+        untilReady,
+        isMine: (run) => now.current.isMine(run) && !now.current.fresh?.(),
+        live: () => live,
+        hold: (name, free) => (held.current = { name, letGo: free }),
+      });
+      if (found.at === 'here') return HERE;
+      theirs.current = found.name;
+      return found.at === 'free' ? gone(found.name) : { at: 'elsewhere' };
     };
     // Nothing kept: nothing to ask about, and the page opens at once.
-    if (rehearsing || (!keptRunIsAway() && !readKeptRun())) setState(HERE);
+    if (rehearsing || (now.current.ready && !keptRunIsAway() && !readKeptRun())) setState(HERE);
     else {
       setState({ at: 'asking' });
       void ask().then((next) => live && setState(next));
@@ -173,9 +154,9 @@ export function useRunHost(
     const serve = () => {
       const line = runLine(name);
       const stop = lendRun(line, {
-        lend: () => {
-          const handed = handOver();
-          if (typeof handed !== 'string') setState({ at: 'elsewhere', lent: true, moving: true });
+        lend: (asks) => {
+          const handed = giveRun(now.current, asks);
+          if (typeof handed !== 'string' && !('refused' in handed)) setState({ at: 'elsewhere', lent: true, moving: true });
           return handed;
         },
         gone: () => {
@@ -215,21 +196,40 @@ export function useRunHost(
     const locks = locksHere();
     const name = theirs.current;
     if (!locks || !name) return;
+    const asked = visit.current;
+    const stillHere = () => mounted.current && visit.current === asked;
     setState((s) => (s.at === 'elsewhere' ? { at: 'elsewhere', lent: s.lent, moving: true } : s));
-    const line = runLine(name);
-    void takeRun(locks, name, line, crypto.randomUUID(), takeUp).then((taken) => {
+    const ask = async () => {
+      const { moves: rules } = now.current;
+      // Before the other page stops anything.
+      const why = await allowed(rules, name.split(':')[0], ASK_CHECK_MS);
+      if (why !== null) return { ok: false, why } as const;
+      if (!stillHere()) return { ok: false, why: 'late' } as const;
+      const line = runLine(name);
+      const taken = await takeRun(
+        locks,
+        name,
+        line,
+        crypto.randomUUID(),
+        (handed, inTime) => takeUpRun(now.current, handed, () => stillHere() && inTime()),
+        rules?.asks(),
+      );
       line.close();
+      return taken;
+    };
+    void ask().then((taken) => {
       if (taken.ok) {
-        if (!mounted.current) return taken.letGo();
+        if (!stillHere()) return taken.letGo();
         noCopy();
         held.current = { name, letGo: taken.letGo };
         return setState(HERE);
       }
-      if (!mounted.current) return;
-      const failed = taken.why;
-      if (failed === 'free' || failed === 'over') return setState(gone(name));
+      if (!stillHere()) return;
+      const { why } = taken;
+      if (why === 'free' || why === 'over') return setState(gone(name));
       noteCopy(name);
-      setState((s) => ({ at: 'elsewhere', lent: s.at === 'elsewhere' && s.lent, failed }));
+      const failed = typeof why === 'string' ? { failed: why } : { failed: 'refused' as const, says: why.refused };
+      setState((s) => ({ at: 'elsewhere', lent: s.at === 'elsewhere' && s.lent, ...failed }));
     });
   }, [gone]);
 

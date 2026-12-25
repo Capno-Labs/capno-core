@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NameLocks } from '../station/device';
-import { ANSWER_MS, ARRIVED_MS, holdRun, lendRun, takeRun, type Handed, type Kept, type Line } from './runHost';
+import { ANSWER_MS, ARRIVED_MS, holdRun, KEEP_MS, lendRun, takeRun, type Handed, type Kept, type Line, type Refused } from './runHost';
 
 /** The browser's locks: one holder to a name, and the rest wait or are told. */
 function fakeLocks(): NameLocks {
@@ -66,7 +66,8 @@ describe('one page hosts a run', () => {
   /** What the first page is doing, and how often it hosted again. */
   let first: { hosting: boolean; ended: boolean; back: number };
   let kept: Handed[];
-  let lendStays: boolean;
+  let lendStays: 'stays' | 'ending' | Refused | null;
+  let asked: (string | undefined)[];
   let free: () => void;
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -74,11 +75,13 @@ describe('one page hosts a run', () => {
     line = fakeLine();
     first = { hosting: true, ended: false, back: 0 };
     kept = [];
-    lendStays = false;
+    lendStays = null;
+    asked = [];
     free = (await holdRun(locks, NAME, 0))!;
     lendRun(line.page(), {
-      lend: () => {
-        if (lendStays) return 'stays';
+      lend: (asks) => {
+        asked.push(asks);
+        if (lendStays) return lendStays;
         if (first.ended) return 'over';
         first.hosting = false;
         return HANDED;
@@ -153,10 +156,44 @@ describe('one page hosts a run', () => {
     expect(kept).toEqual([]);
   });
 
-  it('is not given when the first says that it stays', async () => {
-    lendStays = true;
-    expect(await take()).toEqual({ ok: false, why: 'changed' });
+  it.each([
+    ['it could be brought back nowhere', 'stays', 'changed'],
+    ['it is ending', 'ending', 'ending'],
+    ['the app refuses it', { refused: 'Not for that page.' }, { refused: 'Not for that page.' }],
+  ] as const)('is not given when %s', async (_what, says, why) => {
+    lendStays = says;
+    expect(await take()).toEqual({ ok: false, why });
+    expect(kept).toEqual([]);
     expect(first).toMatchObject({ hosting: true, back: 0 });
+    expect(await isHeld()).toBe(true);
+  });
+
+  it('is asked for with what the page would do with it', async () => {
+    const taken = takeRun(locks, NAME, line.page(), 'q1', keep(), 'this app’s own words');
+    await vi.advanceTimersByTimeAsync(ARRIVED_MS);
+    expect(await taken).toMatchObject({ ok: true });
+    expect(asked).toEqual(['this app’s own words']);
+  });
+
+  it('a page that is slow to keep it is told so before the first hosts it again, and a third gets no answer meanwhile', async () => {
+    const times: boolean[] = [];
+    const slow = takeRun(locks, NAME, line.page(), 'q1', async (_handed, inTime) => {
+      times.push(inTime());
+      await new Promise((go) => setTimeout(go, KEEP_MS + 1));
+      times.push(inTime());
+      return 'late' as const;
+    });
+    await vi.advanceTimersByTimeAsync(1);
+    const third = takeRun(locks, NAME, line.page(), 'q2', keep());
+    await vi.advanceTimersByTimeAsync(ANSWER_MS);
+    expect(await third).toEqual({ ok: false, why: 'no-answer' });
+    expect(first.hosting).toBe(false);
+    await vi.advanceTimersByTimeAsync(KEEP_MS + 2 - ANSWER_MS);
+    expect(await slow).toEqual({ ok: false, why: 'late' });
+    expect(times).toEqual([true, false]);
+    expect(KEEP_MS).toBeLessThan(ARRIVED_MS);
+    expect(first).toMatchObject({ hosting: true, back: 1 });
+    expect(kept).toEqual([]);
     expect(await isHeld()).toBe(true);
   });
 

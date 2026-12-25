@@ -32,6 +32,14 @@ async function begin(context: BrowserContext, page: Page): Promise<Page> {
   return station;
 }
 
+/** Cut a window off from the others, or put it back. */
+const cutOff = (page: Page, off: boolean) =>
+  page.evaluate((out) => {
+    const held = window as unknown as { posts?: typeof BroadcastChannel.prototype.postMessage };
+    held.posts ??= BroadcastChannel.prototype.postMessage;
+    BroadcastChannel.prototype.postMessage = out ? () => undefined : held.posts;
+  }, off);
+
 async function end(page: Page) {
   await page.bringToFront();
   await page.getByRole('button', { name: '■ End session' }).click();
@@ -111,6 +119,46 @@ test('a page that cannot answer keeps the run', async ({ context, page }) => {
   await copy.getByRole('button', { name: 'Move it here' }).click();
   await expect(elsewhere(copy).getByRole('alert')).toContainText('did not answer');
   await expect(page.getByRole('button', { name: '■ End session' })).toBeVisible();
+});
+
+test('a session that is ending finishes where End was pressed, and is not moved', async ({ context, page }) => {
+  const station = await begin(context, page);
+  const copy = await duplicate(context, page);
+  const third = await duplicate(context, page);
+  await expect(elsewhere(copy)).toBeVisible();
+  await expect(elsewhere(third)).toBeVisible();
+  // An entry the station has begun and cannot send for now: End waits for it.
+  await station.bringToFront();
+  await station.locator('[data-item="propofol"]').click();
+  await station.getByRole('button', { name: 'Raise dose' }).click();
+  await station.getByTestId('give').click();
+  await expect(station.locator('[data-entry="held"]')).toHaveCount(1);
+  await cutOff(station, true);
+  await page.bringToFront();
+  await page.getByRole('button', { name: '■ End session' }).click();
+  await page.getByRole('button', { name: 'Confirm end → debrief' }).click();
+  await expect(page.locator('[data-entry-missing]')).toBeVisible();
+  for (const other of [copy, third]) {
+    await other.bringToFront();
+    await other.getByRole('button', { name: 'Move it here' }).click();
+    await expect(elsewhere(other).getByRole('alert')).toContainText('the session is ending');
+  }
+  expect(await records(page)).toHaveLength(0);
+
+  // The entry comes: the page that was ending makes the one record, with it.
+  await station.bringToFront();
+  await cutOff(station, false);
+  await page.bringToFront();
+  await expect(page).toHaveURL(/\/debrief\//);
+  const kept = await records(page);
+  expect(kept).toHaveLength(1);
+  expect(kept[0]).toContain('Propofol');
+  for (const other of [copy, third]) {
+    await other.bringToFront();
+    await other.getByRole('button', { name: 'Move it here' }).click();
+    await expect(elsewhere(other)).toContainText('This session has ended');
+  }
+  expect(await records(page)).toHaveLength(1);
 });
 
 test('a duplicated room screen runs nothing and names no case', async ({ context, page }) => {
