@@ -52,12 +52,18 @@ export function StandardTrayCard({
             </p>
           )}
         </div>
-        {tray.state !== 'on' && (
+        {tray.unreadable && (
+          <p className="basis-full text-xs text-warn" role="status" data-testid="standard-tray-waits">
+            What this case names from the library is not written as a list, so the tray cannot be put on or taken off here
+            yet. Put that right under “Advanced: the case file” (“use”); nothing there is changed meanwhile.
+          </p>
+        )}
+        {!tray.unreadable && tray.state !== 'on' && (
           <button type="button" className="btn-secondary btn-sm" onClick={() => onChange(withStandardTray(host, draft))}>
             {tray.state === 'part' ? 'Put the rest on' : 'Put the standard tray on'}
           </button>
         )}
-        {tray.state !== 'off' && (
+        {!tray.unreadable && tray.state !== 'off' && (
           <button type="button" className="btn-ghost btn-sm" onClick={() => onChange(withoutStandardTray(host, draft))}>
             Take the standard tray off
           </button>

@@ -112,45 +112,58 @@ export type TrayState = 'on' | 'part' | 'off';
 /** The host's tray, each item once. */
 const trayOf = (host: RulesHost): string[] => [...new Set(host.standardTray ?? [])];
 
-const usedBy = (draft: Draft): string[] => (Array.isArray(draft.use) ? (draft.use as unknown[]).filter((u): u is string => typeof u === 'string') : []);
+/**
+ * What a draft names, as it is written: a list, with whatever is in it. A
+ * draft being written can hold an entry that is not an item's id; such an
+ * entry is not the tray's and is never touched here. Null where `use` is
+ * written and is not a list at all: there is then nothing to put the tray
+ * into without throwing away what is there.
+ */
+const namedBy = (draft: Draft): unknown[] | null => (draft.use === undefined ? [] : Array.isArray(draft.use) ? (draft.use as unknown[]) : null);
 
 /**
  * How a case stands to the host's standard tray, or null where the host has
  * none. `missing` are the items of it the case does not name, in the tray's
  * order. An item that only came with another (`cameWith`) is not the case's
- * own word, and is counted as missing: taking the other out would take it too.
+ * own word, and is counted as missing: taking the other out would take it
+ * too. `unreadable` is set where what the case names is not a list: the
+ * tray then cannot be put on or taken off until that is put right.
  */
-export function standardTray(host: RulesHost, draft: Draft): { state: TrayState; missing: string[] } | null {
+export function standardTray(host: RulesHost, draft: Draft): { state: TrayState; missing: string[]; unreadable?: true } | null {
   const tray = trayOf(host);
   if (tray.length === 0) return null;
-  const used = new Set(usedBy(draft));
+  const named = namedBy(draft);
+  const used = new Set(named ?? []);
   const missing = tray.filter((id) => !used.has(id));
-  return { state: missing.length === 0 ? 'on' : missing.length === tray.length ? 'off' : 'part', missing };
+  return { state: missing.length === 0 ? 'on' : missing.length === tray.length ? 'off' : 'part', missing, ...(named === null ? { unreadable: true as const } : {}) };
 }
 
 /**
  * Put the host's standard tray in a case: every item of it, together and in
  * the tray's own order (the order its shelves are shown in), where the first
  * of them the case already names stands, or last where it names none.
- * Everything else the case names keeps its place. A case that has all of
- * it in that order comes back as it was.
+ * Everything else the case names keeps its place and is left exactly as it
+ * is written, whatever it is. A case that has all of it in that order comes
+ * back as it was, and so does one whose `use` is not a list.
  */
 export function withStandardTray(host: RulesHost, draft: Draft): Draft {
   const tray = trayOf(host);
-  if (tray.length === 0) return draft;
-  const used = usedBy(draft);
-  const of = new Set(tray);
-  const first = used.findIndex((id) => of.has(id));
-  const rest = used.filter((id) => !of.has(id));
-  const at = first === -1 ? rest.length : used.slice(0, first).filter((id) => !of.has(id)).length;
+  const named = namedBy(draft);
+  if (tray.length === 0 || named === null) return draft;
+  const of = new Set<unknown>(tray);
+  const first = named.findIndex((entry) => of.has(entry));
+  const rest = named.filter((entry) => !of.has(entry));
+  const at = first === -1 ? rest.length : named.slice(0, first).filter((entry) => !of.has(entry)).length;
   const use = [...rest.slice(0, at), ...tray, ...rest.slice(at)];
-  return use.length === used.length && use.every((id, i) => id === used[i]) && Array.isArray(draft.use) && draft.use.length === use.length ? draft : { ...draft, use };
+  return draft.use !== undefined && use.length === named.length && use.every((entry, i) => entry === named[i]) ? draft : { ...draft, use };
 }
 
-/** Take the host's standard tray out of a case: every item of it the case names, and nothing else. */
+/** Take the host's standard tray out of a case: every item of it the case
+ *  names, and nothing else. What else is in `use` stays as it is written. */
 export function withoutStandardTray(host: RulesHost, draft: Draft): Draft {
-  const of = new Set(trayOf(host));
-  const used = usedBy(draft);
-  const use = used.filter((id) => !of.has(id));
-  return use.length === used.length ? draft : { ...draft, use };
+  const of = new Set<unknown>(trayOf(host));
+  const named = namedBy(draft);
+  if (named === null) return draft;
+  const use = named.filter((entry) => !of.has(entry));
+  return use.length === named.length ? draft : { ...draft, use };
 }

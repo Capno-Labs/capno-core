@@ -126,7 +126,7 @@ describe('the host’s standard tray', () => {
     expect(standardTray(host, { use: ['made-up/shelf-c', 'x'] })).toEqual({ state: 'part', missing: ['made-up/shelf-a', 'made-up/shelf-b'] });
     expect(standardTray(host, { use: ['x'] })).toEqual({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] });
     expect(standardTray(host, {})).toEqual({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] });
-    expect(standardTray(host, { use: 'made-up/shelf-a' })).toEqual({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] });
+    expect(standardTray(host, { use: 'made-up/shelf-a' })).toMatchObject({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'] });
   });
 
   it('is nothing to offer where the host has none', () => {
@@ -159,6 +159,33 @@ describe('the host’s standard tray', () => {
   it('taken off and put back, it stands last: what else the case names keeps its order', () => {
     const draft = frozen<Draft>({ use: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c', 'x'] });
     expect(withStandardTray(host, withoutStandardTray(host, draft)).use).toEqual(['x', 'made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c']);
+  });
+
+  it('what else an unfinished draft names is left exactly as it is written, whatever it is', () => {
+    // Entries that are not ids at all: a draft being typed can hold them.
+    const odd = [7, null, { not: 'an id' }, ['x'], '', 'x'];
+    const draft = frozen<Draft>({ use: [odd[0], 'made-up/shelf-b', odd[1], odd[2], odd[3], odd[4], odd[5]] });
+    const on = withStandardTray(host, draft);
+    expect(on.use).toEqual([7, 'made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c', null, { not: 'an id' }, ['x'], '', 'x']);
+    // The very same objects, not copies.
+    expect((on.use as unknown[])[5]).toBe(odd[2]);
+    expect((on.use as unknown[])[6]).toBe(odd[3]);
+    const off = withoutStandardTray(host, on);
+    expect(off.use).toEqual(odd);
+    expect(withoutStandardTray(host, frozen<Draft>({ use: odd }))).toEqual({ use: odd });
+    expect(standardTray(host, draft)).toEqual({ state: 'part', missing: ['made-up/shelf-a', 'made-up/shelf-c'] });
+  });
+
+  it('where what the case names is not a list, nothing is changed and the card is told so', () => {
+    for (const use of ['made-up/shelf-a', 7, null, { 0: 'made-up/shelf-a' }]) {
+      const draft = frozen<Draft>({ use, events: [] });
+      expect(withStandardTray(host, draft), JSON.stringify(use)).toBe(draft);
+      expect(withoutStandardTray(host, draft), JSON.stringify(use)).toBe(draft);
+      expect(standardTray(host, draft), JSON.stringify(use)).toEqual({ state: 'off', missing: ['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c'], unreadable: true });
+    }
+    // No `use` at all is an empty list, and takes the tray.
+    expect(standardTray(host, {})?.unreadable).toBeUndefined();
+    expect(withStandardTray(host, {}).use).toEqual(['made-up/shelf-a', 'made-up/shelf-b', 'made-up/shelf-c']);
   });
 
   it('comes out whole, and nothing else does', () => {
