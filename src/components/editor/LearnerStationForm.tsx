@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { authoredRule, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { authoredRule, broughtBy, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
+import { QuestionsCard } from './QuestionsCard';
+import { ruleProblems } from './readiness';
 import { SectionCard } from './sections/SectionHead';
 
 const written = (rules: Draft) => JSON.stringify(rules, null, 2);
@@ -98,6 +100,12 @@ export function LearnerStationForm({
   const offered = useMemo(() => (file ? choices(file, scenario) : []), [file, scenario]);
   const setOff = useMemo(() => (file ? triggers(file, scenario) : {}), [file, scenario]);
   const library = useMemo(() => namesOf(host, items), [host, items]);
+  // What the case's library items bring of questions and cast: it changes
+  // with the items named and with nothing else that is typed.
+  const named = whole ? JSON.stringify({ id: whole.id, version: whole.version, scenario: whole.scenario, patient: whole.patient, use: whole.use }) : '';
+  const brought = useMemo(() => (named === '' ? undefined : broughtBy(JSON.parse(named) as Draft, host.library)), [host, named]);
+  // What stops the rules running, in the words the editor's checklist uses.
+  const stopped = useMemo(() => ruleProblems(scenario, stands), [scenario, stands]);
 
   const used = Array.isArray(own?.use) ? (own.use as unknown[]).filter((u): u is string => typeof u === 'string') : [];
   // Items that came in with one the case uses.
@@ -113,7 +121,7 @@ export function LearnerStationForm({
       {stands && (
         <SectionCard
           title="Do they run"
-          hint="The rules are compiled against this case as it stands. A case whose rules do not compile is offered none at the start of a run."
+          hint="The rules are checked against this case as it stands. A case whose rules do not run is offered none at the start of a run."
         >
           {stands.errors.length === 0 && stands.view ? (
             <div className="space-y-1 text-sm text-ink-2" data-testid="rules-run">
@@ -146,12 +154,43 @@ export function LearnerStationForm({
               </p>
             </div>
           ) : (
-            <ul className="list-disc space-y-1 pl-5 text-sm text-ink-2" data-testid="rules-errors">
-              {stands.errors.slice(0, 20).map((error) => (
-                <li key={error}>{error}</li>
-              ))}
-              {stands.errors.length > 20 && <li>And {stands.errors.length - 20} more.</li>}
-            </ul>
+            <div className="space-y-2 text-sm text-ink-2" data-testid="rules-errors">
+              <p className="font-semibold text-ink">These rules do not run yet.</p>
+              <ul className="space-y-1.5">
+                {stopped.problems.map((problem, index) => (
+                  <li key={index} className="flex flex-wrap items-start gap-2 rounded-ctl bg-panel-2 p-2.5" data-rule-problem>
+                    <span className="min-w-0 flex-1">
+                      {problem.where && <span className="font-semibold text-ink">{problem.where}. </span>}
+                      {problem.what}
+                    </span>
+                    {/* Only where the form draws the row: with no draft it draws the check alone. */}
+                    {own && problem.selector && (
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        aria-label={`Show me: ${problem.where}`}
+                        onClick={(e) => showRow(e.currentTarget, problem.selector!)}
+                      >
+                        Show me
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              {stopped.more > 0 && <p>And {stopped.more} more to put right in the rules.</p>}
+              {/* Everything the checker said, as it said it: for whoever writes the case file by hand. */}
+              {stands.errors.length > 0 && (
+                <details className="text-xs" data-testid="rules-errors-raw">
+                  <summary className="cursor-pointer text-muted">Advanced: the checker’s own words</summary>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 font-mono text-ink-2">
+                    {stands.errors.slice(0, 40).map((error, index) => (
+                      <li key={index}>{error}</li>
+                    ))}
+                    {stands.errors.length > 40 && <li>And {stands.errors.length - 40} more.</li>}
+                  </ul>
+                </details>
+              )}
+            </div>
           )}
         </SectionCard>
       )}
@@ -181,6 +220,8 @@ export function LearnerStationForm({
               </div>
             ))}
           </SectionCard>
+
+          <QuestionsCard scenario={scenario} draft={own} brought={brought} file={file} offered={offered} onChange={change} />
 
           <SectionCard
             title="Expected actions: what counts as done"
@@ -257,7 +298,7 @@ export function LearnerStationForm({
           </SectionCard>
 
           <details className="card" data-testid="rules-as-text">
-            <summary className="cursor-pointer text-sm font-bold text-ink">The case file</summary>
+            <summary className="cursor-pointer text-sm font-bold text-ink">Advanced: the case file</summary>
             <p className="mt-1 text-xs text-faint">
               The same rules, as the rules runtime reads them. Anything can be written here; it is checked as you type.
             </p>
@@ -286,6 +327,23 @@ export function LearnerStationForm({
       )}
     </>
   );
+}
+
+/**
+ * "Show me" for a problem that is on one of the form's rows: bring the row
+ * into view and put the cursor in its picker. The row is looked for in the
+ * form the button is in, whatever page mounts it.
+ */
+function showRow(from: HTMLElement, selector: string): void {
+  // The nearest row above the button, so that another form, or anything
+  // else on the page that happens to carry the same attribute, is not taken.
+  let row: HTMLElement | null = null;
+  for (let el = from.parentElement; el && !row; el = el.parentElement) row = el.querySelector<HTMLElement>(selector);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  // A picker with nothing to offer is disabled: the next control on the row then.
+  const control = row.querySelector<HTMLElement>('select:not(:disabled), input:not(:disabled), textarea:not(:disabled), button:not(:disabled)');
+  control?.focus({ preventScroll: true });
 }
 
 /** One item of the library: what it brings, and whether it is in the case. */

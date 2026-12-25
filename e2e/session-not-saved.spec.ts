@@ -152,6 +152,8 @@ test('a note and a rating made as the case ends by itself are in its record', as
 });
 
 test('a note half written in a duplicate of the tab as the case ends by itself stays in its box', async ({ context, page }) => {
+  // Where the browser has no locks (a page not over HTTPS), both pages go on.
+  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'locks', { value: undefined }));
   await endsAtOnce(context, (body) => body.replaceAll('"gte":2}', '"gte":6}'));
   await page.goto('/faculty/run/induction-hypotension');
   await page.locator('[data-rules="automatic"]').click();

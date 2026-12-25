@@ -199,6 +199,8 @@ for (const waiting of [true, false]) {
 }
 
 test('a run duplicated with its tab and ended in both is two records, each with its own notes', async ({ context, page }) => {
+  // Where the browser has no locks (a page not over HTTPS), both pages go on.
+  await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'locks', { value: undefined }));
   await page.goto('/faculty/run/induction-hypotension');
   await page.locator('[data-rules="automatic"]').click();
   await page.locator('[data-tour="start"]').click();
