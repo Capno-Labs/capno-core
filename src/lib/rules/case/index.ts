@@ -57,13 +57,17 @@ export {
 } from './findings';
 export {
   fieldsWith,
+  libraryMedication,
   MEDICATION_KINDS,
   medicationFrom,
   missingOf,
   MOST_SOURCE,
   namedInRules,
   newMedicationId,
+  newShelfId,
   ownMedications,
+  roomForShelf,
+  shelvesFor,
   unitsFor,
   unsourced,
   withMedication,

@@ -1,7 +1,9 @@
 import { GIVE_UNITS, type GiveUnit } from '../protocol';
 import { withShelved, type Draft } from './author';
+import { assembleCase } from './compile';
 import { questionId } from './findings';
 import type { CaseFile } from './schema';
+import { TRAY_LIMITS } from './view';
 
 /**
  * A drug or fluid of the author's own on a case's tray, as an authoring
@@ -188,28 +190,99 @@ export function medicationFrom(id: string, fields: MedicationFields): Record<str
   return { label: fields.label.trim(), class: id, unit: fields.unit, ...held, ...(source === '' ? {} : { note: source }) };
 }
 
-/**
- * Write a medication into the case under `id`, last on its tray. With
- * `shelfId` it goes on that shelf of the case whole (`file`); with none it
- * is on no shelf, and a tray that has shelves draws it under "Other".
- */
-export function withMedication(draft: Draft, file: CaseFile, id: string, medication: Record<string, unknown>, shelfId?: string): Draft {
-  const next: Draft = { ...draft, medications: { ...record<unknown>(draft.medications), [id]: medication } };
-  return shelfId === undefined ? next : withShelved(next, file, id, shelfId);
+const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
+
+/** The ids of every shelf the host's whole library has, used by a case or not. */
+function libraryShelves(library: Record<string, unknown>): Set<string> {
+  const ids = new Set<string>();
+  for (const item of Object.values(library)) {
+    for (const shelf of list<unknown>(record<unknown>(item).shelves)) {
+      const id = record<unknown>(shelf).id;
+      if (typeof id === 'string') ids.add(id);
+    }
+  }
+  return ids;
+}
+
+/** The name the library gives the medication with this id, in any of its items, if it has one. */
+export function libraryMedication(id: string, library: Record<string, unknown>): string | undefined {
+  for (const item of Object.values(library)) {
+    const medications = record<unknown>(record<unknown>(item).medications);
+    if (own(medications, id)) return text(record<unknown>(medications[id]).label) || id;
+  }
+  return undefined;
 }
 
 /**
- * Take one of the case's own medications out, and off whichever shelf it
- * was on. With none left the case writes no medications at all. A rule the
- * case writes that names it is left as written: the check says so, and the
- * author decides what the rule should then wait for.
+ * The shelves a form can put a drug of the author's own on: the ones the
+ * case writes itself whose id no shelf of the library has. A shelf the
+ * library brings is not one of them, used by this case or not. To add to
+ * such a shelf the case has to write the whole shelf out again, naming
+ * everything the library put on it; the case would then name those things
+ * still when the library item is taken out (the standard tray taken off),
+ * and would not run. A form never writes that. An author who wants it
+ * writes it in the case file, where it is theirs to keep right.
  */
-export function withoutMedication(draft: Draft, file: CaseFile | undefined, id: string): Draft {
+export function shelvesFor(draft: Draft, library: Record<string, unknown>): { id: string; label: string }[] {
+  const brought = libraryShelves(library);
+  return list<unknown>(draft.shelves).flatMap((entry) => {
+    const { id, label } = record<unknown>(entry);
+    return typeof id === 'string' && id !== '' && !brought.has(id) ? [{ id, label: text(label) || id }] : [];
+  });
+}
+
+/** Whether the case's tray has room for one more shelf. */
+export const roomForShelf = (file: CaseFile | undefined): boolean => file !== undefined && file.shelves.length < TRAY_LIMITS.shelves;
+
+/**
+ * The id a new shelf of the case's own takes, from its name: never one the
+ * case has, and never one any shelf of the library has, which it would
+ * stand in place of. Null while the case whole cannot be read.
+ */
+export function newShelfId(name: string, draft: Draft, file: CaseFile | undefined, library: Record<string, unknown>): string | null {
+  if (!file) return null;
+  const mine = list<unknown>(draft.shelves).flatMap((entry) => (typeof record<unknown>(entry).id === 'string' ? [record<unknown>(entry).id as string] : []));
+  return questionId(name, [...mine, ...file.shelves.map((s) => s.id), ...libraryShelves(library)], 'shelf');
+}
+
+/**
+ * Write a medication into the case under `id`, last on its tray. With
+ * `shelf` it goes on that shelf: one of the case's own (`shelvesFor`), or
+ * a new one (`newShelfId`), made with `label` as its name. With none it is
+ * on no shelf, and a tray that has shelves draws it under a last tab,
+ * "Other". `file` is the case whole.
+ */
+export function withMedication(draft: Draft, file: CaseFile, id: string, medication: Record<string, unknown>, shelf?: { id: string; label?: string }): Draft {
+  const next: Draft = { ...draft, medications: { ...record<unknown>(draft.medications), [id]: medication } };
+  return shelf === undefined ? next : withShelved(next, file, id, shelf.id, shelf.label?.trim().slice(0, TRAY_LIMITS.label));
+}
+
+/**
+ * Take one of the case's own medications out. With none left the case
+ * writes no medications at all. A rule the case writes that names it is
+ * left as written: the check says so, and the author decides what the rule
+ * should then wait for.
+ *
+ * It comes off whichever shelf it was on, unless the case still has a
+ * medication of that id once the case's own is gone: one written in place
+ * of a library item's. The library's then stands again, on the shelf it
+ * was on, and the shelves are left exactly as they are. `file` is the case
+ * whole and `library` the host's.
+ */
+export function withoutMedication(draft: Draft, file: CaseFile | undefined, id: string, library: Record<string, unknown>): Draft {
   const medications = { ...record<unknown>(draft.medications) };
   if (!own(medications, id)) return draft;
   delete medications[id];
-  const { medications: _had, ...rest } = file ? withShelved(draft, file, id, undefined) : draft;
-  return Object.keys(medications).length > 0 ? { ...rest, medications } : rest;
+  const { medications: _had, ...others } = draft;
+  const without: Draft = Object.keys(medications).length > 0 ? { ...others, medications } : others;
+  const after = assembleCase(without, library);
+  const stays = after.ok && own(after.file.medications, id);
+  if (stays || !file) return without;
+  const off = withShelved(without, file, id, undefined);
+  // A shelf that held nothing else went with it: a case left with none writes no list of them.
+  if (off === without || list<unknown>(off.shelves).length > 0) return off;
+  const { shelves: _none, ...bare } = off;
+  return bare;
 }
 
 /**

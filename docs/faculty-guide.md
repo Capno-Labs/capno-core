@@ -1118,7 +1118,10 @@ JSON, except for the finer points of the optional **Learner station** step:
   library does not have. You give its name, how it is held (a syringe, a
   bag, or counted one at a time), its unit, what one press of − or +
   changes, for a syringe how much one mL holds and its label colour, and
-  the shelf it goes on if the tray has shelves. It also asks for a
+  a shelf: one of the case's own, or a new one you name. A shelf the
+  library brings (the standard tray's) is not offered there: to add to
+  one, write that shelf in the case file. With no shelf it is on the
+  tray's last tab, "Other". It also asks for a
   **source**: where the strength and amounts come from. A drug can be
   added and the case saved without one; the card and the checklist then
   say "No source yet" until it is written, and nothing is blocked. The
@@ -1130,7 +1133,8 @@ JSON, except for the finer points of the optional **Learner station** step:
   drug added here offers no amount one tap away (learners set it with −
   and +) and belongs to no class of the library's, so a rule written for
   a class does not count it. **Remove** takes it off the case and its
-  shelf; a rule of the case that waits for it then stops the rules
+  shelf (one written in the case file in place of a library drug gives
+  way to the library's again, on the shelf that was on); a rule of the case that waits for it then stops the rules
   running until the rule is changed, and the card says so first.
 - In **Starting state** the numbers every case sets come first; depth and
   agent, the CO₂ waveform, the anesthesia machine, the twitch monitor, ECG

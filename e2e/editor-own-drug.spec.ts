@@ -8,7 +8,7 @@ import { expect, test } from './fixtures';
  * Everything typed here is made up for the test: "Fixture drug" is not a
  * drug, and its numbers and its source are arbitrary.
  */
-test('a drug of the author’s own: added with no source and reminded, sourced, on a standard shelf by hand for a learner', async ({ page }) => {
+test('a drug of the author’s own: added with no source and reminded, sourced, on a shelf of its own and set by hand by a learner', async ({ page }) => {
   await page.goto('/editor?id=laryngospasm-lma');
   const rail = page.getByRole('navigation', { name: 'Editor sections' });
   await rail.getByRole('button', { name: /Learner station/ }).click();
@@ -47,7 +47,12 @@ test('a drug of the author’s own: added with no source and reminded, sourced, 
   await add.locator('[data-field="unit"]').selectOption('mg');
   await add.locator('[data-field="perMl"]').fill('3');
   await add.locator('[data-field="step"]').fill('1');
-  await add.locator('[data-field="shelf"]').selectOption({ label: 'Standard' });
+  // The library's shelves are not offered: with no shelf it says where it will be, and a new shelf of the case's own is made by name.
+  await expect(add.locator('[data-field="shelf"] option')).toHaveText(['No shelf', 'A new shelf…']);
+  await expect(add.getByTestId('add-own-drug-no-shelf')).toContainText('on the tray’s last tab, “Other”');
+  await add.locator('[data-field="shelf"]').selectOption({ label: 'A new shelf…' });
+  await expect(button).toBeDisabled();
+  await add.locator('[data-field="shelf-name"]').fill('Fixture shelf');
   await expect(add.getByTestId('add-own-drug-missing')).toHaveCount(0);
   await expect(add.getByTestId('add-own-drug-unsourced')).toBeVisible();
   await button.click();
@@ -62,15 +67,17 @@ test('a drug of the author’s own: added with no source and reminded, sourced, 
   await expect(onPage).toHaveCount(1);
   await expect(onPage).toContainText('Fixture drug');
 
-  // The case file is the same thing: no amount one tap away, its own class, no note, last on the standard shelf.
+  // The case file is the same thing: no amount one tap away, its own class, no note, on a shelf of its own.
   await page.getByTestId('rules-as-text').locator('summary').click();
   const text = page.getByTestId('rules-text');
-  type File = { medications?: Record<string, unknown>; shelves?: { id: string; items: string[] }[] };
+  type File = { medications?: Record<string, unknown>; shelves?: { id: string; label: string; items: string[] }[]; use?: string[] };
   const file = async () => JSON.parse(await text.inputValue()) as File;
   expect((await file()).medications).toEqual({
     'fixture-drug': { label: 'Fixture drug', class: 'fixture-drug', unit: 'mg', syringe: { perMl: 3, presets: [], step: 1, color: '#ffffff' } },
   });
-  expect((await file()).shelves?.find((s) => s.id === 'standard')?.items.at(-1)).toBe('fixture-drug');
+  expect((await file()).shelves).toEqual([{ id: 'fixture-shelf', label: 'Fixture shelf', items: ['fixture-drug'] }]);
+  // The shelf is then one to pick for the next.
+  await expect(add.locator('[data-field="shelf"] option')).toHaveText(['No shelf', 'Fixture shelf', 'A new shelf…']);
 
   // While the case file's text is unfinished this card waits like the rest, and what is typed there is kept.
   const whole = await text.inputValue();
@@ -115,7 +122,19 @@ test('a drug of the author’s own: added with no source and reminded, sourced, 
   expect(Object.keys((await file()).medications ?? {})).toEqual(['fixture-drug']);
   await expect(page.getByTestId('rules-run')).toContainText('These rules run.');
 
-  // Tried on this device: a learner finds it on the Standard shelf, sets its amount by hand, and gives it.
+  // The standard tray taken off and put back with it in the case: the rules run each time, and the tray is whole again.
+  const tray = page.getByTestId('standard-tray');
+  const use = (await file()).use;
+  await tray.getByRole('button', { name: 'Take the standard tray off' }).click();
+  await expect(tray).toHaveAttribute('data-state', 'off');
+  await expect(page.getByTestId('rules-run')).toContainText('These rules run.');
+  await tray.getByRole('button', { name: 'Put the standard tray on' }).click();
+  await expect(tray).toHaveAttribute('data-state', 'on');
+  await expect(page.getByTestId('rules-run')).toContainText('These rules run.');
+  expect((await file()).use).toEqual(use);
+  expect((await file()).shelves).toEqual([{ id: 'fixture-shelf', label: 'Fixture shelf', items: ['fixture-drug'] }]);
+
+  // Tried on this device: a learner finds it on its own shelf after the standard ones, sets its amount by hand, and gives it.
   await page.getByTestId('try-it').click();
   await expect(page.getByTestId('try-banner')).toBeVisible();
   await page.locator('[data-rules="automatic"]').click();
@@ -125,7 +144,9 @@ test('a drug of the author’s own: added with no source and reminded, sourced, 
   await page.locator('[data-tour="start"]').click();
   await station.bringToFront();
   await expect(station.getByTestId('station-status')).toHaveText('Running');
-  await station.getByRole('tablist', { name: 'Shelves of the tray' }).getByRole('tab').nth(0).click();
+  const tabs = station.getByRole('tablist', { name: 'Shelves of the tray' }).getByRole('tab');
+  await expect(tabs).toHaveText(['Standard', 'Emergency', 'Other', 'Fluids', 'Pumps', 'Fixture shelf']);
+  await tabs.nth(5).click();
   await station.locator('[role="tabpanel"]:not([hidden]) [data-item="fixture-drug"]').click();
   await expect(station.getByTestId('dose').locator('[data-preset]')).toHaveCount(0);
   await expect(station.getByTestId('give')).toBeDisabled();

@@ -3,12 +3,16 @@
 import { useState } from 'react';
 import {
   fieldsWith,
+  libraryMedication,
   medicationFrom,
   missingOf,
   MOST_SOURCE,
   namedInRules,
   newMedicationId,
+  newShelfId,
   ownMedications,
+  roomForShelf,
+  shelvesFor,
   unitsFor,
   withMedication,
   withoutMedication,
@@ -18,6 +22,7 @@ import {
   type MedicationFields,
   type MedicationKind,
   type OwnMedication,
+  TRAY_LIMITS,
 } from '@/lib/rules/case';
 import { SectionCard } from './sections/SectionHead';
 
@@ -29,6 +34,9 @@ const KIND_WORDS: Record<MedicationKind, string> = {
   bag: 'Hung in a bag',
   counted: 'Counted one at a time',
 };
+
+/** The shelf select's value for a shelf not made yet: no shelf's id is empty or has a space. */
+const NEW_SHELF = ' new';
 
 const BLANK: MedicationFields = { label: '', kind: 'syringe', unit: '', perMl: '', step: '', color: '#ffffff', source: '' };
 
@@ -72,19 +80,26 @@ export function OwnDrugsCard({
   };
   const missing = missingOf(fields);
   const units = unitsFor(fields.kind);
-  const shelves = file?.shelves ?? [];
+  // Only the case's own shelves: one the library brings is not written out again here (`shelvesFor`).
+  const shelves = shelvesFor(draft, library);
+  const canMake = roomForShelf(file);
+  const [shelfName, setShelfName] = useState('');
   // A shelf picked and since gone from the case is not one to put a drug on.
-  const onShelf = shelves.some((s) => s.id === shelf) ? shelf : '';
+  const onShelf = shelf === NEW_SHELF ? (canMake ? NEW_SHELF : '') : shelves.some((s) => s.id === shelf) ? shelf : '';
+  const shelfNamed = onShelf !== NEW_SHELF || shelfName.trim() !== '';
 
   const add = () => {
     if (!file) return;
     const id = newMedicationId(fields.label, draft, file, library);
     const medication = id === null ? null : medicationFrom(id, fields);
     if (id === null || medication === null) return;
-    onChange(withMedication(draft, file, id, medication, onShelf === '' ? undefined : onShelf));
+    const made = onShelf === NEW_SHELF ? newShelfId(shelfName, draft, file, library) : null;
+    const on = onShelf === '' ? undefined : onShelf === NEW_SHELF ? (made === null ? undefined : { id: made, label: shelfName }) : { id: onShelf };
+    onChange(withMedication(draft, file, id, medication, on));
     setFields(BLANK);
     setCleared(false);
     setShelf('');
+    setShelfName('');
   };
 
   return (
@@ -104,7 +119,8 @@ export function OwnDrugsCard({
               drug={m}
               named={namedInRules(draft, m.id, file)}
               onSource={(to) => onChange(withSource(draft, m.id, to))}
-              onRemove={() => onChange(withoutMedication(draft, file, m.id))}
+              inPlaceOf={libraryMedication(m.id, library)}
+              onRemove={() => onChange(withoutMedication(draft, file, m.id, library))}
             />
           ))}
         </ul>
@@ -115,7 +131,7 @@ export function OwnDrugsCard({
         data-testid="add-own-drug"
         onSubmit={(e) => {
           e.preventDefault();
-          if (missing.length === 0) add();
+          if (missing.length === 0 && shelfNamed) add();
         }}
       >
         <p className="label">Add one</p>
@@ -166,17 +182,24 @@ export function OwnDrugsCard({
               <input type="color" className="mt-1 block h-9 w-14" data-field="color" value={fields.color} onChange={(e) => set({ color: e.target.value })} />
             </label>
           )}
-          {shelves.length > 0 && (
+          {(shelves.length > 0 || canMake) && (
             <label className="block text-xs text-ink-2">
               Shelf
               <select className="input mt-1 w-auto" data-field="shelf" value={onShelf} onChange={(e) => setShelf(e.target.value)}>
-                <option value="">Other (no shelf)</option>
+                <option value="">No shelf</option>
                 {shelves.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
                 ))}
+                {canMake && <option value={NEW_SHELF}>A new shelf…</option>}
               </select>
+            </label>
+          )}
+          {onShelf === NEW_SHELF && (
+            <label className="block text-xs text-ink-2">
+              The new shelf’s name
+              <input className="input mt-1 w-44" data-field="shelf-name" value={shelfName} maxLength={TRAY_LIMITS.label} onChange={(e) => setShelfName(e.target.value)} />
             </label>
           )}
         </div>
@@ -195,7 +218,13 @@ export function OwnDrugsCard({
             No source yet. You can add it and save without one; the case says so until a source is written.
           </p>
         )}
-        <button type="submit" className="btn-secondary btn-sm" disabled={!file || missing.length > 0}>
+        {(file?.shelves.length ?? 0) > 0 && onShelf === '' && (
+          <p className="text-xs text-ink-2" data-testid="add-own-drug-no-shelf">
+            With no shelf it is on the tray’s last tab, “Other”. A shelf of this case’s own can be picked or made here; to add
+            to a shelf the library brings, write that shelf in the case file.
+          </p>
+        )}
+        <button type="submit" className="btn-secondary btn-sm" disabled={!file || missing.length > 0 || !shelfNamed}>
           Add to this case
         </button>
         {cleared && (
@@ -220,7 +249,20 @@ export function OwnDrugsCard({
 }
 
 /** One of the case's own drugs: its name, its source, and a way out. */
-function OwnDrug({ drug, named, onSource, onRemove }: { drug: OwnMedication; named: boolean; onSource: (to: string) => void; onRemove: () => void }) {
+function OwnDrug({
+  drug,
+  named,
+  inPlaceOf,
+  onSource,
+  onRemove,
+}: {
+  drug: OwnMedication;
+  named: boolean;
+  /** The library's name for the medication this one is written in place of, if it is. */
+  inPlaceOf: string | undefined;
+  onSource: (to: string) => void;
+  onRemove: () => void;
+}) {
   const name = drug.label.trim() === '' ? drug.id : drug.label;
   return (
     <li className="space-y-2 rounded-ctl bg-panel-2 p-3" data-own-drug={drug.id} data-sourced={drug.sourced}>
@@ -250,6 +292,12 @@ function OwnDrug({ drug, named, onSource, onRemove }: { drug: OwnMedication; nam
       {!drug.sourced && (
         <p className="text-xs text-warn" role="status" data-unsourced>
           No source yet. You can save without one; write where these amounts come from before learners use it.
+        </p>
+      )}
+      {inPlaceOf !== undefined && (
+        <p className="text-xs text-warn" data-in-place-of>
+          This is written in place of the library’s “{inPlaceOf}”. Where the case uses that library item, removing this one
+          brings the library’s back, on the shelf it was on.
         </p>
       )}
       {named && (
