@@ -16,9 +16,10 @@ function blankRules(scenario: Scenario): ScenarioRules {
 }
 
 /**
- * The editor's step for a case's rules (the rail calls it "Rules"): what a
- * learner station offers, what counts as each expected action, and what
- * sets off each event. Optional.
+ * The editor's Learner station step (the rail's name for it; its section
+ * id is still `rules`, the scenario's key): what a learner station offers,
+ * what counts as each expected action, and what sets off each event. These
+ * are the case's rules. Optional.
  *
  * The cards are the learner-station form (`LearnerStationForm`), on the
  * app's own library. This section is what the editor adds around it: a
@@ -36,9 +37,9 @@ export function LearnerStationSection({ scenario, update }: { scenario: Scenario
 
   return (
     <div className="space-y-4">
-      <SectionHead title="Rules">
-        What a learner station offers, what counts as each expected action, and what sets off each event. Optional:
-        without rules, or with them turned off at the start of a run, the case is faculty-run as always.
+      <SectionHead title="Learner station">
+        What the learner station offers, what counts as each expected action, and what sets off each event: the case’s
+        rules. Optional: without rules, or with them turned off at the start of a run, the case is faculty-run as always.
       </SectionHead>
 
       {!own && (

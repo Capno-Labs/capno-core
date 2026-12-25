@@ -290,8 +290,8 @@ export function readinessItems(scenario: Scenario, errors: string[], warnings: L
 const RULE_ITEMS = 12;
 
 /**
- * What stops a case's rules running, one item each, said the way the Rules
- * step shows a case: which action's criterion or which event's rule, then
+ * What stops a case's rules running, one item each, said the way the
+ * Learner station step shows a case: which action's criterion or which event's rule, then
  * what is wrong with it. "Show me" lands on that action's or event's row.
  * `stands` is the rules checked against the case (`standing`); none, or
  * one with no errors, is nothing to list.
@@ -306,12 +306,12 @@ export function ruleItems(scenario: Scenario, stands: Pick<Standing, 'errors' | 
       level: 'look',
       section: 'rules',
       path: 'rules',
-      where: where || 'Rules',
+      where: where || 'Learner station',
       message: `The rules do not run until this is put right. ${what}`,
       ...(selector ? { selector } : {}),
     }),
   );
-  if (more > 0) items.push({ level: 'look', section: 'rules', path: 'rules', where: 'Rules', message: `And ${more} more to put right in the rules.` });
+  if (more > 0) items.push({ level: 'look', section: 'rules', path: 'rules', where: 'Learner station', message: `And ${more} more to put right in the rules.` });
   return items;
 }
 

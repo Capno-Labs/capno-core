@@ -361,13 +361,13 @@ view. Nothing is picked until a learner taps a drug, and changing tab
 puts away what was picked: the drug being dosed is always one they can
 see. The cases that ship with the app have no shelves, and their tray is
 one list as before. For a case of your own the shelves are written in
-the case file (section 9, **Rules**) as `shelves`.
+the case file (section 9, **Learner station**) as `shelves`.
 
 The library has a **standard tray** a case of your own can use: five
 shelves, **Standard**, **Emergency**, **Other**, **Fluids** and
 **Pumps**, with drugs, two tablets, bags of fluid, blood and infusions
 on them. In the
-editor's **Rules**, under **From the library**, put in the five shelves
+editor's **Learner station** step, under **From the library**, put in the five shelves
 in that order ("Standard tray 1 of 5" to "5 of 5"). A syringe's tile
 reads its strength: the one its label supplies it in, or the one a
 bundled scenario draws it up in. A bag's tile reads what its label says
@@ -395,7 +395,8 @@ name of whoever says it. While the station waits to start it shows the
 opening above its panels; once the case is running, **Opening** by the
 station's clock opens it again. The start card of the room screen and of
 a solo run show it too. The cases that ship with the app have none. For
-a case of your own it is written in the case file (section 9, **Rules**)
+a case of your own it is written in the case file (section 9, **Learner
+station**)
 as `opening`, and it is sent to the learners' screen as written, so put
 nothing in it that is for you alone. What you read aloud yourself is the
 scenario's scene, which stays on your screen.
@@ -1048,16 +1049,16 @@ debrief.
 
 The **case editor** (**Build a case** on the home page, or **New case** /
 **Edit** in the library) is a set of forms; you never need to read or write
-JSON, except for the finer points of the optional **Rules** step:
+JSON, except for the finer points of the optional **Learner station** step:
 
 - The editor is seven steps, in the order a case is written: **Basics** (title,
   who it is for, objectives, room setup), **Patient**, **Starting state**
   (the vitals at time zero, with a preview of the monitor), **Progression**
   (phases, what happens, what learners should do, faculty notes), **Debrief**,
-  **Rules** (optional, below) and **Review & publish** (saved versions,
+  **Learner station** (optional, below) and **Review & publish** (saved versions,
   publishing, scoring, case ID). Each step shows a count of things to fix or
   worth a look.
-- **Rules** is for a case that learners work at a learner station (section
+- **Learner station** holds a case's rules, for a case that learners work at a learner station (section
   4, "Running a case by its rules"): what the station offers, what counts
   as each expected action, and what sets off each event. A case without
   rules is faculty-run, and most cases need none. Start from the case's

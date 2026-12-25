@@ -571,7 +571,7 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
     in millilitres of the mixed solution when the tray was first
     published. A rule written then that names one of them with `fluid`,
     or with a `total`, `limit` or `respond` in mL, no longer compiles,
-    and the editor's **Rules** section says which: write the amount in
+    and the editor's **Learner station** step says which: write the amount in
     mg or g.
   - `giveClass` matches every medication of that class the case has. With
     the Emergency shelf in a case, `"giveClass": "vasopressor"` is met by
@@ -729,7 +729,7 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   is counted one at a time, and shows none of it until it is reloaded. It
   does not take a bag with no presets at all: reload it.
 - Every id a rule names (an event, an expected action, a phase, an item)
-  must exist. The editor's **Rules** section says what does not, as it is
+  must exist. The editor's **Learner station** step says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run
   time.
 - Every number in a rule is clinical content: a dose a response is written

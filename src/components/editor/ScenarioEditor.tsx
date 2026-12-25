@@ -587,7 +587,7 @@ export function ScenarioEditor({
   const warnings = useMemo(() => lintScenario(scenario), [scenario]);
   // Rules that do not run do not stop the case being saved or run by hand,
   // but they are not offered at the start of a run: each thing that stops
-  // them is worth a look, said where the Rules step shows it.
+  // them is worth a look, said where the Learner station step shows it.
   const rulesStand = useMemo(
     () => (scenario.rules === undefined ? null : standing(caseFileFor(scenario) as Draft, scenario, BUILT_IN_LIBRARY)),
     [scenario],
