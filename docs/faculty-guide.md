@@ -382,9 +382,10 @@ the amount is read and logged in micrograms, milligrams, grams or units. A shelf
 and says "More below" across its foot until its end is in view. A
 syringe's label has the colour of its drug's class; a drug that reverses
 another (naloxone, sugammadex) has a striped label, and epinephrine and
-succinylcholine have their names on a black bar. Only phenylephrine,
-ephedrine and lactated Ringer's have an amount one tap away, the ones the
-bundled induction case offers; every other amount is set with − and +.
+succinylcholine have their names on a black bar. Nothing on the standard
+tray has an amount one tap away: every amount is set with − and +. (The
+bundled induction case, which has its own six and not this tray, still
+offers its own.)
 Nothing on the tray does anything to the patient or earns a mark by
 itself: giving a drug is recorded, and what it does in your case is for
 your case's rules or for you. Where every strength comes from, and which
@@ -511,7 +512,9 @@ nothing. **Move it here** takes the session over with everything done so
 far: marks, notes, ratings, ticked lines and the same learner station. The
 other page stops, and can take it back the same way. If the first page has
 been closed meanwhile, the duplicate says at what time its own copy stands,
-and goes on from there only if you choose to. A session
+and goes on from there only if you choose to. Once you
+have pressed **End session**, it finishes on that page and cannot be moved,
+also while it waits for a learner's last entry. A session
 whose scenario was edited after it began, or a page left from before an
 update of the app, cannot be moved: the page says so, and the session goes on
 where it was. This needs a page opened over HTTPS (or on the computer itself).

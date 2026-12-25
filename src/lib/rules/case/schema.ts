@@ -240,6 +240,11 @@ const controlSchema = z
  * on one shelf. Where a thing is on the tray is all a shelf says: it is
  * no rule, and nothing of how a session runs.
  *
+ * A shelf may be `manualOnly`. That too is only how the tray is drawn: a
+ * medication on such a shelf is laid out with no amount one tap away, and
+ * a learner sets every amount with the stepper. The medication's own entry
+ * is not changed, so everything else that reads it reads what it did.
+ *
  * Its `id` is the word the case knows it by: what a message about what it
  * holds names, and what lets a case restate a shelf a library item
  * brought. It is never shown and never sent to a learner's screen.
@@ -257,6 +262,11 @@ const shelfSchema = z
         .array(id, 'a shelf holds at least one thing')
         .min(1, 'a shelf holds at least one thing')
         .max(TRAY_LIMITS.items, `a shelf holds at most ${TRAY_LIMITS.items} things`),
+      /** Written `true` on a shelf whose things are dosed by hand: no
+       *  medication on it offers an amount one tap away, whatever the
+       *  medication's own entry gives and whichever was laid down first.
+       *  Left out, each thing offers what its own entry gives. */
+      manualOnly: z.literal(true, 'a shelf\'s "manualOnly" is written true or left out').optional(),
       note,
     },
     A_SHELF_IS,
