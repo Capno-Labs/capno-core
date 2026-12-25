@@ -1132,7 +1132,11 @@ JSON, except for the finer points of the optional **Learner station** step:
   name and number is yours, and is clinical content like any other. A
   drug added here offers no amount one tap away (learners set it with −
   and +) and belongs to no class of the library's, so a rule written for
-  a class does not count it. **Remove** takes it off the case and its
+  a class does not count it. It also never takes a name a rule of the
+  case still waits for: after a drug is removed, the rule that marked it
+  says it does not run until you change the rule, and a new drug is not
+  marked in the old one's place. A shelf that is full (32 things) is
+  shown as full and takes no more. **Remove** takes it off the case and its
   shelf (one written in the case file in place of a library drug gives
   way to the library's again, on the shelf that was on); a rule of the case that waits for it then stops the rules
   running until the rule is changed, and the card says so first.

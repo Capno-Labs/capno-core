@@ -187,6 +187,70 @@ describe('a drug of the author’s own', () => {
     expect(namedInRules({ ...draft, actions: { 'administer-vasopressor': { done: { giveClass: 'vasopressor' } } } }, id, whole(draft))).toBe(false);
   });
 
+  it('does not take the name a rule or a shelf of the case still waits for: a new drug is not marked in a removed one’s place', () => {
+    // Two names that come to the same id, in different units.
+    const first = add(trayed, { ...syringe, label: 'Fixture α' });
+    expect(first.id).toBe('fixture');
+    for (const done of [{ give: 'fixture' }, { giveClass: 'fixture' }, { total: 'fixture', unit: 'mg', gte: 1 }] as const) {
+      const ruled: Draft = { ...first.draft, actions: { 'administer-vasopressor': { done } } };
+      expect(standsOn(OPEN_HOST, ruled, scenario).errors, JSON.stringify(done)).toEqual([]);
+      const removed = withoutMedication(ruled, whole(ruled), 'fixture', OPEN_HOST.library);
+      const stopped = standsOn(OPEN_HOST, removed, scenario).errors;
+      expect(stopped.length).toBeGreaterThan(0);
+      // The second takes another id, and its own class: the rule still waits, and still says so.
+      const second = add(removed, { ...syringe, label: 'Fixture β', unit: 'mcg' });
+      expect(second.id).toBe('fixture-2');
+      expect((second.draft.medications as Record<string, { class: string }>)['fixture-2'].class).toBe('fixture-2');
+      expect(second.draft.actions).toEqual(ruled.actions);
+      expect(standsOn(OPEN_HOST, second.draft, scenario).errors).toEqual(stopped);
+    }
+    // Named in an event's rule, deep in it, and listed on a shelf written by hand: kept from a new drug the same.
+    const deep: Draft = { ...trayed, events: [{ id: 'made-up-rule', fire: scenario.events[0].id, when: { all: [{ any: [{ give: 'made-up-one' }] }] } }], shelves: [{ id: 'made-up-shelf', label: 'Made-up shelf', items: ['made-up-two'] }] };
+    expect(newMedicationId('Made-up one', deep, whole(trayed), OPEN_HOST.library)).toBe('made-up-one-2');
+    expect(newMedicationId('Made-up two', deep, whole(trayed), OPEN_HOST.library)).toBe('made-up-two-2');
+    // A name nothing waits for is taken as it is, and a rule's other words are not names.
+    expect(newMedicationId('Made-up three', deep, whole(trayed), OPEN_HOST.library)).toBe('made-up-three');
+    expect(newMedicationId('Made-up rule', deep, whole(trayed), OPEN_HOST.library)).toBe('made-up-rule');
+  });
+
+  it('a shelf that holds as much as a shelf can takes no more: not offered, not written, and a case broken that way is mended by taking out', () => {
+    const items = (n: number) => Array.from({ length: n }, (_, i) => `made-up-${i}`);
+    const medications = (n: number) => Object.fromEntries(items(n).map((id) => [id, medicationFrom(id, { ...syringe, label: id })!]));
+    const filled = (n: number): Draft => ({ ...trayed, medications: medications(n), shelves: [{ id: 'made-up-shelf', label: 'Made-up shelf', items: items(n) }] });
+    // One short of full: offered, and the drug goes on it, which fills it.
+    const nearly = filled(31);
+    expect(standsOn(OPEN_HOST, nearly, scenario).errors).toEqual([]);
+    expect(shelvesFor(nearly, OPEN_HOST.library)).toEqual([{ id: 'made-up-shelf', label: 'Made-up shelf', full: false }]);
+    const full = add(nearly, syringe, { id: 'made-up-shelf' }).draft;
+    expect((full.shelves as { items: string[] }[])[0].items).toHaveLength(32);
+    expect(standsOn(OPEN_HOST, full, scenario).errors).toEqual([]);
+    // Full: said so, and a write is refused whole, with the draft handed back as it was.
+    expect(shelvesFor(full, OPEN_HOST.library)).toEqual([{ id: 'made-up-shelf', label: 'Made-up shelf', full: true }]);
+    const file = whole(full);
+    const more = medicationFrom('fixture-more', { ...syringe, label: 'Fixture more' })!;
+    expect(withMedication(full, file, 'fixture-more', more, { id: 'made-up-shelf' })).toBe(full);
+    // On no shelf it is still added.
+    expect(Object.keys(withMedication(full, file, 'fixture-more', more).medications as object)).toContain('fixture-more');
+    // A tray with no room for another shelf refuses a new one the same way.
+    const eight = { ...file, shelves: Array.from({ length: 8 }, (_, i) => ({ id: `s${i}`, label: 'S', items: [] })) };
+    expect(withMedication(full, eight, 'fixture-more', more, { id: 'made-up-new', label: 'New' })).toBe(full);
+    // A shelf whose list cannot be read is not one to add to.
+    expect(shelvesFor({ shelves: [{ id: 'made-up-shelf', label: 'L', items: 'text' }] }, OPEN_HOST.library)[0].full).toBe(true);
+
+    // Written by hand past what a shelf holds, the case cannot be read whole. Taking the drug out mends it.
+    const over: Draft = { ...full, medications: { ...(full.medications as object), 'fixture-more': more }, shelves: [{ id: 'made-up-shelf', label: 'Made-up shelf', items: [...items(31), 'fixture-drug', 'fixture-more'] }] };
+    expect(standsOn(OPEN_HOST, over, scenario).file).toBeUndefined();
+    const mended = withoutMedication(over, undefined, 'fixture-more', OPEN_HOST.library);
+    expect(mended).toEqual(full);
+    expect(standsOn(OPEN_HOST, mended, scenario).errors).toEqual([]);
+    // The last thing on a shelf, taken out of a case that cannot be read: the shelf goes with it.
+    const lone: Draft = { ...blank, medications: { 'fixture-drug': {} }, shelves: [{ id: 'made-up-shelf', label: 'Made-up shelf', items: ['fixture-drug'] }] };
+    expect(withoutMedication(lone, undefined, 'fixture-drug', OPEN_HOST.library)).toEqual(blank);
+    // Where the library has a drug of that id, shelves written by hand are left as written.
+    const hand: Draft = { ...blank, version: 7, medications: { phenylephrine: {} }, shelves: [{ id: 'made-up-shelf', label: 'L', items: ['phenylephrine'] }] };
+    expect(withoutMedication(hand, undefined, 'phenylephrine', OPEN_HOST.library).shelves).toEqual(hand.shelves);
+  });
+
   it('goes on a shelf of the case’s own, or a new one, and on no shelf otherwise; never on one the library brings', () => {
     const none = add(trayed, syringe);
     expect(none.draft.shelves).toBeUndefined();
@@ -206,12 +270,12 @@ describe('a drug of the author’s own', () => {
     expect(file.shelves.slice(0, -1)).toEqual(whole(trayed).shelves);
     expect(standsOn(OPEN_HOST, on.draft, scenario).errors).toEqual([]);
     // It is then one of the shelves offered, and a second drug goes on it beside the first.
-    expect(shelvesFor(on.draft, OPEN_HOST.library)).toEqual([{ id: 'made-up-shelf', label: 'A made-up shelf with a n' }]);
+    expect(shelvesFor(on.draft, OPEN_HOST.library)).toEqual([{ id: 'made-up-shelf', label: 'A made-up shelf with a n', full: false }]);
     const two = add(on.draft, { ...syringe, label: 'Fixture two' }, { id: shelf });
     expect(two.draft.shelves).toEqual([{ id: 'made-up-shelf', label: 'A made-up shelf with a n', items: ['fixture-drug', 'fixture-two'] }]);
     // A shelf written by hand under a library shelf's id is the author's, and is not one the form adds to.
     expect(shelvesFor({ ...trayed, shelves: [{ id: 'standard', label: 'Renamed', items: [] }, { id: 'made-up-shelf', label: 'Mine', items: [] }, 7, { label: 'No id' }] }, OPEN_HOST.library)).toEqual([
-      { id: 'made-up-shelf', label: 'Mine' },
+      { id: 'made-up-shelf', label: 'Mine', full: false },
     ]);
     // Room for one more only while the tray has fewer than it can hold.
     expect(roomForShelf(whole(trayed))).toBe(true);

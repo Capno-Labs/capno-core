@@ -85,7 +85,7 @@ export function OwnDrugsCard({
   const canMake = roomForShelf(file);
   const [shelfName, setShelfName] = useState('');
   // A shelf picked and since gone from the case is not one to put a drug on.
-  const onShelf = shelf === NEW_SHELF ? (canMake ? NEW_SHELF : '') : shelves.some((s) => s.id === shelf) ? shelf : '';
+  const onShelf = shelf === NEW_SHELF ? (canMake ? NEW_SHELF : '') : shelves.some((s) => s.id === shelf && !s.full) ? shelf : '';
   const shelfNamed = onShelf !== NEW_SHELF || shelfName.trim() !== '';
 
   const add = () => {
@@ -95,7 +95,10 @@ export function OwnDrugsCard({
     if (id === null || medication === null) return;
     const made = onShelf === NEW_SHELF ? newShelfId(shelfName, draft, file, library) : null;
     const on = onShelf === '' ? undefined : onShelf === NEW_SHELF ? (made === null ? undefined : { id: made, label: shelfName }) : { id: onShelf };
-    onChange(withMedication(draft, file, id, medication, on));
+    const next = withMedication(draft, file, id, medication, on);
+    // Refused (the shelf took as much as it holds meanwhile): nothing is written and what was typed stays.
+    if (next === draft) return;
+    onChange(next);
     setFields(BLANK);
     setCleared(false);
     setShelf('');
@@ -188,8 +191,8 @@ export function OwnDrugsCard({
               <select className="input mt-1 w-auto" data-field="shelf" value={onShelf} onChange={(e) => setShelf(e.target.value)}>
                 <option value="">No shelf</option>
                 {shelves.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
+                  <option key={s.id} value={s.id} disabled={s.full}>
+                    {s.full ? `${s.label} (full)` : s.label}
                   </option>
                 ))}
                 {canMake && <option value={NEW_SHELF}>A new shelf…</option>}
