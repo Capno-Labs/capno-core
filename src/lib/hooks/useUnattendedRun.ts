@@ -7,7 +7,7 @@ import type { SessionMode } from '@/lib/rules/protocol';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { clearKeptRun } from '@/lib/store/keptRun';
-import { resumable } from '@/lib/store/resumeRun';
+import { canGoOn, resumable } from '@/lib/store/resumeRun';
 import { sweepSpares } from '@/lib/store/spareRoom';
 import { useBeforeUnload } from './useBeforeUnload';
 import { useRunHost } from './useRunHost';
@@ -48,7 +48,7 @@ export function useUnattendedRun(scenarioId: string, { alone = false, mode }: Un
   /** Bumped to host a fresh session of the same case. */
   const [again, setAgain] = useState(0);
   // One learner's own run goes on in a duplicated tab, apart from the first.
-  const host = useRunHost(scenarioId, { enabled: !alone });
+  const host = useRunHost(scenarioId, { enabled: !alone, canGoOn });
   const mayHost = host.state.at === 'here';
   /** The case's opening for learners, as its learner station is sent it:
    *  the page that hosts the run draws it on its start card. */

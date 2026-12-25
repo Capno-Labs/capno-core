@@ -6,7 +6,7 @@ import { leaveRatings } from '@/lib/store/assessmentStore';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import { clearKeptRun, keptRunIsAway, noCopy, noteCopy, readKeptRun, type KeptRun } from '@/lib/store/keptRun';
 import { holdRun, lendRun, runLine, runName, RUN_WAIT_MS, takeRun } from '@/lib/store/runHost';
-import { allowed, ASK_CHECK_MS, findRun, giveRun, ownCase, resumeCopy, takeUpRun, type MoveRules } from '@/lib/store/runMove';
+import { allowed, ASK_CHECK_MS, findRun, giveRun, resumeCopy, takeUpRun, type MoveRules } from '@/lib/store/runMove';
 import { listSessions } from '@/lib/store/sessionArchive';
 
 /** Somebody is moving the run here, or it could not be done: for `refused`,
@@ -58,10 +58,11 @@ const locksHere = () => (typeof navigator === 'undefined' ? undefined : navigato
  * duplicated tab, apart from the first (a solo run). `rehearsing`: a try of
  * a draft, which hosts nothing and leaves alone what the tab has kept.
  *
+ * `canGoOn`: whether the page has the case a run began with, as it was then.
+ *
  * An app with cases of its own says when it has found the one the page was
- * asked for (`ready`: until then nothing is run, asked for or let go of),
- * whether a kept run is of that case (`isMine`), and whether the page can go
- * on with it (`canGoOn`). `scenarioId` is then any name for what the page was
+ * asked for (`ready`: until then nothing is run, asked for or let go of), and
+ * whether a kept run is of that case (`isMine`). `scenarioId` is then any name for what the page was
  * asked for: under another, all of it is asked again. `moves`: its rules for
  * a move, where not every page that has the case may have the run.
  */
@@ -73,7 +74,7 @@ export function useRunHost(
     fresh,
     ready = true,
     isMine = (run) => run.scenarioId === scenarioId,
-    canGoOn = ownCase,
+    canGoOn,
     moves,
   }: {
     enabled?: boolean;
@@ -81,9 +82,9 @@ export function useRunHost(
     fresh?: () => boolean;
     ready?: boolean;
     isMine?: (run: KeptRun) => boolean;
-    canGoOn?: (run: KeptRun) => boolean;
+    canGoOn: (run: KeptRun) => boolean;
     moves?: MoveRules;
-  } = {},
+  },
 ): RunHost {
   const enabled = ownsRun && !rehearsing;
   const [state, setState] = useState<HostState>({ at: 'asking' });

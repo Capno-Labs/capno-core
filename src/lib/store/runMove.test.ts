@@ -26,11 +26,12 @@ import { adoptRatings, ratingsOf } from './assessmentStore';
 import { useControllerStore } from './controllerStore';
 import { forgetPage, isCopy, readKeptRun, type KeptRun } from './keptRun';
 import { holdRun, runName, type Handed } from './runHost';
-import { allowed, ASK_CHECK_MS, findRun, giveRun, KEEP_CHECK_MS, ownCase, resumeCopy, takeUpRun, type MoveRules } from './runMove';
+import { canGoOn } from './resumeRun';
+import { allowed, ASK_CHECK_MS, findRun, giveRun, KEEP_CHECK_MS, resumeCopy, takeUpRun, type MoveRules } from './runMove';
 
 const RULES = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension') as Scenario;
 const store = () => useControllerStore.getState();
-const page = { canGoOn: ownCase };
+const page = { canGoOn };
 const rated = (levelId: string) => ({ subjects: [], ratings: [{ rowId: 'r1', levelId, atSec: 0 }] }) as unknown as AssessmentRecord;
 const items = new Map<string, string>();
 
@@ -226,7 +227,7 @@ describe('whose the run is that a tab has kept', () => {
 
   describe('gone on with, the page that ran it being gone', () => {
     const resume = (locks: NameLocks, name: string, over: Partial<Parameters<typeof resumeCopy>[1]> & { moves?: MoveRules; canGoOn?: () => boolean } = {}) =>
-      resumeCopy({ canGoOn: over.canGoOn ?? ownCase, moves: over.moves }, { locks, name, recorded: () => false, stillHere: () => true, ...over });
+      resumeCopy({ canGoOn: over.canGoOn ?? canGoOn, moves: over.moves }, { locks, name, recorded: () => false, stillHere: () => true, ...over });
     const isFree = async (locks: NameLocks, name: string) => (await holdRun(locks, name, 0)) !== null;
 
     it('is held, and the app is asked as it is now', async () => {

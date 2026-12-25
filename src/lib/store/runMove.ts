@@ -1,16 +1,15 @@
-import { getScenario } from '../scenarios';
 import type { NameLocks } from '../station/device';
 import { adoptRatings, leaveRatings, ratingsOf } from './assessmentStore';
 import { keepRunForReload, useControllerStore } from './controllerStore';
 import { adoptKeptRun, clearKeptRun, fetchKeptRun, isCopy, keptRunIsAway, noteCopy, readKeptRun, type KeptRun } from './keptRun';
 import { readTicks, writeTicks } from './keptTicks';
-import { resumable } from './resumeRun';
 import { holdRun, runName, RUN_WAIT_MS, type Handed, type Kept, type Refused } from './runHost';
 
 /**
  * What a page does with the run it hosts, or asks for, when it is moved
  * between two pages of one browser (`runHost.ts`): what `useRunHost` does
- * apart from drawing anything.
+ * apart from drawing anything. It reads no case: an app that has its own
+ * takes none of this one's with it.
  */
 
 /**
@@ -43,12 +42,6 @@ export interface PageRules {
  *  is asked for, and while the page that had it waits. */
 export const ASK_CHECK_MS = 8000;
 export const KEEP_CHECK_MS = 2500;
-
-/** `canGoOn` for the cases of this app. */
-export function ownCase(run: KeptRun): boolean {
-  const scenario = getScenario(run.scenarioId);
-  return scenario !== undefined && resumable(scenario, run) !== null;
-}
 
 /** What the app says of this page having the run: null when it may. */
 export function allowed(rules: MoveRules | undefined, sessionId: string, withinMs: number, resuming = false): Promise<Refused | 'late' | null> {

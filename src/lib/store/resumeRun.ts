@@ -24,6 +24,13 @@ export function resumable(
   return { ...shipped, level: 'automatic', resume: kept };
 }
 
+/** Whether a page of this app could go on with a run: its case is still here,
+ *  as it was when the run began. */
+export function canGoOn(run: KeptRun): boolean {
+  const scenario = getScenario(run.scenarioId);
+  return scenario !== undefined && resumable(scenario, run) !== null;
+}
+
 /** A run this tab left unfinished that opening a session would put an end to. */
 export interface LeftRun {
   scenario: Scenario;
