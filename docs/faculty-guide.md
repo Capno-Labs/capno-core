@@ -1086,7 +1086,7 @@ JSON, except for the finer points of the optional **Learner station** step:
   of a run. Every number in a rule is clinical content: say where each
   comes from in the entry's note. The format is in
   [scenario.schema.md](scenario.schema.md).
-- **Rules → Questions and answers** is where you write what learners can ask
+- **Learner station → Questions and answers** is where you write what learners can ask
   for at the station and what they are told: the question as its button
   reads, the answer, and who gives it (nobody named, one of the case's
   cast, or one of the scenario's cast, who is then named in the case; the
