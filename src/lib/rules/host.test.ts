@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Scenario } from '../engine';
 import scenarioJson from '../../scenarios/induction-hypotension.json';
 import { BUILT_IN_LIBRARY, caseFileFor, newRulesFor, OPEN_HOST, shippedRulesFor, STATION_TRAY, stationCaseFor } from './builtin';
-import { blankCase, catalog, standing, type Draft } from './case';
+import { blankCase, catalog, standing, withShelved, type Draft } from './case';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 import { cameWith, listedBy, namesOf, standardTray, standsOn, withoutStandardTray, withStandardTray, type ListedItem, type RulesHost } from './host';
 
@@ -220,16 +220,63 @@ describe('the rules a new case starts with in this app', () => {
     expect(trays.size, 'one tray for all of them').toBe(1);
   });
 
-  it('the note on the app’s tray names exactly the things on it that offer an amount with one tap', () => {
-    // Held to the library: if a quick amount is added to or taken off the tray, the note is to be looked at again.
-    const s = { ...scenario, rules: newRulesFor(scenario) } as Scenario;
+  /** What a station is sent one tap away: each thing that has any, with its amounts. */
+  const oneTap = (rules: Record<string, unknown>): Record<string, number[]> => {
+    const s = { ...scenario, rules } as Scenario;
+    const stands = standsOn(OPEN_HOST, caseFileFor(s) as Draft, s);
+    expect(stands.errors).toEqual([]);
+    const view = stands.view!;
+    return Object.fromEntries([...view.drugs, ...view.fluids, ...(view.counted ?? [])].filter((entry) => entry.presets.length > 0).map((entry) => [entry.id, entry.presets]));
+  };
+  // MADE UP to show the shape: a drug that is no drug, with amounts that mean nothing.
+  const own = { fixture_drug: { label: 'Fixture drug', class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [2, 4], step: 1, color: '#123abc' } } };
+
+  it('the note on the app’s tray is true of it: a station is sent no amount one tap away for anything on it', () => {
+    // Held to the library: if a quick amount comes back onto the tray, the note is to be looked at again.
+    expect(oneTap(newRulesFor(scenario))).toEqual({});
+    expect(OPEN_HOST.standardTrayNote).toBe(
+      'Learners set amounts with − and + on standard shelves, even if you rename a shelf or add a drug. To offer shortcuts, put the item only on a custom shelf. Grading choices stay the same.',
+    );
+    // The three that had amounts until the shelves were marked are not named as having any.
+    for (const word of ['phenylephrine', 'ephedrine', 'crystalloid']) expect(OPEN_HOST.standardTrayNote).not.toContain(word);
+  });
+
+  it('the note is true of a shelf renamed or added to, and of a custom shelf: the first stays set by hand, and what is only on the second keeps its shortcuts', () => {
+    const rules = newRulesFor(scenario);
+    const standard = (BUILT_IN_LIBRARY['shelves/standard'] as { shelves: { id: string; label: string; items: string[] }[] }).shelves[0];
+    // Renamed, and the case's own drug added to it: nothing on it has an amount, the case's own drug included.
+    expect(oneTap({ ...rules, medications: own, shelves: [{ id: standard.id, label: 'Renamed', items: [...standard.items, 'fixture_drug'] }] })).toEqual({});
+    // On a shelf of the case's own, the same drug keeps the amounts the case wrote.
+    const mine = { ...rules, medications: own, shelves: [{ id: 'made-up-shelf', label: 'Made up', items: ['fixture_drug'] }] };
+    expect(oneTap(mine)).toEqual({ fixture_drug: [2, 4] });
+    // "Only" on a custom shelf: a thing goes on one shelf, so what a standard shelf holds cannot be laid on a second one to get its amounts back.
+    const both = { ...scenario, rules: { ...mine, shelves: [{ id: 'made-up-shelf', label: 'Made up', items: ['fixture_drug', 'phenylephrine'] }] } } as Scenario;
+    expect(standsOn(OPEN_HOST, caseFileFor(both) as Draft, both).errors).toEqual(['shelves.made-up-shelf: "phenylephrine" is already on the shelf "standard": a thing goes on one shelf']);
+  });
+
+  it('the note’s way to a shortcut works as the editor does it: an item moved off a standard shelf onto a custom one has its amounts there, and none again once moved back', () => {
+    const s = (rules: Record<string, unknown>) => ({ ...scenario, rules }) as Scenario;
+    const stood = (rules: Record<string, unknown>) => standsOn(OPEN_HOST, caseFileFor(s(rules)) as Draft, s(rules)).file!;
+    const rules = newRulesFor(scenario);
+    expect(oneTap(rules)).toEqual({});
+    // Moved as the form's "Shelf" choice moves it: off the standard shelf, onto a shelf of the case's own.
+    const moved = withShelved(rules, stood(rules), 'phenylephrine', 'made-up-shelf', 'Made up');
+    expect(oneTap(moved)).toEqual({ phenylephrine: [100] });
+    // Everything left on the standard shelf is still set by hand, ephedrine beside it included.
+    expect(stood(moved).shelves.find((shelf) => shelf.id === 'standard')!.items).not.toContain('phenylephrine');
+    // Moved back, it is set by hand again, and the case's own shelf is gone with its last item.
+    const back = withShelved(moved, stood(moved), 'phenylephrine', 'standard');
+    expect(oneTap(back)).toEqual({});
+    expect(stood(back).shelves.map((shelf) => shelf.id)).toEqual(stood(rules).shelves.map((shelf) => shelf.id));
+  });
+
+  it('the note’s last sentence is true: the amounts a criterion is offered are the library’s, with or without the tray', () => {
+    // The tray takes the one-tap amounts off a station and nothing off the case file, which is what a criterion is written from.
+    const s = { ...scenario, rules: { ...newRulesFor(scenario), use: [...STATION_TRAY, 'problems/hypotension-after-induction'] } } as Scenario;
     const file = standsOn(OPEN_HOST, caseFileFor(s) as Draft, s).file!;
-    const withAmounts = Object.entries(file.medications)
-      .filter(([, m]) => (m.syringe?.presets.length ?? 0) > 0 || (m.bag?.presets.length ?? 0) > 0)
-      .map(([id]) => id)
-      .sort();
-    expect(withAmounts).toEqual(['crystalloid', 'ephedrine', 'phenylephrine']);
-    for (const word of ['phenylephrine', 'ephedrine', 'crystalloid']) expect(OPEN_HOST.standardTrayNote).toContain(word);
+    expect(file.medications.phenylephrine.syringe!.presets).toEqual([100]);
+    expect(file.medications.ephedrine.syringe!.presets).toEqual([5, 10]);
+    expect(file.medications.crystalloid.bag!.presets).toEqual([250, 500]);
   });
 
   it('put the same things on the station as a case with no rules is given', () => {

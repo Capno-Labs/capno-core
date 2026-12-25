@@ -24,13 +24,14 @@ export const BUILT_IN_LIBRARY: Record<string, unknown> = library;
 export const STATION_TRAY = ['shelves/standard', 'shelves/emergency', 'shelves/other', 'shelves/fluids', 'shelves/pumps'] as const;
 
 /**
- * What an author is told of that tray on its card. Three things on it are
- * the library items the bundled induction case is written with, and keep
- * the quick amounts written for that case (`docs/curriculum.md`); every
- * other syringe, bag and counted thing on it offers none.
+ * What an author is told of that tray on its card. Each of its shelves is
+ * marked as dosed by hand in the library (`manualOnly`, `compile.ts`), and
+ * the mark stays on a shelf a case restates; a shelf of a case's own is
+ * not marked unless the case marks it. What a criterion can be written
+ * from is the case file's, which the mark does not touch.
  */
 export const STATION_TRAY_NOTE =
-  'Three things on it keep the one-tap amounts written for the bundled induction case: phenylephrine, ephedrine and the crystalloid bag. Everything else on it is dosed by hand.';
+  'Learners set amounts with − and + on standard shelves, even if you rename a shelf or add a drug. To offer shortcuts, put the item only on a custom shelf. Grading choices stay the same.';
 
 /** The app's own host for the editor's learner-station form (`host.ts`):
  *  its built-in library, on the scripted patient, with the standard tray. */
@@ -85,8 +86,8 @@ export function shippedRulesFor(scenarioId: string): Record<string, unknown> | u
  * (`scenario.rules`): the app's standard tray on the learner station, the
  * scenario's own timed events at their own times, and the case ending at
  * its length. The tray is the same for every scenario, the one a case with
- * no rules is given; three things on it keep the quick amounts of the
- * bundled induction case (`STATION_TRAY_NOTE`). The names a case file has
+ * no rules is given, and every amount on it is set by hand
+ * (`STATION_TRAY_NOTE`). The names a case file has
  * besides are the scenario's, and are not written in its rules.
  */
 export function newRulesFor(scenario: Scenario): Record<string, unknown> {

@@ -1078,10 +1078,11 @@ JSON, except for the finer points of the optional **Learner station** step:
   station has the standard tray (the same five shelves for every case),
   and puts it on or takes it off as a whole. Rules begun in the editor
   start with it on; the shipped rules, copied in, keep the tray they were
-  written with. Three things on that tray
-  keep the one-tap amounts written for the bundled induction case
-  (phenylephrine, ephedrine and the crystalloid bag); everything else on
-  it is dosed by hand. Then pick:
+  written with. Learners set amounts with − and + on standard shelves,
+  even if you rename a shelf or add a drug of your own to it. To offer
+  shortcuts (amounts one tap away), put the item only on a custom shelf.
+  Grading choices stay the same: the amounts offered under **Expected
+  actions** do not depend on the tray. Then pick:
   **From the library** puts items on the station (a medication with its
   syringe, the anesthesia machine, a set of steps or findings, or a whole
   problem with its criteria); **Expected actions** lets you choose the one
