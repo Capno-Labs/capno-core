@@ -34,7 +34,7 @@ two-column window, the run screen with no shell
 around it, the run screen with a case's rules on (a mark cleared, the
 patient returned to its start values), a solo run,
 a learner station beside the room screen, a learner station on a case
-with no rules, the case editor's Rules step and its checklist, a draft
+with no rules, the case editor's Learner station step and its checklist, a draft
 tried from the editor. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill

@@ -1,14 +1,14 @@
 import { expect, test } from './fixtures';
 
 /**
- * The Rules step's Questions and answers card: what learners can ask at
+ * The Learner station step's Questions and answers card: what learners can ask at
  * the station and what they are told, written by an author without the
  * case file. The questions and answers typed here are made up for the test.
  */
 
 test('a question is written, given to someone, given another answer, and removed; the case file follows', async ({ page }) => {
   await page.goto('/editor?id=induction-hypotension');
-  await page.getByRole('navigation', { name: 'Editor sections' }).getByRole('button', { name: /Rules/ }).click();
+  await page.getByRole('navigation', { name: 'Editor sections' }).getByRole('button', { name: /Learner station/ }).click();
   await page.getByTestId('copy-shipped-rules').click();
   await expect(page.getByTestId('rules-run')).toContainText('These rules run.');
 
@@ -115,7 +115,7 @@ test('who answers: one of the scenario’s cast is named in the case as they are
   await page.locator('[data-add-cast]').click();
   await page.getByLabel('Cast 1: role').fill('A made-up helper');
 
-  await rail.getByRole('button', { name: /Rules/ }).click();
+  await rail.getByRole('button', { name: /Learner station/ }).click();
   await page.getByTestId('add-rules').click();
   await page.getByTestId('rules-as-text').locator('summary').click();
   const text = page.getByTestId('rules-text');

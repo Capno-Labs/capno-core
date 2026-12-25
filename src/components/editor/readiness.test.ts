@@ -321,7 +321,7 @@ describe('rules that do not run', () => {
     expect(ruleItems(s, stands(s))).toEqual([]);
   });
 
-  it('are listed one by one, each where the Rules step shows it, with its row to show', () => {
+  it('are listed one by one, each where the Learner station step shows it, with its row to show', () => {
     const s = induction();
     // Made up for the test: rules that name things the case does not have.
     s.rules = {
