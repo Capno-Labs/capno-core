@@ -95,7 +95,15 @@ export interface ActionRule {
   from: 'case' | 'library' | 'none';
   /** Each part that is written, as written. */
   parts: Partial<Record<ActionPart, Criterion>>;
-  hints: Hint[];
+  /**
+   * Its prompts in the order written, one for each entry of the list, so
+   * that a place here is the same place in the case file. Null is an entry
+   * that is not a prompt as the format writes one (not an object, a part
+   * missing or of the wrong kind, a situation that is no criterion, a word
+   * the format does not have): a form shows it as written in the case
+   * file, and it stays exactly as written until it is taken away.
+   */
+  hints: (Hint | null)[];
   /**
    * False where what the case itself writes for the action is not
    * something this can read (not an object, a part that is no criterion):
@@ -104,7 +112,21 @@ export interface ActionRule {
   readable: boolean;
 }
 
-function readParts(entry: Record<string, unknown>): { parts: Partial<Record<ActionPart, Criterion>>; hints: Hint[]; readable: boolean } {
+const HINT_WORDS = new Set(['tier', 'afterSec', 'say', 'when']);
+
+/** One entry of an action's prompts, if it is a prompt as the format writes one. */
+function readHint(entry: unknown): Hint | null {
+  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return null;
+  const { tier, afterSec, say, when } = entry as Record<string, unknown>;
+  if (Object.keys(entry).some((key) => !HINT_WORDS.has(key))) return null;
+  if (tier !== 1 && tier !== 2 && tier !== 3) return null;
+  if (typeof afterSec !== 'number' || !Number.isFinite(afterSec) || afterSec < 0) return null;
+  if (typeof say !== 'string' || say.length < 1 || say.length > MOST_SAY) return null;
+  if (when !== undefined && !criterionSchema.safeParse(when).success) return null;
+  return { tier, afterSec, say, ...(when === undefined ? {} : { when: when as Criterion }) };
+}
+
+function readParts(entry: Record<string, unknown>): { parts: Partial<Record<ActionPart, Criterion>>; hints: (Hint | null)[]; readable: boolean } {
   const parts: Partial<Record<ActionPart, Criterion>> = {};
   let readable = true;
   for (const part of ACTION_PARTS) {
@@ -114,7 +136,7 @@ function readParts(entry: Record<string, unknown>): { parts: Partial<Record<Acti
     else readable = false;
   }
   if (own(entry, 'hints') && entry.hints !== undefined && !Array.isArray(entry.hints)) readable = false;
-  return { parts, hints: list<Hint>(entry.hints), readable };
+  return { parts, hints: list<unknown>(entry.hints).map(readHint), readable };
 }
 
 /**
@@ -231,8 +253,9 @@ export function hintFrom(fields: HintFields, when?: Criterion): Hint | null {
   return { tier: Number(fields.tier) as Hint['tier'], afterSec: seconds(fields.afterSec)!, say: fields.say.trim(), ...(when === undefined ? {} : { when }) };
 }
 
-/** A prompt as a form's fields. */
-export function hintFields(hint: Hint): HintFields {
+/** A prompt as a form's fields. Whatever it is handed, it reads without throwing. */
+export function hintFields(given: Hint): HintFields {
+  const hint = record<unknown>(given);
   const tier = hint.tier === 1 || hint.tier === 2 || hint.tier === 3 ? (String(hint.tier) as HintFields['tier']) : '';
   return { tier, afterSec: typeof hint.afterSec === 'number' ? String(hint.afterSec) : '', say: typeof hint.say === 'string' ? hint.say : '' };
 }
@@ -242,7 +265,9 @@ export function hintFields(hint: Hint): HintFields {
  * after the last with no index. The others stay in the order written. The
  * draft is handed back as it was where the action does not say when it is
  * done, where it has as many prompts as an action holds, or where `index`
- * is not one of its prompts.
+ * is not one of its prompts, or is an entry that is not a prompt as the
+ * format writes one: that entry is the author's to mend in the case file,
+ * or to take away (`withoutHint`).
  */
 export function withHint(draft: Draft, file: CaseFile | undefined, actionId: string, hint: Hint, index?: number): Draft {
   const entry = entryFor(draft, file, actionId);
@@ -253,13 +278,13 @@ export function withHint(draft: Draft, file: CaseFile | undefined, actionId: str
     if (hints.length >= MOST_HINTS) return draft;
     hints.push(hint);
   } else {
-    if (!Number.isInteger(index) || index < 0 || index >= hints.length) return draft;
+    if (!Number.isInteger(index) || index < 0 || index >= hints.length || readHint(hints[index]) === null) return draft;
     hints[index] = hint;
   }
   return { ...draft, actions: { ...record<unknown>(draft.actions), [actionId]: { ...entry, hints } } };
 }
 
-/** Take one prompt of an action away. With none left the action writes no prompts. */
+/** Take one entry of an action's prompts away, a prompt or not. With none left the action writes no prompts. */
 export function withoutHint(draft: Draft, file: CaseFile | undefined, actionId: string, index: number): Draft {
   const entry = entryFor(draft, file, actionId);
   if (entry === undefined || !Array.isArray(entry.hints)) return draft;

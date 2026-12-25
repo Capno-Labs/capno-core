@@ -253,9 +253,40 @@ describe('prompts', () => {
     expect((LIBRARY['made-up/rules'] as { actions: Record<string, { hints: unknown[] }> }).actions[ACTION].hints).toHaveLength(1);
   });
 
+  it('an entry that is no prompt is shown as written in the case file, kept in its place, and never dropped by an edit beside it', () => {
+    const good: Hint = { ...first, when: { not: end } };
+    const odd = [null, 'text', { tier: 1, afterSec: 1 }, { tier: 4, afterSec: 1, say: 'Made-up' }, { ...first, when: { madeUp: true } }, { ...first, madeUp: 1 }, { ...first, afterSec: -1 }, { ...first, say: '' }];
+    for (const entry of odd) {
+      const draft: Draft = { ...blank, actions: { [ACTION]: { done: help, hints: [entry, good] } } };
+      const read = actionRule(draft, undefined, ACTION);
+      // Read without throwing: the place is kept, the good one beside it is read whole, and the rule's parts still are.
+      expect(read.hints, JSON.stringify(entry)).toEqual([null, good]);
+      expect(read.readable).toBe(true);
+      expect(read.hints.map((h) => (h === null ? null : hintFields(h)))).toEqual([null, { tier: '1', afterSec: '5', say: 'Made-up first' }]);
+      const written = () => (draft.actions as Record<string, { hints: unknown[] }>)[ACTION].hints;
+      // It is not written over by its place.
+      expect(withHint(draft, undefined, ACTION, second, 0)).toBe(draft);
+      // An edit to the prompt beside it, a new prompt and an edit to a part each leave it exactly as written, where it was.
+      const edited = withHint(draft, undefined, ACTION, hintFrom({ ...hintFields(good), say: 'Made-up changed' }, good.when)!, 1);
+      expect((edited.actions as Record<string, { hints: unknown[] }>)[ACTION].hints).toEqual([entry, { ...good, say: 'Made-up changed' }]);
+      const added = withHint(draft, undefined, ACTION, second);
+      expect((added.actions as Record<string, { hints: unknown[] }>)[ACTION].hints).toEqual([entry, good, second]);
+      const parted = withActionRule(draft, undefined, ACTION, 'deadline', end);
+      expect((parted.actions as Record<string, { hints: unknown[] }>)[ACTION].hints).toEqual([entry, good]);
+      expect(written()).toEqual([entry, good]);
+      // The case says what is wrong with it, by the checker's own word; nothing here hides that.
+      expect(errors(draft).length, JSON.stringify(entry)).toBeGreaterThan(0);
+      // Taken away by its place, the case is mended and the good prompt is as it was, situation and all.
+      const mended = withoutHint(draft, undefined, ACTION, 0);
+      expect(actionRule(mended, undefined, ACTION).hints).toEqual([good]);
+      expect(errors(mended)).toEqual([]);
+    }
+  });
+
   it('reads a prompt that is not as the format writes one without throwing', () => {
     expect(hintFields({} as Hint)).toEqual(BLANK_HINT);
     expect(hintFields({ tier: 4, afterSec: 'x', say: 3 } as unknown as Hint)).toEqual(BLANK_HINT);
+    for (const given of [null, undefined, 'text', [1]]) expect(hintFields(given as unknown as Hint)).toEqual(BLANK_HINT);
   });
 });
 
