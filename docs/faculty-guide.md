@@ -510,7 +510,9 @@ nothing. **Move it here** takes the session over with everything done so
 far: marks, notes, ratings, ticked lines and the same learner station. The
 other page stops, and can take it back the same way. If the first page has
 been closed meanwhile, the duplicate says at what time its own copy stands,
-and goes on from there only if you choose to. A session
+and goes on from there only if you choose to. Once you
+have pressed **End session**, it finishes on that page and cannot be moved,
+also while it waits for a learner's last entry. A session
 whose scenario was edited after it began, or a page left from before an
 update of the app, cannot be moved: the page says so, and the session goes on
 where it was. This needs a page opened over HTTPS (or on the computer itself).
