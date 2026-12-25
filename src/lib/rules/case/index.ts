@@ -37,3 +37,21 @@ export {
   type Problem,
   type Standing,
 } from './author';
+export {
+  broughtBy,
+  MOST_OTHER_ANSWERS,
+  newQuestionId,
+  questionId,
+  questions,
+  speakers,
+  waitedFor,
+  withAnswer,
+  withoutAnswer,
+  withoutQuestion,
+  withQuestion,
+  withSpeaker,
+  type Brought,
+  type OtherAnswer,
+  type Question,
+  type Speaker,
+} from './findings';

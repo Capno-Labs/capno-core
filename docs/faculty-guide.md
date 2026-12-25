@@ -497,6 +497,11 @@ all of it. A run that did come back without its last part says so in its
 record: the debrief is headed **This record is incomplete**, and an action
 with no mark reads **not recorded**, not missed, until you set it.
 
+If a change on the rating scale cannot be kept either, a red line under the
+scale says so. Reloaded then, that rating is empty, not what it was before
+the change, and the line says that something may have been lost: check the
+scale before you end the session.
+
 **If the controller's tab is duplicated.** A run that comes back after a
 reload is run by one page at a time, and so is one on the room screen. The
 duplicate says that the session is open on another page, and records
@@ -1081,6 +1086,20 @@ JSON, except for the finer points of the optional **Learner station** step:
   of a run. Every number in a rule is clinical content: say where each
   comes from in the entry's note. The format is in
   [scenario.schema.md](scenario.schema.md).
+- **Rules → Questions and answers** is where you write what learners can ask
+  for at the station and what they are told: the question as its button
+  reads, the answer, and who gives it (nobody named, one of the case's
+  cast, or one of the scenario's cast, who is then named in the case; the
+  name is shown to learners beside the answer). A question can have up to
+  eight other answers, each told instead while one thing is so, picked
+  from the same list as what counts as an action; the first whose
+  condition holds is the one told. The list is in the order the station
+  shows: questions a library item brings first, shown and left as they
+  are, then the case's own (one written in place of a library question
+  keeps that question's place, and says which it replaced). A field left empty says so beside it, and the
+  rules do not run until it has its words. The card starts empty and
+  suggests no wording: every question and answer is yours, and an answer
+  that states a clinical fact is clinical content like any other.
 - In **Starting state** the numbers every case sets come first; depth and
   agent, the CO₂ waveform, the anesthesia machine, the twitch monitor, ECG
   detail and alarm limits are in closed groups that say whether anything in

@@ -21,6 +21,8 @@ import type { KeptRun } from './keptRun';
 export interface Handed {
   run: KeptRun;
   ratings: AssessmentRecord | null;
+  /** Some of them were lost before, in a tab that was full. */
+  ratingsLost?: boolean;
   said: string[];
   script: string[];
 }

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getScenario } from '@/lib/scenarios';
 import { STEP_SEC } from '@/lib/rules/session';
-import { adoptRatings, ratingsOf } from '@/lib/store/assessmentStore';
+import { adoptRatings, leaveRatings, ratingsOf } from '@/lib/store/assessmentStore';
 import { keepRunForReload, useControllerStore } from '@/lib/store/controllerStore';
 import { adoptKeptRun, clearKeptRun, fetchKeptRun, isCopy, keptRunIsAway, noCopy, noteCopy, readKeptRun, type KeptRun } from '@/lib/store/keptRun';
 import { readTicks, writeTicks } from '@/lib/store/keptTicks';
@@ -45,7 +45,8 @@ function handOver(): Handed | 'over' | 'stays' {
   if (!run || !canGoOn(run)) return 'stays';
   teardown();
   const { sessionId } = run;
-  return { run, ratings: ratingsOf(sessionId), said: [...readTicks('said', sessionId)], script: [...readTicks('script', sessionId)] };
+  const ratings = ratingsOf(sessionId);
+  return { run, ratings: ratings?.record ?? null, ratingsLost: ratings?.lost, said: [...readTicks('said', sessionId)], script: [...readTicks('script', sessionId)] };
 }
 
 /** Whether this page's case and app are the ones the run began with. */
@@ -54,19 +55,19 @@ function canGoOn(run: KeptRun): boolean {
   return scenario !== undefined && resumable(scenario, run) !== null;
 }
 
-async function takeUp({ run, ratings, said, script }: Handed): Promise<Kept> {
+async function takeUp({ run, ratings, ratingsLost = false, said, script }: Handed): Promise<Kept> {
   // Asked first: what this page could not bring back would be lost with it.
   if (!canGoOn(run)) return 'changed';
   // All of it or none. The run last: where the tab is full it has the spare
   // room to go to, and the rest has only the tab.
   clearKeptRun();
   const whole =
-    adoptRatings(run.sessionId, ratings) &&
+    adoptRatings(run.sessionId, ratings, ratingsLost) &&
     writeTicks('said', run.sessionId, new Set(said)) &&
     writeTicks('script', run.sessionId, new Set(script)) &&
     (await adoptKeptRun(run));
   if (whole) return 'kept';
-  adoptRatings(run.sessionId, null);
+  leaveRatings(run.sessionId);
   return 'no-room';
 }
 
@@ -180,6 +181,7 @@ export function useRunHost(
         gone: () => {
           // The other page has it, in its own tab: what is here is old now.
           clearKeptRun();
+          leaveRatings(sessionId);
           theirs.current = name;
           letGo();
           setState({ at: 'elsewhere', lent: true });

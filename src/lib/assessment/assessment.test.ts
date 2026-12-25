@@ -29,8 +29,7 @@ import {
   rate,
   ratingFor,
   setSubjects,
-  subjectsToRate,
-} from './rating';
+  subjectsToRate, stillStands } from './rating';
 import { BLANK_SCALES } from './shapes';
 
 const base = () => JSON.parse(JSON.stringify(BUILT_IN_SCENARIOS.find((s) => s.id === 'anaphylaxis'))) as Scenario;
@@ -261,5 +260,36 @@ describe('rating a session', () => {
     rate(r, 'row', undefined, { levelId: 'partly' });
     setSubjects(r, ['x']);
     expect(JSON.stringify(r)).toBe(frozen);
+  });
+});
+
+describe('what still stands of ratings kept earlier', () => {
+  it('leaves out what was changed or taken back, and puts nothing new in', () => {
+    const earlier = {
+      subjects: ['A', 'B'],
+      ratedBy: 'R. One',
+      ratings: [
+        { rowId: 'r1', subject: 'A', levelId: 'met' },
+        { rowId: 'r2', subject: 'A', levelId: 'met', note: 'As it was' },
+        { rowId: 'r3', subject: 'A', levelId: 'met' },
+      ],
+    };
+    const now = {
+      subjects: ['A', 'C'],
+      ratedBy: 'R. Two',
+      ratings: [
+        { rowId: 'r1', subject: 'A', levelId: 'not-met' },
+        { note: 'As it was', levelId: 'met', subject: 'A', rowId: 'r2' },
+        { rowId: 'r4', subject: 'A', levelId: 'met' },
+      ],
+    };
+    expect(stillStands(earlier, now)).toEqual({ subjects: ['A'], ratings: [earlier.ratings[1]] });
+    expect(stillStands(earlier, earlier)).toEqual(earlier);
+  });
+
+  it('keeps one learner’s when another’s for the same row was changed', () => {
+    const [a, b] = ['A', 'B'].map((subject) => ({ rowId: 'r1', subject, levelId: 'met' }));
+    const earlier = { subjects: ['A', 'B'], ratings: [a, b] };
+    expect(stillStands(earlier, rate(earlier, 'r1', 'A', { levelId: 'not-met' }))).toEqual({ subjects: ['A', 'B'], ratings: [b] });
   });
 });

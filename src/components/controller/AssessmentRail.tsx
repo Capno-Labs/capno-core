@@ -19,15 +19,20 @@ export function AssessmentRail() {
   const engine = useControllerStore((s) => s.engine);
   const snapshot = useControllerStore((s) => s.snapshot);
   const tryRun = useControllerStore((s) => s.tryRun);
-  const { sessionId, record, attend, rate, setSubjects, setRatedBy } = useAssessmentStore();
+  const { sessionId, record, notKept, lost, attend, underWay, rate, setSubjects, setRatedBy } = useAssessmentStore();
   const runId = snapshot?.sessionId ?? '';
-  useEffect(() => attend(runId), [attend, runId]);
+  const live = snapshot?.status === 'running' || snapshot?.status === 'paused';
+  const broughtBack = useControllerStore((s) => s.resumed) && live;
+  useEffect(() => attend(runId, broughtBack), [attend, runId, broughtBack]);
+  const rated = live && engine?.scenario.assessment !== undefined && sessionId === runId;
+  useEffect(() => {
+    if (rated) underWay();
+  }, [rated, underWay]);
 
   const assessment = engine?.scenario.assessment;
   if (!engine || !snapshot || !assessment) return null;
   // Until the store is on this run, show nothing rather than another run's ratings.
   if (sessionId !== runId) return null;
-  const live = snapshot.status === 'running' || snapshot.status === 'paused';
   const ended = snapshot.status === 'ended';
   const inRecord = (change: Amendment) => {
     const kept = amendEnded(change);
@@ -57,6 +62,15 @@ export function AssessmentRail() {
           onRatedBy={(to, from) => (ended ? inRecord({ kind: 'rated-by', from, to }) : setRatedBy(to))}
         />
       </div>
+      {!ended && (notKept || lost) && (
+        <p className="shrink-0 text-xs font-semibold leading-tight text-red" role="alert" data-ratings-warning>
+          {notKept === 'all'
+            ? 'This browser tab is not keeping what is entered here. If the page is reloaded, all of it is lost. Ending the session saves it.'
+            : notKept === 'some'
+              ? 'The latest changes here are on this page only: the browser tab has no room for them. If the page is reloaded they are lost. Ending the session saves them.'
+              : 'Something entered here may have been lost when the page was reloaded. Check it before you end the session.'}
+        </p>
+      )}
       <p className="truncate text-[10px] text-faint">
         {tryRun ? 'Learners never see this. A try keeps no ratings.' : 'Learners never see this. You can finish it at the debrief.'}
       </p>
