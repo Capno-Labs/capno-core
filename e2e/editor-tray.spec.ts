@@ -119,3 +119,54 @@ test('the standard tray as a learner has it: no amount one tap away for the thre
   await page.getByRole('tab', { name: 'Learners', exact: true }).click();
   for (const one of byHand) await expect(page.locator('[data-feed-line]', { hasText: one.given.replace('’', "'") })).toHaveCount(1);
 });
+
+// A partial edit is held in the text box until the author finishes it.
+// A pick writes that text from the case as last accepted, so while the text
+// is unfinished, or is JSON that is not one object, every pick waits: the
+// tray's button, a library row's, a picker. The text stays open, and once
+// it is put right each of them works again.
+test('an unfinished edit in the case file survives until the author corrects it: the tray, a library row and a picker wait meanwhile', async ({ page }) => {
+  await page.goto('/editor?id=laryngospasm-lma');
+  await page.getByRole('navigation', { name: 'Editor sections' }).getByRole('button', { name: /Learner station/ }).click();
+  await page.getByTestId('add-rules').click();
+  const card = page.getByTestId('standard-tray');
+  await page.getByTestId('rules-as-text').locator('summary').click();
+  const text = page.getByTestId('rules-text');
+  // A row of the library that is in the case with the tray on or off, and the first action's picker.
+  const row = page.locator('[data-item="shelves/pumps"]').getByRole('button');
+  const picker = page.locator('[data-action]').first().getByRole('combobox', { name: 'Counts when' });
+  for (const label of ['Take the standard tray off', 'Put the standard tray on']) {
+    const toggle = card.getByRole('button', { name: label, exact: true });
+    const before = await text.inputValue();
+    await expect(toggle).toBeEnabled();
+    await expect(row).toBeEnabled();
+    // A picker with nothing to offer is off by itself: it is to be afterwards as it was before.
+    const pickerWas = await picker.isEnabled();
+    for (const unfinished of [before.slice(0, -1), '[]']) {
+      await text.fill(unfinished);
+      await expect(text).toHaveAttribute('aria-invalid', 'true');
+      await expect(toggle).toBeDisabled();
+      await expect(row).toBeDisabled();
+      await expect(picker).toBeDisabled();
+      // Said where the picks are and where the typing is.
+      await expect(page.getByTestId('rules-wait')).toContainText('Finish the edit under “Advanced: the case file”');
+      await expect(page.getByRole('alert').filter({ hasText: 'Not saved into the case' })).toContainText('The tray and the other choices above wait until then');
+      await expect(text).toBeEditable();
+      await expect(text).toHaveValue(unfinished);
+    }
+    await text.fill(before);
+    await expect(page.getByTestId('rules-wait')).toHaveCount(0);
+    await expect(toggle).toBeEnabled();
+    await expect(row).toBeEnabled();
+    expect(await picker.isEnabled()).toBe(pickerWas);
+    await toggle.click();
+    await expect(card).toHaveAttribute('data-state', label.startsWith('Take') ? 'off' : 'on');
+  }
+  // Put right, a library row and a picker write again, and the text follows each.
+  await expect(page.locator('[data-item="shelves/pumps"]')).toHaveAttribute('data-state', 'in');
+  await row.click();
+  await expect(page.locator('[data-item="shelves/pumps"]')).toHaveAttribute('data-state', 'out');
+  expect((JSON.parse(await text.inputValue()) as { use: string[] }).use).not.toContain('shelves/pumps');
+  await picker.selectOption({ label: 'help is called' });
+  expect(Object.keys((JSON.parse(await text.inputValue()) as { actions: Record<string, unknown> }).actions)).toHaveLength(1);
+});
