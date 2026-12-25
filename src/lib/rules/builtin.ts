@@ -1,8 +1,8 @@
 import type { Scenario } from '../engine';
-import { compileCase, learnerView, learnerViewSchema, loadCase, type LearnerView } from './case';
+import { blankCase, compileCase, learnerView, learnerViewSchema, loadCase, type LearnerView } from './case';
 import inductionHypotension from './cases/induction-hypotension.json';
 import library from './cases/library.json';
-import type { RulesHost } from './host';
+import { withStandardTray, type RulesHost } from './host';
 import type { Pack } from './session';
 
 /**
@@ -18,9 +18,24 @@ import type { Pack } from './session';
  */
 export const BUILT_IN_LIBRARY: Record<string, unknown> = library;
 
+/** What a learner station is given on a case with no rules: the whole
+ *  standard tray, every item of it recorded and nothing more. It is also
+ *  the tray a new case's rules start with in the editor (`OPEN_HOST`). */
+export const STATION_TRAY = ['shelves/standard', 'shelves/emergency', 'shelves/other', 'shelves/fluids', 'shelves/pumps'] as const;
+
+/**
+ * What an author is told of that tray on its card. Each of its shelves is
+ * marked as dosed by hand in the library (`manualOnly`, `compile.ts`), and
+ * the mark stays on a shelf a case restates; a shelf of a case's own is
+ * not marked unless the case marks it. What a criterion can be written
+ * from is the case file's, which the mark does not touch.
+ */
+export const STATION_TRAY_NOTE =
+  'Learners set amounts with − and + on standard shelves, even if you rename a shelf or add a drug. To offer shortcuts, put the item only on a custom shelf. Grading choices stay the same.';
+
 /** The app's own host for the editor's learner-station form (`host.ts`):
- *  its built-in library, on the scripted patient. */
-export const OPEN_HOST: RulesHost = { library: BUILT_IN_LIBRARY };
+ *  its built-in library, on the scripted patient, with the standard tray. */
+export const OPEN_HOST: RulesHost = { library: BUILT_IN_LIBRARY, standardTray: STATION_TRAY, standardTrayNote: STATION_TRAY_NOTE };
 
 /** Each shipped case file, by the id of the scenario it is written for. */
 export const BUILT_IN_CASES: Record<string, unknown> = {
@@ -66,6 +81,20 @@ export function shippedRulesFor(scenarioId: string): Record<string, unknown> | u
   return rules;
 }
 
+/**
+ * A case's rules to begin with, as a scenario carries them
+ * (`scenario.rules`): the app's standard tray on the learner station, the
+ * scenario's own timed events at their own times, and the case ending at
+ * its length. The tray is the same for every scenario, the one a case with
+ * no rules is given, and every amount on it is set by hand
+ * (`STATION_TRAY_NOTE`). The names a case file has
+ * besides are the scenario's, and are not written in its rules.
+ */
+export function newRulesFor(scenario: Scenario): Record<string, unknown> {
+  const { id: _id, version: _version, scenario: _scenario, patient: _patient, ...rules } = withStandardTray(OPEN_HOST, blankCase(scenario));
+  return rules;
+}
+
 /** Compile a scenario's rules: the case, or what is wrong with them. */
 export function compileRulesFor(scenario: Scenario): ({ ok: true } & BuiltInCase) | { ok: false; errors: string[] } {
   const file = caseFileFor(scenario);
@@ -97,10 +126,6 @@ export function caseFor(scenario: Scenario): BuiltInCase | null {
   }
   return compiled.get(scenario) ?? null;
 }
-
-/** What a learner station is given on a case with no rules: the whole
- *  standard tray, every item of it recorded and nothing more. */
-export const STATION_TRAY = ['shelves/standard', 'shelves/emergency', 'shelves/other', 'shelves/fluids', 'shelves/pumps'] as const;
 
 /** Raised whenever what is on that tray changes: a kept run and a saved
  *  record are put back only onto the tray they had. A test holds it to

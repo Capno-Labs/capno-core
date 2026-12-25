@@ -80,8 +80,8 @@ test('the Learner station step: the shipped rules are copied in, changed by pick
   await expect(page.getByTestId('rules-as-text')).toHaveCount(0);
   await expect(page.getByTestId('rules-run')).toContainText('These rules run.');
 
-  // Begun again from the case's own timed events: the case file is the new
-  // rules and nothing of what was typed before.
+  // Begun again from the standard tray and the case's own timed events: the
+  // case file is the new rules and nothing of what was typed before.
   await page.getByTestId('add-rules').click();
   await page.getByTestId('rules-as-text').locator('summary').click();
   await expect(text).toHaveValue(/"atScenarioEnd": true/);

@@ -367,8 +367,10 @@ The library has a **standard tray** a case of your own can use: five
 shelves, **Standard**, **Emergency**, **Other**, **Fluids** and
 **Pumps**, with drugs, two tablets, bags of fluid, blood and infusions
 on them. In the
-editor's **Learner station** step, under **From the library**, put in the five shelves
-in that order ("Standard tray 1 of 5" to "5 of 5"). A syringe's tile
+editor's **Learner station** step a new case's rules start with it, and
+the **Standard tray** card puts it on or takes it off as a whole (the
+five shelves are also listed under **From the library**, "Standard tray
+1 of 5" to "5 of 5", where one can be taken out by itself). A syringe's tile
 reads its strength: the one its label supplies it in, or the one a
 bundled scenario draws it up in. A bag's tile reads what its label says
 it holds, or the one word "bag". Some things are counted one at a time
@@ -1069,9 +1071,18 @@ JSON, except for the finer points of the optional **Learner station** step:
 - **Learner station** holds a case's rules, for a case that learners work at a learner station (section
   4, "Running a case by its rules"): what the station offers, what counts
   as each expected action, and what sets off each event. A case without
-  rules is faculty-run, and most cases need none. Start from the case's
-  own timed events, or, for the bundled induction-hypotension scenario,
-  **Copy the shipped rules into this case** to change them. Then pick:
+  rules is faculty-run, and most cases need none. Start with the standard
+  tray and the case's own timed events, or, for the bundled
+  induction-hypotension scenario, **Copy the shipped rules into this
+  case** to change them. **Standard tray** says whether the case's
+  station has the standard tray (the same five shelves for every case),
+  and puts it on or takes it off as a whole. Rules begun in the editor
+  start with it on; the shipped rules, copied in, keep the tray they were
+  written with. Learners set amounts with − and + on standard shelves,
+  even if you rename a shelf or add a drug of your own to it. To offer
+  shortcuts (amounts one tap away), put the item only on a custom shelf.
+  Grading choices stay the same: the amounts offered under **Expected
+  actions** do not depend on the tray. Then pick:
   **From the library** puts items on the station (a medication with its
   syringe, the anesthesia machine, a set of steps or findings, or a whole
   problem with its criteria); **Expected actions** lets you choose the one

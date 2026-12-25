@@ -599,7 +599,7 @@
   },
   "shelves/standard": {
     "label": "Standard tray 1 of 5: Standard",
-    "note": "The first shelf of the standard tray. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "note": "The first shelf of the standard tray. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and nothing on a shelf of it has a dose one tap away: every amount is set by hand. Phenylephrine, ephedrine and lactated Ringer's keep their amounts in the bundled induction case, which does not use these shelves. Every strength, size and range is sourced in docs/curriculum.md.",
     "use": [
       "medications/midazolam",
       "medications/fentanyl",
@@ -614,7 +614,7 @@
   },
   "shelves/emergency": {
     "label": "Standard tray 2 of 5: Emergency",
-    "note": "The second shelf of the standard tray. Norepinephrine is on it as an infusion only, so it is a dial among the tiles. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "note": "The second shelf of the standard tray. Norepinephrine is on it as an infusion only, so it is a dial among the tiles. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and nothing on a shelf of it has a dose one tap away: every amount is set by hand. Phenylephrine, ephedrine and lactated Ringer's keep their amounts in the bundled induction case, which does not use these shelves. Every strength, size and range is sourced in docs/curriculum.md.",
     "use": [
       "medications/epinephrine_10",
       "medications/epinephrine_100",
@@ -639,7 +639,7 @@
   },
   "shelves/other": {
     "label": "Standard tray 3 of 5: Other",
-    "note": "The third shelf of the standard tray. The last two on it, aspirin and misoprostol, are tablets, counted one at a time. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "note": "The third shelf of the standard tray. The last two on it, aspirin and misoprostol, are tablets, counted one at a time. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and nothing on a shelf of it has a dose one tap away: every amount is set by hand. Phenylephrine, ephedrine and lactated Ringer's keep their amounts in the bundled induction case, which does not use these shelves. Every strength, size and range is sourced in docs/curriculum.md.",
     "use": [
       "medications/ketamine",
       "medications/ipratropium",
@@ -659,7 +659,7 @@
   },
   "shelves/fluids": {
     "label": "Standard tray 4 of 5: Fluids",
-    "note": "The fourth shelf of the standard tray: the two bags of fluid, and red cells, plasma and platelets, counted in units. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "note": "The fourth shelf of the standard tray: the two bags of fluid, and red cells, plasma and platelets, counted in units. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and nothing on a shelf of it has a dose one tap away: every amount is set by hand. Phenylephrine, ephedrine and lactated Ringer's keep their amounts in the bundled induction case, which does not use these shelves. Every strength, size and range is sourced in docs/curriculum.md.",
     "use": [
       "medications/crystalloid",
       "medications/saline",
@@ -671,7 +671,7 @@
   },
   "shelves/pumps": {
     "label": "Standard tray 5 of 5: Pumps",
-    "note": "The fifth shelf of the standard tray: the infusions. An infusion is a control of the machine in this format, so each is a dial, drawn on this shelf and not with the machine. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and none the tray added has a dose one tap away: phenylephrine, ephedrine and lactated Ringer's keep the amounts the bundled induction case offers. Every strength, size and range is sourced in docs/curriculum.md.",
+    "note": "The fifth shelf of the standard tray: the infusions. An infusion is a control of the machine in this format, so each is a dial, drawn on this shelf and not with the machine. A case gets the whole tray by using the five shelf items in this order: shelves/standard, shelves/emergency, shelves/other, shelves/fluids, shelves/pumps. Each brings what is on it. No item of the tray has a rule or an effect, and nothing on a shelf of it has a dose one tap away: every amount is set by hand. Phenylephrine, ephedrine and lactated Ringer's keep their amounts in the bundled induction case, which does not use these shelves. Every strength, size and range is sourced in docs/curriculum.md.",
     "use": [
       "pumps/epinephrine",
       "pumps/nitroglycerin",
