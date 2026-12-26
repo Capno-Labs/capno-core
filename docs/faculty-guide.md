@@ -872,7 +872,7 @@ the log and the note box under it, and the sheet has the rest.
   **Back to live** returns to what is happening.
 
 **Focused view** puts Now back, and what you marked is there too. Every run
-starts on Now. Displays and learner stations are not sent the sheet.
+starts on Now, also when you read the sheet before the start. Displays and learner stations are not sent the sheet.
 
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with

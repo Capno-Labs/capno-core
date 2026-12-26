@@ -213,11 +213,12 @@ export function RunCockpit({
   const setTab = (next: PanelTab) => setChosen({ opening, tab: next });
   const wide = useMediaQuery(WIDE);
   // The run sheet in place of the Now view, once it is asked for in this
-  // run. It has the screen laid out for it at every width: two columns, the
+  // run. Asked for before the start it is for reading ahead, and the run
+  // still starts on Now. It has the screen laid out for it at every width: two columns, the
   // wider one the panel's, with the panel's tabs under the monitor and the
   // Controls one of them.
-  const [sheetFor, setSheetFor] = useState<string | null>(null);
-  const sheet = sheetFor === sessionId;
+  const [sheetFor, setSheetFor] = useState<{ sessionId: string; idle: boolean } | null>(null);
+  const sheet = sheetFor?.sessionId === sessionId && sheetFor.idle === idle;
   const ownColumn = wide && !sheet;
   const shown: PanelTab = ownColumn && tab === 'controls' ? 'run' : tab;
   const panels = useId();
@@ -568,7 +569,7 @@ export function RunCockpit({
                   onView={setFlowView}
                   review={review}
                   sheet={sheet}
-                  onSheet={(on) => setSheetFor(on ? sessionId : null)}
+                  onSheet={(on) => setSheetFor(on ? { sessionId, idle } : null)}
                 />
               </div>
             </TabPanel>

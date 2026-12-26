@@ -64,12 +64,16 @@ const back = (page: Page) => page.locator('[data-sheet-back]');
 const toggle = (page: Page) => page.locator('[data-sheet-toggle]');
 const lastOf = (part: string) => actionId(part, PARTS.find((p) => p.id === part)!.actions.length - 1);
 
-async function start(page: Page, played: { id: string } = scenario) {
+async function open(page: Page, played: { id: string } = scenario) {
   await page.addInitScript(
     (records) => localStorage.setItem('capno:custom-scenarios:v1', JSON.stringify(records)),
     [{ id: played.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: played }] }],
   );
   await page.goto(`/faculty/run/${played.id}`);
+}
+
+async function start(page: Page, played: { id: string } = scenario) {
+  await open(page, played);
   await page.locator('[data-tour="start"]').click();
   await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
 }
@@ -173,6 +177,129 @@ test('a mark is changed and cleared in place, and a doubled tap is one', async (
   await choice('delayed').click();
   await expect(action).not.toContainText('Delayed');
   await expect(row(page, 'one')).toHaveAttribute('data-sheet-state', 'next');
+});
+
+/**
+ * Presses what is at the middle of `then`, `ms` after a press at the middle of
+ * `first`, inside the page, so that how fast the test runs has no part in it.
+ */
+const pressTwice = (page: Page, first: string, then: string, ms: number) =>
+  page.evaluate(
+    async ([a, b, wait]) => {
+      const press = (selector: string) => {
+        const box = document.querySelector(selector)!.getBoundingClientRect();
+        const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+        const hit = document.elementFromPoint(at.clientX, at.clientY)!;
+        hit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...at }));
+      };
+      press(a as string);
+      await new Promise((done) => setTimeout(done, wait as number));
+      press(b as string);
+    },
+    [first, then, ms] as const,
+  );
+
+test('a quick correction is taken, and recorded once; the same spot pressed twice is one press', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await start(page);
+  await toggle(page).click();
+  const id = actionId('one', 0);
+  const other = `[data-sheet-action="${id}"] > button`;
+  await pressTwice(page, other, `[data-mark="${id}:delayed"]`, 150);
+  await expect(quick(page, id)).toContainText('Delayed');
+  await expect(quick(page, id)).toContainText(/\d:\d\d/);
+  const entries = page.locator('[data-run-activity]').getByRole('listitem').filter({ hasText: PARTS[0].actions[0] });
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toContainText('delayed');
+
+  // Opened and closed by the same spot: the doubled press is not the closing.
+  await page.waitForTimeout(500);
+  await pressTwice(page, other, other, 150);
+  await expect(page.locator(`[data-mark="${id}:done"]`)).toBeVisible();
+  await expect(entries).toHaveCount(1);
+});
+
+test('a quick correction by key is taken, and a doubled key is one press', async ({ page }) => {
+  await start(page);
+  await toggle(page).click();
+  const id = actionId('one', 0);
+  const other = page.locator(`[data-sheet-action="${id}"] > button`);
+  // A click made by key has no detail, and the focus has moved by the second.
+  await other.evaluate(async (button: HTMLElement) => {
+    button.click();
+    await new Promise((done) => setTimeout(done, 150));
+    (document.activeElement as HTMLElement).click();
+  });
+  await expect(page.locator(`[data-mark="${id}:done"]`)).toBeFocused();
+  await expect(page.locator(`[data-mark="${id}:done"]`)).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Tab');
+  // Not every browser goes to a button by Tab.
+  await page.locator(`[data-mark="${id}:delayed"]`).focus();
+  await page.keyboard.press('Enter');
+  await expect(quick(page, id)).toContainText('Delayed');
+});
+
+/** Fires what is next and, as soon as the sheet shows it, presses the middle of an action's mark. */
+const fireAndPress = (page: Page, event: string, action: string) =>
+  page.evaluate(
+    async ([fired, pressed]) => {
+      document.querySelector<HTMLElement>('[data-next-bar] [data-fire]')!.click();
+      const drawn = () => document.querySelector(`[data-sheet-row="${fired}"]`)?.getAttribute('data-sheet-state') === 'last';
+      const from = performance.now();
+      while (!drawn() && performance.now() - from < 2000) await new Promise((next) => setTimeout(next, 5));
+      const box = document.querySelector(`[data-quick="${pressed}"]`)!.getBoundingClientRect();
+      const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
+      document
+        .elementFromPoint(at.clientX, at.clientY)!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, ...at }));
+    },
+    [event, action] as const,
+  );
+
+test('as an event fires, a press on a mark that stayed put is taken and one on a mark that just came is not', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await start(page);
+  await toggle(page).click();
+  await fireAs(page, 'one');
+  await fireAs(page, 'two');
+  await page.waitForTimeout(500);
+  await fireAndPress(page, 'three', actionId('three', 0));
+  await expect(row(page, 'three')).toHaveAttribute('data-sheet-state', 'last');
+  await page.waitForTimeout(500);
+  await expect(quick(page, actionId('three', 0))).not.toContainText('Observed');
+
+  // Reading the first row, which nothing below it moves.
+  await row(page, 'one').getByRole('button').click();
+  await expect(back(page)).toBeVisible();
+  await page.waitForTimeout(500);
+  await fireAndPress(page, 'four', actionId('one', 0));
+  await expect(row(page, 'four')).toHaveAttribute('data-sheet-state', 'last');
+  await expect(quick(page, actionId('one', 0))).toContainText('Observed');
+});
+
+test('a sheet read before the start is not what the run starts on; pausing keeps it, a Reset does not', async ({ page }) => {
+  await open(page);
+  await page.locator('[data-run-zone="flow"] [data-tab="now"]').click();
+  await toggle(page).click();
+  await expect(sheet(page)).toBeVisible();
+  await expect(quick(page, actionId('one', 0))).toHaveCount(0);
+  await page.locator('[data-tour="start"]').click();
+  await expect(page.locator('[data-now-list]')).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
+
+  await toggle(page).click();
+  await page.getByRole('button', { name: '⏸ Pause' }).click();
+  await expect(sheet(page)).toBeVisible();
+  await page.getByRole('button', { name: '▶ Resume' }).click();
+  await expect(sheet(page)).toBeVisible();
+
+  await page.locator('summary[aria-label="More session controls"]').click();
+  await page.getByRole('menuitem', { name: '↺ Reset' }).click();
+  await page.getByRole('menuitem', { name: 'Discard attempt and restart' }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await page.locator('[data-tour="start"]').click();
+  await expect(page.locator('[data-now-list]')).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
 });
 
 test('reading ahead fires and marks nothing, is not moved by what fires, and Back to live returns', async ({ page }) => {

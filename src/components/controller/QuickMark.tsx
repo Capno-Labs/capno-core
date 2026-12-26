@@ -5,8 +5,10 @@ import { STATUS_GLYPH, STATUS_META, STATUS_TEXT, STATUS_WORD } from '@/component
 import type { ActionRecord, ActionStatus, ExpectedAction } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 
-/** The second tap of a doubled one, by when something else stands here. */
+/** The second tap of a doubled one, by when something else can stand there. */
 const DOUBLED_MS = 400;
+/** As near as a doubled tap's two land. A press further off was meant for what it hit. */
+const SAME_SPOT_PX = 24;
 
 /** A key held down is one press. */
 const once = (e: KeyboardEvent) => {
@@ -34,7 +36,7 @@ export function QuickMark({
 }) {
   const status = record?.status ?? 'pending';
   const [choosing, setChoosing] = useState(false);
-  const pressedAt = useRef(-Infinity);
+  const pressed = useRef({ at: -Infinity, x: 0, y: 0, key: false });
   const row = useRef<HTMLLIElement | null>(null);
   // Pressed by key: the focus goes along to what took the place of the button.
   const byKey = useRef(false);
@@ -45,10 +47,14 @@ export function QuickMark({
   }, [choosing]);
 
   const press = (e: MouseEvent, then: () => void) => {
-    const at = performance.now();
-    if (at - pressedAt.current < DOUBLED_MS) return;
-    pressedAt.current = at;
-    byKey.current = e.detail === 0;
+    const now = { at: performance.now(), x: e.clientX, y: e.clientY, key: e.detail === 0 };
+    const was = pressed.current;
+    // By key, the focus has been moved for them: a second press is the same
+    // one doubled, unless another key came between (below).
+    const sameSpot = now.key === was.key && (now.key || Math.hypot(now.x - was.x, now.y - was.y) <= SAME_SPOT_PX);
+    if (sameSpot && now.at - was.at < DOUBLED_MS) return;
+    pressed.current = now;
+    byKey.current = now.key;
     then();
   };
 
@@ -90,7 +96,16 @@ export function QuickMark({
     );
   }
   return (
-    <li ref={row} data-sheet-action={action.id} className="flex items-stretch gap-1" title={action.description ?? action.label}>
+    <li
+      ref={row}
+      data-sheet-action={action.id}
+      className="flex items-stretch gap-1"
+      title={action.description ?? action.label}
+      onKeyDownCapture={(e) => {
+        // Gone to another mark by key: the next press is meant for it.
+        if (e.key !== 'Enter' && e.key !== ' ') pressed.current = { ...pressed.current, at: -Infinity };
+      }}
+    >
       <div className="grid min-w-0 flex-1">
         <button
           type="button"

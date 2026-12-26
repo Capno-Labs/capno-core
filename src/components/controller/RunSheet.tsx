@@ -16,7 +16,7 @@ import { describePlanned } from '@/lib/scenarios/progression';
 import { runSheet, type SheetPart } from '@/lib/scenarios/runSheet';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
-/** A tap this soon after the rows moved by themselves was meant for what stood there before. */
+/** A tap this soon after what it hits moved by itself was meant for what stood there before. */
 const MOVED_MS = 400;
 /** A scroll this soon after a hand on the list is that hand's. */
 const HAND_MS = 1000;
@@ -88,8 +88,9 @@ function Line({ cue, said, fires, onTick }: { cue: Cue; said: boolean; fires?: s
  * It keeps the live row at its top until the instructor scrolls it or opens
  * a row other than the live one and the next; from then on it stays where they are reading, whatever fires, and
  * opens and closes nothing by itself, until Back to live. Marking and
- * ticking are not reading: it goes on following. A tap in the instant after
- * the rows moved by themselves is not taken.
+ * ticking are not reading: it goes on following. A tap on something that
+ * came or moved by itself an instant before is not taken; on what stayed
+ * where it was, it is.
  */
 export function RunSheet({
   ticked,
@@ -142,7 +143,20 @@ export function RunSheet({
   };
   const isOpen = (key: string) => byHand[key] ?? (reading ?? byItself).includes(key);
 
-  const movedAt = useRef(-Infinity);
+  /** Where each button stands on the page, and when it last came there by itself. */
+  const stands = useRef(new WeakMap<Element, { x: number; y: number; movedAt: number }>());
+  const look = useCallback((byItselfNow: boolean) => {
+    const el = box.current;
+    // Hidden: nothing stands anywhere.
+    if (!el || el.offsetParent === null) return;
+    for (const button of el.querySelectorAll('button')) {
+      const r = button.getBoundingClientRect();
+      const [x, y] = [r.left + window.scrollX, r.top + window.scrollY];
+      const was = stands.current.get(button);
+      const moved = !was || Math.abs(was.x - x) > 1 || Math.abs(was.y - y) > 1;
+      stands.current.set(button, { x, y, movedAt: byItselfNow && moved ? performance.now() : (was?.movedAt ?? -Infinity) });
+    }
+  }, []);
   /** Where the list was last put, or seen to be. */
   const place = useRef(0);
   const handAt = useRef(-Infinity);
@@ -166,18 +180,21 @@ export function RunSheet({
     );
     topRow.current = row ? { row, at: row.offsetTop } : null;
   }, []);
-  const shownFor = useRef(live);
+  // What moves rows without a hand on them: what fires, what is next, the phase.
+  const moment = `${live}|${view?.phase?.id ?? ''}|${snapshot?.phaseId ?? ''}`;
+  const shownFor = useRef(moment);
   useLayoutEffect(() => {
     const was = topRow.current;
-    if (shownFor.current !== live) {
-      movedAt.current = performance.now();
-      if (active && reading !== null && was && box.current) box.current.scrollTop += was.row.offsetTop - was.at;
-    }
-    shownFor.current = live;
+    const happened = shownFor.current !== moment;
+    if (happened && active && reading !== null && was && box.current) box.current.scrollTop += was.row.offsetTop - was.at;
+    shownFor.current = moment;
     if (!active) return;
     if (reading === null) toLive();
     seeTop();
-  }, [active, reading, live, choice, toLive, seeTop]);
+    look(happened);
+  }, [active, reading, moment, choice, toLive, seeTop, look]);
+  // Whatever else moved a button was no event of the case.
+  useLayoutEffect(() => look(false));
   // A row folds into another button: someone working by key goes with it.
   const byKey = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -193,13 +210,16 @@ export function RunSheet({
   const onScroll = () => {
     keepPlace();
     seeTop();
+    look(false);
     const at = box.current?.scrollTop ?? 0;
     if (performance.now() - handAt.current > HAND_MS) place.current = at;
     else if (Math.abs(at - place.current) > 8) read();
   };
   // A key goes to what has the focus, wherever that has moved to: only a finger or a mouse can miss.
   const notWhatItWas = (e: MouseEvent) => {
-    if (e.detail === 0 || performance.now() - movedAt.current >= MOVED_MS) return;
+    const button = (e.target as Element).closest('button');
+    const movedAt = (button && stands.current.get(button)?.movedAt) ?? -Infinity;
+    if (e.detail === 0 || performance.now() - movedAt >= MOVED_MS) return;
     e.preventDefault();
     e.stopPropagation();
   };
@@ -222,7 +242,7 @@ export function RunSheet({
     requestAnimationFrame(() => {
       const row = [...(box.current?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? [])].find((el) => el.dataset.sheetRow === missingIn[0]);
       row?.scrollIntoView({ block: 'nearest' });
-      movedAt.current = performance.now();
+      look(true);
     });
   };
 
