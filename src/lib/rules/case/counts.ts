@@ -301,17 +301,27 @@ export function sameHint(a: Hint, b: Hint): boolean {
 }
 
 /**
- * Where the prompt a form took up to change now stands in the list: its own
- * place while that still holds it; the one other place that holds the same
- * prompt, when the list has moved under the edit (another prompt removed
- * before it); and undefined when it is gone, or when more than one place
- * could be meant. An edit is written only to a place this names.
+ * Whether the place a form took a prompt up from still holds that prompt.
+ * The place is never looked for elsewhere: where the list was changed
+ * under the edit by anything but the form's own removal (the case file
+ * rewritten, the case's word taken back), the edit is stale and writes
+ * nothing.
  */
 export function hintPlace(hints: readonly (Hint | null)[], at: number, was: Hint): number | undefined {
   const there = hints[at];
-  if (there && sameHint(there, was)) return at;
-  const found = hints.flatMap((hint, index) => (hint && sameHint(hint, was) ? [index] : []));
-  return found.length === 1 ? found[0] : undefined;
+  return there && sameHint(there, was) ? at : undefined;
+}
+
+/**
+ * Where an open edit stands once the form itself has removed the prompt at
+ * `removed`: one place up when that was before it, where it was when that
+ * was after it, and nowhere (undefined) when it was the prompt being
+ * changed. The form knows which row it removed, so nothing is guessed from
+ * what the prompts say: two that read the same stay told apart.
+ */
+export function hintPlaceAfterRemoval(at: number, removed: number): number | undefined {
+  if (removed === at) return undefined;
+  return removed < at ? at - 1 : at;
 }
 
 /**

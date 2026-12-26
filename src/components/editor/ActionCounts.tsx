@@ -12,6 +12,7 @@ import {
   hintFrom,
   hintMissing,
   hintPlace,
+  hintPlaceAfterRemoval,
   MOST_HINTS,
   MOST_ROWS,
   MOST_SAY,
@@ -310,10 +311,11 @@ function Prompts({
     setEditing(null);
     setAsked(false);
   };
-  // The list can change under an open edit (another prompt removed, the list rewritten in the
-  // case file, the case's word taken back). The edit follows its prompt to where it now stands
-  // (`hintPlace`); where it is gone, or could be one of several, the edit is stale: it saves
-  // nothing, and is not turned into a new prompt either.
+  // The list can change under an open edit. When this form removes another prompt it knows
+  // which row went, and moves the edit with its prompt (see Remove). Any other change (the list
+  // rewritten in the case file, the case's word taken back) is not followed: unless the place
+  // still holds the prompt taken up, the edit is stale. It saves nothing, keeps what was typed,
+  // and is not turned into a new prompt either.
   const target = editing === null ? null : hintPlace(hints, editing.at, editing.was) ?? null;
   const stale = editing !== null && target === null;
   const full = hints.length >= MOST_HINTS && target === null;
@@ -361,8 +363,13 @@ function Prompts({
                 className="btn-ghost btn-sm"
                 aria-label={`Remove prompt ${at + 1} of ${label}`}
                 onClick={() => {
-                  // What is being typed is kept, unless it was a change to this very prompt.
-                  if (at === target) clear();
+                  // What is being typed is kept, unless it was a change to this very prompt; an
+                  // edit to a later prompt moves up with it, by the row removed and not by its words.
+                  if (editing !== null && hints[at] !== undefined) {
+                    const next = hintPlaceAfterRemoval(editing.at, at);
+                    if (next === undefined) clear();
+                    else if (next !== editing.at) setEditing({ at: next, was: editing.was });
+                  }
                   onRemove(at);
                 }}
               >

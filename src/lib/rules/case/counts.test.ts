@@ -16,6 +16,7 @@ import {
   hintFrom,
   hintMissing,
   hintPlace,
+  hintPlaceAfterRemoval,
   moments,
   MOST_HINTS,
   MOST_ROWS,
@@ -280,30 +281,36 @@ describe('prompts', () => {
     expect(sameHint(first, { ...first, say: 'Made-up other' })).toBe(false);
   });
 
-  it('an edit follows its prompt when another is removed, and is stale when the prompt is gone or could be one of several', () => {
+  it('an edit follows its prompt by the row the form removed, never by what prompts say, and is stale on any other change', () => {
     const a: Hint = { tier: 1, afterSec: 5, say: 'Made-up A' };
     const b: Hint = { tier: 2, afterSec: 6, say: 'Made-up B' };
     const c: Hint = { tier: 3, afterSec: 7, say: 'Made-up C' };
-    // Still where it was: a prompt after it removed, or nothing changed.
+    // The form's own removal: before the edit, after it, and the prompt itself.
+    expect(hintPlaceAfterRemoval(1, 0)).toBe(0);
+    expect(hintPlaceAfterRemoval(1, 2)).toBe(1);
+    expect(hintPlaceAfterRemoval(1, 1)).toBeUndefined();
+    // A place holds the edit only while it holds the prompt taken up; it is not looked for elsewhere.
     expect(hintPlace([a, b, c], 1, b)).toBe(1);
-    expect(hintPlace([a, b], 0, a)).toBe(0);
-    expect(hintPlace([a], 0, a)).toBe(0);
-    // One before it removed: it has moved up, and the edit goes with it.
-    expect(hintPlace([b, c], 1, b)).toBe(0);
-    expect(hintPlace([a, null, b], 1, b)).toBe(2);
-    // Itself removed or rewritten: nowhere to write.
+    expect(hintPlace([b, c], 1, b)).toBeUndefined();
     expect(hintPlace([a, c], 1, b)).toBeUndefined();
+    expect(hintPlace([a, null], 1, b)).toBeUndefined();
     expect(hintPlace([], 0, a)).toBeUndefined();
-    // Moved, with two that read the same: not guessed at.
-    expect(hintPlace([c, b, { ...b }], 0, b)).toBeUndefined();
 
-    // Through the real edits: B is being changed, A is removed, the change lands on B and nothing else.
-    const three = [a, b, c].reduce((draft, hint) => withHint(draft, whole(draft), ACTION, hint), withActionRule(blank, whole(blank), ACTION, 'done', help));
+    // Two prompts that read the same: the first of them is being changed, the one before both is
+    // removed by the form. The change lands on the first of the two, not the second.
+    const start = withActionRule(blank, whole(blank), ACTION, 'done', help);
+    const three = [a, b, { ...b }].reduce((draft, hint) => withHint(draft, whole(draft), ACTION, hint), start);
     const less = withoutHint(three, whole(three), ACTION, 0);
-    const place = hintPlace(actionRule(less, whole(less), ACTION).hints, 1, b);
+    const moved = hintPlaceAfterRemoval(1, 0)!;
+    const place = hintPlace(actionRule(less, whole(less), ACTION).hints, moved, b);
     expect(place).toBe(0);
-    const changed = withHint(less, whole(less), ACTION, { ...b, say: 'Made-up B, changed' }, place, b);
-    expect(actionRule(changed, whole(changed), ACTION).hints).toEqual([{ ...b, say: 'Made-up B, changed' }, c]);
+    const changed = withHint(less, whole(less), ACTION, { ...b, say: 'Made-up edited' }, place, b);
+    expect(actionRule(changed, whole(changed), ACTION).hints).toEqual([{ ...b, say: 'Made-up edited' }, b]);
+
+    // Known limit, held here so a change to it is a decision: when the list is rewritten some
+    // other way and the old place then holds a prompt that reads exactly the same, the edit stays
+    // on that place. Nothing in the case tells two identical prompts apart.
+    expect(hintPlace(actionRule(less, whole(less), ACTION).hints, 1, b)).toBe(1);
   });
 
   it('the situation a prompt is for is kept when the rest of it is edited', () => {

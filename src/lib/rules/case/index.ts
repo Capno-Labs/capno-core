@@ -28,6 +28,7 @@ export {
   rowLabel,
   rowsOf,
   hintPlace,
+  hintPlaceAfterRemoval,
   sameHint,
   sinceStart,
   startSeconds,
