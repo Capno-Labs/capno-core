@@ -270,7 +270,9 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
       }) as ScenarioEvent,
     );
   }
+  const fired = new Set<string>();
   const fires = (where: string, eventId: string) => {
+    fired.add(eventId);
     if (!eventIds.has(eventId)) bad(where, `there is no event "${eventId}"`);
     return { fireEvent: eventId };
   };
@@ -540,13 +542,19 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
 
   if (errors.length > 0) return { ok: false, errors };
 
+  // An event made from an optional one is optional too, unless a rule here
+  // fires it: then the mark its author gave the other is not said of it.
+  const made = added.map((event) => {
+    const { optional: _mark, ...unmarked } = event;
+    return fired.has(event.id) ? unmarked : event;
+  });
   const cuffSec = scenario.monitoring?.nibpIntervalSec ?? ENGINE_CUFF_SEC;
   const pack = only({
     id: file.id,
     version: file.version,
     scenario: {
       ...scenario,
-      events: [...scenario.events, ...added],
+      events: [...scenario.events, ...made],
       ...(file.monitoring?.cuffAtPace ? { monitoring: { ...scenario.monitoring, nibpIntervalSec: paced(cuffSec, pace) } } : {}),
     },
     patient: file.patient,

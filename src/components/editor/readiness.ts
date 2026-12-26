@@ -1,7 +1,7 @@
 import type { LintWarning } from '@/lib/engine/lint';
 import type { NumericVitals, Scenario } from '@/lib/engine/types';
 import { explain, unsourced, type Draft, type Standing } from '@/lib/rules/case';
-import { idFromLabel } from '@/lib/scenarios/progression';
+import { idFromLabel, notOptional } from '@/lib/scenarios/progression';
 import { FIELD_LABELS, GROUP_LABELS, VITAL_NAMES } from './fieldLabels';
 import { sectionOfPath, type SectionId } from './sections';
 import { startingText } from './startingText';
@@ -67,6 +67,8 @@ function placeInEvent(rest: string[], s: Scenario, index: number): Place {
       return at('Phase');
     case 'category':
       return at('Category');
+    case 'optional':
+      return at('Only when I choose it');
     case 'actionIds':
       return at('Learner actions this goes with');
     case 'id':
@@ -242,6 +244,16 @@ function fixFor(path: string, message: string, s: Scenario): ReadinessItem['fix'
   return undefined;
 }
 
+/** An event marked optional that fires by itself: its form has no switch for it, so the mark is taken off here. */
+function lookFix(w: LintWarning, s: Scenario): ReadinessItem['fix'] {
+  const index = Number(/^events\.(\d+)\.optional$/.exec(w.path)?.[1] ?? NaN);
+  if (w.severity !== 'warning' || s.events[index]?.optional !== true) return undefined;
+  return {
+    label: 'Take the mark off',
+    patch: { events: s.events.map((e, at) => (at === index ? notOptional(e) : e)) },
+  };
+}
+
 /** Split a `validateScenario` error ("dot.path: message") into its two parts. */
 function splitIssue(issue: string): { path: string; message: string } {
   const colon = issue.indexOf(': ');
@@ -264,13 +276,17 @@ export function readinessItems(scenario: Scenario, errors: string[], warnings: L
     return { level: 'fix', section: sectionOfPath(path), path, message: fix ? `${said} “${fix.label}” puts this one right.` : said, ...place(path, scenario), ...(fix ? { fix } : {}) };
   });
   const looks = warnings.map(
-    (w): ReadinessItem => ({
-      level: 'look',
-      section: sectionOfPath(w.path),
-      path: w.path,
-      message: sentence(w.message),
-      ...place(w.path, scenario),
-    }),
+    (w): ReadinessItem => {
+      const fix = lookFix(w, scenario);
+      return {
+        level: 'look',
+        section: sectionOfPath(w.path),
+        path: w.path,
+        message: sentence(w.message),
+        ...place(w.path, scenario),
+        ...(fix ? { fix } : {}),
+      };
+    },
   );
   // Words a new case begins with, still standing: never a reason not to
   // save, and never what anyone meant to teach from.

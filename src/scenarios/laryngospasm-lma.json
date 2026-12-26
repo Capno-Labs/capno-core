@@ -172,6 +172,7 @@
     },
     {
       "id": "nppe-complication",
+      "optional": true,
       "label": "Negative pressure pulmonary edema (optional)",
       "description": "Minutes after resolution, pink frothy secretions appear in the airway with crackles, tachypnea, and desaturation despite a patent airway — negative pressure pulmonary edema from forceful inspiration against closed cords.",
       "category": "physiology",

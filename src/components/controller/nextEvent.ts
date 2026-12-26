@@ -1,5 +1,5 @@
 import type { ScenarioEvent, SimSnapshot, SimulationEngine } from '@/lib/engine';
-import { nextUnfiredEvent } from '@/lib/engine/flow';
+import { finalEventId, nextUnfiredEvent } from '@/lib/engine/flow';
 
 /**
  * The event the run screen offers as next, by itself: the bar's Fire, the N
@@ -11,10 +11,12 @@ export function nextEventOf(
   engine: SimulationEngine,
   snapshot: Pick<SimSnapshot, 'firedEventIds'>,
 ): ScenarioEvent | undefined {
+  const optional = engine.getOptionalEventIds();
   return nextUnfiredEvent(
     engine.getEvents(),
     snapshot.firedEventIds,
-    engine.scenario.events.at(-1)?.id,
+    finalEventId(engine.scenario, optional),
     engine.getPinnedNextEventId(),
+    optional,
   );
 }

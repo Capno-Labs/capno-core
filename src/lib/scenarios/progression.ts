@@ -132,6 +132,12 @@ export function removeEvent(s: Scenario, index: number): Patch {
   return { events: without(s.events, index), ...dropEventFromScripts(s, id), ...dropEventFromAssessment(s, id), ...inRules(s, (r) => dropped(r, 'event', id)) };
 }
 
+/** An event without its optional mark: absent, never false. */
+export function notOptional(event: ScenarioEvent): ScenarioEvent {
+  const { optional: _dropped, ...rest } = event;
+  return rest;
+}
+
 /** A copy of an event, placed right after it. */
 export function duplicateEvent(s: Scenario, index: number): { patch: Patch; index: number; id: string } {
   const source = s.events[index];
@@ -235,9 +241,10 @@ export function moveWithinGroup<T>(items: readonly T[], group: readonly number[]
 
 // ── Plain-language summaries ──────────────────────────────────────────────
 
-/** "Automatically at 4:00" / "When faculty fires it". */
-export function describeTrigger(event: Pick<ScenarioEvent, 'autoAtSec'>): string {
-  return event.autoAtSec === undefined ? 'When faculty fires it' : `Automatically at ${formatTime(event.autoAtSec)}`;
+/** "Automatically at 4:00" / "Only when faculty chooses it" / "When faculty fires it". */
+export function describeTrigger(event: Pick<ScenarioEvent, 'autoAtSec' | 'optional'>): string {
+  if (event.autoAtSec !== undefined) return `Automatically at ${formatTime(event.autoAtSec)}`;
+  return event.optional === true ? 'Only when faculty chooses it' : 'When faculty fires it';
 }
 
 /**

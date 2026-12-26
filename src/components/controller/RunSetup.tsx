@@ -7,6 +7,7 @@ import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
 import { SoloLink } from '@/components/controller/SoloLink';
 import { StationLink } from '@/components/controller/StationLink';
 import { uploadsAs } from '@/lib/cloud/outbox';
+import { optionalConflicts, type StartsBy } from '@/lib/engine/flow';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
 import { caseFor, stationCaseFor } from '@/lib/rules/builtin';
@@ -16,6 +17,13 @@ import { COACHING_ORDER, COACHING_TEXT, RULES_TEXT } from '@/lib/rules/words';
 import { getBuiltInScenario, getCustomScenario, getScenario } from '@/lib/scenarios';
 import { useControllerStore, type HostedRules } from '@/lib/store/controllerStore';
 import { readTry } from '@/lib/store/tryRun';
+
+/** Why an event marked optional is not treated as one, said before Start. */
+const FIRES_BY: Record<StartsBy, string> = {
+  timer: 'it has a time of its own, when it fires by itself with auto events on',
+  phase: 'it fires by itself when its phase starts',
+  rule: 'this case’s rules can fire it by themselves',
+};
 
 /**
  * The studio's piece in the run screen's Set up tab (`RunCockpit`): connect
@@ -64,6 +72,7 @@ export function RunSetup() {
   const nibpMin = Math.round((scenario.monitoring?.nibpIntervalSec ?? 180) / 60);
   const actionCount = scenario.expectedActions.length;
   const criticalCount = scenario.expectedActions.filter((a) => a.critical).length;
+  const notOptional = optionalConflicts(scenario, engine.getRuleFiredEventIds());
   const scriptedCount = scenario.events.filter((e) => e.autoAtSec !== undefined).length;
   // Two storage tiers exist today: local-only, or outbox pushes to the
   // institution archive (Supabase configured + signed-in faculty account).
@@ -371,6 +380,12 @@ export function RunSetup() {
                 : `${scriptedCount} scripted deteriorations with suggested times — auto-fire is off; you press every event. Turn "Auto events" on in the bar's menu (⋯) for the authored timeline.`}
             </li>
           )}
+          {idle &&
+            notOptional.map(({ event, by }) => (
+              <li key={event.id} data-not-optional={event.id}>
+                “{event.label}” is marked optional, but {FIRES_BY[by]}, so it is offered in its usual order.
+              </li>
+            ))}
           <li>
             <span className="font-semibold text-ink">{storage.label}.</span>{' '}
             <span className="text-muted">{storage.detail}</span>

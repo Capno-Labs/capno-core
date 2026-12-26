@@ -21,7 +21,7 @@ import { Icon } from '@/components/ui/Icon';
 import { downloadJson } from '@/lib/download';
 import { lintScenario } from '@/lib/engine/lint';
 import { BUILT_IN_LIBRARY, caseFileFor } from '@/lib/rules/builtin';
-import { standing, type Draft } from '@/lib/rules/case';
+import { setOffBy, standing, type Draft } from '@/lib/rules/case';
 import { validateScenario, parseScenario } from '@/lib/engine/schema';
 import type { Scenario } from '@/lib/engine/types';
 import { AI_GENERATED_TAG, type GenerateResult } from '@/lib/llm/generator';
@@ -584,14 +584,21 @@ export function ScenarioEditor({
   // Lint runs even while the scenario has validation errors: the editor's
   // state is always a structurally complete Scenario, and a half-built event
   // (e.g. a fresh preset with no id yet) is exactly when the nudges help.
-  const warnings = useMemo(() => lintScenario(scenario), [scenario]);
+  // The case's rules checked against it: its own, or the ones the app ships.
+  const checked = useMemo(() => {
+    const file = caseFileFor(scenario);
+    return file === undefined ? null : standing(file as Draft, scenario, BUILT_IN_LIBRARY);
+  }, [scenario]);
+  const ruleFired = useMemo(
+    // Shipped rules that do not fit the case are not run, and are not the author's to mend.
+    () => setOffBy(scenario.rules === undefined && checked?.errors.length ? null : checked, scenario),
+    [scenario, checked],
+  );
+  const warnings = useMemo(() => lintScenario(scenario, ruleFired), [scenario, ruleFired]);
   // Rules that do not run do not stop the case being saved or run by hand,
   // but they are not offered at the start of a run: each thing that stops
   // them is worth a look, said where the Learner station step shows it.
-  const rulesStand = useMemo(
-    () => (scenario.rules === undefined ? null : standing(caseFileFor(scenario) as Draft, scenario, BUILT_IN_LIBRARY)),
-    [scenario],
-  );
+  const rulesStand = scenario.rules === undefined ? null : checked;
   const aiDraft = scenario.tags.topics.includes(AI_GENERATED_TAG);
 
   // The checklist: every error and note in the editor's own words. The rail
@@ -647,6 +654,7 @@ export function ScenarioEditor({
             scenario={scenario}
             update={update}
             warnings={warnings}
+            ruleFired={ruleFired}
             fresh={freshIds.current}
           />;
       case 'debrief':

@@ -628,6 +628,13 @@ export interface ScenarioEvent {
   /** Optional phase hint shown to faculty ("usually triggered during…"). */
   phaseHint?: string;
   /**
+   * Fired only when the instructor chooses it: Fire and N pass it over, and
+   * it does not decide when the case's last event has fired. An event that
+   * fires by itself (a timer, a phase's start, a rule) is not one, whatever
+   * this says (`optionalEventIds`). Marks and scoring do not look at it.
+   */
+  optional?: boolean;
+  /**
    * Expected learner actions this event embodies or responds to (e.g. an
    * epinephrine-response event ← the "give epinephrine" action). Ids must
    * exist in the scenario's expectedActions; display/grouping only — linking

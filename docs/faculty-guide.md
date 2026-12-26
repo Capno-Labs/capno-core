@@ -832,6 +832,11 @@ up even if you never press the phase button. From the top:
 - **After the next one**: the events that follow. A tap fires one, so you
   can pass over the next or run the case out of order. It is empty once the
   case's last event has fired: what you passed over is in All events;
+- **Only when you choose**: the events the case's author marked as yours
+  to choose, tagged **Optional**. A tap fires one. Fire and N never offer it
+  by themselves;
+- **Added in this run**: only in a case whose every event is yours to
+  choose, the events you added during the run;
 - **Marked**: folded, with everything you have marked. Open it to change a
   mark.
 
@@ -857,6 +862,8 @@ event's category. It reads as done / now / later:
   after that there is no Next up, unless you choose one with **⤒**. An event
   you add live is then not next either, unless you add it with **Add & make
   next**.
+  An event tagged **Optional** is never next by itself: tap it to fire it, or
+  make it next with **⤒**.
 - **Later** — every other unfired event is a one-line row. A tap still fires
   it, so you can run the case out of order; **⤒** makes it the next event
   (the one N fires) instead, and the small arrow opens its description and
@@ -1068,6 +1075,14 @@ JSON, except for the finer points of the optional **Learner station** step:
   **Learner station** (optional, below) and **Review & publish** (saved versions,
   publishing, scoring, case ID). Each step shows a count of things to fix or
   worth a look.
+- In **Progression**, an event you fire by hand has a switch, **Only when I
+  choose it**, for a complication or a worse turn you may leave out. **Fire**
+  and **N** pass it over, and the case goes on to its next event. An event
+  with a timer, one a phase starts with, and one the case's rules can fire
+  do not have the switch, because they fire by themselves; if an imported
+  case has both, the checklist says so and can take the mark off. The learner
+  actions linked to such an event still count when you leave it out: the
+  checklist names those that no other event asks for.
 - **Learner station** holds a case's rules, for a case that learners work at a learner station (section
   4, "Running a case by its rules"): what the station offers, what counts
   as each expected action, and what sets off each event. A case without

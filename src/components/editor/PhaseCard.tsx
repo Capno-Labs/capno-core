@@ -240,15 +240,19 @@ export function PhaseCard({
               hint="The patient in this phase: a change that fires by itself when you move the case forward into it. Only the values it names change."
             >
               <div className="flex items-center gap-1.5">
+                {/* Named here: the field's own label is tied to the row, not to the list in it. */}
                 <select
                   className="input min-w-0 flex-1"
+                  aria-label="When this phase starts"
                   value={phase.onEnter ?? ''}
                   onChange={(e) => onChange({ onEnter: e.target.value === '' ? undefined : e.target.value })}
                 >
                   <option value="">Nothing changes by itself</option>
                   {events.map((e) => (
-                    <option key={e.id} value={e.id}>
+                    // One that fires only when chosen cannot also fire by itself.
+                    <option key={e.id} value={e.id} disabled={e.optional === true && e.id !== phase.onEnter}>
                       {e.label || 'Untitled change'}
+                      {e.optional === true && ' (only when you choose it)'}
                     </option>
                   ))}
                 </select>

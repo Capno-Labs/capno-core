@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { ActionMarkRow, STATUS_GLYPH, STATUS_TEXT } from '@/components/controller/ActionMarkRow';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { fireOnce } from '@/components/controller/fireOnce';
+import { OptionalTag } from '@/components/controller/OptionalTag';
 import { bringBelowBar } from '@/components/controller/runBar';
 import { ScriptLine } from '@/components/controller/ScriptPanel';
 import { useKeptScroll } from '@/components/controller/useKeptScroll';
@@ -11,7 +12,7 @@ import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
 import { inFiringOrder, nowView } from '@/lib/engine/flow';
-import type { ActionStatus, ExpectedAction } from '@/lib/engine/types';
+import type { ActionStatus, ExpectedAction, ScenarioEvent } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
@@ -91,6 +92,7 @@ export function NowPanel({
           inFiringOrder(snapshot.firedEventIds, engine.getFirings()),
           snapshot.phaseId,
           engine.getPinnedNextEventId(),
+          engine.getOptionalEventIds(),
         )
       : null;
   const latest = view?.latest;
@@ -112,6 +114,7 @@ export function NowPanel({
   const aheadPhase = ahead[0]?.phase;
   const aheadOpen = aheadChoice?.phase === aheadPhase && aheadChoice ? aheadChoice.open : now.length === 0;
   const soon = over ? [] : (view?.soon ?? []);
+  const choices = over ? [] : (view?.choices ?? []);
 
   // What happens brings the list back to its top (`useKeptScroll`). Where
   // the page scrolls it brings the page back to the panel's top too, but
@@ -219,6 +222,33 @@ export function NowPanel({
       ))}
     </ul>
   );
+  const fireRows = (events: readonly ScenarioEvent[], kind: 'soon' | 'choice') => (
+    <ul className="space-y-1">
+      {events.map((event) => {
+        const { short, imminent } = eventTiming(event, engine.scenario.phases, snapshot);
+        return (
+          <li key={event.id}>
+            <button
+              type="button"
+              {...{ [`data-${kind}`]: event.id }}
+              aria-label={`Fire now: ${event.label}${kind === 'choice' ? ' (optional)' : ''}`}
+              title={event.description ?? event.label}
+              onClick={() => fireOnce(event.id)}
+              className={`flex min-h-11 w-full items-center gap-2 rounded-ctl px-2.5 py-1.5 text-left ring-1 transition ${
+                imminent ? 'bg-warn-soft ring-warn/40' : 'bg-panel ring-line hover:bg-panel-2'
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
+              <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink-2">{event.label}</span>
+              {kind === 'choice' && <OptionalTag />}
+              {short && <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{short}</span>}
+              <span className="shrink-0 text-xs font-bold text-brand-strong">Fire</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
   const group = (heading: ReactNode, body: ReactNode, name: string) => (
     <div className="space-y-1" data-now-group={name}>
       <h3 className={HEADING}>{heading}</h3>
@@ -318,35 +348,8 @@ export function NowPanel({
           </p>
         )}
 
-        {soon.length > 0 &&
-          group(
-            'After the next one',
-            <ul className="space-y-1">
-              {soon.map((event) => {
-                const { short, imminent } = eventTiming(event, engine.scenario.phases, snapshot);
-                return (
-                  <li key={event.id}>
-                    <button
-                      type="button"
-                      data-soon={event.id}
-                      aria-label={`Fire now: ${event.label}`}
-                      title={event.description ?? event.label}
-                      onClick={() => fireOnce(event.id)}
-                      className={`flex min-h-11 w-full items-center gap-2 rounded-ctl px-2.5 py-1.5 text-left ring-1 transition ${
-                        imminent ? 'bg-warn-soft ring-warn/40' : 'bg-panel ring-line hover:bg-panel-2'
-                      }`}
-                    >
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink-2">{event.label}</span>
-                      {short && <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{short}</span>}
-                      <span className="shrink-0 text-xs font-bold text-brand-strong">Fire</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>,
-            'soon',
-          )}
+        {soon.length > 0 && group(view?.next ? 'After the next one' : 'Added in this run', fireRows(soon, 'soon'), 'soon')}
+        {choices.length > 0 && group('Only when you choose', fireRows(choices, 'choice'), 'choices')}
 
         {marked.length > 0 && (
           <div className="border-t border-line pt-1" data-now-marked>

@@ -58,6 +58,7 @@ import {
   VENT_KEYS,
   VENT_META,
 } from './types';
+import { optionalEventIds } from './flow';
 import {
   ALARM_PARAM_META,
   ALARM_SET_KEYS,
@@ -226,6 +227,8 @@ export class SimulationEngine {
    * clear-on-fire bookkeeping is needed; reset() clears it.
    */
   private pinnedNextEventId: string | null = null;
+  private readonly ruleFired: ReadonlySet<string>;
+  private readonly optionalIds: ReadonlySet<string>;
 
   private status: SimStatus = 'idle';
   private elapsedSec = 0;
@@ -329,11 +332,19 @@ export class SimulationEngine {
   constructor(
     scenario: Scenario,
     sessionId: string,
-    options?: { autoEvents?: boolean; preBrief?: boolean; learnerAlarmSetup?: boolean },
+    options?: {
+      autoEvents?: boolean;
+      preBrief?: boolean;
+      learnerAlarmSetup?: boolean;
+      /** The events a case's rules can fire on this run. */
+      ruleFired?: readonly string[];
+    },
   ) {
     this.scenario = scenario;
     this.sessionId = sessionId;
     this.events = [...scenario.events];
+    this.ruleFired = new Set(options?.ruleFired);
+    this.optionalIds = optionalEventIds(scenario, this.ruleFired);
     this.autoEventsEnabled = options?.autoEvents ?? true;
     this.preBriefEnabled = options?.preBrief ?? false;
     this.learnerAlarmSetup = options?.learnerAlarmSetup ?? true;
@@ -1228,6 +1239,16 @@ export class SimulationEngine {
 
   getPinnedNextEventId(): string | null {
     return this.pinnedNextEventId;
+  }
+
+  /** The events fired only when chosen (`optionalEventIds`), the same for every screen of the run. */
+  getOptionalEventIds(): ReadonlySet<string> {
+    return this.optionalIds;
+  }
+
+  /** The events this run's rules can fire. */
+  getRuleFiredEventIds(): ReadonlySet<string> {
+    return this.ruleFired;
   }
 
   /**

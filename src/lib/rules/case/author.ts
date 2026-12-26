@@ -381,6 +381,13 @@ export function withTrigger(draft: Draft, eventId: string, when: Criterion | und
   return { ...draft, events: when === undefined ? events : [...events, { id: authoredRule(eventId), fire: eventId, when }] };
 }
 
+/** The scenario's events a checked case can set off. None when it could not be put together. */
+export function setOffBy(stands: Pick<Standing, 'file' | 'unfired'> | null, scenario: Pick<Scenario, 'events'>): ReadonlySet<string> {
+  if (!stands?.file) return new Set();
+  const left = new Set(stands.unfired);
+  return new Set(scenario.events.map((e) => e.id).filter((id) => !left.has(id)));
+}
+
 /** What sets off each of the scenario's events in this case, in words. */
 export function triggers(file: CaseFile, scenario: Scenario): Record<string, string[]> {
   // Kept by event in a map: an event's id is the case's, and a plain

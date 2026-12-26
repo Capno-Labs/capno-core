@@ -239,6 +239,21 @@ describe('a made-up case', () => {
     expect(copy).toEqual({ ...of, id: 'made-up-copy', label: 'Made-up copy', description: `${of.description} Added by the test.` });
   });
 
+  it('keeps the optional mark on an event it makes from a marked one, unless a rule fires it', () => {
+    const marked = { ...scenario, events: scenario.events.map((e) => ({ ...e, optional: true })) };
+    const compiled = compileCase(CASE, marked, { library: LIBRARY });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    const events: Loose[] = (compiled.case as Loose).pack.scenario.events;
+    const own = new Set(scenario.events.map((e) => e.id));
+    expect(events.filter((e) => own.has(e.id)).every((e) => e.optional === true)).toBe(true);
+    const made = (list: Loose[]) => list.filter((e) => !own.has(e.id)).map((e) => [e.id, e.optional]);
+    // The scaled responses are fired by the rule they are for; nothing fires the copy.
+    expect(made(events)).toEqual([['made-up-too-little', undefined], ['made-up-too-much', undefined], ['made-up-copy', true]]);
+    const ruled = compileCase({ ...CASE, events: [...CASE.events, { fire: 'made-up-copy', when: { step: 'test_step_one' } }] }, marked, { library: LIBRARY });
+    if (!ruled.ok) throw new Error(ruled.errors.join('; '));
+    expect(made((ruled.case as Loose).pack.scenario.events)).toContainEqual(['made-up-copy', undefined]);
+  });
+
   it('writes amounts in the medication’s own unit, a hair inside each edge', () => {
     const { rules, reactions } = pack.director;
     const band = (id: string) => reactions.find((r) => r.id === id)!;
