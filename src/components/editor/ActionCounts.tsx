@@ -1,0 +1,434 @@
+'use client';
+
+import { useState } from 'react';
+import type { Scenario } from '@/lib/engine/types';
+import {
+  ACTION_PARTS,
+  actionRule,
+  BLANK_HINT,
+  criterionFrom,
+  describe,
+  hintFields,
+  hintFrom,
+  hintMissing,
+  MOST_HINTS,
+  MOST_ROWS,
+  MOST_SAY,
+  PART_LABELS,
+  rowLabel,
+  rowsOf,
+  sinceStart,
+  withActionRule,
+  withHint,
+  withoutHint,
+  type ActionPart,
+  type CaseFile,
+  type Choice,
+  type Criterion,
+  type Draft,
+  type Hint,
+  type HintFields,
+  type Join,
+} from '@/lib/rules/case';
+
+/**
+ * Everything a case says of one expected action beyond the one thing that
+ * counts as done: more than one thing ("and", "or"), from when it is
+ * looked for, when it is no longer possible, what makes it wrong, and the
+ * prompts the case gives while it waits.
+ *
+ * It keeps nothing of the case: every edit is one of the case's own
+ * (`counts.ts`) and goes up through `onChange`. It writes no criterion,
+ * time or line of its own: each row is picked from what the case has or
+ * typed by the author, and a new prompt starts with nothing picked. What
+ * rows cannot show is said to be written in the case file and is left
+ * exactly as it is.
+ */
+
+/** What each part asks, under its name. */
+const PART_HINTS: Record<ActionPart, string> = {
+  done: 'What a learner does that counts as this action.',
+  opens: 'Before this, nothing counts for or against the action.',
+  deadline: 'From then on the action can no longer be done: what is done before it counts, and at it or after does not.',
+  incorrect: 'What marks the action as done wrongly.',
+};
+
+/** The parts that can take a time counted from the start of the case. */
+const TIMED: readonly ActionPart[] = ['opens', 'deadline'];
+
+/** How strong each prompt is, and on which runs it is given. */
+const TIERS: Record<Exclude<HintFields['tier'], ''>, string> = {
+  '1': '1: a nudge (guided runs)',
+  '2': '2: more direct (guided runs)',
+  '3': '3: a rescue (guided and practice runs)',
+};
+
+export function ActionCounts({
+  scenario,
+  draft,
+  file,
+  actionId,
+  label,
+  offered,
+  onChange,
+}: {
+  scenario: Scenario;
+  draft: Draft;
+  /** The case whole. Rows are named against it. */
+  file: CaseFile | undefined;
+  actionId: string;
+  /** The action's name, for the names of the controls. */
+  label: string;
+  /** What a row can be picked from: what a learner does, and the moments the case has a name for. */
+  offered: Choice[];
+  onChange: (draft: Draft) => void;
+}) {
+  const rule = actionRule(draft, file, actionId);
+  /** The one edit that was refused, said under the part it was made to. */
+  const [refused, setRefused] = useState<ActionPart | null>(null);
+  if (!file) return null;
+  if (rule.parts.done === undefined) {
+    return (
+      <p className="text-xs text-ink-2" data-counts-none>
+        {rule.from === 'case' && !rule.readable
+          ? 'What this case writes for the action is written in the case file in a way this form cannot show. Change it there.'
+          : 'Pick what counts as the action first. More can then be said of it here.'}
+      </p>
+    );
+  }
+
+  const write = (part: ActionPart, criterion: Criterion | undefined | null) => {
+    if (criterion === null) return setRefused(part);
+    const next = withActionRule(draft, file, actionId, part, criterion);
+    setRefused(next === draft ? part : null);
+    if (next !== draft) onChange(next);
+  };
+
+  return (
+    <div className="space-y-3" data-counts-more>
+      {rule.from === 'library' && (
+        <p className="text-xs text-ink-2" data-counts-library>
+          This comes from the library. A change here makes it this case’s own; “Take back” returns the library’s.
+        </p>
+      )}
+      {!rule.readable && (
+        <p className="text-xs text-warn" data-counts-unreadable>
+          Part of what this case writes for the action cannot be shown here. It is left as written; change it in the case file.
+        </p>
+      )}
+      {ACTION_PARTS.map((part) => (
+        <Part
+          key={part}
+          part={part}
+          label={label}
+          criterion={rule.parts[part]}
+          file={file}
+          scenario={scenario}
+          offered={offered}
+          refused={refused === part}
+          onWrite={(criterion) => write(part, criterion)}
+        />
+      ))}
+      <Prompts
+        label={label}
+        hints={rule.hints}
+        file={file}
+        scenario={scenario}
+        onAdd={(hint, index) => onChange(withHint(draft, file, actionId, hint, index))}
+        onRemove={(index) => onChange(withoutHint(draft, file, actionId, index))}
+      />
+    </div>
+  );
+}
+
+function Part({
+  part,
+  label,
+  criterion,
+  file,
+  scenario,
+  offered,
+  refused,
+  onWrite,
+}: {
+  part: ActionPart;
+  label: string;
+  criterion: Criterion | undefined;
+  file: CaseFile;
+  scenario: Scenario;
+  offered: Choice[];
+  refused: boolean;
+  /** Null is what cannot be written (more rows than a part holds). */
+  onWrite: (criterion: Criterion | undefined | null) => void;
+}) {
+  const [typed, setTyped] = useState('');
+  const name = PART_LABELS[part];
+  const shown = criterion === undefined ? { join: 'all' as Join, rows: [] } : rowsOf(criterion);
+  const groups = [...new Set(offered.map((choice) => choice.group))];
+  const time = sinceStart(typed);
+
+  return (
+    <div className="space-y-1.5" data-part={part}>
+      <p className="text-xs font-semibold text-ink">
+        {name}
+        <span className="ml-2 font-normal text-muted">{PART_HINTS[part]}</span>
+      </p>
+      {shown === null ? (
+        <p className="text-xs text-ink-2" data-part-written>
+          Written in the case file: {describe(criterion!, file, scenario)}. It is left as written; change it there.
+        </p>
+      ) : (
+        <>
+          {shown.rows.length === 0 ? (
+            <p className="text-xs text-muted" data-part-empty>
+              Nothing written.
+            </p>
+          ) : (
+            <ul className="space-y-1">
+              {shown.rows.map((row, at) => {
+                const words = rowLabel(row, file, scenario);
+                return (
+                  <li key={at} className="flex flex-wrap items-center gap-2 text-xs text-ink-2" data-row>
+                    <span className="min-w-0 flex-1">{words}</span>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      aria-label={`Remove from “${name}” of ${label}: ${words}`}
+                      onClick={() => onWrite(criterionFrom({ join: shown.join, rows: shown.rows.filter((_, i) => i !== at) }))}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {shown.rows.length > 1 && (
+            <label className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
+              These count when
+              <select
+                className="input w-auto py-1 text-xs"
+                aria-label={`How the rows of “${name}” of ${label} are joined`}
+                value={shown.join}
+                onChange={(e) => onWrite(criterionFrom({ join: e.target.value as Join, rows: shown.rows }))}
+              >
+                <option value="all">all of them hold (and)</option>
+                <option value="any">any one of them holds (or)</option>
+              </select>
+            </label>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="input w-auto max-w-[16rem] py-1 text-xs"
+              aria-label={`Add to “${name}” of ${label}`}
+              value=""
+              disabled={offered.length === 0 || shown.rows.length >= MOST_ROWS}
+              onChange={(e) => {
+                const picked = offered[Number(e.target.value)];
+                if (e.target.value !== '' && picked) onWrite(criterionFrom({ join: shown.join, rows: [...shown.rows, picked.criterion] }));
+              }}
+            >
+              <option value="">{offered.length === 0 ? 'Nothing to pick yet' : 'Add a row…'}</option>
+              {groups.map((group) => (
+                <optgroup key={group} label={group}>
+                  {offered.map((choice, index) =>
+                    choice.group === group ? (
+                      <option key={index} value={index}>
+                        {choice.label}
+                      </option>
+                    ) : null,
+                  )}
+                </optgroup>
+              ))}
+            </select>
+            {TIMED.includes(part) && (
+              <>
+                <label className="flex items-center gap-1 text-xs text-ink-2">
+                  Seconds since the start
+                  <input
+                    className="input w-20 py-1 text-xs"
+                    inputMode="decimal"
+                    value={typed}
+                    onChange={(e) => setTyped(e.target.value)}
+                    aria-label={`Seconds since the start, for “${name}” of ${label}`}
+                    data-field="seconds"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  disabled={time === null || shown.rows.length >= MOST_ROWS}
+                  onClick={() => {
+                    if (time === null) return;
+                    onWrite(criterionFrom({ join: shown.join, rows: [...shown.rows, time] }));
+                    setTyped('');
+                  }}
+                >
+                  Add this time
+                </button>
+              </>
+            )}
+          </div>
+        </>
+      )}
+      {refused && (
+        <p className="text-xs text-warn" role="status" data-part-refused>
+          {part === 'done'
+            ? 'An action has to say when it is done while anything else is written for it. Remove the rest first, or use “Take back”.'
+            : 'That could not be written here. Nothing was changed.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Prompts({
+  label,
+  hints,
+  file,
+  scenario,
+  onAdd,
+  onRemove,
+}: {
+  label: string;
+  hints: (Hint | null)[];
+  file: CaseFile;
+  scenario: Scenario;
+  /** With an index, in place of the prompt there. */
+  onAdd: (hint: Hint, index?: number) => void;
+  onRemove: (index: number) => void;
+}) {
+  const [fields, setFields] = useState<HintFields>(BLANK_HINT);
+  /** The prompt being changed, by its place: its situation is kept. */
+  const [editing, setEditing] = useState<number | null>(null);
+  const [asked, setAsked] = useState(false);
+  const missing = hintMissing(fields);
+  const set = (change: Partial<HintFields>) => setFields((now) => ({ ...now, ...change }));
+  const clear = () => {
+    setFields(BLANK_HINT);
+    setEditing(null);
+    setAsked(false);
+  };
+  // A place that no longer holds a prompt (one was removed) is not written to.
+  const target = editing !== null && hints[editing] ? editing : null;
+  const full = hints.length >= MOST_HINTS && target === null;
+
+  return (
+    <div className="space-y-1.5" data-prompts>
+      <p className="text-xs font-semibold text-ink">
+        Prompts
+        <span className="ml-2 font-normal text-muted">What the case says to learners while it waits for the action.</span>
+      </p>
+      {hints.length === 0 ? (
+        <p className="text-xs text-muted" data-prompts-empty>
+          None written.
+        </p>
+      ) : (
+        <ul className="space-y-1">
+          {hints.map((hint, at) => (
+            <li key={at} className="flex flex-wrap items-start gap-2 text-xs text-ink-2" data-prompt={at}>
+              <span className="min-w-0 flex-1">
+                {hint === null ? (
+                  'Written in the case file in a way this form cannot show. It is left as written.'
+                ) : (
+                  <>
+                    After {hint.afterSec} s, level {hint.tier}: “{hint.say}”
+                    {hint.when !== undefined && <span className="text-muted"> · only while {describe(hint.when, file, scenario)} (written in the case file)</span>}
+                  </>
+                )}
+              </span>
+              {hint !== null && (
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm"
+                  aria-label={`Change prompt ${at + 1} of ${label}`}
+                  onClick={() => {
+                    setFields(hintFields(hint));
+                    setEditing(at);
+                    setAsked(false);
+                  }}
+                >
+                  Change
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                aria-label={`Remove prompt ${at + 1} of ${label}`}
+                onClick={() => {
+                  onRemove(at);
+                  clear();
+                }}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-end gap-2" data-prompt-form>
+        <label className="flex flex-col gap-0.5 text-xs text-ink-2">
+          Level
+          <select className="input w-auto py-1 text-xs" value={fields.tier} onChange={(e) => set({ tier: e.target.value as HintFields['tier'] })} data-field="tier" aria-label={`Level of a prompt for ${label}`}>
+            <option value="">Pick one…</option>
+            {(Object.keys(TIERS) as (keyof typeof TIERS)[]).map((tier) => (
+              <option key={tier} value={tier}>
+                {TIERS[tier]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-0.5 text-xs text-ink-2">
+          Seconds waited first
+          <input
+            className="input w-20 py-1 text-xs"
+            inputMode="decimal"
+            value={fields.afterSec}
+            onChange={(e) => set({ afterSec: e.target.value })}
+            data-field="afterSec"
+            aria-label={`Seconds waited before a prompt for ${label}`}
+          />
+        </label>
+        <label className="flex min-w-[12rem] flex-1 flex-col gap-0.5 text-xs text-ink-2">
+          What it says
+          <input
+            className="input py-1 text-xs"
+            value={fields.say}
+            maxLength={MOST_SAY}
+            onChange={(e) => set({ say: e.target.value })}
+            data-field="say"
+            aria-label={`What a prompt for ${label} says`}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn-ghost btn-sm"
+          disabled={full}
+          onClick={() => {
+            const hint = hintFrom(fields, target === null ? undefined : hints[target]?.when);
+            if (hint === null) return setAsked(true);
+            onAdd(hint, target ?? undefined);
+            clear();
+          }}
+        >
+          {target === null ? 'Add prompt' : `Save prompt ${target + 1}`}
+        </button>
+        {target !== null && (
+          <button type="button" className="btn-ghost btn-sm" onClick={clear}>
+            Cancel
+          </button>
+        )}
+      </div>
+      {asked && missing.length > 0 && (
+        <p className="text-xs text-warn" role="status" data-prompt-missing>
+          Still needed: {missing.join('; ')}.
+        </p>
+      )}
+      {full && (
+        <p className="text-xs text-muted" data-prompts-full>
+          An action holds {MOST_HINTS} prompts. Remove one to add another.
+        </p>
+      )}
+    </div>
+  );
+}

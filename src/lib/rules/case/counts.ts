@@ -160,10 +160,13 @@ export function actionRule(draft: Draft, file: CaseFile | undefined, actionId: s
  * otherwise a copy of what a library item says. A case's entry for an
  * action replaces an item's whole, so the first edit the case makes to an
  * item's action has to bring the rest of it along, or it would be lost.
- * Undefined where the case's own entry is not an object: that is the
- * author's to mend in the case file.
+ * Undefined where the case's own entry is not an object, or its actions
+ * are not a record of them: that is the author's to mend in the case file.
  */
 function entryFor(draft: Draft, file: CaseFile | undefined, actionId: string): Record<string, unknown> | undefined {
+  // Actions written as something other than a record of them are the author's to mend: writing
+  // one here would put a record in their place and lose what was there.
+  if (draft.actions !== undefined && (draft.actions === null || typeof draft.actions !== 'object' || Array.isArray(draft.actions))) return undefined;
   const written = record<unknown>(draft.actions);
   if (own(written, actionId)) {
     const entry = written[actionId];
@@ -310,3 +313,38 @@ export function moments(file: CaseFile, scenario: Scenario): Choice[] {
   add('The scenario’s time', { atScenarioEnd: true });
   return out;
 }
+
+/**
+ * A time counted from the start of the case, as a row: so many seconds of
+ * the session's clock have run. It is the one time the format has that is
+ * not the scenario's own: `elapsedSec` is the session's fact, whatever the
+ * patient, and nothing new. The number is the author's, as typed; null
+ * while what is typed is not a number of seconds.
+ *
+ * It holds from that second on. As "no longer possible once", what a
+ * learner does before that second counts and what is done at it, or after,
+ * does not (`counts.test.ts` runs a session each side of it).
+ */
+export function sinceStart(typed: string): Criterion | null {
+  const sec = seconds(typed);
+  return sec === undefined ? null : { fact: 'elapsedSec', gte: sec };
+}
+
+/**
+ * The seconds a row counts from the start, where the row is exactly that
+ * (`sinceStart`) and nothing more: any other use of the clock (a time
+ * before which, a time held for so long) is not this, and is shown as the
+ * fact it is.
+ */
+export function startSeconds(criterion: Criterion): number | undefined {
+  if (typeof criterion !== 'object' || criterion === null || !('fact' in criterion) || criterion.fact !== 'elapsedSec') return undefined;
+  const keys = Object.keys(criterion);
+  return keys.length === 2 && typeof criterion.gte === 'number' && Number.isFinite(criterion.gte) && criterion.gte >= 0 ? criterion.gte : undefined;
+}
+
+/** A row as a form reads it out: a time from the start in its own words, and anything else as the case describes it. */
+export function rowLabel(criterion: Criterion, file: CaseFile, scenario: Scenario): string {
+  const sec = startSeconds(criterion);
+  return sec === undefined ? describe(criterion, file, scenario) : `${sec} ${sec === 1 ? 'second has' : 'seconds have'} run since the start`;
+}
+

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { Scenario } from '../../engine';
 import scenarioJson from '../../../scenarios/induction-hypotension.json';
 import { blankCase, choices, standing, type Draft } from './author';
-import { assembleCase } from './compile';
+import { at, learner, runSession } from '../testkit';
+import { assembleCase, compileCase } from './compile';
+import { loadCase } from './load';
 import {
   ACTION_PARTS,
   actionRule,
@@ -14,7 +16,10 @@ import {
   moments,
   MOST_HINTS,
   MOST_ROWS,
+  rowLabel,
   rowsOf,
+  sinceStart,
+  startSeconds,
   withActionRule,
   withHint,
   withoutActionRule,
@@ -178,12 +183,16 @@ describe('what counts as an action', () => {
   });
 
   it('reads whatever a draft holds without throwing', () => {
-    for (const actions of [undefined, null, 'text', [], 7]) {
+    for (const actions of [null, 'text', [], [{ done: help }], 7]) {
       const draft: Draft = { ...blank, actions };
       expect(actionRule(draft, undefined, ACTION).from).toBe('none');
       expect(withoutActionRule(draft, ACTION)).toBe(draft);
-      expect(withActionRule(draft, undefined, ACTION, 'done', help).actions).toEqual({ [ACTION]: { done: help } });
+      // Actions that are not a record of them are not written through: what is there is the author's, and stays.
+      expect(withActionRule(draft, undefined, ACTION, 'done', help)).toBe(draft);
+      expect(withHint(draft, undefined, ACTION, { tier: 1, afterSec: 1, say: 'Made-up' })).toBe(draft);
+      expect(withoutHint(draft, undefined, ACTION, 0)).toBe(draft);
     }
+    expect(withActionRule({ ...blank, actions: undefined }, undefined, ACTION, 'done', help).actions).toEqual({ [ACTION]: { done: help } });
   });
 });
 
@@ -306,3 +315,39 @@ describe('the moments a case has a name for', () => {
     expect(new Set(offered.map((m) => m.label)).size).toBe(offered.length);
   });
 });
+
+describe('a time counted from the start of the case', () => {
+  const LIMIT = 30;
+
+  it('is written only from a number of seconds as typed, and read back only where a row is exactly that', () => {
+    expect(sinceStart('30')).toEqual({ fact: 'elapsedSec', gte: 30 });
+    expect(sinceStart(' 2.5 ')).toEqual({ fact: 'elapsedSec', gte: 2.5 });
+    for (const typed of ['', ' ', '-1', '1e3', 'thirty', '0:30']) expect(sinceStart(typed), typed).toBeNull();
+    expect(startSeconds(sinceStart('30')!)).toBe(30);
+    // Any other use of the clock, or of another fact, is not a time from the start, and is shown as the fact it is.
+    for (const other of [{ fact: 'elapsedSec', lt: 30 }, { fact: 'elapsedSec', gte: 30, forSec: 5 }, { fact: 'elapsedSec', gte: 30, lte: 60 }, { fact: 'made-up', gte: 30 }, help, 'made-up-name'] as Criterion[]) {
+      expect(startSeconds(other), JSON.stringify(other)).toBeUndefined();
+    }
+    const file = whole(blank);
+    expect(rowLabel(sinceStart('30')!, file, scenario)).toBe('30 seconds have run since the start');
+    expect(rowLabel(sinceStart('1')!, file, scenario)).toBe('1 second has run since the start');
+    expect(rowLabel(help, file, scenario)).toBe('help is called');
+    // It is a row like any other.
+    expect(criterionFrom(rowsOf({ any: [sinceStart('30')!, end] })!)).toEqual({ any: [sinceStart('30')!, end] });
+  });
+
+  it('as “no longer possible once”, it closes the action at that second of the session’s clock and not before', () => {
+    let draft = withActionRule(blank, whole(blank), ACTION, 'done', help);
+    draft = withActionRule(draft, whole(draft), ACTION, 'deadline', sinceStart(String(LIMIT))!);
+    expect(errors(draft)).toEqual([]);
+    const compiled = compileCase(draft, scenario);
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    const loaded = loadCase(JSON.parse(JSON.stringify(compiled.case)));
+    if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+    const statusWhenHelpCalledAt = (sec: number) =>
+      runSession({ pack: loaded.loaded.pack, learner: learner(at(sec, { type: 'call_help' }))(), maxSec: LIMIT + 30 }).archive.snapshot.actions.find((a) => a.actionId === ACTION)?.status;
+    // Done up to the second before; at the limit's own second it is already too late, and after it.
+    expect([LIMIT - 5, LIMIT - 1, LIMIT, LIMIT + 1, LIMIT + 5].map(statusWhenHelpCalledAt)).toEqual(['done', 'done', 'missed', 'missed', 'missed']);
+  });
+});
+

@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { authoredRule, broughtBy, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { authoredRule, broughtBy, choices, describe, moments, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
+import { ActionCounts } from './ActionCounts';
 import { OwnDrugsCard } from './OwnDrugsCard';
 import { QuestionsCard } from './QuestionsCard';
 import { ruleProblems } from './readiness';
@@ -101,6 +102,8 @@ export function LearnerStationForm({
   const file = stands?.file;
   const offered = useMemo(() => (file ? choices(file, scenario) : []), [file, scenario]);
   const setOff = useMemo(() => (file ? triggers(file, scenario) : {}), [file, scenario]);
+  // What a row of an action's rule can be picked from: what a learner does, and the moments the case has a name for.
+  const rows = useMemo(() => (file ? [...offered, ...moments(file, scenario)] : []), [file, offered, scenario]);
   const library = useMemo(() => namesOf(host, items), [host, items]);
   // What the case's library items bring of questions and cast: it changes
   // with the items named and with nothing else that is typed.
@@ -263,6 +266,12 @@ export function LearnerStationForm({
                           </button>
                         )}
                       </div>
+                      <details className="mt-2" data-counts-fold>
+                        <summary className="cursor-pointer text-xs text-ink-2">More: and/or, from when, until when, wrong if, prompts</summary>
+                        <div className="mt-2">
+                          <ActionCounts scenario={scenario} draft={own} file={file} actionId={action.id} label={action.label} offered={rows} onChange={change} />
+                        </div>
+                      </details>
                     </li>
                   );
                 })}
