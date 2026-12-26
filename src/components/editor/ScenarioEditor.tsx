@@ -50,7 +50,7 @@ import { DraftPreviewCard } from './DraftPreviewCard';
 import { EditorRail, type SectionIssueCounts } from './EditorRail';
 import { JsonPanel } from './JsonPanel';
 import { ReadinessList } from './ReadinessList';
-import { itemsFor, readinessItems, ruleItems, type ReadinessItem } from './readiness';
+import { itemsFor, readinessItems, ruleItems, sourceItems, type ReadinessItem } from './readiness';
 import { blankScenario } from './startingText';
 import { SECTIONS, sectionOfHash, sectionOfIssue, type SectionId } from './sections';
 import { BasicsSection } from './sections/BasicsSection';
@@ -597,7 +597,7 @@ export function ScenarioEditor({
   // The checklist: every error and note in the editor's own words. The rail
   // badges, each section's own list and Review & publish all read from it.
   const items = useMemo(
-    () => [...readinessItems(scenario, validation.errors, warnings), ...ruleItems(scenario, rulesStand)],
+    () => [...readinessItems(scenario, validation.errors, warnings), ...ruleItems(scenario, rulesStand), ...sourceItems(scenario.rules)],
     [scenario, validation, warnings, rulesStand],
   );
   const fixCount = items.filter((item) => item.level === 'fix').length;

@@ -1,6 +1,6 @@
 import type { LintWarning } from '@/lib/engine/lint';
 import type { NumericVitals, Scenario } from '@/lib/engine/types';
-import { explain, type Standing } from '@/lib/rules/case';
+import { explain, unsourced, type Draft, type Standing } from '@/lib/rules/case';
 import { idFromLabel } from '@/lib/scenarios/progression';
 import { FIELD_LABELS, GROUP_LABELS, VITAL_NAMES } from './fieldLabels';
 import { sectionOfPath, type SectionId } from './sections';
@@ -313,6 +313,29 @@ export function ruleItems(scenario: Scenario, stands: Pick<Standing, 'errors' | 
   );
   if (more > 0) items.push({ level: 'look', section: 'rules', path: 'rules', where: 'Learner station', message: `And ${more} more to put right in the rules.` });
   return items;
+}
+
+/**
+ * A drug or fluid of the case's own with no source written, one item each,
+ * with its row on the Learner station step to show. `rules` is the case's
+ * rules as the scenario keeps them; none is nothing to list.
+ *
+ * Each is worth a look and never blocks saving: a draft is kept without a
+ * source, and says so until one is written.
+ */
+export function sourceItems(rules: unknown): ReadinessItem[] {
+  if (rules === null || typeof rules !== 'object' || Array.isArray(rules)) return [];
+  return unsourced(rules as Draft).map(
+    (drug): ReadinessItem => ({
+      level: 'look',
+      section: 'rules',
+      path: 'rules',
+      where: `Learner station, ${drug.label.trim() === '' ? 'a drug of this case’s own' : `“${drug.label.trim()}”`}`,
+      message: 'This drug of the case’s own has no source yet. Write where its strength and amounts come from before learners use it.',
+      // Only an id that can stand in a selector as it is.
+      ...(/^[a-z0-9][a-z0-9_-]*$/.test(drug.id) ? { selector: `[data-own-drug="${drug.id}"]` } : {}),
+    }),
+  );
 }
 
 /**
