@@ -271,8 +271,14 @@ export function hintFields(given: Hint): HintFields {
  * is not one of its prompts, or is an entry that is not a prompt as the
  * format writes one: that entry is the author's to mend in the case file,
  * or to take away (`withoutHint`).
+ *
+ * `was` is the prompt a form took up to change. A place can come to hold
+ * another prompt while a form has one open (the list rewritten in the case
+ * file, the case's word taken back): where the prompt at `index` is no
+ * longer `was`, nothing is written, so a change is never made to a prompt
+ * the author did not pick.
  */
-export function withHint(draft: Draft, file: CaseFile | undefined, actionId: string, hint: Hint, index?: number): Draft {
+export function withHint(draft: Draft, file: CaseFile | undefined, actionId: string, hint: Hint, index?: number, was?: Hint): Draft {
   const entry = entryFor(draft, file, actionId);
   if (entry === undefined || !own(entry, 'done')) return draft;
   if (own(entry, 'hints') && entry.hints !== undefined && !Array.isArray(entry.hints)) return draft;
@@ -281,10 +287,27 @@ export function withHint(draft: Draft, file: CaseFile | undefined, actionId: str
     if (hints.length >= MOST_HINTS) return draft;
     hints.push(hint);
   } else {
-    if (!Number.isInteger(index) || index < 0 || index >= hints.length || readHint(hints[index]) === null) return draft;
+    if (!Number.isInteger(index) || index < 0 || index >= hints.length) return draft;
+    const there = readHint(hints[index]);
+    if (there === null || (was !== undefined && !sameHint(there, was))) return draft;
     hints[index] = hint;
   }
   return { ...draft, actions: { ...record<unknown>(draft.actions), [actionId]: { ...entry, hints } } };
+}
+
+/** Whether two prompts are the same prompt: every part of them, the situation included. */
+export function sameHint(a: Hint, b: Hint): boolean {
+  return a.tier === b.tier && a.afterSec === b.afterSec && a.say === b.say && JSON.stringify(a.when) === JSON.stringify(b.when);
+}
+
+/**
+ * Say the one thing that counts as an action done, as a form's single pick
+ * does. It is `withActionRule` for "done when": everything else said of
+ * the action stays, the case's own or a library item's brought along, so a
+ * pick never loses a time limit, a prompt or a note.
+ */
+export function withDone(draft: Draft, file: CaseFile | undefined, actionId: string, done: Criterion): Draft {
+  return withActionRule(draft, file, actionId, 'done', done);
 }
 
 /** Take one entry of an action's prompts away, a prompt or not. With none left the action writes no prompts. */

@@ -18,9 +18,11 @@ import {
   MOST_ROWS,
   rowLabel,
   rowsOf,
+  sameHint,
   sinceStart,
   startSeconds,
   withActionRule,
+  withDone,
   withHint,
   withoutActionRule,
   withoutHint,
@@ -164,6 +166,29 @@ describe('what counts as an action', () => {
     expect(withActionRule(using, undefined, ACTION, 'deadline', timed)).toBe(using);
   });
 
+  it('the single pick a form makes keeps everything else said of the action, an item’s or the case’s own', () => {
+    const file = whole(using, LIBRARY);
+    const item = { done: help, deadline: end, hints: [{ tier: 1, afterSec: 7, say: 'Made-up prompt' }], note: 'Made up for the test.' };
+    // The same thing picked again for an action a library item marks: the item's limit, prompt and note come along.
+    const again = withDone(using, file, ACTION, help);
+    expect(again.actions).toEqual({ [ACTION]: item });
+    expect(errors(again, LIBRARY)).toEqual([]);
+    // Another thing picked: only “done when” differs.
+    const other = withDone(using, file, ACTION, timed);
+    expect(other.actions).toEqual({ [ACTION]: { ...item, done: timed } });
+    // Picked again on the case's own entry, by either path: nothing else moves.
+    expect(withDone(other, whole(other, LIBRARY), ACTION, help).actions).toEqual({ [ACTION]: item });
+    expect(withDone(other, undefined, ACTION, help).actions).toEqual({ [ACTION]: item });
+    // The first pick for an action nothing marks is just that.
+    expect(withDone(using, file, OTHER, help).actions).toEqual({ [OTHER]: { done: help } });
+    // Taken back after any of them, the item's word stands again, whole.
+    for (const edited of [again, other]) {
+      const back = withoutActionRule(edited, ACTION);
+      expect(back).toEqual(using);
+      expect(whole(back, LIBRARY).actions[ACTION]).toEqual(file.actions[ACTION]);
+    }
+  });
+
   it('what the case writes that cannot be read is said so, and no edit touches it', () => {
     for (const entry of ['text', null, [help], 7]) {
       const odd: Draft = { ...blank, actions: { [ACTION]: entry } };
@@ -229,6 +254,27 @@ describe('prompts', () => {
       expect(withHint(two, undefined, ACTION, first, at)).toBe(two);
       expect(withoutHint(two, undefined, ACTION, at)).toBe(two);
     }
+  });
+
+  it('a change taken up for one prompt is not written to another that has come to stand in its place', () => {
+    const two = withHint(withHint(marked, undefined, ACTION, first), undefined, ACTION, second);
+    const changed: Hint = { ...second, say: 'Made-up changed' };
+    // As taken up: the second prompt, in the second place.
+    expect(actionRule(withHint(two, undefined, ACTION, changed, 1, second), undefined, ACTION).hints).toEqual([first, changed]);
+    // The list written the other way round in the case file while the form was open: the place holds the other prompt.
+    const swapped: Draft = { ...two, actions: { [ACTION]: { done: help, hints: [second, first] } } };
+    expect(withHint(swapped, undefined, ACTION, changed, 1, second)).toBe(swapped);
+    // The case's word taken back, so that a library item's prompts stand: its first prompt is not written over either.
+    const file = whole(using, LIBRARY);
+    expect(withHint(using, file, ACTION, changed, 0, first)).toBe(using);
+    // The prompt removed, so the place holds none.
+    const one = withoutHint(two, undefined, ACTION, 1);
+    expect(withHint(one, undefined, ACTION, changed, 1, second)).toBe(one);
+    // The same prompt is the same in every part, the situation included.
+    expect(sameHint(first, { ...first })).toBe(true);
+    expect(sameHint({ ...first, when: { not: end } }, { ...first, when: { not: end } })).toBe(true);
+    expect(sameHint(first, { ...first, when: end })).toBe(false);
+    expect(sameHint(first, { ...first, say: 'Made-up other' })).toBe(false);
   });
 
   it('the situation a prompt is for is kept when the rest of it is edited', () => {

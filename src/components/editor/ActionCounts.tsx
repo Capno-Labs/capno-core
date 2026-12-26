@@ -17,6 +17,7 @@ import {
   PART_LABELS,
   rowLabel,
   rowsOf,
+  sameHint,
   sinceStart,
   withActionRule,
   withHint,
@@ -134,7 +135,7 @@ export function ActionCounts({
         hints={rule.hints}
         file={file}
         scenario={scenario}
-        onAdd={(hint, index) => onChange(withHint(draft, file, actionId, hint, index))}
+        onAdd={(hint, index, was) => onChange(withHint(draft, file, actionId, hint, index, was))}
         onRemove={(index) => onChange(withoutHint(draft, file, actionId, index))}
       />
     </div>
@@ -294,13 +295,13 @@ function Prompts({
   hints: (Hint | null)[];
   file: CaseFile;
   scenario: Scenario;
-  /** With an index, in place of the prompt there. */
-  onAdd: (hint: Hint, index?: number) => void;
+  /** With an index, in place of the prompt there, which was `was` when it was taken up. */
+  onAdd: (hint: Hint, index?: number, was?: Hint) => void;
   onRemove: (index: number) => void;
 }) {
   const [fields, setFields] = useState<HintFields>(BLANK_HINT);
-  /** The prompt being changed, by its place: its situation is kept. */
-  const [editing, setEditing] = useState<number | null>(null);
+  /** The prompt being changed: its place, and the prompt as it was when taken up. Its situation is kept. */
+  const [editing, setEditing] = useState<{ at: number; was: Hint } | null>(null);
   const [asked, setAsked] = useState(false);
   const missing = hintMissing(fields);
   const set = (change: Partial<HintFields>) => setFields((now) => ({ ...now, ...change }));
@@ -309,8 +310,12 @@ function Prompts({
     setEditing(null);
     setAsked(false);
   };
-  // A place that no longer holds a prompt (one was removed) is not written to.
-  const target = editing !== null && hints[editing] ? editing : null;
+  // The list can change under an open edit (rewritten in the case file, the case's word taken
+  // back). The place is written to only while it still holds the prompt that was taken up;
+  // otherwise the edit is stale: it saves nothing, and is not turned into a new prompt either.
+  const there = editing === null ? undefined : hints[editing.at];
+  const target = editing !== null && there && sameHint(there, editing.was) ? editing.at : null;
+  const stale = editing !== null && target === null;
   const full = hints.length >= MOST_HINTS && target === null;
 
   return (
@@ -344,7 +349,7 @@ function Prompts({
                   aria-label={`Change prompt ${at + 1} of ${label}`}
                   onClick={() => {
                     setFields(hintFields(hint));
-                    setEditing(at);
+                    setEditing({ at, was: hint });
                     setAsked(false);
                   }}
                 >
@@ -403,22 +408,29 @@ function Prompts({
         <button
           type="button"
           className="btn-ghost btn-sm"
-          disabled={full}
+          disabled={full || stale}
           onClick={() => {
-            const hint = hintFrom(fields, target === null ? undefined : hints[target]?.when);
+            if (stale) return;
+            const hint = hintFrom(fields, editing?.was.when);
             if (hint === null) return setAsked(true);
-            onAdd(hint, target ?? undefined);
+            if (editing === null) onAdd(hint);
+            else onAdd(hint, editing.at, editing.was);
             clear();
           }}
         >
-          {target === null ? 'Add prompt' : `Save prompt ${target + 1}`}
+          {editing === null ? 'Add prompt' : `Save prompt ${editing.at + 1}`}
         </button>
-        {target !== null && (
+        {editing !== null && (
           <button type="button" className="btn-ghost btn-sm" onClick={clear}>
             Cancel
           </button>
         )}
       </div>
+      {stale && (
+        <p className="text-xs text-warn" role="status" data-prompt-stale>
+          The prompt you were changing is no longer the one in that place. Nothing was saved. Cancel, then pick the prompt again.
+        </p>
+      )}
       {asked && missing.length > 0 && (
         <p className="text-xs text-warn" role="status" data-prompt-missing>
           Still needed: {missing.join('; ')}.

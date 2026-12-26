@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { authoredRule, broughtBy, choices, describe, moments, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { authoredRule, broughtBy, choices, describe, moments, triggers, withDone, withItem, withoutActionRule, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
 import { ActionCounts } from './ActionCounts';
 import { OwnDrugsCard } from './OwnDrugsCard';
@@ -259,9 +259,9 @@ export function LearnerStationForm({
                             {rule && <span className="text-muted"> · {mine ? 'this case' : 'from the library'}</span>}
                           </p>
                         </div>
-                        <Picker label="Counts when" offered={offered} onPick={(c) => change(withAction(own, action.id, c))} />
+                        <Picker label="Counts when" offered={offered} onPick={(c) => c !== undefined && change(withDone(own, file, action.id, c))} />
                         {mine && (
-                          <button type="button" className="btn-ghost btn-sm" onClick={() => change(withAction(own, action.id, undefined))}>
+                          <button type="button" className="btn-ghost btn-sm" onClick={() => change(withoutActionRule(own, action.id))}>
                             Take back
                           </button>
                         )}
