@@ -1086,7 +1086,23 @@ JSON, except for the finer points of the optional **Learner station** step:
   **From the library** puts items on the station (a medication with its
   syringe, the anesthesia machine, a set of steps or findings, or a whole
   problem with its criteria); **Expected actions** lets you choose the one
-  thing a learner does that counts as each action; **Events** lets you
+  thing a learner does that counts as each action, and **More** under
+  each one says the rest: several things joined by "and" or "or", from
+  when the action is looked for, when it is no longer possible (a moment
+  of the case, or a number of seconds since the start: with a time, what
+  is done before that second counts, and at it or after does not), what
+  makes it wrong, and the prompts the case gives learners while it
+  waits. A prompt has a
+  level, the seconds waited first and its words: level 1 is a nudge and
+  level 2 more direct, both given on guided runs only; level 3 is a
+  rescue, given on guided and practice runs; an exam run gives none.
+  Nothing is filled in for you: a second row is added only once you
+  have picked whether both must hold ("and") or either one is enough
+  ("or"). The line beside the action says when more than "done when" is
+  written for it, and a note written with it is shown under **More**. An
+  action a library item already marks shows the library's word; a change
+  makes it this case's own and keeps the rest of what the library said,
+  and **Take back** returns the library's. **Events** lets you
   choose the one thing that sets each off, or its own time. **Do they
   run** says "These rules run" with what the station will have, or lists
   what stops them in plain words; a problem that is on one of the rows
