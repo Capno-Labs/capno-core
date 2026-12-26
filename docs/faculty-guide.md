@@ -1145,6 +1145,27 @@ JSON, except for the finer points of the optional **Learner station** step:
   rules do not run until it has its words. The card starts empty and
   suggests no wording: every question and answer is yours, and an answer
   that states a clinical fact is clinical content like any other.
+- **Learner station → Steps learners report** is the list of steps a
+  learner reports with one press: each is its button's words, which is
+  also how the log names it. Steps a library item brings come first,
+  shown and left as they are, then the case's own, which you can reword
+  or remove. A step something in the case waits for says so before you
+  remove it. **Learner station → Call-outs: what learners can say** is
+  what learners can say that the case looks for. The station shows one
+  heading for each kind of statement (naming the problem, what it could
+  be, the plan, looking again), with the things to say under it, and the
+  log reads the heading, then the thing said; so a heading is written as
+  the start of a sentence. A library item's headings are shown and left
+  as they are, and a case adds headings of the kinds they leave. A
+  heading is added with its kind, its words and the first thing to say
+  under it, and keeps at least one: to take the last one off, remove the
+  heading. Under a heading of the case's you can type a new thing to
+  say, or offer one the case already has words for, its own or the
+  library's. Removing a thing the case wrote takes its words out of the
+  case once no heading of the case's offers it. Both cards start empty
+  and suggest no wording, and a field left empty says so beside it;
+  anything written in the case file in a way the cards do not read is
+  said to be so and left exactly as it is.
 - **Learner station → A drug or fluid of your own** is for something the
   library does not have. You give its name, how it is held (a syringe, a
   bag, or counted one at a time), its unit, what one press of − or +

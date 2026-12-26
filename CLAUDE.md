@@ -36,7 +36,7 @@ patient returned to its start values), a solo run,
 a learner station beside the room screen, a learner station on a case
 with no rules, the case editor's Learner station step (its standard
 tray, its questions, a drug of the author's own, what counts as an
-action) and its checklist, a draft
+action, its steps and call-outs) and its checklist, a draft
 tried from the editor. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill
