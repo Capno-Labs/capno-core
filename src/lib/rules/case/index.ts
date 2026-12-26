@@ -27,6 +27,8 @@ export {
   PART_LABELS,
   rowLabel,
   rowsOf,
+  rowsWith,
+  saysMore,
   hintPlace,
   hintPlaceAfterRemoval,
   sameHint,

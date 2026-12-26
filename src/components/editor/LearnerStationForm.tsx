@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { authoredRule, broughtBy, choices, describe, moments, triggers, withDone, withItem, withoutActionRule, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { actionRule, saysMore, authoredRule, broughtBy, choices, describe, moments, triggers, withDone, withItem, withoutActionRule, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
 import { ActionCounts } from './ActionCounts';
 import { OwnDrugsCard } from './OwnDrugsCard';
@@ -257,6 +257,12 @@ export function LearnerStationForm({
                           <p className="text-xs text-ink-2" data-testid="counts">
                             {rule && file ? `Done when ${describe(rule.done, file, scenario)}` : 'Marked by the instructor'}
                             {rule && <span className="text-muted"> · {mine ? 'this case' : 'from the library'}</span>}
+                            {saysMore(actionRule(own, file, action.id)) && (
+                              <span className="text-muted" data-counts-also>
+                                {' '}
+                                · more is written for it, under More
+                              </span>
+                            )}
                           </p>
                         </div>
                         <Picker label="Counts when" offered={offered} onPick={(c) => c !== undefined && change(withDone(own, file, action.id, c))} />

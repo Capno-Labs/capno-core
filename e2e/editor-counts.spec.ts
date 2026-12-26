@@ -44,6 +44,8 @@ test('more of what counts: a pick keeps the library’s time limit, through a sa
   // One pick makes it this case's own, and the time limit comes with it.
   await action.getByRole('combobox', { name: 'Counts when' }).selectOption({ label: 'help is called' });
   await expect(action.getByTestId('counts')).toHaveText(/Done when help is called · this case/);
+  // The row says the rest is still written, since it still decides the mark.
+  await expect(action.locator('[data-counts-also]')).toBeVisible();
   await expect(action.locator('[data-counts-library]')).toHaveCount(0);
   await expect(limit.locator('[data-row]')).toContainText('induced');
   await expect.poll(() => written(page)).toEqual({ done: { calledForHelp: true }, deadline: 'induced' });
@@ -58,12 +60,17 @@ test('more of what counts: a pick keeps the library’s time limit, through a sa
   await expect(limit.locator('[data-row]')).toContainText('induced');
 
   // A time from the start is a second row, and the two are joined as picked.
+  // Nothing is assumed of the join: the second row waits until "and" or "or" is picked.
   await limit.locator('[data-field="seconds"]').fill('30');
+  await expect(limit.getByRole('button', { name: 'Add this time' })).toBeDisabled();
+  await expect(limit.getByRole('combobox', { name: /^Add to “No longer possible once”/ })).toBeDisabled();
+  await limit.locator('[data-field="join"]').selectOption('any');
   await limit.getByRole('button', { name: 'Add this time' }).click();
   await expect(limit.locator('[data-row]')).toHaveCount(2);
   await expect(limit.locator('[data-row]').nth(1)).toContainText('30 seconds have run since the start');
-  await limit.getByRole('combobox', { name: /^How the rows of “No longer possible once”/ }).selectOption('any');
   await expect.poll(async () => (await written(page))?.deadline).toEqual({ any: ['induced', { fact: 'elapsedSec', gte: 30 }] });
+  await limit.getByRole('combobox', { name: /^How the rows of “No longer possible once”/ }).selectOption('all');
+  await expect.poll(async () => (await written(page))?.deadline).toEqual({ all: ['induced', { fact: 'elapsedSec', gte: 30 }] });
   await limit.getByRole('button', { name: /^Remove from “No longer possible once”.*30 seconds/ }).click();
   await expect.poll(async () => (await written(page))?.deadline).toBe('induced');
 

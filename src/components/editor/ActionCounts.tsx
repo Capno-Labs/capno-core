@@ -19,6 +19,7 @@ import {
   PART_LABELS,
   rowLabel,
   rowsOf,
+  rowsWith,
   sinceStart,
   withActionRule,
   withHint,
@@ -51,7 +52,7 @@ import {
 const PART_HINTS: Record<ActionPart, string> = {
   done: 'What a learner does that counts as this action.',
   opens: 'Before this, nothing counts for or against the action.',
-  deadline: 'From then on the action can no longer be done: what is done before it counts, and at it or after does not.',
+  deadline: 'From then on the action can no longer be done. With a time, what is done before that second counts, and at it or after does not.',
   incorrect: 'What marks the action as done wrongly.',
 };
 
@@ -128,16 +129,28 @@ export function ActionCounts({
           scenario={scenario}
           offered={offered}
           refused={refused === part}
+          fromLibrary={rule.from === 'library'}
           onWrite={(criterion) => write(part, criterion)}
         />
       ))}
+      {rule.note !== undefined && (
+        <p className="text-xs text-ink-2" data-counts-note>
+          <span className="font-semibold text-ink">Note written with it</span> · “{rule.note}” It is kept as written, and may describe what stood here before a change; change or remove it in the case file.
+        </p>
+      )}
       <Prompts
         label={label}
         hints={rule.hints}
         file={file}
         scenario={scenario}
-        onAdd={(hint, index, was) => onChange(withHint(draft, file, actionId, hint, index, was))}
-        onRemove={(index) => onChange(withoutHint(draft, file, actionId, index))}
+        onAdd={(hint, index, was) => {
+          setRefused(null);
+          onChange(withHint(draft, file, actionId, hint, index, was));
+        }}
+        onRemove={(index) => {
+          setRefused(null);
+          onChange(withoutHint(draft, file, actionId, index));
+        }}
       />
     </div>
   );
@@ -151,6 +164,7 @@ function Part({
   scenario,
   offered,
   refused,
+  fromLibrary,
   onWrite,
 }: {
   part: ActionPart;
@@ -160,14 +174,27 @@ function Part({
   scenario: Scenario;
   offered: Choice[];
   refused: boolean;
+  /** The action's word is a library item's, not yet this case's own. */
+  fromLibrary: boolean;
   /** Null is what cannot be written (more rows than a part holds). */
   onWrite: (criterion: Criterion | undefined | null) => void;
 }) {
   const [typed, setTyped] = useState('');
+  /** How a second row is to be joined to the first: picked by the author before it is added, never assumed. */
+  const [joinPick, setJoinPick] = useState<'' | Join>('');
   const name = PART_LABELS[part];
   const shown = criterion === undefined ? { join: 'all' as Join, rows: [] } : rowsOf(criterion);
   const groups = [...new Set(offered.map((choice) => choice.group))];
   const time = sinceStart(typed);
+  const second = shown !== null && shown.rows.length === 1;
+  const waits = second && joinPick === '';
+  const add = (row: Criterion) => {
+    if (shown === null) return;
+    const next = rowsWith(shown, row, joinPick === '' ? undefined : joinPick);
+    if (next === null) return;
+    onWrite(criterionFrom(next));
+    setJoinPick('');
+  };
 
   return (
     <div className="space-y-1.5" data-part={part}>
@@ -220,14 +247,30 @@ function Part({
             </label>
           )}
           <div className="flex flex-wrap items-center gap-2">
+            {second && (
+              <label className="flex items-center gap-1 text-xs text-ink-2">
+                A second row is joined by
+                <select
+                  className="input w-auto py-1 text-xs"
+                  aria-label={`How a second row of “${name}” of ${label} is joined to the first`}
+                  value={joinPick}
+                  onChange={(e) => setJoinPick(e.target.value as '' | Join)}
+                  data-field="join"
+                >
+                  <option value="">Pick: and, or…</option>
+                  <option value="all">and: both must hold</option>
+                  <option value="any">or: either is enough</option>
+                </select>
+              </label>
+            )}
             <select
               className="input w-auto max-w-[16rem] py-1 text-xs"
               aria-label={`Add to “${name}” of ${label}`}
               value=""
-              disabled={offered.length === 0 || shown.rows.length >= MOST_ROWS}
+              disabled={offered.length === 0 || shown.rows.length >= MOST_ROWS || waits}
               onChange={(e) => {
                 const picked = offered[Number(e.target.value)];
-                if (e.target.value !== '' && picked) onWrite(criterionFrom({ join: shown.join, rows: [...shown.rows, picked.criterion] }));
+                if (e.target.value !== '' && picked) add(picked.criterion);
               }}
             >
               <option value="">{offered.length === 0 ? 'Nothing to pick yet' : 'Add a row…'}</option>
@@ -259,10 +302,11 @@ function Part({
                 <button
                   type="button"
                   className="btn-ghost btn-sm"
-                  disabled={time === null || shown.rows.length >= MOST_ROWS}
+                  disabled={time === null || shown.rows.length >= MOST_ROWS || waits}
+                  aria-label={`Add this time to “${name}” of ${label}`}
                   onClick={() => {
-                    if (time === null) return;
-                    onWrite(criterionFrom({ join: shown.join, rows: [...shown.rows, time] }));
+                    if (time === null || waits) return;
+                    add(time);
                     setTyped('');
                   }}
                 >
@@ -275,9 +319,11 @@ function Part({
       )}
       {refused && (
         <p className="text-xs text-warn" role="status" data-part-refused>
-          {part === 'done'
-            ? 'An action has to say when it is done while anything else is written for it. Remove the rest first, or use “Take back”.'
-            : 'That could not be written here. Nothing was changed.'}
+          {part !== 'done'
+            ? 'That could not be written here. Nothing was changed.'
+            : fromLibrary
+              ? 'This is the library’s word for the action, and an action has to say when it is done. Add or pick what counts instead; nothing was changed.'
+              : 'An action has to say when it is done while anything else is written for it. Remove the rest first (a note is removed in the case file), or use “Take back”. Nothing was changed.'}
         </p>
       )}
     </div>
@@ -417,6 +463,7 @@ function Prompts({
           type="button"
           className="btn-ghost btn-sm"
           disabled={full || stale}
+          aria-label={editing === null ? `Add prompt for ${label}` : `Save prompt ${(target ?? editing.at) + 1} of ${label}`}
           onClick={() => {
             if (stale) return;
             const hint = hintFrom(fields, editing?.was.when);
@@ -429,7 +476,7 @@ function Prompts({
           {editing === null ? 'Add prompt' : `Save prompt ${(target ?? editing.at) + 1}`}
         </button>
         {editing !== null && (
-          <button type="button" className="btn-ghost btn-sm" onClick={clear}>
+          <button type="button" className="btn-ghost btn-sm" onClick={clear} aria-label={`Cancel the change to a prompt of ${label}`}>
             Cancel
           </button>
         )}

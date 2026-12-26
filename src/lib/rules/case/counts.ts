@@ -104,6 +104,8 @@ export interface ActionRule {
    * file, and it stays exactly as written until it is taken away.
    */
   hints: (Hint | null)[];
+  /** The note written with it, where there is one. A form shows it and does not edit it. */
+  note?: string;
   /**
    * False where what the case itself writes for the action is not
    * something this can read (not an object, a part that is no criterion):
@@ -126,7 +128,7 @@ function readHint(entry: unknown): Hint | null {
   return { tier, afterSec, say, ...(when === undefined ? {} : { when: when as Criterion }) };
 }
 
-function readParts(entry: Record<string, unknown>): { parts: Partial<Record<ActionPart, Criterion>>; hints: (Hint | null)[]; readable: boolean } {
+function readParts(entry: Record<string, unknown>): { parts: Partial<Record<ActionPart, Criterion>>; hints: (Hint | null)[]; note?: string; readable: boolean } {
   const parts: Partial<Record<ActionPart, Criterion>> = {};
   let readable = true;
   for (const part of ACTION_PARTS) {
@@ -136,7 +138,29 @@ function readParts(entry: Record<string, unknown>): { parts: Partial<Record<Acti
     else readable = false;
   }
   if (own(entry, 'hints') && entry.hints !== undefined && !Array.isArray(entry.hints)) readable = false;
-  return { parts, hints: list<unknown>(entry.hints).map(readHint), readable };
+  const note = typeof entry.note === 'string' && entry.note !== '' ? { note: entry.note } : {};
+  return { parts, hints: list<unknown>(entry.hints).map(readHint), ...note, readable };
+}
+
+/**
+ * Whether more is said of an action than when it is done: from when, until
+ * when, what makes it wrong, a prompt, a note, or something that cannot be
+ * read. A form that shows only "done when" says so beside it, because the
+ * rest still decides how the action is marked.
+ */
+export function saysMore(rule: ActionRule): boolean {
+  return !rule.readable || rule.hints.length > 0 || rule.note !== undefined || ACTION_PARTS.some((part) => part !== 'done' && rule.parts[part] !== undefined);
+}
+
+/**
+ * Rows with one more. A second row has to come with how the two are
+ * joined ("and" or "or"): nothing is assumed, because the two mean
+ * different things for a mark, so with one row and no join this is null.
+ * From the third row on, the join is the one already written.
+ */
+export function rowsWith(shown: Rows, row: Criterion, join?: Join): Rows | null {
+  if (shown.rows.length === 1) return join === undefined ? null : { join, rows: [...shown.rows, row] };
+  return { join: shown.join, rows: [...shown.rows, row] };
 }
 
 /**

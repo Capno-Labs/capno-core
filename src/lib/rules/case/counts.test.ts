@@ -22,7 +22,9 @@ import {
   MOST_ROWS,
   rowLabel,
   rowsOf,
+  rowsWith,
   sameHint,
+  saysMore,
   sinceStart,
   startSeconds,
   withActionRule,
@@ -95,6 +97,18 @@ describe('a criterion as rows', () => {
     expect(criterionFrom({ join: 'all', rows: Array.from({ length: MOST_ROWS }, () => help) })).toEqual({ all: Array.from({ length: MOST_ROWS }, () => help) });
     expect(criterionFrom({ join: 'all', rows: Array.from({ length: MOST_ROWS + 1 }, () => help) })).toBeNull();
     expect(criterionFrom({ join: 'all', rows: [help, { not: end }] })).toBeNull();
+  });
+
+  it('a second row is not added until its join is picked, and later rows take the join written', () => {
+    const one = rowsOf(help)!;
+    expect(rowsWith(one, end)).toBeNull();
+    expect(criterionFrom(rowsWith(one, end, 'all')!)).toEqual({ all: [help, end] });
+    expect(criterionFrom(rowsWith(one, end, 'any')!)).toEqual({ any: [help, end] });
+    // From the third row on the join is the one written, whatever is handed in.
+    expect(rowsWith({ join: 'any', rows: [help, end] }, timed, 'all')).toEqual({ join: 'any', rows: [help, end, timed] });
+    // The first row needs none.
+    expect(rowsWith({ join: 'all', rows: [] }, help)).toEqual({ join: 'all', rows: [help] });
+    expect(one.rows).toEqual([help]);
   });
 
   it('rows handed out are a copy: changing them changes nothing written', () => {
@@ -191,6 +205,29 @@ describe('what counts as an action', () => {
       expect(back).toEqual(using);
       expect(whole(back, LIBRARY).actions[ACTION]).toEqual(file.actions[ACTION]);
     }
+  });
+
+  it('says when more than “done when” is written for an action, and hands a note on as written', () => {
+    const only = withActionRule(blank, whole(blank), ACTION, 'done', help);
+    expect(saysMore(actionRule(blank, whole(blank), ACTION))).toBe(false);
+    expect(saysMore(actionRule(only, whole(only), ACTION))).toBe(false);
+    expect(actionRule(only, whole(only), ACTION).note).toBeUndefined();
+    for (const part of ['opens', 'deadline', 'incorrect'] as const) {
+      const more = withActionRule(only, whole(only), ACTION, part, end);
+      expect(saysMore(actionRule(more, whole(more), ACTION))).toBe(true);
+    }
+    const prompted = withHint(only, whole(only), ACTION, { tier: 1, afterSec: 5, say: 'Made-up prompt' });
+    expect(saysMore(actionRule(prompted, whole(prompted), ACTION))).toBe(true);
+    // A library item's word, picked over: its limit, prompt and note come along, and are said to.
+    const inherited = actionRule(using, whole(using, LIBRARY), ACTION);
+    expect(saysMore(inherited)).toBe(true);
+    expect(inherited.note).toBe('Made up for the test.');
+    const picked = withDone(using, whole(using, LIBRARY), ACTION, end)!;
+    const mine = actionRule(picked, whole(picked, LIBRARY), ACTION);
+    expect(mine.from).toBe('case');
+    expect(mine.note).toBe('Made up for the test.');
+    expect(saysMore(mine)).toBe(true);
+    expect(saysMore({ from: 'case', parts: { done: help }, hints: [], readable: false })).toBe(true);
   });
 
   it('what the case writes that cannot be read is said so, and no edit touches it', () => {
