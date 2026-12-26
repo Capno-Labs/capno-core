@@ -289,6 +289,21 @@ export function describeEvent(event: Pick<ScenarioEvent, 'effects'>): string {
   return lines.length > 0 ? lines.join('  then  ') : 'No change to the monitor (a note in the log)';
 }
 
+/**
+ * All that firing an event does: its effects, and the results it sends to
+ * the displays, by the names their author gave them. An id that no prepared
+ * result has sends nothing, and is left out as the engine leaves it out.
+ */
+export function describePlanned(
+  event: Pick<ScenarioEvent, 'effects' | 'releasesResults'>,
+  results: Scenario['results'] = [],
+): string {
+  const sent = (event.releasesResults ?? []).flatMap((id) => results.find((r) => r.id === id) ?? []);
+  if (sent.length === 0) return describeEvent(event);
+  const sends = `Sends to the displays: ${sent.map((r) => r.label.trim() || 'Untitled result').join(', ')}`;
+  return event.effects.some((effect) => describeEffect(effect) !== '') ? `${describeEvent(event)}. ${sends}` : sends;
+}
+
 /** How many optional "more" fields an effect sets — the ones behind the editor's closed group. */
 export function countAdvancedEffectFields(effect: VitalEffect): number {
   const v = effect.vitals ?? {};

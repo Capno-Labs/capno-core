@@ -850,6 +850,18 @@ A case can end by its own rules while you are on this screen. Now then says
 so, and nothing in Now, the script or All events can be fired or marked any
 more. The marks are there to read; you change them in the debrief.
 
+**Run sheet**, at the top of Now, puts the whole case under it, to read
+ahead: every phase, and in it every event with the lines that lead up to it,
+what it changes on the monitor, the results it sends, and the actions to watch for with the marks
+they have. What fired last and what is next are open; tap any other row to
+open it. Nothing on the sheet fires an event, marks an action or moves the
+case: do that in Now, which stays above it, or with **Fire** under the
+panel. Once you scroll the sheet or open a row it stays where you are
+reading, whatever fires; **Back to live** returns to what is happening. What
+the case's author left out is left blank. Press **Run sheet** again to put
+it away; every run starts without it. Displays and learner stations are not
+sent it.
+
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with
 a caption where the case moves into a new phase and a colour dot for the

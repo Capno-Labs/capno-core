@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { ActionMarkRow, STATUS_GLYPH, STATUS_TEXT } from '@/components/controller/ActionMarkRow';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { fireOnce } from '@/components/controller/fireOnce';
+import { nowViewOf } from '@/components/controller/nextEvent';
 import { OptionalTag } from '@/components/controller/OptionalTag';
 import { bringBelowBar } from '@/components/controller/runBar';
 import { ScriptLine } from '@/components/controller/ScriptPanel';
@@ -11,7 +12,6 @@ import { useKeptScroll } from '@/components/controller/useKeptScroll';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
-import { inFiringOrder, nowView } from '@/lib/engine/flow';
 import type { ActionStatus, ExpectedAction, ScenarioEvent } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { useControllerStore } from '@/lib/store/controllerStore';
@@ -56,10 +56,13 @@ type Place = 'open' | 'marked';
 export function NowPanel({
   ticked,
   onTick,
+  aside,
 }: {
   /** Ids of the script's lines ticked off, held by the rail. */
   ticked: ReadonlySet<string>;
   onTick: (cueId: string) => void;
+  /** At the end of its first line. */
+  aside?: ReactNode;
 }) {
   const { engine, snapshot, markAction, tryRun } = useControllerStore();
   const [held, setHeld] = useState<Record<string, Place>>({});
@@ -84,17 +87,7 @@ export function NowPanel({
     quiet.current = window.setTimeout(settle, QUIET_MS);
   }, []);
 
-  const view =
-    engine && snapshot
-      ? nowView(
-          engine.scenario,
-          engine.getEvents(),
-          inFiringOrder(snapshot.firedEventIds, engine.getFirings()),
-          snapshot.phaseId,
-          engine.getPinnedNextEventId(),
-          engine.getOptionalEventIds(),
-        )
-      : null;
+  const view = engine && snapshot ? nowViewOf(engine, snapshot) : null;
   const latest = view?.latest;
   // The last time it fired: an event can be fired again.
   const latestAt = engine?.getFirings().findLast((f) => f.eventId === latest?.id)?.atSec;
@@ -193,8 +186,9 @@ export function NowPanel({
   if (!engine || !snapshot || !view) return null;
   if (snapshot.status === 'idle') {
     return (
-      <section className="card" data-now>
-        <p className="text-sm text-muted">What to do now is shown here once the case has started.</p>
+      <section className="card flex items-center gap-2" data-now>
+        <p className="min-w-0 flex-1 text-sm text-muted">What to do now is shown here once the case has started.</p>
+        {aside}
       </section>
     );
   }
@@ -258,22 +252,25 @@ export function NowPanel({
 
   return (
     <section ref={panel} className="card flex flex-col gap-2 fit:h-full fit:min-h-0 fit:p-3" data-now>
-      <div className="flex items-baseline gap-2" data-now-latest={latest?.id ?? ''}>
-        {latest ? (
-          <>
-            <span className={`h-2 w-2 shrink-0 self-center rounded-full ${CATEGORY_DOT[latest.category]}`} />
-            <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink" title={latest.description ?? latest.label}>
-              {latest.label}
-            </h2>
-            {latestAt !== undefined && (
-              <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
-                {formatClock(snapshot.elapsedSec - latestAt)} ago
-              </span>
-            )}
-          </>
-        ) : (
-          <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{phase?.label ?? 'Started'}</h2>
-        )}
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2" data-now-latest={latest?.id ?? ''}>
+          {latest ? (
+            <>
+              <span className={`h-2 w-2 shrink-0 self-center rounded-full ${CATEGORY_DOT[latest.category]}`} />
+              <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink" title={latest.description ?? latest.label}>
+                {latest.label}
+              </h2>
+              {latestAt !== undefined && (
+                <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
+                  {formatClock(snapshot.elapsedSec - latestAt)} ago
+                </span>
+              )}
+            </>
+          ) : (
+            <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{phase?.label ?? 'Started'}</h2>
+          )}
+        </div>
+        {aside}
       </div>
 
       <div

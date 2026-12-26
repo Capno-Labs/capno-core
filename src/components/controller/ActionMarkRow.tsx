@@ -31,7 +31,8 @@ export const STATUS_GLYPH: Record<ActionStatus, string> = {
   missed: '—',
 };
 
-const STATUS_WORD: Record<ActionStatus, string> = {
+/** A status in a word. */
+export const STATUS_WORD: Record<ActionStatus, string> = {
   pending: 'To mark',
   done: 'Observed',
   delayed: 'Delayed',

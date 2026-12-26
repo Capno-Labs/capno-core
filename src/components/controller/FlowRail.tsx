@@ -1,7 +1,9 @@
 'use client';
 
+import { useState } from 'react';
 import { FlowPanel } from '@/components/controller/FlowPanel';
 import { NowPanel } from '@/components/controller/NowPanel';
+import { RunSheet } from '@/components/controller/RunSheet';
 import { ScriptPanel } from '@/components/controller/ScriptPanel';
 import { useTicks } from '@/components/controller/useTicks';
 import { Tabs } from '@/components/ui/Tabs';
@@ -20,6 +22,10 @@ export type FlowView = 'now' | 'script' | 'events';
  * those the instructor chooses, and which one is open is not remembered
  * for the next run. The choice is the screen's to keep (`RunCockpit`), so
  * that Review, in the bar under the panel, can open the events.
+ *
+ * Now has the run sheet under it when the instructor asks for it (`RunSheet`):
+ * the whole case to read, beside what to do. It is off at the start of every
+ * run, and Now is the same with it as without.
  *
  * The views stay mounted behind their tabs, so a filter typed in the event
  * list, the cards opened there and each view's place are still there on
@@ -41,11 +47,38 @@ export function FlowRail({
   // Script lines ticked off: a place-marker on this screen, not part of the
   // record. Tied to the session so the next run starts clean.
   const [ticked, tick] = useTicks('script', sessionId);
+  const [sheet, setSheet] = useState(false);
   if (!scenario) return null;
   const scripted = hasScript(scenario);
 
+  const now = (
+    <div className="flex flex-col gap-2 fit:h-full fit:min-h-0">
+      {/* The same element with the sheet and without, so nothing in it is lost. */}
+      <div className={!sheet ? 'fit:min-h-0 fit:flex-1' : idle ? 'shrink-0' : 'fit:h-[45%] fit:shrink-0'}>
+        <NowPanel
+          ticked={ticked}
+          onTick={tick}
+          aside={
+            <button
+              type="button"
+              aria-pressed={sheet}
+              data-sheet-toggle
+              title={sheet ? 'Put the run sheet away' : 'Show the whole case under this, to read ahead'}
+              onClick={() => setSheet(!sheet)}
+              className={`min-h-9 shrink-0 rounded-ctl px-2.5 text-xs font-semibold ring-1 ${
+                sheet ? 'bg-brand-soft text-brand-strong ring-brand/40' : 'text-muted ring-line hover:bg-panel-2'
+              }`}
+            >
+              Run sheet
+            </button>
+          }
+        />
+      </div>
+      {sheet && <RunSheet ticked={ticked} />}
+    </div>
+  );
   const views = [
-    { id: 'now' as const, label: 'Now', panel: <NowPanel ticked={ticked} onTick={tick} /> },
+    { id: 'now' as const, label: 'Now', panel: now },
     ...(scripted
       ? [{ id: 'script' as const, label: 'Script', panel: <ScriptPanel ticked={ticked} onTick={tick} /> }]
       : []),
