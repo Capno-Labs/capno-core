@@ -1177,6 +1177,13 @@ export interface SessionReplay {
   inputLog: ReplayInput[];
 }
 
+/** A program of an institution whose database has several. */
+export interface SessionProgram {
+  id: string;
+  /** As it was called then: it may not be readable later. */
+  name: string;
+}
+
 export interface ArchivedSession {
   sessionId: string;
   /** The id it was first kept under, when it has been given another since:
@@ -1187,6 +1194,11 @@ export interface ArchivedSession {
    *  ran it: its upload goes under that one only. Absent when nobody was
    *  signed in when it started, and in older archives. */
   facultyId?: string;
+  /** The program it was started for, written down at the start and never
+   *  after: it is uploaded to that one or to none. Absent where the database
+   *  has no programs, where none was settled at the start, and in older
+   *  archives. */
+  program?: SessionProgram;
   /** Read from a backup file on this device, and not run on it. */
   imported?: boolean;
   /**

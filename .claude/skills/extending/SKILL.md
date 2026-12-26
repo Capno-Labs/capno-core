@@ -174,6 +174,15 @@ the one it had. Queue, push record and deletion go by `sessionCloudId()`. `delet
 never queued, and it reads the outcome from the rows returned, because a
 delete that row-level security refuses comes back as no rows and no error.
 
+Where the database has programs (`org_members`, not in `db/schema.sql`), that
+first push names `ArchivedSession.program`, which is written down at the start
+and never after (`programs.ts`). A choice made before the start carries on only
+through "Run next student" (same case, code, account and sign-in), and a
+program that is gone is never replaced by the one that is left. Never fill it in, or choose one for a session
+that has none, from what the account is in by now: such a session is not sent,
+and its debrief says "Not uploaded" (`uploadState`). "No answer" about programs
+is not "none": it stays queued.
+
 Review state (`scenarios.status`, `approved_*`) is owned by the database
 trigger `scenarios_review_guard` (`db/migrations/0004_scenario_review.sql`):
 the head upsert in `scenarioCloud.ts` must never name those columns, and

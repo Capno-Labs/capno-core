@@ -134,6 +134,8 @@ const keptRunSchema = z
     /** The institution account that started it: its record is that one's,
      *  whoever is signed in when it is brought back or ends. */
     startedBy: id.optional(),
+    /** The program it was started for (`ArchivedSession.program`). */
+    program: z.object({ id, name: z.string() }).strict().optional(),
     /** The instructor does not let learners operate the alarm setup, which
      *  this run cannot offer: for the next one that can. */
     learnerAlarmsOff: z.literal(true).optional(),
