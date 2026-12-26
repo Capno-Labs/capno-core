@@ -257,7 +257,7 @@ export function LearnerStationForm({
                           <p className="text-xs text-ink-2" data-testid="counts">
                             {rule && file ? `Done when ${describe(rule.done, file, scenario)}` : 'Marked by the instructor'}
                             {rule && <span className="text-muted"> · {mine ? 'this case' : 'from the library'}</span>}
-                            {saysMore(actionRule(own, file, action.id)) && (
+                            {rule && file && saysMore(actionRule(own, file, action.id)) && (
                               <span className="text-muted" data-counts-also>
                                 {' '}
                                 · more is written for it, under More

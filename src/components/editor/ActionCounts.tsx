@@ -89,7 +89,13 @@ export function ActionCounts({
   const rule = actionRule(draft, file, actionId);
   /** The one edit that was refused, said under the part it was made to. */
   const [refused, setRefused] = useState<ActionPart | null>(null);
-  if (!file) return null;
+  if (!file) {
+    return (
+      <p className="text-xs text-ink-2" data-counts-none>
+        The case’s rules do not check out as they stand, so this cannot be shown. “Do they run” says what stops them.
+      </p>
+    );
+  }
   if (rule.parts.done === undefined) {
     return (
       <p className="text-xs text-ink-2" data-counts-none>
@@ -135,7 +141,12 @@ export function ActionCounts({
       ))}
       {rule.note !== undefined && (
         <p className="text-xs text-ink-2" data-counts-note>
-          <span className="font-semibold text-ink">Note written with it</span> · “{rule.note}” It is kept as written, and may describe what stood here before a change; change or remove it in the case file.
+          <span className="font-semibold text-ink">Note written with it</span> · {rule.note}{' '}
+          <span className="text-muted">
+            {rule.from === 'library'
+              ? '(The library’s note. A change here brings it into this case, where it can then be changed or removed in the case file.)'
+              : '(Kept as written, and may describe what stood here before a change. Change or remove it in the case file.)'}
+          </span>
         </p>
       )}
       <Prompts
@@ -181,7 +192,13 @@ function Part({
 }) {
   const [typed, setTyped] = useState('');
   /** How a second row is to be joined to the first: picked by the author before it is added, never assumed. */
-  const [joinPick, setJoinPick] = useState<'' | Join>('');
+  const [picked, setPicked] = useState<{ join: Join; over: string } | null>(null);
+  // The pick is for the one row it was made over, and for one use. It is forgotten as soon as
+  // that row changes or goes (taken back, picked again above, rewritten in the case file) and
+  // once a row has been added with it, so that it can never come back for a later row.
+  const over = JSON.stringify(criterion ?? null);
+  if (picked !== null && picked.over !== over) setPicked(null);
+  const joinPick: '' | Join = picked !== null && picked.over === over ? picked.join : '';
   const name = PART_LABELS[part];
   const shown = criterion === undefined ? { join: 'all' as Join, rows: [] } : rowsOf(criterion);
   const groups = [...new Set(offered.map((choice) => choice.group))];
@@ -193,7 +210,7 @@ function Part({
     const next = rowsWith(shown, row, joinPick === '' ? undefined : joinPick);
     if (next === null) return;
     onWrite(criterionFrom(next));
-    setJoinPick('');
+    setPicked(null);
   };
 
   return (
@@ -254,7 +271,7 @@ function Part({
                   className="input w-auto py-1 text-xs"
                   aria-label={`How a second row of “${name}” of ${label} is joined to the first`}
                   value={joinPick}
-                  onChange={(e) => setJoinPick(e.target.value as '' | Join)}
+                  onChange={(e) => setPicked(e.target.value === '' ? null : { join: e.target.value as Join, over })}
                   data-field="join"
                 >
                   <option value="">Pick: and, or…</option>

@@ -73,6 +73,11 @@ test('more of what counts: a pick keeps the library’s time limit, through a sa
   await expect.poll(async () => (await written(page))?.deadline).toEqual({ all: ['induced', { fact: 'elapsedSec', gte: 30 }] });
   await limit.getByRole('button', { name: /^Remove from “No longer possible once”.*30 seconds/ }).click();
   await expect.poll(async () => (await written(page))?.deadline).toBe('induced');
+  // Back at one row, the earlier pick is not remembered: a new time waits to be asked again.
+  await expect(limit.locator('[data-field="join"]')).toHaveValue('');
+  await limit.locator('[data-field="seconds"]').fill('45');
+  await expect(limit.getByRole('button', { name: 'Add this time' })).toBeDisabled();
+  await limit.locator('[data-field="seconds"]').fill('');
 
   // What makes it wrong is picked from the same list, and removed again.
   const wrong = action.locator('[data-part="incorrect"]');

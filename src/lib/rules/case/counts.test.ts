@@ -106,6 +106,12 @@ describe('a criterion as rows', () => {
     expect(criterionFrom(rowsWith(one, end, 'any')!)).toEqual({ any: [help, end] });
     // From the third row on the join is the one written, whatever is handed in.
     expect(rowsWith({ join: 'any', rows: [help, end] }, timed, 'all')).toEqual({ join: 'any', rows: [help, end, timed] });
+    // A combination of one, as a case file may write it, is one row, and its join is not carried on.
+    for (const single of [{ all: [help] }, { any: [help] }] as Criterion[]) {
+      expect(rowsOf(single)!.rows).toEqual([help]);
+      expect(rowsWith(rowsOf(single)!, end)).toBeNull();
+      expect(criterionFrom(rowsWith(rowsOf(single)!, end, 'all')!)).toEqual({ all: [help, end] });
+    }
     // The first row needs none.
     expect(rowsWith({ join: 'all', rows: [] }, help)).toEqual({ join: 'all', rows: [help] });
     expect(one.rows).toEqual([help]);

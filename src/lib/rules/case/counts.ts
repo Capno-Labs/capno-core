@@ -53,8 +53,8 @@ const combines = (c: Criterion): boolean => typeof c !== 'string' && ('all' in c
 /**
  * A criterion as the rows a form shows, or null where rows cannot show it:
  * a combination inside a combination, or a "not". One thing by itself is
- * one row. The join of a single row is "all", and means nothing until a
- * second row is added.
+ * one row, and so is a combination of one. The join of a single row means
+ * nothing: a second row comes with its own (`rowsWith`).
  */
 export function rowsOf(criterion: Criterion): Rows | null {
   if (typeof criterion === 'string') return { join: 'all', rows: [criterion] };
