@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/Icon';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SelectField } from '@/components/ui/SelectField';
 import { TimeField } from '@/components/ui/TimeField';
+import { startsBy } from '@/lib/engine/flow';
 import type { EventCategory, ExpectedAction, Phase, ResultPanel, ScenarioEvent } from '@/lib/engine/types';
 import { EffectFields } from './EffectFields';
 
@@ -26,6 +27,7 @@ export function EventFields({
   phases,
   actions,
   results = [],
+  ruleFired,
   onChange,
   onLabel,
   onSetAuto,
@@ -36,11 +38,14 @@ export function EventFields({
   actions: ExpectedAction[];
   /** The case's prepared results, offered for the event to send. */
   results?: ResultPanel[];
+  /** The events the case's rules can fire, where it has rules. */
+  ruleFired?: ReadonlySet<string>;
   onChange: (patch: Partial<ScenarioEvent>) => void;
   onLabel: (label: string) => void;
   onSetAuto: (auto: boolean) => void;
 }) {
   const auto = event.autoAtSec !== undefined;
+  const alone = startsBy(event, phases, ruleFired);
 
   // An empty link list is written as absent, never [].
   const toggleLinked = (actionId: string) => {
@@ -102,6 +107,32 @@ export function EventFields({
           />
         )}
       </div>
+      {/* Not offered on an event that fires by itself. One marked elsewhere
+          (an import, a rule written later) can be put right here. */}
+      {alone === undefined ? (
+        <div>
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-ink-2">
+            <input
+              type="checkbox"
+              checked={event.optional === true}
+              onChange={(e) => onChange({ optional: e.target.checked ? true : undefined })}
+            />
+            Only when I choose it
+          </label>
+          <p className="mt-1 text-xs text-faint">
+            For a complication or a worse turn you may leave out. Fire and N pass it over; you fire it from the list.
+            {event.optional === true && (event.actionIds?.length ?? 0) > 0 && ' The learner actions it goes with still count when you leave it out.'}
+          </p>
+        </div>
+      ) : event.optional === true ? (
+        <button type="button" className="btn-secondary btn-sm" data-not-optional onClick={() => onChange({ optional: undefined })}>
+          Take “Only when I choose it” off
+        </button>
+      ) : alone !== 'timer' ? (
+        <p className="text-xs text-faint">
+          {alone === 'phase' ? 'A phase starts with this event' : 'This case’s rules can fire this event'}, so it cannot be one you alone choose.
+        </p>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <SelectField
           label="Phase"

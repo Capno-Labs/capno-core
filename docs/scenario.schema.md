@@ -377,6 +377,7 @@ Faculty-triggerable (or automatic) occurrences:
   "category": "circulation",     // physiology | airway | circulation | drug |
                                  // equipment | surgical | resolution | other
   "autoAtSec": 300,              // optional: fires itself at elapsed t (else faculty-only)
+  "optional": true,              // optional: Fire and N pass it over; fired only when chosen
   "actionIds": ["give-epinephrine-early"],  // optional: linked expectedActions ids
   "releasesResults": ["tryptase"],          // optional: results sent to learners when it fires
   "effects": [
@@ -411,6 +412,14 @@ events use the same ramp mechanism, last write wins per vital.
   when faculty tap it (treatment responses, improvised turns). Deterioration
   events may have `autoAtSec`; treatment-response events must not. Faculty
   can always fire an automatic event early, which cancels its timer.
+- **`optional: true` is for an event the instructor may leave out** (a
+  complication, a worse turn). Fire and N pass it over; it fires from Now,
+  the event list or Make next, and the case's last event is the last one that
+  is not optional. The words of a label never make an event optional. Not
+  with `autoAtSec`, a later phase's `onEnter` or a rule that fires it: such
+  an event fires by itself, and is treated as not optional (for a rule, on a
+  run with the case's rules on). Linked actions are
+  scored as ever, used or not.
 - **`phaseHint` is a display hint, not a reference.** It is shown verbatim
   on the faculty run screen and is not validated against `phases` (the
   editor offers a dropdown of phase ids but tolerates free text).
@@ -437,6 +446,8 @@ saving is never blocked:
 | --- | --- |
 | warning | `phaseHint` matches no phase id |
 | warning | `autoAtSec` is later than `estimatedMinutes` × 60 |
+| warning | `optional` on an event with `autoAtSec`, or one a later phase's `onEnter` or the case's `rules` fire |
+| info | an action linked only to an `optional` event (it still counts when the event is left out) |
 | info | event has no effects (log-only marker — often intentional) |
 | info | `autoAtSec` is 0 (fires the instant the scenario starts) |
 | info | automatic events listed out of time order |

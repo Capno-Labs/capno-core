@@ -89,6 +89,7 @@ const SCHEMA_REFERENCE = `Scenario JSON structure (all fields required unless ma
     "id": "unique", "label": "...", "description"?: "...",
     "category": "physiology|airway|circulation|drug|equipment|surgical|resolution|other",
     "autoAtSec"?: n,               // ONLY for scripted deterioration; omit for faculty-triggered responses
+    "optional"?: true,             // ONLY when the source says faculty may leave this event out; never with autoAtSec or as a phase's onEnter
     "actionIds"?: ["<existing expectedActions ids this event embodies or responds to>"],
     "releasesResults"?: ["<existing results ids this event sends to the student display, e.g. the blood gas that comes back>"],
     "effects": [{ "vitals"?: { partial numeric vitals }, "rhythm"?: "...",

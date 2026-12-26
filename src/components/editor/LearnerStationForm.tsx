@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { startsBy } from '@/lib/engine/flow';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { authoredRule, broughtBy, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
@@ -276,6 +277,8 @@ export function LearnerStationForm({
               <ul className="space-y-2">
                 {scenario.events.map((event) => {
                   const by = setOff[event.id] ?? [];
+                  // Marked, and nothing fires it by itself: the mark holds.
+                  const chosen = event.optional === true && by.length === 0 && startsBy(event, scenario.phases) === undefined;
                   return (
                     <li key={event.id} className="rounded-ctl bg-panel-2 p-3" data-event={event.id}>
                       <div className="flex flex-wrap items-start gap-2">
@@ -287,15 +290,22 @@ export function LearnerStationForm({
                             )}
                           </p>
                           <p className="text-xs text-ink-2" data-testid="set-off">
-                            {by.length === 0 ? 'Fired by the instructor' : `Fires ${by.join('; and ')}`}
+                            {by.length > 0
+                              ? `Fires ${by.join('; and ')}`
+                              : chosen
+                                ? 'Fired only when the instructor chooses it. To let a rule fire it, turn that off on the event in Progression.'
+                                : 'Fired by the instructor'}
                           </p>
                         </div>
-                        <Picker
-                          label="Fires when"
-                          offered={offered}
-                          atItsTime={event.autoAtSec === undefined ? undefined : `At its own time (${formatClock(event.autoAtSec)})`}
-                          onPick={(c) => change(withTrigger(own, event.id, c ?? { atItsTime: event.id }))}
-                        />
+                        {/* An event kept for the instructor to choose is not given a rule. */}
+                        {!chosen && (
+                          <Picker
+                            label="Fires when"
+                            offered={offered}
+                            atItsTime={event.autoAtSec === undefined ? undefined : `At its own time (${formatClock(event.autoAtSec)})`}
+                            onPick={(c) => change(withTrigger(own, event.id, c ?? { atItsTime: event.id }))}
+                          />
+                        )}
                         {pageWrote(event.id) && (
                           <button type="button" className="btn-ghost btn-sm" onClick={() => change(withTrigger(own, event.id, undefined))}>
                             Leave to the instructor

@@ -1,4 +1,12 @@
+import { optionalConflicts, optionalEventIds, type StartsBy } from './flow';
 import type { Scenario } from './types';
+
+/** How an event marked optional fires all the same. */
+const ALONE: Record<StartsBy, string> = {
+  timer: 'it fires by itself at a set time',
+  phase: 'it fires by itself when a phase starts',
+  rule: 'this case’s rules can fire it by themselves when they are on',
+};
 
 /**
  * Soft authoring checks for the scenario editor.
@@ -55,7 +63,8 @@ function fmtTime(sec: number): string {
   return `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
 }
 
-export function lintScenario(scenario: Scenario): LintWarning[] {
+/** Every advice line for a case. `ruleFired`: the events its rules can fire, where the caller knows them. */
+export function lintScenario(scenario: Scenario, ruleFired?: ReadonlySet<string>): LintWarning[] {
   const warnings: LintWarning[] = [];
   const phaseIds = new Set(scenario.phases.map((p) => p.id));
 
@@ -102,6 +111,28 @@ export function lintScenario(scenario: Scenario): LintWarning[] {
       path: 'monitoring.alarmProfile',
       message:
         'The patient is under 18 but the monitor uses the adult alarm limits. If normal vitals for this patient would alarm, choose the pediatric or neonatal limits (Starting state, Alarm limits).',
+    });
+  }
+
+  const at = (id: string) => scenario.events.findIndex((e) => e.id === id);
+  for (const { event, by } of optionalConflicts(scenario, ruleFired)) {
+    warnings.push({
+      severity: 'warning',
+      path: `events.${at(event.id)}.optional`,
+      message: `Marked “Only when I choose it”, but ${ALONE[by]}, so the run screen ${by === 'rule' ? 'then ' : ''}offers it in its usual order.`,
+    });
+  }
+  // Scoring does not look at whether an event was used, so what only an
+  // optional one asks for still counts when it is left out.
+  const optional = optionalEventIds(scenario, ruleFired);
+  const elsewhere = new Set(scenario.events.filter((e) => !optional.has(e.id)).flatMap((e) => e.actionIds ?? []));
+  for (const event of scenario.events.filter((e) => optional.has(e.id))) {
+    const only = scenario.expectedActions.filter((a) => event.actionIds?.includes(a.id) && !elsewhere.has(a.id));
+    if (only.length === 0) continue;
+    warnings.push({
+      severity: 'info',
+      path: `events.${at(event.id)}.optional`,
+      message: `Still counted when this event is left out: ${only.map((a) => `“${a.label}” (${a.points} ${a.points === 1 ? 'point' : 'points'})`).join(', ')}. Check that learners can do ${only.length === 1 ? 'it' : 'them'} without this event before the case is used for assessment.`,
     });
   }
 

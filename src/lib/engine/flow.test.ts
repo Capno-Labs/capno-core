@@ -5,7 +5,10 @@ import {
   flowProgressPhaseIndex,
   nextPhase,
   nextUnfiredEvent,
+  finalEventId,
   inFiringOrder,
+  optionalConflicts,
+  optionalEventIds,
   nowView,
   paceAgainst,
   phaseHintLabel,
@@ -335,7 +338,10 @@ describe('nowView', () => {
       for (const skipped of all.slice(0, -1)) {
         const fired = all.filter((id) => id !== skipped);
         const before = nowView(s, s.events, fired.slice(0, -1), s.phases[0].id);
-        expect(before.next?.id, `${s.id} without ${skipped}`).toBe(skipped);
+        // One its author marked optional is passed over by itself, and in reach.
+        if (optionalEventIds(s).has(skipped)) {
+          expect([before.next?.id, ids(before.choices)]).toEqual([all.at(-1), [skipped]]);
+        } else expect(before.next?.id, `${s.id} without ${skipped}`).toBe(skipped);
         const after = nowView(s, s.events, fired, s.phases[0].id);
         expect([after.next, after.soon], `${s.id} without ${skipped}`).toEqual([undefined, []]);
         const chosen = nowView(s, s.events, fired, s.phases[0].id, skipped);

@@ -183,6 +183,8 @@ describe('summaries', () => {
   it('describes a trigger', () => {
     expect(describeTrigger({ autoAtSec: 240 })).toBe('Automatically at 4:00');
     expect(describeTrigger({})).toBe('When faculty fires it');
+    expect(describeTrigger({ optional: true })).toBe('Only when faculty chooses it');
+    expect(describeTrigger({ optional: true, autoAtSec: 240 })).toBe('Automatically at 4:00');
   });
 
   it('describes an effect the way faculty would say it', () => {

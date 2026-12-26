@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { Dialog } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
+import { optionalEventIds } from '@/lib/engine/flow';
 import type { LintWarning } from '@/lib/engine/lint';
 import type { CueKind, NumericVitals, Scenario, ScenarioEvent } from '@/lib/engine/types';
 import { NUMERIC_VITAL_KEYS } from '@/lib/engine/types';
@@ -16,6 +17,7 @@ import {
   duplicateEvent,
   groupByPhase,
   moveWithinGroup,
+  notOptional,
   removeAction,
   removeEvent,
   removePhase,
@@ -67,11 +69,14 @@ export function ProgressionSection({
   scenario,
   update,
   warnings,
+  ruleFired,
   fresh,
 }: {
   scenario: Scenario;
   update: (patch: Partial<Scenario>) => void;
   warnings: LintWarning[];
+  /** The events the case's rules can fire. */
+  ruleFired: ReadonlySet<string>;
   fresh: FreshIds;
 }) {
   const { phases, events, expectedActions: actions } = scenario;
@@ -102,7 +107,8 @@ export function ProgressionSection({
   const setTrigger = (index: number, auto: boolean) => {
     const event = events[index];
     if (auto === (event.autoAtSec !== undefined)) return;
-    const next = { ...event };
+    // An event with a timer is not one that waits to be chosen.
+    const next = auto ? notOptional(event) : { ...event };
     if (auto) next.autoAtSec = autoStash.current.get(event.id) ?? 0;
     else {
       if (event.autoAtSec !== undefined) autoStash.current.set(event.id, event.autoAtSec);
@@ -202,6 +208,7 @@ export function ProgressionSection({
         >
           <EventTimeline
             events={events}
+            optional={optionalEventIds(scenario, ruleFired)}
             estimatedMinutes={scenario.estimatedMinutes}
             onSelect={(i) => revealEvent(events[i].id)}
           />
@@ -294,6 +301,7 @@ export function ProgressionSection({
                   phases={phases}
                   actions={actions}
                   results={scenario.results}
+                  ruleFired={ruleFired}
                   warnings={warnings.filter((w) => w.path.startsWith(`events.${index}.`))}
                   onToggle={() => setOpenEvent(openEvent === event.id ? null : event.id)}
                   onChange={(patch) => patchEvent(index, patch)}

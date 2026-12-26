@@ -10,7 +10,7 @@ import {
   type NumericVitals,
   type SimSnapshot,
 } from '../../engine';
-import { Director, type DirectorHost, type Facts, type ObservedAction, type OpenWindow } from '../director';
+import { Director, firedEvents, type DirectorHost, type Facts, type ObservedAction, type OpenWindow } from '../director';
 import {
   facultyActionSchema,
   inputFromSchema,
@@ -206,7 +206,10 @@ export class BrainSession {
   ) {
     // The director paces the case; nothing fires on the authored timeline
     // unless the pack asks for it.
-    this.engine = new SimulationEngine(pack.scenario, options.sessionId, { autoEvents: pack.autoEvents ?? false });
+    this.engine = new SimulationEngine(pack.scenario, options.sessionId, {
+      autoEvents: pack.autoEvents ?? false,
+      ruleFired: firedEvents(pack.director),
+    });
     if (!pack.byHand) this.engine.setVentShown(true);
     this.rules = pack.byHand ? 'manual' : 'automatic';
     this.patient = pack.kind.create({
