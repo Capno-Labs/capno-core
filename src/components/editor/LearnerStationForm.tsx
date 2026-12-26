@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { startsBy } from '@/lib/engine/flow';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { actionRule, saysMore, authoredRule, broughtBy, choices, describe, moments, triggers, withDone, withItem, withoutActionRule, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { actionRule, saysMore, authoredRule, broughtBy, broughtSaid, choices, describe, moments, triggers, withDone, withItem, withoutActionRule, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
 import { ActionCounts } from './ActionCounts';
 import { OwnDrugsCard } from './OwnDrugsCard';
@@ -12,6 +12,7 @@ import { QuestionsCard } from './QuestionsCard';
 import { ruleProblems } from './readiness';
 import { SectionCard } from './sections/SectionHead';
 import { StandardTrayCard } from './StandardTrayCard';
+import { SaidCard, StepsCard } from './StepsAndSaidCards';
 
 const written = (rules: Draft) => JSON.stringify(rules, null, 2);
 
@@ -110,6 +111,7 @@ export function LearnerStationForm({
   // with the items named and with nothing else that is typed.
   const named = whole ? JSON.stringify({ id: whole.id, version: whole.version, scenario: whole.scenario, patient: whole.patient, use: whole.use }) : '';
   const brought = useMemo(() => (named === '' ? undefined : broughtBy(JSON.parse(named) as Draft, host.library)), [host, named]);
+  const broughtToSay = useMemo(() => (named === '' ? undefined : broughtSaid(JSON.parse(named) as Draft, host.library)), [host, named]);
   // What stops the rules running, in the words the editor's checklist uses.
   const stopped = useMemo(() => ruleProblems(scenario, stands), [scenario, stands]);
 
@@ -241,6 +243,10 @@ export function LearnerStationForm({
             <OwnDrugsCard draft={own} file={file} library={host.library} onChange={change} />
 
             <QuestionsCard scenario={scenario} draft={own} brought={brought} file={file} offered={offered} onChange={change} />
+
+            <StepsCard draft={own} brought={broughtToSay} onChange={change} />
+
+            <SaidCard draft={own} brought={broughtToSay} onChange={change} />
 
             <SectionCard
               title="Expected actions: what counts as done"
