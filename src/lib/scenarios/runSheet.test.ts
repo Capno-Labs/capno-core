@@ -8,11 +8,11 @@ const action = (id: string, phase?: string) => ({ id, label: id, phase, critical
 const say = (id: string): Cue => ({ id, kind: 'say', text: id });
 const sim = (id: string, eventId: string): Cue => ({ id, kind: 'sim', text: '', eventId });
 const phase = (id: string, script?: Cue[], onEnter?: string): Phase => ({ id, label: id, script, onEnter });
-/** The sheet as words: phase → rows as `event: lines / actions`, then what is left of the phase. */
+/** The sheet as words: phase → rows as `[lines before it] event: lines / actions`, then what is left of the phase. */
 const read = (parts: SheetPart[]) =>
   parts.map((p) => [
     p.phase?.id ?? 'any',
-    p.rows.map((r) => `${r.event.id}: ${r.lines.map((c) => c.id).join(' ')} / ${r.actions.map((a) => a.id).join(' ')}`),
+    p.rows.map((r) => `${r.before.length > 0 ? `[${r.before.map((c) => c.id).join(' ')}] ` : ''}${r.event.id}: ${r.lines.map((c) => c.id).join(' ')} / ${r.actions.map((a) => a.id).join(' ')}`),
     `${p.lines.map((c) => c.id).join(' ')} / ${p.actions.map((a) => a.id).join(' ')}`,
   ]);
 
@@ -30,7 +30,7 @@ describe('the run sheet of a case', () => {
     const expectedActions = [action('check', 'before'), action('see', 'bleed'), action('talk', 'bleed'), action('wash')];
     expect(read(runSheet({ phases, expectedActions, anytime: [say('any')] }, events))).toEqual([
       ['before', ['sleep: hello s1 / check'], 'after / '],
-      ['bleed', ['drop: look s2 / see', 'help: if-help / '], 'well / talk'],
+      ['bleed', ['drop: look if-help s2 / see', 'help:  / '], 'well / talk'],
       ['any', [], 'any / wash'],
     ]);
   });
@@ -52,7 +52,7 @@ describe('the run sheet of a case', () => {
     const anytime: Cue[] = [{ id: 'if-asked', kind: 'if', when: 'asked', text: 'yes', eventId: 'check' }];
     expect(read(runSheet({ phases, expectedActions: [], anytime }, events))).toEqual([
       ['setup', ['check:  / '], ' / '],
-      ['recovery', ['wake: next s2 / '], 'leave s / '],
+      ['recovery', ['[leave s] wake: next s2 / '], ' / '],
       ['any', [], 'if-asked / '],
     ]);
   });
@@ -61,6 +61,25 @@ describe('the run sheet of a case', () => {
     const maybe: Cue = { id: 'if', kind: 'if', when: 'asked', text: 'yes', eventId: 'e' };
     const phases = [phase('p', [say('a'), maybe, say('b'), sim('s', 'e')])];
     expect(read(runSheet({ phases, expectedActions: [] }, [event('e')]))).toEqual([['p', ['e: a if b s / '], ' / ']]);
+  });
+
+  it('reads from the top as the script was written, whatever the lines name', () => {
+    const phases = ['p', 'q'].map((id) => phase(id));
+    const events = [event('e0', { phaseHint: 'p' }), event('e1', { phaseHint: 'p' }), event('e2', { phaseHint: 'p' }), event('far', { phaseHint: 'q' })];
+    const kinds: ((id: string) => Cue)[] = [
+      say,
+      ...events.map((e) => (id: string) => sim(id, e.id)),
+      (id) => ({ id, kind: 'if', when: 'asked', text: 'yes', eventId: 'e2' }),
+    ];
+    // Every script of five lines there is.
+    for (let n = 0; n < kinds.length ** 5; n++) {
+      const script = [0, 1, 2, 3, 4].map((i) => kinds[Math.floor(n / kinds.length ** i) % kinds.length](`c${i}`));
+      const [p, q] = runSheet({ phases: [{ ...phases[0], script }, phases[1]], expectedActions: [] }, events);
+      const shown = [...p.rows.flatMap((r) => [...r.before, ...r.lines]), ...p.lines];
+      if (shown.map((c) => c.id).join() !== 'c0,c1,c2,c3,c4') expect(shown).toEqual(script);
+      if (p.rows.map((r) => r.event.id).join() !== 'e0,e1,e2') expect(p.rows.map((r) => r.event.id)).toEqual(['e0', 'e1', 'e2']);
+      if (q.rows[0].lines.length + q.rows[0].before.length + q.lines.length > 0) expect(q).toEqual('no line of another phase');
+    }
   });
 
   it('keeps the lines around a change that is no longer in the case', () => {

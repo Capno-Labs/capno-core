@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { STATUS_GLYPH, STATUS_TEXT, STATUS_WORD } from '@/components/controller/ActionMarkRow';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { nowViewOf } from '@/components/controller/nextEvent';
@@ -17,9 +17,9 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 
 const COLUMN = 'text-[10px] font-bold uppercase tracking-wider text-muted';
 
-/** A line of the script, to read. `fires` is said where the line is not under its event. */
+/** A line of the script, to read. `fires` is said where the line is not with its event. */
 function Line({ cue, said, fires }: { cue: Cue; said: boolean; fires?: string }) {
-  const who = cue.kind === 'if' ? 'If' : cue.kind === 'sim' ? 'When' : (cue.as ?? (cue.kind === 'do' ? 'Do' : 'Say'));
+  const who = cue.kind === 'if' ? 'If' : cue.kind === 'sim' ? (cue.text.trim() ? 'When' : 'Then') : (cue.as ?? (cue.kind === 'do' ? 'Do' : 'Say'));
   return (
     <li className={`text-[13px] leading-snug text-ink ${said ? 'opacity-55' : ''}`}>
       <span className="font-bold text-ink-2">{who} </span>
@@ -99,10 +99,10 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
   const firings = engine.getFirings();
   const fired = new Set(snapshot.firedEventIds);
 
-  /** `apart`: the lines are not under their events, so one that names an event says which. */
-  const lines = (cues: readonly Cue[], apart = false) => {
+  /** `under`: the event they are with. A line that names another says which. */
+  const lines = (cues: readonly Cue[], under?: string) => {
     const fires = (cue: Cue) => {
-      const event = apart ? events?.find((e) => e.id === cue.eventId) : undefined;
+      const event = cue.eventId === under ? undefined : events?.find((e) => e.id === cue.eventId);
       return event && (event.label || 'Untitled change');
     };
     const shown = cues.filter((cue) => cue.text.trim() !== '' || cue.kind === 'if' || fires(cue) !== undefined);
@@ -140,6 +140,11 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
       )}
     </div>
   );
+  /** Lines that stand between the rows: always shown, never folded. */
+  const between = (cues: readonly Cue[]) => {
+    const list = lines(cues);
+    return list && <li className="px-2.5 py-1" data-sheet-between>{list}</li>;
+  };
   const row = (id: string, state: string, head: ReactNode, openByItself: boolean, body: () => ReactNode) => {
     const open = choice[id] ?? openByItself;
     const live = state === 'last' || state === 'next';
@@ -204,7 +209,7 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
                 {phase !== undefined && phase.id === view.phase?.id && <span className="text-brand-strong"> · the case is here</span>}
               </h3>
               <ul className="space-y-1">
-                {rows.map(({ event, lines: cues, actions: linked }) => {
+                {rows.map(({ event, before, lines: cues, actions: linked }) => {
                   const has = fired.has(event.id);
                   const state = event.id === latestId ? 'last' : has ? 'fired' : event.id === nextId ? 'next' : 'ahead';
                   const at = has ? firings.findLast((f) => f.eventId === event.id)?.atSec : undefined;
@@ -230,9 +235,9 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
                       )}
                     </>
                   );
-                  return row(event.id, state, head, (reading ?? [latestId, nextId]).includes(event.id), () => (
+                  const shown = row(event.id, state, head, (reading ?? [latestId, nextId]).includes(event.id), () => (
                     <>
-                      {lines(cues)}
+                      {lines(cues, event.id)}
                       {event.description && <p className="text-xs leading-snug text-muted">{event.description}</p>}
                       <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-x-3 gap-y-1.5">
                         <div className="min-w-0">
@@ -243,17 +248,23 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
                       </div>
                     </>
                   ));
+                  return (
+                    <Fragment key={event.id}>
+                      {between(before)}
+                      {shown}
+                    </Fragment>
+                  );
                 })}
-                {(rest.length > 0 || actions.length > 0 || phase?.description || phase?.moveOn) &&
+                {between(rest)}
+                {(actions.length > 0 || phase?.description || phase?.moveOn) &&
                   row(
                     `phase:${key}`,
                     'rest',
-                    <span className="min-w-0 flex-1 text-[13px] text-ink-2">{phase === undefined ? 'Lines and actions' : rows.length > 0 ? 'Also in this phase' : 'In this phase'}</span>,
+                    <span className="min-w-0 flex-1 text-[13px] text-ink-2">{phase === undefined ? 'Actions to watch for' : rows.length > 0 ? 'Also in this phase' : 'In this phase'}</span>,
                     false,
                     () => (
                       <>
                         {phase?.description && <p className="text-xs leading-snug text-muted">{phase.description}</p>}
-                        {lines(rest, true)}
                         {actions.length > 0 && watch(actions)}
                         {phase?.moveOn && (
                           <p className="text-[13px] leading-snug text-ink">
