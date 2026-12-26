@@ -1,62 +1,115 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { STATUS_GLYPH, STATUS_TEXT, STATUS_WORD } from '@/components/controller/ActionMarkRow';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { nowViewOf } from '@/components/controller/nextEvent';
 import { OptionalTag } from '@/components/controller/OptionalTag';
+import { QuickMark } from '@/components/controller/QuickMark';
 import { useKeptScroll } from '@/components/controller/useKeptScroll';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
-import type { Cue, ExpectedAction } from '@/lib/engine/types';
+import type { ActionStatus, Cue, ExpectedAction } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { describePlanned } from '@/lib/scenarios/progression';
-import { runSheet } from '@/lib/scenarios/runSheet';
+import { runSheet, type SheetPart } from '@/lib/scenarios/runSheet';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
-const COLUMN = 'text-[10px] font-bold uppercase tracking-wider text-muted';
+/** A tap this soon after the rows moved by themselves was meant for what stood there before. */
+const MOVED_MS = 400;
+/** A scroll this soon after a hand on the list is that hand's. */
+const HAND_MS = 1000;
 
-/** A line of the script, to read. `fires` is said where the line is not with its event. */
-function Line({ cue, said, fires }: { cue: Cue; said: boolean; fires?: string }) {
+const COLUMN = 'text-[10px] font-bold uppercase tracking-wider text-muted';
+/** The sheet's three columns: the event, what it changes, what learners should do. */
+const COLUMNS = 'grid gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,2.1fr)]';
+
+const NONE: Readonly<Record<string, boolean>> = {};
+
+/** The key of the row for a phase's own actions and notes, beside those of its events. */
+const restKey = (part: SheetPart) => `phase:${part.phase?.id ?? ''}`;
+
+/**
+ * A line of the script. `fires` is said where the line is not with its
+ * event. With `onTick` it is one to say or do about now, and can be ticked
+ * off; without, it is there to be read.
+ */
+function Line({ cue, said, fires, onTick }: { cue: Cue; said: boolean; fires?: string; onTick?: () => void }) {
   const who = cue.kind === 'if' ? 'If' : cue.kind === 'sim' ? (cue.text.trim() ? 'When' : 'Then') : (cue.as ?? (cue.kind === 'do' ? 'Do' : 'Say'));
+  const ticks = onTick !== undefined && cue.kind !== 'sim';
   return (
-    <li className={`text-[13px] leading-snug text-ink ${said ? 'opacity-55' : ''}`}>
-      <span className="font-bold text-ink-2">{who} </span>
-      {cue.kind === 'if' && (
-        <>
-          {cue.when}: {cue.as && <span className="font-semibold text-ink-2">{cue.as}: </span>}
-        </>
+    <li
+      data-sheet-line={cue.id}
+      className={`flex items-center gap-2 leading-snug ${ticks ? 'rounded-ctl bg-panel pl-2.5 text-sm text-ink ring-1 ring-inset ring-line-2' : 'text-[13px] text-ink-2'}`}
+    >
+      <span className={`min-w-0 flex-1 ${said ? 'opacity-55' : ''}`}>
+        <span className={`font-bold ${ticks ? 'text-brand-strong' : ''}`}>{who} </span>
+        {cue.kind === 'if' && (
+          <>
+            {cue.when}: {cue.as && <span className="font-semibold">{cue.as}: </span>}
+          </>
+        )}
+        {cue.text}
+        {fires !== undefined && <span className="text-muted"> (fires “{fires}”)</span>}
+      </span>
+      {ticks ? (
+        <button
+          type="button"
+          aria-pressed={said}
+          aria-label={`${cue.kind === 'do' ? 'Done' : 'Said'}: ${cue.text}`}
+          onClick={onTick}
+          className="min-h-11 shrink-0 rounded-ctl px-3 text-xs font-bold text-brand-strong hover:bg-panel-2"
+        >
+          {said ? '✓ ' : ''}
+          {cue.kind === 'do' ? 'Done' : 'Said'}
+        </button>
+      ) : (
+        said && <span className="text-muted">✓</span>
       )}
-      {cue.text}
-      {fires !== undefined && <span className="text-muted"> (fires “{fires}”)</span>}
-      {said && <span className="text-muted"> ✓</span>}
     </li>
   );
 }
 
 /**
- * The run sheet, under the Now view: the whole case in one list, each event
- * with what is said, what it changes and what to watch for, side by side
- * where there is room. The event that fired last and the next one are open;
- * the others are a line each, and open at a tap.
+ * The run sheet: the whole case in one list, in place of the Now view when
+ * the instructor asks for it (the screen then gives it most of its width:
+ * `RunCockpit`). Each row is an event, with what it changes and what the
+ * learners should do side by side. The live row, the event that fired last
+ * (the next one before any has), is open: its line to say, and its actions
+ * to mark where they stand. Where it asks nothing of the learners the next
+ * one is open too, since many events are the answer to what they do. Every
+ * other row is a line, and opens at a tap.
  *
- * It is for reading, and for reading ahead: nothing on it fires an event,
- * marks an action, ticks a line or moves the case. That is done in the Now
- * view, which stays where it is above it, and in the bar under the panel.
+ * Nothing on it fires an event or moves the case: that is the bar under the
+ * panel, the same on every tab. A line ticked as said is a place-marker and
+ * no mark.
  *
- * It keeps the live rows in view until the instructor moves it or opens a
- * row; from then on it stays where they are reading, whatever fires, and
- * opens and closes nothing by itself, until Back to live.
+ * It keeps the live row at its top until the instructor scrolls it or opens
+ * a row other than the live one and the next; from then on it stays where they are reading, whatever fires, and
+ * opens and closes nothing by itself, until Back to live. Marking and
+ * ticking are not reading: it goes on following. A tap in the instant after
+ * the rows moved by themselves is not taken.
  */
-export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
-  const { engine, snapshot } = useControllerStore();
-  const [choice, setChoice] = useState<Record<string, boolean>>({});
+export function RunSheet({
+  ticked,
+  onTick,
+  aside,
+}: {
+  /** Ids of the script's lines ticked off, held by the rail. */
+  ticked: ReadonlySet<string>;
+  onTick: (cueId: string) => void;
+  /** At the end of its first line. */
+  aside?: ReactNode;
+}) {
+  const { engine, snapshot, markAction } = useControllerStore();
+  /** The rows opened or closed by hand, and the moment of the case that was in. */
+  const [choice, setChoice] = useState<{ at: string; rows: Readonly<Record<string, boolean>> }>({ at: '', rows: NONE });
   /** Set while the instructor reads on their own: the rows that were open by themselves as they began. */
-  const [reading, setReading] = useState<readonly (string | undefined)[] | null>(null);
+  const [reading, setReading] = useState<readonly string[] | null>(null);
   const { active } = useTabPanel();
   const box = useRef<HTMLDivElement | null>(null);
-  const onScroll = useKeptScroll(box);
+  const keepPlace = useKeptScroll(box);
 
   const events = engine?.getEvents();
   const parts = useMemo(() => (engine && events ? runSheet(engine.scenario, events) : []), [engine, events]);
@@ -64,127 +117,318 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
   const over = snapshot?.status === 'ended';
   const latestId = view?.latest?.id;
   const nextId = over ? undefined : view?.next?.id;
+  const leadId = latestId ?? nextId;
+  // The last time it fired: an event can be fired again.
+  const firings = engine?.getFirings() ?? [];
+  const firedAt = (id: string | undefined) => firings.findLast((f) => f.eventId === id)?.atSec;
+  const live = `${latestId ?? ''}@${firedAt(latestId) ?? ''}>${nextId ?? ''}`;
 
-  /** Puts the live rows at the top of the list. The list's own box is moved, never the page. */
+  /** The rows that are open by themselves. */
+  const byItself: string[] = [];
+  if (leadId !== undefined) {
+    byItself.push(leadId);
+    const asks = parts.some((p) => p.rows.some((r) => r.event.id === leadId && r.actions.length > 0));
+    if (!asks && nextId !== undefined) byItself.push(nextId);
+    // What the phase asks for and no event is linked to.
+    for (const p of parts) if (p.actions.length > 0 && p.phase && p.phase.id === view?.phase?.id) byItself.push(restKey(p));
+  }
+  // Following, a row opened by hand folds again as the case goes on.
+  // Reading, it stays as it was left.
+  const byHand = reading !== null || choice.at === live ? choice.rows : NONE;
+  const read = () => {
+    if (reading !== null) return;
+    setChoice({ at: live, rows: byHand });
+    setReading(byItself);
+  };
+  const isOpen = (key: string) => byHand[key] ?? (reading ?? byItself).includes(key);
+
+  const movedAt = useRef(-Infinity);
+  /** Where the list was last put, or seen to be. */
+  const place = useRef(0);
+  const handAt = useRef(-Infinity);
+  /** Puts the live row at the top of the list. The list's own box is moved, never the page. */
   const toLive = useCallback((): HTMLElement | undefined => {
     const el = box.current;
-    const row = el?.querySelector<HTMLElement>('[data-sheet-state="last"]') ?? el?.querySelector<HTMLElement>('[data-sheet-state="next"]');
-    if (el && row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 4;
-    return row ?? undefined;
+    const row = el?.querySelector<HTMLElement>('[data-sheet-lead]') ?? undefined;
+    if (el && row) {
+      el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - 2;
+      place.current = el.scrollTop;
+    }
+    return row;
   }, []);
-  useLayoutEffect(() => {
-    if (active && !reading) toLive();
-  }, [active, reading, latestId, nextId, toLive]);
-  // The instructor's own hand on the list: a wheel, a finger, its scroll bar, a key.
-  useEffect(() => {
+  // The row at the top of what is seen, and where it stood: what fires can
+  // add a line to a row above the place being read.
+  const topRow = useRef<{ row: HTMLElement; at: number } | null>(null);
+  const seeTop = useCallback(() => {
     const el = box.current;
-    if (!el) return;
-    const read = () => setReading((was) => was ?? [latestId, nextId]);
-    const press = (e: PointerEvent) => e.target === el && read();
-    el.addEventListener('wheel', read, { passive: true });
-    el.addEventListener('touchmove', read, { passive: true });
-    el.addEventListener('pointerdown', press);
-    // By key, or a press on a row.
-    el.addEventListener('focusin', read);
-    return () => {
-      el.removeEventListener('wheel', read);
-      el.removeEventListener('touchmove', read);
-      el.removeEventListener('pointerdown', press);
-      el.removeEventListener('focusin', read);
-    };
-  }, [latestId, nextId]);
+    const row = [...(el?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? [])].find(
+      (r) => r.offsetTop + r.offsetHeight > (el?.scrollTop ?? 0),
+    );
+    topRow.current = row ? { row, at: row.offsetTop } : null;
+  }, []);
+  const shownFor = useRef(live);
+  useLayoutEffect(() => {
+    const was = topRow.current;
+    if (shownFor.current !== live) {
+      movedAt.current = performance.now();
+      if (active && reading !== null && was && box.current) box.current.scrollTop += was.row.offsetTop - was.at;
+    }
+    shownFor.current = live;
+    if (!active) return;
+    if (reading === null) toLive();
+    seeTop();
+  }, [active, reading, live, choice, toLive, seeTop]);
+  // A row folds into another button: someone working by key goes with it.
+  const byKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (byKey.current === null) return;
+    const row = [...(box.current?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? [])].find((el) => el.dataset.sheetRow === byKey.current);
+    byKey.current = null;
+    row?.querySelector<HTMLElement>('[aria-expanded]')?.focus({ preventScroll: true });
+  }, [choice]);
+
+  const hand = () => {
+    handAt.current = performance.now();
+  };
+  const onScroll = () => {
+    keepPlace();
+    seeTop();
+    const at = box.current?.scrollTop ?? 0;
+    if (performance.now() - handAt.current > HAND_MS) place.current = at;
+    else if (Math.abs(at - place.current) > 8) read();
+  };
+  // A key goes to what has the focus, wherever that has moved to: only a finger or a mouse can miss.
+  const notWhatItWas = (e: MouseEvent) => {
+    if (e.detail === 0 || performance.now() - movedAt.current >= MOVED_MS) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   if (!engine || !snapshot || !view) return null;
   const optional = engine.getOptionalEventIds();
-  const firings = engine.getFirings();
   const fired = new Set(snapshot.firedEventIds);
+  const recordOf = (id: string) => snapshot.actions.find((r) => r.actionId === id);
+  const statusOf = (id: string): ActionStatus => recordOf(id)?.status ?? 'pending';
 
-  /** `under`: the event they are with. A line that names another says which. */
-  const lines = (cues: readonly Cue[], under?: string) => {
+  // What was passed over and has no mark: where it is, for the button that goes there.
+  const missing = over ? [] : view.earlier.filter((a) => statusOf(a.id) === 'pending');
+  const missingIn = parts.flatMap((p) => [
+    ...p.rows.filter((r) => r.actions.some((a) => missing.includes(a))).map((r) => r.event.id),
+    ...(p.actions.some((a) => missing.includes(a)) ? [restKey(p)] : []),
+  ]);
+  const toMissing = () => {
+    if (reading === null) setReading(byItself);
+    setChoice({ at: live, rows: { ...byHand, ...Object.fromEntries(missingIn.map((key) => [key, true])) } });
+    requestAnimationFrame(() => {
+      const row = [...(box.current?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? [])].find((el) => el.dataset.sheetRow === missingIn[0]);
+      row?.scrollIntoView({ block: 'nearest' });
+      movedAt.current = performance.now();
+    });
+  };
+
+  /** `under`: the event they are with. A line that names another says which. `due`: they are for about now. */
+  const lines = (cues: readonly Cue[], due: boolean, under?: string) => {
     const fires = (cue: Cue) => {
       const event = cue.eventId === under ? undefined : events?.find((e) => e.id === cue.eventId);
       return event && (event.label || 'Untitled change');
     };
     const shown = cues.filter((cue) => cue.text.trim() !== '' || cue.kind === 'if' || fires(cue) !== undefined);
     return shown.length === 0 ? null : (
-      <ul className="space-y-0.5">
+      <ul className="space-y-1" data-sheet-lines={due ? 'due' : 'later'}>
         {shown.map((cue) => (
-          <Line key={cue.id} cue={cue} said={ticked.has(cue.id)} fires={fires(cue)} />
+          <Line key={cue.id} cue={cue} said={ticked.has(cue.id)} fires={fires(cue)} onTick={due && !over ? () => onTick(cue.id) : undefined} />
         ))}
       </ul>
     );
   };
-  const watch = (actions: readonly ExpectedAction[]) => (
-    <div className="min-w-0">
-      <p className={COLUMN}>Watch for</p>
-      {actions.length === 0 ? (
-        <p className="text-[13px] text-muted">Nothing linked</p>
-      ) : (
-        <ul className="space-y-0.5">
-          {actions.map((a) => {
-            const status = snapshot.actions.find((r) => r.actionId === a.id)?.status ?? 'pending';
-            return (
-              <li key={a.id} data-sheet-action={a.id} className="flex gap-1.5 text-[13px] leading-snug text-ink">
-                <span className={`w-3 shrink-0 text-center font-bold ${STATUS_TEXT[status]}`} title={STATUS_WORD[status]}>
-                  <span aria-hidden>{STATUS_GLYPH[status]}</span>
-                  <span className="sr-only">{STATUS_WORD[status]}: </span>
-                </span>
-                <span className="min-w-0">
-                  {a.label}
-                  {a.critical && <span className="text-red"> (critical)</span>}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
-  );
   /** Lines that stand between the rows: always shown, never folded. */
-  const between = (cues: readonly Cue[]) => {
-    const list = lines(cues);
+  const between = (cues: readonly Cue[], due: boolean) => {
+    const list = lines(cues, due);
     return list && <li className="px-2.5 py-1" data-sheet-between>{list}</li>;
   };
-  const row = (id: string, state: string, head: ReactNode, openByItself: boolean, body: () => ReactNode) => {
-    const open = choice[id] ?? openByItself;
-    const live = state === 'last' || state === 'next';
+  const marks = (actions: readonly ExpectedAction[], wide = false) => (
+    <ul className={wide ? 'grid gap-1 sm:grid-cols-2' : 'space-y-1'}>
+      {actions.map((a) => (
+        <QuickMark
+          key={a.id}
+          action={a}
+          record={recordOf(a.id)}
+          onMark={over || snapshot.status === 'idle' ? undefined : (status) => markAction(a.id, status)}
+        />
+      ))}
+    </ul>
+  );
+  /** The actions of a row that is folded, with their marks, to read. */
+  const names = (actions: readonly ExpectedAction[]) =>
+    actions.map((a, i) => (
+      <span key={a.id}>
+        {i > 0 && ' · '}
+        <span className={STATUS_TEXT[statusOf(a.id)]} aria-hidden>
+          {STATUS_GLYPH[statusOf(a.id)]}
+        </span>
+        <span className="sr-only">{STATUS_WORD[statusOf(a.id)]}:</span> {a.label}
+      </span>
+    ));
+  const fold = (key: string, e: MouseEvent) => {
+    if (e.detail === 0) byKey.current = key;
+    // What is live and what is next are not reading ahead: it goes on following.
+    if (reading === null && key !== nextId && !byItself.includes(key)) setReading(byItself);
+    setChoice({ at: live, rows: { ...byHand, [key]: !isOpen(key) } });
+  };
+  const chevron = (open: boolean) => (
+    <Icon name="chevron-down" size={13} className={`shrink-0 text-faint transition-transform duration-150 ${open ? '' : '-rotate-90'}`} />
+  );
+
+  const eventRow = ({ event, lines: cues, actions }: SheetPart['rows'][number]) => {
+    const has = fired.has(event.id);
+    const lead = event.id === leadId;
+    const state = event.id === latestId ? 'last' : has ? 'fired' : event.id === nextId ? 'next' : 'ahead';
+    const at = has ? firedAt(event.id) : undefined;
+    const when = at === undefined ? '' : ` ${formatClock(at)}`;
+    const word =
+      state === 'last'
+        ? `${over ? 'Last fired' : 'Live · fired'}${when}`
+        : state === 'fired'
+          ? `Fired${when}`
+          : over
+            ? 'Not fired'
+            : state === 'next'
+              ? 'Next'
+              : eventTiming(event, engine.scenario.phases, snapshot).short;
+    const open = isOpen(event.id);
+    const name = (
+      <span className="flex min-w-0 items-start gap-2">
+        <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
+        <span className="min-w-0 flex-1">
+          <span className={`block text-[13px] font-bold leading-snug [overflow-wrap:anywhere] ${state === 'fired' ? 'text-muted' : 'text-ink'}`}>
+            {event.label || 'Untitled change'}
+          </span>
+          {(word || optional.has(event.id)) && (
+            <span className="flex flex-wrap items-center gap-1">
+              {word && (
+                <span className={`text-[11px] font-semibold tabular-nums ${lead || state === 'next' ? 'text-brand-strong' : 'text-muted'}`}>{word}</span>
+              )}
+              {optional.has(event.id) && <OptionalTag />}
+            </span>
+          )}
+        </span>
+        {open && chevron(true)}
+      </span>
+    );
+    // The line that leads up to what is next, named as still to come.
+    const toSay = state === 'next' ? cues.find((c) => (c.kind === 'say' || c.kind === 'do') && !ticked.has(c.id)) : undefined;
+    const changes = describePlanned(event, engine.scenario.results);
     return (
       <li
-        key={id}
-        data-sheet-row={id}
+        data-sheet-row={event.id}
         data-sheet-state={state}
-        className={`rounded-ctl ring-1 ${state === 'last' ? 'bg-panel-2 ring-ink-2/40' : live ? 'ring-brand' : 'ring-line'}`}
+        data-sheet-lead={lead ? '' : undefined}
+        className={`rounded-ctl ring-1 ring-inset ${lead ? 'bg-brand-soft ring-brand' : state === 'next' ? 'ring-brand/50' : 'ring-line'}`}
       >
+        {open ? (
+          <div className="space-y-1.5 p-2">
+            <div className={COLUMNS}>
+              <button type="button" aria-expanded onClick={(e) => fold(event.id, e)} className="min-h-11 self-start rounded-ctl text-left">
+                {name}
+              </button>
+              <div className="min-w-0">
+                <p className={`${COLUMN} sm:sr-only`}>Monitor</p>
+                <p className="text-[13px] font-semibold leading-snug text-ink" data-sheet-changes>
+                  {changes}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <p className={`${COLUMN} sm:sr-only`}>Expected actions</p>
+                {actions.length > 0 ? marks(actions) : <p className="text-[13px] text-muted">None linked</p>}
+              </div>
+            </div>
+            {lines(cues, lead || state === 'next', event.id)}
+            {event.description && !lead && <p className="text-xs leading-snug text-muted">{event.description}</p>}
+          </div>
+        ) : (
+          <button
+            type="button"
+            aria-expanded={false}
+            onClick={(e) => fold(event.id, e)}
+            className="flex min-h-11 w-full items-center gap-2 rounded-ctl px-2 py-1 text-left hover:bg-panel-2"
+          >
+            <span className="min-w-0 flex-1">
+              <span className={`${COLUMNS} items-center`}>
+                {name}
+                <span className="hidden text-xs leading-snug text-ink-2 sm:line-clamp-2">{changes}</span>
+                <span className="hidden text-xs leading-snug text-ink-2 sm:line-clamp-2">{names(actions)}</span>
+              </span>
+              {toSay && (
+                <span className="block truncate text-xs text-muted" data-sheet-upcoming>
+                  <span className="font-semibold">Before it · {toSay.as ?? (toSay.kind === 'do' ? 'Do' : 'Say')}: </span>
+                  {toSay.text}
+                </span>
+              )}
+            </span>
+            {chevron(false)}
+          </button>
+        )}
+      </li>
+    );
+  };
+  /** What a phase has besides its events: actions none is linked to, what it is, when to move on. */
+  const restRow = (part: SheetPart) => {
+    const { phase, actions, rows } = part;
+    if (actions.length === 0 && !phase?.description && !phase?.moveOn) return null;
+    const key = restKey(part);
+    const open = isOpen(key);
+    return (
+      <li data-sheet-row={key} data-sheet-state="rest" className="rounded-ctl ring-1 ring-inset ring-line">
         <button
           type="button"
           aria-expanded={open}
-          onClick={() => {
-            setReading((was) => was ?? [latestId, nextId]);
-            setChoice((c) => ({ ...c, [id]: !open }));
-          }}
-          className="flex min-h-11 w-full items-center gap-2 rounded-ctl px-2.5 py-1.5 text-left hover:bg-panel-2"
+          onClick={(e) => fold(key, e)}
+          className="flex min-h-11 w-full items-center gap-2 rounded-ctl px-2 py-1 text-left hover:bg-panel-2"
         >
-          {head}
-          <Icon name="chevron-down" size={13} className={`shrink-0 text-faint transition-transform duration-150 ${open ? '' : '-rotate-90'}`} />
+          <span className="shrink-0 text-[13px] font-semibold text-ink-2">
+            {phase === undefined ? 'Expected actions' : rows.length > 0 ? 'Also in this phase' : 'In this phase'}
+          </span>
+          <span className="line-clamp-2 min-w-0 flex-1 text-xs leading-snug text-ink-2">{!open && names(actions)}</span>
+          {chevron(open)}
         </button>
-        {open && <div className="space-y-1.5 px-2.5 pb-2">{body()}</div>}
+        {open && (
+          <div className="space-y-1.5 px-2 pb-2">
+            {actions.length > 0 && marks(actions, true)}
+            {phase?.description && <p className="text-xs leading-snug text-muted">{phase.description}</p>}
+            {phase?.moveOn && (
+              <p className="text-[13px] leading-snug text-ink">
+                <span className="font-bold text-ink-2">Move on </span>
+                {phase.moveOn}
+              </p>
+            )}
+          </div>
+        )}
       </li>
     );
   };
 
   return (
-    <section aria-label="Run sheet" className="card flex flex-col gap-2 fit:min-h-0 fit:flex-1 fit:p-3" data-run-sheet>
+    <section aria-label="Run sheet" className="card flex flex-col gap-2 fit:h-full fit:min-h-0 fit:p-3" data-run-sheet>
       <div className="flex min-h-9 items-center gap-2">
         <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink">
-          Run sheet <span className="font-normal text-muted">to read: nothing here fires</span>
+          Run sheet{' '}
+          <span className="font-normal text-muted">
+            {(events ?? []).filter((e) => fired.has(e.id)).length} of {events?.length ?? 0} fired
+          </span>
         </h2>
-        {reading && (latestId ?? nextId) !== undefined && (
+        {missing.length > 0 && (
+          <button type="button" data-sheet-missing className="btn-secondary btn-sm shrink-0" onClick={toMissing}>
+            {missing.length} earlier to mark
+          </button>
+        )}
+        {reading !== null && leadId !== undefined && (
           <button
             type="button"
-            data-sheet-live
+            data-sheet-back
             className="btn-secondary btn-sm shrink-0"
             onClick={() => {
-              setChoice({});
+              handAt.current = -Infinity;
+              setChoice({ at: live, rows: NONE });
               setReading(null);
               // Where the page scrolls and not the list. Once what was opened has closed.
               requestAnimationFrame(() => toLive()?.scrollIntoView({ block: 'nearest' }));
@@ -193,88 +437,52 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
             Back to live
           </button>
         )}
+        {aside}
+      </div>
+      <div className={`${COLUMNS} hidden px-2 sm:grid`} aria-hidden>
+        <span className={COLUMN}>Event</span>
+        <span className={COLUMN}>Monitor</span>
+        <span className={COLUMN}>Expected actions</span>
       </div>
       <div
         ref={box}
         onScroll={onScroll}
-        className="relative space-y-3 fit:-m-0.5 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-0.5"
+        onWheel={hand}
+        onTouchMove={hand}
+        onKeyDown={hand}
+        onPointerDown={(e) => e.target === e.currentTarget && hand()}
+        onFocus={(e) => {
+          // Gone to by key, somewhere that is not open by itself.
+          const key = e.target.closest<HTMLElement>('[data-sheet-row]')?.dataset.sheetRow;
+          if (e.target.matches(':focus-visible') && !(key && (key === nextId || byItself.includes(key)))) read();
+        }}
+        onClickCapture={notWhatItWas}
+        className="relative space-y-1.5 [overflow-anchor:none] fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain"
         data-sheet-list
       >
-        {parts.map(({ phase, rows, lines: rest, actions }) => {
+        {parts.map((part) => {
+          const { phase, rows, lines: rest } = part;
           const key = phase?.id ?? '';
+          const reached = phase !== undefined && phase.id === view.phase?.id;
+          const chosen = phase !== undefined && phase.id === snapshot.phaseId;
+          // A phase of one event of its own name needs no second line to say so.
+          const same =
+            rows.length === 1 && rows[0].event.label.trim() === phase?.label.trim() && (!chosen || rows[0].event.id === leadId);
           return (
             <div key={key} className="space-y-1" data-sheet-phase={key}>
-              <h3 className={`px-0.5 ${COLUMN}`}>
+              <h3 className={same ? 'sr-only' : `px-0.5 ${COLUMN}`}>
                 {phase?.label ?? 'At any point'}
-                {phase !== undefined && phase.id === view.phase?.id && <span className="text-brand-strong"> · the case is here</span>}
+                {chosen && <span className="text-brand-strong"> · phase selected</span>}
               </h3>
               <ul className="space-y-1">
-                {rows.map(({ event, before, lines: cues, actions: linked }) => {
-                  const has = fired.has(event.id);
-                  const state = event.id === latestId ? 'last' : has ? 'fired' : event.id === nextId ? 'next' : 'ahead';
-                  const at = has ? firings.findLast((f) => f.eventId === event.id)?.atSec : undefined;
-                  const word =
-                    state === 'next'
-                      ? 'Next'
-                      : has
-                        ? `${state === 'last' ? 'Last fired' : 'Fired'}${at === undefined ? '' : ` ${formatClock(at)}`}`
-                        : over
-                          ? 'Not fired'
-                          : eventTiming(event, engine.scenario.phases, snapshot).short;
-                  const head = (
-                    <>
-                      <span className={`h-2 w-2 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
-                      <span className={`min-w-0 flex-1 text-[13px] font-semibold leading-snug ${state === 'fired' ? 'text-muted' : 'text-ink'}`}>
-                        {event.label || 'Untitled change'}
-                      </span>
-                      {optional.has(event.id) && <OptionalTag />}
-                      {word && (
-                        <span className={`shrink-0 text-xs font-semibold tabular-nums ${state === 'next' ? 'text-brand-strong' : 'text-muted'}`}>
-                          {word}
-                        </span>
-                      )}
-                    </>
-                  );
-                  const shown = row(event.id, state, head, (reading ?? [latestId, nextId]).includes(event.id), () => (
-                    <>
-                      {lines(cues, event.id)}
-                      {event.description && <p className="text-xs leading-snug text-muted">{event.description}</p>}
-                      <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-x-3 gap-y-1.5">
-                        <div className="min-w-0">
-                          <p className={COLUMN}>Changes</p>
-                          <p className="text-[13px] leading-snug text-ink">{describePlanned(event, engine.scenario.results)}</p>
-                        </div>
-                        {watch(linked)}
-                      </div>
-                    </>
-                  ));
-                  return (
-                    <Fragment key={event.id}>
-                      {between(before)}
-                      {shown}
-                    </Fragment>
-                  );
-                })}
-                {between(rest)}
-                {(actions.length > 0 || phase?.description || phase?.moveOn) &&
-                  row(
-                    `phase:${key}`,
-                    'rest',
-                    <span className="min-w-0 flex-1 text-[13px] text-ink-2">{phase === undefined ? 'Actions to watch for' : rows.length > 0 ? 'Also in this phase' : 'In this phase'}</span>,
-                    false,
-                    () => (
-                      <>
-                        {phase?.description && <p className="text-xs leading-snug text-muted">{phase.description}</p>}
-                        {actions.length > 0 && watch(actions)}
-                        {phase?.moveOn && (
-                          <p className="text-[13px] leading-snug text-ink">
-                            <span className="font-bold text-ink-2">Move on </span>
-                            {phase.moveOn}
-                          </p>
-                        )}
-                      </>
-                    ),
-                  )}
+                {rows.map((row) => (
+                  <Fragment key={row.event.id}>
+                    {between(row.before, reached)}
+                    {eventRow(row)}
+                  </Fragment>
+                ))}
+                {between(rest, reached || phase === undefined)}
+                {restRow(part)}
               </ul>
             </div>
           );

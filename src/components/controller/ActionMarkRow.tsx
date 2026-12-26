@@ -6,7 +6,7 @@ import { formatClock } from '@/lib/format';
 
 // Display words are faculty-facing; the underlying ActionStatus values are
 // load-bearing (engine, scoring, schema, archives) and must not change.
-const STATUS_META: { status: ActionStatus; glyph: string; word: string; cls: string }[] = [
+export const STATUS_META: { status: ActionStatus; glyph: string; word: string; cls: string }[] = [
   { status: 'done', glyph: '✓', word: 'Observed', cls: 'bg-green text-on-green' },
   { status: 'delayed', glyph: '◐', word: 'Delayed', cls: 'bg-warn text-on-warn' },
   { status: 'incorrect', glyph: '✗', word: 'Incorrect', cls: 'bg-red-solid text-white' },

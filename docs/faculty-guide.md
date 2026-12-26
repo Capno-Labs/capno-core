@@ -850,17 +850,29 @@ A case can end by its own rules while you are on this screen. Now then says
 so, and nothing in Now, the script or All events can be fired or marked any
 more. The marks are there to read; you change them in the debrief.
 
-**Run sheet**, at the top of Now, puts the whole case under it, to read
-ahead: every phase, and in it every event with the lines that lead up to it,
-what it changes on the monitor, the results it sends, and the actions to watch for with the marks
-they have. What fired last and what is next are open; tap any other row to
-open it. Nothing on the sheet fires an event, marks an action or moves the
-case: do that in Now, which stays above it, or with **Fire** under the
-panel. Once you scroll the sheet or open a row it stays where you are
-reading, whatever fires; **Back to live** returns to what is happening. What
-the case's author left out is left blank. Press **Run sheet** again to put
-it away; every run starts without it. Displays and learner stations are not
-sent it.
+**Run sheet**, at the top of Now, puts the whole case in Now's place, to run
+it from: a row for each event, with what it changes on the monitor and the
+actions to watch for beside it. The screen makes room for it. The monitor is
+on the left, with the tabs (**Controls** among them), the last few entries of
+the log and the note box under it, and the sheet has the rest.
+
+- **The live row** is the event that fired last (the next one, before any
+  has). It is open, with its line to say. Where it asks nothing of the
+  learners the next row is open too. Every other row is one line: tap it to
+  open it. The next one shows the line that leads up to it.
+- **To mark an action**, tap it: it is marked observed. **⋯** beside it opens
+  all four marks. On an action already marked a tap opens them too, so a
+  mark is not changed by one stray tap; press the mark it has to clear it.
+- **"2 earlier to mark"** counts what was passed over with no mark, and opens
+  those rows.
+- Nothing on the sheet fires an event or moves the case: that is **Fire**
+  under it, or **N**. A line ticked as said is not a mark.
+- The sheet follows the case. Once you scroll it, or open a row other than
+  the live one and the next, it stays where you are reading, whatever fires;
+  **Back to live** returns to what is happening.
+
+**Focused view** puts Now back, and what you marked is there too. Every run
+starts on Now. Displays and learner stations are not sent the sheet.
 
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with

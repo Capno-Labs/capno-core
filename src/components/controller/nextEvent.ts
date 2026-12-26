@@ -21,7 +21,7 @@ export function nextEventOf(
   );
 }
 
-/** Where this run is: what the Now view shows, and the run sheet under it. */
+/** Where this run is: what the Now view shows, and the run sheet in its place. */
 export function nowViewOf(engine: SimulationEngine, snapshot: Pick<SimSnapshot, 'firedEventIds' | 'phaseId'>): NowView {
   return nowView(
     engine.scenario,

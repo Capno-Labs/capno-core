@@ -6,6 +6,7 @@ import { FlowRail, type FlowView } from '@/components/controller/FlowRail';
 import { FITTED_WINDOW } from '@/components/controller/fitScale';
 import { fireNext } from '@/components/controller/fireOnce';
 import { LearnersFeed, LearnersLast } from '@/components/controller/LearnersFeed';
+import { LogList } from '@/components/controller/LogPanel';
 import { NextBar } from '@/components/controller/NextBar';
 import { nextEventOf } from '@/components/controller/nextEvent';
 import { NoteBox } from '@/components/controller/NotesPanel';
@@ -143,8 +144,12 @@ const SCROLLS = 'fit:min-h-0 fit:overflow-y-auto fit:overscroll-contain fit:p-px
  * The next event and Fire stand under the panel whichever tab is open
  * (`NextBar`), with Rate, a tap to the rating scale and a tap back, on a
  * case that has one.
- * On a wide window (`desk`) the Controls are a column of their own beside
- * the panel, and the panel's other tabs are as before.
+ * With the run sheet in place of the Now view (`RunSheet`, a button there)
+ * the panel is the wider of two columns at every width, and its tabs, the
+ * Controls among them, stand under the monitor with the last few entries
+ * of the log.
+ * Otherwise, on a wide window (`desk`), the Controls are a column of their
+ * own beside the panel, and the panel's other tabs are as before.
  *
  * When the window has room (the `fit` variants in tailwind.config.ts) the
  * screen fills the height it is given and each column scrolls on its own,
@@ -207,12 +212,19 @@ export function RunCockpit({
   const tab = chosen.opening === opening ? chosen.tab : opening;
   const setTab = (next: PanelTab) => setChosen({ opening, tab: next });
   const wide = useMediaQuery(WIDE);
-  const shown: PanelTab = wide && tab === 'controls' ? 'run' : tab;
+  // The run sheet in place of the Now view, once it is asked for in this
+  // run. It has the screen laid out for it at every width: two columns, the
+  // wider one the panel's, with the panel's tabs under the monitor and the
+  // Controls one of them.
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
+  const sheet = sheetFor === sessionId;
+  const ownColumn = wide && !sheet;
+  const shown: PanelTab = ownColumn && tab === 'controls' ? 'run' : tab;
   const panels = useId();
   // The Controls are hidden by width and tab together, and not by a
   // `TabPanel`: the focus is taken back here from them once they are gone.
   const controls = useRef<HTMLDivElement | null>(null);
-  useEffect(() => releaseHiddenFocus(controls.current), [shown, wide]);
+  useEffect(() => releaseHiddenFocus(controls.current), [shown, ownColumn]);
 
   // Which list of the record is open, and where Rate was pressed: the tab
   // and the list to go back to, and how far the page was scrolled (it
@@ -302,7 +314,7 @@ export function RunCockpit({
 
   const tabs: TabItem<PanelTab>[] = [
     { id: 'run', label: 'Run' },
-    ...(wide ? [] : [{ id: 'controls' as const, label: 'Controls' }]),
+    ...(ownColumn ? [] : [{ id: 'controls' as const, label: 'Controls' }]),
     ...(takesLearners ? [{ id: 'learners' as const, label: 'Learners' }] : []),
     { id: 'patient', label: 'Patient' },
     { id: 'record', label: 'Record' },
@@ -359,6 +371,20 @@ export function RunCockpit({
         }
       />
     </div>
+  );
+
+  const tabRow = (more: string) => (
+    <TabList
+      label="Run screen"
+      tabs={tabs}
+      value={shown}
+      onChange={chooseTab}
+      panels={panels}
+      // Six tabs fit one line on a panel 360px wide (a window 1024
+      // wide, a run that takes learner stations): each name on one
+      // line, a little less room around it.
+      className={`flex shrink-0 [&>[role=tab]]:whitespace-nowrap [&>[role=tab]]:px-1.5 ${more}`}
+    />
   );
 
   // In a host's frame the screen is a box of the frame's `<main>`. Alone
@@ -447,7 +473,10 @@ export function RunCockpit({
           the Controls come out of the panel's tabs into a third column of
           their own, so the sliders stay beside whatever tab is open; the
           panel's zone dissolves there (`desk:contents`) so that its tabs
-          and the Controls are both columns of the grid.
+          and the Controls are both columns of the grid. With the run sheet on
+          they are two columns there too, two fifths and three: the sheet's
+          rows need the width. The monitor keeps its 520px layout and is
+          scaled to its column.
 
           Fitted (the `fit` variants: a window 1024 px wide and 640 px tall
           or more), the grid takes the height left under the bar, and each
@@ -463,9 +492,18 @@ export function RunCockpit({
           The `fit*` variants sort before the screen variants, so a fit
           utility that must override `md:`/`desk:` on the same element is
           written stacked (`desk:fit3:…`). */}
-      <div className="grid gap-3 lg:grid-cols-[minmax(520px,1.1fr)_minmax(0,1fr)] desk:grid-cols-[minmax(0,1.25fr)_minmax(380px,1fr)_minmax(340px,0.8fr)] fit:min-h-0 fit:flex-1 fit:grid-rows-[minmax(0,1fr)] desk:fit3:grid-rows-[minmax(0,1fr)_auto]">
+      <div
+        className={`grid gap-3 fit:min-h-0 fit:flex-1 fit:grid-rows-[minmax(0,1fr)] ${
+          sheet
+            ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]'
+            : 'lg:grid-cols-[minmax(520px,1.1fr)_minmax(0,1fr)] desk:grid-cols-[minmax(0,1.25fr)_minmax(380px,1fr)_minmax(340px,0.8fr)] desk:fit3:grid-rows-[minmax(0,1fr)_auto]'
+        }`}
+        data-run-layout={sheet ? 'sheet' : 'panels'}
+      >
         <div
-          className="min-w-0 space-y-3 fit:min-h-0 fit:space-y-2 fit:overflow-y-auto fit:overscroll-contain fit:p-px desk:fit3:row-span-2"
+          className={`min-w-0 space-y-3 fit:min-h-0 fit:space-y-2 fit:overflow-y-auto fit:overscroll-contain fit:p-px ${
+            sheet ? '' : 'desk:fit3:row-span-2'
+          }`}
           data-run-zone="monitor"
           data-fit-column
         >
@@ -485,7 +523,7 @@ export function RunCockpit({
                 {snapshot.alarmsSilenced ? 'alarms paused' : 'pause all alarms'}
               </button>
             </div>
-            <FitMonitor>
+            <FitMonitor leastWidth={sheet ? 520 : 0}>
               <MonitorDisplay
                 snapshot={snapshot}
                 compact
@@ -493,15 +531,23 @@ export function RunCockpit({
               />
             </FitMonitor>
           </div>
+          {sheet && (
+            <>
+              {tabRow('flex-wrap')}
+              <div className="rounded-ctl bg-panel px-2.5 py-1.5 ring-1 ring-line" data-run-activity>
+                <LogList latest={4} />
+              </div>
+            </>
+          )}
           {/* Keyed by the session, as the attempt's other pieces are: a Reset
               starts a new one, and what was half written for the attempt it
               discards goes with it. */}
           <NoteBox key={sessionId} />
         </div>
 
-        <div className="flex min-w-0 flex-col gap-2 fit:min-h-0 desk:contents" data-run-zone="panel">
+        <div className={`flex min-w-0 flex-col gap-2 fit:min-h-0 ${sheet ? '' : 'desk:contents'}`} data-run-zone="panel">
           <div
-            className={`flex min-w-0 flex-col gap-2 fit:min-h-0 desk:col-start-2 desk:row-start-1 ${
+            className={`flex min-w-0 flex-col gap-2 fit:min-h-0 ${sheet ? '' : 'desk:col-start-2 desk:row-start-1'} ${
               shown === 'controls' ? '' : 'fit:flex-1'
             }`}
           >
@@ -510,23 +556,20 @@ export function RunCockpit({
                 the tabs: an answer waits on the instructor whichever tab is
                 open. */}
             <RulesSuggestions />
-            <TabList
-              label="Run screen"
-              tabs={tabs}
-              value={shown}
-              onChange={chooseTab}
-              panels={panels}
-              // Six tabs fit one line on a panel 360px wide (a window 1024
-              // wide, a run that takes learner stations): each name on one
-              // line, a little less room around it.
-              className="flex shrink-0 [&>[role=tab]]:whitespace-nowrap [&>[role=tab]]:px-1.5"
-            />
+            {!sheet && tabRow('')}
             <TabPanel {...panel('run')} className="flex flex-col fit:min-h-0 fit:flex-1">
               {/* The tour's anchor for the Flow: on the page whichever tab
                   is open, so that the tour finds it behind the Run tab and
                   opens that tab. */}
               <div className="flex flex-col fit:h-full fit:min-h-0" data-run-zone="flow" data-tour="flow">
-                <FlowRail key={sessionId} view={flowView} onView={setFlowView} review={review} />
+                <FlowRail
+                  key={sessionId}
+                  view={flowView}
+                  onView={setFlowView}
+                  review={review}
+                  sheet={sheet}
+                  onSheet={(on) => setSheetFor(on ? sessionId : null)}
+                />
               </div>
             </TabPanel>
             {takesLearners && (
@@ -571,14 +614,14 @@ export function RunCockpit({
           <div
             ref={controls}
             id={tabPanelId(panels, 'controls')}
-            role={wide ? 'region' : 'tabpanel'}
+            role={ownColumn ? 'region' : 'tabpanel'}
             aria-label="Controls"
             // For what reads the page and not its styles (the tour finds a
             // hidden tab's panel by it). From `desk` the stylesheet shows
-            // the column whatever this says, as it must before the page
+            // the column whatever this says (not with the run sheet on), as it must before the page
             // knows the window's width.
-            hidden={!wide && shown !== 'controls'}
-            className={`${shown === 'controls' ? 'block' : 'hidden'} desk:col-start-3 desk:row-start-1 desk:block desk:fit3:row-span-2 ${SCROLLS} fit:flex-1`}
+            hidden={!ownColumn && shown !== 'controls'}
+            className={`${shown === 'controls' ? 'block' : 'hidden'} ${sheet ? '' : 'desk:col-start-3 desk:row-start-1 desk:block desk:fit3:row-span-2'} ${SCROLLS} fit:flex-1`}
           >
             <div className="space-y-3" data-tour="vitals" data-run-zone="controls">
               {overVitals}
@@ -586,7 +629,7 @@ export function RunCockpit({
               {underVitals}
             </div>
           </div>
-          {fitted && nextBar('shrink-0 rounded-xl desk:col-start-2 desk:row-start-2')}
+          {fitted && nextBar(`shrink-0 rounded-xl ${sheet ? '' : 'desk:col-start-2 desk:row-start-2'}`)}
         </div>
       </div>
       {/* Where the page scrolls the bar is the page's: at the foot of the

@@ -336,9 +336,11 @@ instead of guessing in either direction.
   `NextBar.tsx`) follow the events that have fired (`nowView` in
   `src/lib/engine/flow.ts`), and what is offered to be fired goes through
   `fireOnce.ts`: a control that fires an event for the first time uses it
-  too. The run sheet under Now (`RunSheet.tsx`, from `runSheet` in
-  `src/lib/scenarios/runSheet.ts`) is only read: it fires, marks and
-  moves nothing.
+  too. The run sheet (`RunSheet.tsx`, from `runSheet` in
+  `src/lib/scenarios/runSheet.ts`) takes Now's place when it is asked for,
+  and `RunCockpit` lays the screen out in two columns for it. Its actions
+  are marked where they stand (`QuickMark.tsx`); nothing on it fires an
+  event or moves the case.
   A line the case gives one of its cast (`told` with a speaker) stands over
   that bar until it is ticked as said (`SayNow.tsx`, from `rules.spoken`):
   one at a time, oldest first, and it takes its room from the panel's foot
