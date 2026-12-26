@@ -1053,7 +1053,8 @@ debrief.
 >
 > **Which program a session goes to.** Where your institution has programs, a
 > session is uploaded only to the program it was started for. **Set up** shows
-> it before you start; with more than one, choose it there. **Run next student**
+> it before you start; with more than one, choose it there. The short name in
+> brackets tells programs with the same name apart. **Run next student**
 > keeps the choice for the same case. For another case, or after signing in
 > again, you choose again. If you lose access to the program shown, nothing is
 > put in its place: choose another, or the debrief stays on the device. Joining or leaving a

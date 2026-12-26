@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { programLabel } from './programLabel';
 import { savedWhere } from '../../components/controller/savedWhere';
 import { BUILT_IN_SCENARIOS } from '../scenarios/registry';
 
@@ -16,6 +17,7 @@ const db = vi.hoisted(() => ({
   /** False: set up from db/schema.sql, with no programs at all. */
   hosted: true,
   names: { a: 'Program A', b: 'Program B' } as Record<string, string>,
+  slugs: {} as Record<string, string>,
   /** account → program → role */
   members: {} as Record<string, Record<string, string>>,
   rows: new Map<string, unknown>(),
@@ -52,7 +54,7 @@ vi.mock('../sync/supabase', () => {
             if (db.noProgramsAnswer) return { data: null, error: db.noProgramsAnswer };
             if (!db.hosted) return { data: null, error: { code: 'PGRST205', message: "Could not find the table 'public.org_members' in the schema cache" } };
             const mine = who === uid() ? (db.members[who] ?? {}) : {};
-            return { data: Object.entries(mine).map(([org_id, role]) => ({ org_id, role, organizations: { name: db.names[org_id] } })), error: null };
+            return { data: Object.entries(mine).map(([org_id, role]) => ({ org_id, role, organizations: { name: db.names[org_id], slug: db.slugs[org_id] } })), error: null };
           },
         }),
       };
@@ -176,7 +178,7 @@ const send = async (app: App) => {
   await settle();
 };
 const where = () => Array.from(rows.values(), (r) => r.org_id);
-/** Run in A with no connection from the start on, so nothing is sent. */
+/** Run in the only program (A) with no connection from the start on, so nothing is sent. */
 const ranInA = async () => {
   const app = await open();
   await signIn(app);
@@ -192,7 +194,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   local = items();
   tab = items();
-  Object.assign(db, { hosted: true, members: { ana: { a: 'faculty' } }, sent: [], updates: 0, user: null, anonymous: false, offline: false, noProgramsAnswer: null, loseAnswer: false, noReplayColumn: false });
+  Object.assign(db, { names: { a: 'Program A', b: 'Program B' }, slugs: {}, hosted: true, members: { ana: { a: 'faculty' } }, sent: [], updates: 0, user: null, anonymous: false, offline: false, noProgramsAnswer: null, loseAnswer: false, noReplayColumn: false });
   rows.clear();
 });
 afterEach(() => {
@@ -604,6 +606,118 @@ it('a run on a case’s rules keeps its program through a reload, though they ha
   expect(said.label).toBe('Not uploaded');
   await end(app);
   expect([where(), only(app).program?.id, app.cloud.uploadState(only(app))]).toEqual([[], 'a', 'ended']);
+});
+
+describe('two programs of the same name', () => {
+  const store = (app: App) => app.run.useControllerStore.getState();
+  const listed = (app: App) => {
+    const known = app.programs.programsOf('ana');
+    return known.kind === 'programs' ? known.programs.map((p) => [p.id, programLabel(p)]) : known.kind;
+  };
+  const BOTH = [
+    ['a', 'Sample Lab (sample-lab)'],
+    ['b', 'Sample Lab (sample-lab-2)'],
+  ];
+  beforeEach(() => {
+    db.names = { a: 'Sample Lab', b: 'Sample Lab' };
+    db.slugs = { a: 'sample-lab', b: 'sample-lab-2' };
+    db.members.ana = { a: 'faculty', b: 'faculty' };
+  });
+
+  it.each(['a', 'b'])('are listed apart, in one order whatever the database’s, and %s chosen goes to it', async (chosen) => {
+    let app = await open();
+    await signIn(app);
+    expect(listed(app)).toEqual(BOTH);
+    store(app).loadScenario(BUILT_IN_SCENARIOS[0]);
+    app.programs.chooseProgram('ana', chosen);
+    store(app).start();
+    const code = store(app).sessionCode;
+    await end(app);
+    // The page is opened anew, and they come the other way round.
+    db.members.ana = { b: 'faculty', a: 'faculty' };
+    app = await open();
+    await signIn(app);
+    expect(listed(app)).toEqual(BOTH);
+    store(app).loadScenario(BUILT_IN_SCENARIOS[0], code);
+    expect(app.programs.programNow('ana')?.id).toBe(chosen);
+    store(app).start();
+    await end(app);
+    expect(where()).toEqual([chosen, chosen]);
+  });
+
+  it('when the one it was started for is gone, the other gets nothing, and it is named apart through a reload and a retry', async () => {
+    let app = await open();
+    await signIn(app);
+    store(app).loadScenario(BUILT_IN_SCENARIOS[0]);
+    app.programs.chooseProgram('ana', 'b');
+    store(app).start();
+    db.offline = true;
+    await end(app);
+    const code = store(app).sessionCode;
+    db.offline = false;
+    db.sent.length = 0;
+    db.members.ana = { a: 'faculty' };
+    await send(app);
+    app = await open();
+    await signIn(app);
+    expect([where(), db.sent, app.cloud.uploadState(only(app)), programLabel(only(app).program!)]).toEqual([[], [], 'ended', 'Sample Lab (sample-lab-2)']);
+    // The next learner: the one left is not taken for it.
+    store(app).loadScenario(BUILT_IN_SCENARIOS[0], code);
+    expect([app.programs.programNow('ana'), programLabel(app.programs.programGone('ana')!)]).toEqual([undefined, 'Sample Lab (sample-lab-2)']);
+    expect(listed(app)).toEqual([BOTH[0]]);
+    // Tried again without access, and with it.
+    app.cloud.uploadAgain(only(app));
+    await settle();
+    expect([where(), db.sent]).toEqual([[], []]);
+    db.members.ana = { a: 'faculty', b: 'faculty' };
+    app.cloud.uploadAgain(only(app));
+    await settle();
+    expect([where(), app.cloud.uploadState(only(app))]).toEqual([['b'], null]);
+  });
+
+  it('a run on a case’s rules and a backup keep the short name; what was written down without one is still read', async () => {
+    let app = await open();
+    await signIn(app);
+    const scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+    store(app).loadScenario(scenario, undefined, { ...app.cases.caseFor(scenario)!, level: 'suggest' });
+    app.programs.chooseProgram('ana', 'b');
+    store(app).start();
+    await vi.advanceTimersByTimeAsync(2000);
+    app.run.keepRunForReload();
+    store(app).teardown();
+    app = await open();
+    await signIn(app);
+    store(app).loadScenario(scenario, undefined, app.kept.resumable(scenario)!);
+    const program = { id: 'b', name: 'Sample Lab', short: 'sample-lab-2' };
+    expect(store(app).startedFor).toEqual(program);
+    await end(app);
+    expect([where(), only(app).program]).toEqual([['b'], program]);
+
+    const back = (session: ReturnType<typeof only>) => {
+      const file = app.files.parseSessionExport(app.files.serializeSessions([session]));
+      if (!file.ok) throw new Error(file.errors.join());
+      return file.sessions[0].program;
+    };
+    expect(back(only(app))).toEqual(program);
+    expect(back({ ...only(app), program: { id: 'b', name: 'Sample Lab' } })).toEqual({ id: 'b', name: 'Sample Lab' });
+    expect(back({ ...only(app), program: undefined })).toBeUndefined();
+  });
+
+  it('a session and a list written down without short names still go by the id', async () => {
+    db.members.ana = { b: 'faculty' };
+    await ranInA();
+    const list = JSON.parse(local.getItem('capno:sessions:v1')!) as { program: { short?: string } }[];
+    list.forEach((s) => delete s.program.short);
+    local.setItem('capno:sessions:v1', JSON.stringify(list));
+    local.setItem('capno:programs:v1', JSON.stringify({ ana: { kind: 'programs', programs: [{ id: 'a', name: 'Sample Lab' }, { id: 'b', name: 'Sample Lab' }] } }));
+    const app = await open();
+    expect(listed(app)).toEqual([['a', 'Sample Lab (ID a)'], ['b', 'Sample Lab (ID b)']]);
+    expect(only(app).program).toEqual({ id: 'b', name: 'Sample Lab' });
+    db.members.ana = { a: 'faculty', b: 'faculty' };
+    await signIn(app);
+    await send(app);
+    expect([where(), listed(app)]).toEqual([['b'], BOTH]);
+  });
 });
 
 it('the program goes with a backup, and a session opened from one is not called "Not uploaded"', async () => {

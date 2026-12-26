@@ -37,7 +37,8 @@ const CHOICE = 'capno:program-choice:v1';
 const SIGN_IN = 'capno:program-choice-since:v1';
 
 const isProgram = (p: unknown): p is SessionProgram =>
-  typeof (p as SessionProgram)?.id === 'string' && (p as SessionProgram).id !== '' && typeof (p as SessionProgram).name === 'string';
+  typeof (p as SessionProgram)?.id === 'string' && (p as SessionProgram).id !== '' && typeof (p as SessionProgram).name === 'string' &&
+  ['string', 'undefined'].includes(typeof (p as SessionProgram).short);
 
 function readKept(): Record<string, Known> {
   try {
@@ -167,10 +168,15 @@ export function chooseProgram(who: string, id: string): void {
 /** PostgREST's word, and PostgreSQL's, that there is no such table. */
 const noTable = (error: { code?: string }) => error.code === 'PGRST205' || error.code === '42P01';
 
+interface Org {
+  name?: unknown;
+  slug?: unknown;
+}
+
 interface MemberRow {
   org_id?: unknown;
   role?: unknown;
-  organizations?: { name?: unknown } | { name?: unknown }[] | null;
+  organizations?: Org | Org[] | null;
 }
 
 /** PostgreSQL's own word that a column is not there. PostgREST's, out of what
@@ -193,7 +199,7 @@ export async function askPrograms(who: string): Promise<Known> {
   const supabase = getSupabase();
   if (!supabase) return UNKNOWN;
   const ask = async (): Promise<Known> => {
-    const { data, error } = await supabase.from('org_members').select('org_id, role, organizations(name)').eq('user_id', who);
+    const { data, error } = await supabase.from('org_members').select('org_id, role, organizations(name, slug)').eq('user_id', who);
     if (error) {
       if (!noTable(error)) return UNKNOWN;
       const column = await supabase.from('sessions').select('org_id').limit(1);
@@ -204,9 +210,13 @@ export async function askPrograms(who: string): Promise<Known> {
       .filter((row) => typeof row.org_id === 'string' && (row.role === 'owner' || row.role === 'faculty'))
       .map((row) => {
         const org = Array.isArray(row.organizations) ? row.organizations[0] : row.organizations;
-        return { id: row.org_id as string, name: typeof org?.name === 'string' && org.name ? org.name : 'Unnamed program' };
+        return {
+          id: row.org_id as string,
+          name: typeof org?.name === 'string' && org.name ? org.name : 'Unnamed program',
+          ...(typeof org?.slug === 'string' && org.slug ? { short: org.slug } : {}),
+        };
       })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => a.name.localeCompare(b.name) || (a.short ?? a.id).localeCompare(b.short ?? b.id));
     return { kind: 'programs', programs };
   };
   try {

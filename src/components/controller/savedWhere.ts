@@ -1,3 +1,4 @@
+import { programLabel } from '@/lib/cloud/programLabel';
 import type { Known } from '@/lib/cloud/programs';
 import type { SessionProgram } from '@/lib/engine/types';
 
@@ -62,20 +63,20 @@ export function savedWhere(run: {
   if (program && runBy === as && known.kind === 'programs' && !known.programs.some((p) => p.id === program.id)) {
     return {
       label: 'Not uploaded',
-      detail: `This session is for ${program.name}, and your account no longer has access there. The debrief stays on this device and goes to no other program. If your access comes back, you can upload it from the debrief.`,
+      detail: `This session is for ${programLabel(program)}, and your account no longer has access there. The debrief stays on this device and goes to no other program. If your access comes back, you can upload it from the debrief.`,
     };
   }
   if (program && runBy === as && known.kind === 'unknown') {
     return {
       label: 'Institution archive not checked yet',
-      detail: `The debrief saves on this device. It uploads to ${program.name} once your access there can be checked.`,
+      detail: `The debrief saves on this device. It uploads to ${programLabel(program)} once your access there can be checked.`,
     };
   }
   return {
     label: 'Institution archive enabled',
     detail:
       runBy === as
-        ? `The debrief saves on this device and syncs to ${program ? `the archive of ${program.name}` : 'your institution archive'}.`
+        ? `The debrief saves on this device and syncs to ${program ? `the archive of ${programLabel(program)}` : 'your institution archive'}.`
         : 'The debrief saves on this device. It uploads when the account that started this session is signed in here.',
   };
 }

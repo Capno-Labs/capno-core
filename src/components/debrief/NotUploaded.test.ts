@@ -7,10 +7,11 @@ import type { ArchivedSession } from '@/lib/engine/types';
 const now = vi.hoisted(() => ({ state: null as unknown }));
 vi.mock('@/lib/cloud/sessionCloud', () => ({ uploadState: () => now.state, uploadAgain: () => true }));
 
+import { programLabel } from '@/lib/cloud/programLabel';
 import { savedWhere } from '../controller/savedWhere';
 import { NotUploaded, NotUploadedNote } from './NotUploaded';
 
-const session = { sessionId: 'AB12', facultyId: 'ana', program: { id: 'a', name: 'Program A' } } as ArchivedSession;
+const session = { sessionId: 'AB12', facultyId: 'ana', program: { id: 'a', name: 'Program A', short: 'prog-a' } } as ArchivedSession;
 const draw = (part: typeof NotUploaded, state: UploadState) => {
   now.state = state;
   return renderToStaticMarkup(createElement(part, { session })).replace(/<[^>]+>/g, ' ');
@@ -19,8 +20,8 @@ beforeEach(() => void (now.state = null));
 
 it.each([
   ['no-program', /does not know which program/],
-  ['ended', /run for Program A, and the account that ran it no longer has access there/],
-  ['refused', /Program A did not accept it/],
+  ['ended', /run for Program A \(prog-a\), and the account that ran it no longer has access there/],
+  ['refused', /Program A \(prog-a\) did not accept it/],
   ['unheard', /no record that it reached/],
 ] as const)('says “Not uploaded”, why, and that it is here (%s)', (state, why) => {
   const text = draw(NotUploaded, state);
@@ -37,7 +38,7 @@ it('says “Not uploaded yet” of one that is tried again, and nothing of one t
   expect([draw(NotUploaded, null), draw(NotUploadedNote, null)]).toEqual(['', '']);
 });
 
-const A = { id: 'a', name: 'Program A' };
+const A = { id: 'a', name: 'Program A', short: 'prog-a' };
 const B = { id: 'b', name: 'Program B' };
 const run = { tryRun: false, started: false, runBy: 'ana', as: 'ana', program: undefined, known: { kind: 'none' } } as const;
 it.each([
@@ -46,9 +47,9 @@ it.each([
   ['several and no choice', { ...run, known: { kind: 'programs', programs: [A, B] } }, 'No program chosen', /not uploaded/],
   ['several, no choice, started', { ...run, started: true, known: { kind: 'programs', programs: [A, B] } }, 'Not uploaded', /No program was set/],
   ['the chosen one gone, one left', { ...run, known: { kind: 'programs', programs: [B] } }, 'No program chosen', /not uploaded/],
-  ['started for A, and access to it ended', { ...run, started: true, program: A, known: { kind: 'programs', programs: [B] } }, 'Not uploaded', /for Program A, and your account no longer has access.*no other program/],
+  ['started for A, and access to it ended', { ...run, started: true, program: A, known: { kind: 'programs', programs: [B] } }, 'Not uploaded', /for Program A \(prog-a\), and your account no longer has access.*no other program/],
   ['started for A, and in no program now', { ...run, started: true, program: A, known: { kind: 'programs', programs: [] } }, 'Not uploaded', /for Program A/],
-  ['started for A, and no answer yet', { ...run, started: true, program: A, known: { kind: 'unknown' } }, 'Institution archive not checked yet', /uploads to Program A once your access/],
+  ['started for A, and no answer yet', { ...run, started: true, program: A, known: { kind: 'unknown' } }, 'Institution archive not checked yet', /uploads to Program A \(prog-a\) once your access/],
   ['started for A, in both now', { ...run, started: true, program: A, known: { kind: 'programs', programs: [A, B] } }, 'Institution archive enabled', /archive of Program A/],
   ['started for A by a colleague', { ...run, started: true, as: 'ben', program: A, known: { kind: 'programs', programs: [A] } }, 'Institution archive enabled', /when the account that started/],
   ['in none', { ...run, known: { kind: 'programs', programs: [] } }, 'This device only', /not an instructor in any program/],
@@ -60,4 +61,29 @@ it.each([
   const said = savedWhere(state as unknown as Parameters<typeof savedWhere>[0]);
   expect(said.label).toBe(label);
   expect(said.detail).toMatch(detail);
+});
+
+const LAB = { id: '11111111-aaaa', name: 'Sample Lab', short: 'sample-lab' };
+const OTHER = { id: '22222222-bbbb', name: 'Sample Lab', short: 'sample-lab-2' };
+it('two programs of one name are told apart, also when only one is left', () => {
+  const says = (program: typeof LAB, programs: (typeof LAB)[]) =>
+    savedWhere({ ...run, started: true, program, known: { kind: 'programs', programs } }).detail;
+  expect(says(OTHER, [LAB, OTHER])).toContain('archive of Sample Lab (sample-lab-2).');
+  expect(says(LAB, [LAB])).toContain('archive of Sample Lab (sample-lab).');
+  expect(says(OTHER, [LAB])).toContain('for Sample Lab (sample-lab-2), and your account no longer has access');
+});
+
+it.each([
+  ['its short name', LAB, 'Sample Lab (sample-lab)'],
+  ['its whole id, where no short name was written down', { id: OTHER.id, name: OTHER.name }, 'Sample Lab (ID 22222222-bbbb)'],
+  ['that also with no name', { id: OTHER.id, name: '' }, 'Unnamed program (ID 22222222-bbbb)'],
+])('a program is written with %s', (_, program, label) => expect(programLabel(program)).toBe(label));
+
+it('two with no short name whose ids begin alike are told apart, also when only one is left', () => {
+  const [one, two] = ['1', '2'].map((last) => ({ id: `11111111-0000-4000-8000-00000000000${last}`, name: 'Sample Lab' }));
+  expect(programLabel(one)).not.toBe(programLabel(two));
+  const says = (programs: (typeof one)[]) =>
+    savedWhere({ ...run, started: true, program: two, known: { kind: 'programs', programs } }).detail;
+  expect(says([one, two])).toContain(`archive of Sample Lab (ID ${two.id}).`);
+  expect(says([one])).toContain(`for Sample Lab (ID ${two.id}), and your account no longer has access`);
 });

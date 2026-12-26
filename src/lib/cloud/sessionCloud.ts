@@ -25,6 +25,7 @@ import {
   type NotUploaded,
   type OutboxOp,
 } from './outbox';
+import { programLabel } from './programLabel';
 import { askPrograms, notePrograms, programsOf } from './programs';
 
 /**
@@ -143,7 +144,7 @@ async function destination(supabase: SupabaseClient, session: ArchivedSession, o
     permanent: true,
     notUploaded: program ? 'ended' : 'no-program',
     error: program
-      ? `Session ${sessionId} was not uploaded: your account no longer has access to ${program.name}. The debrief remains on this device.`
+      ? `Session ${sessionId} was not uploaded: your account no longer has access to ${programLabel(program)}. The debrief remains on this device.`
       : `Session ${sessionId} was not uploaded: which program it was run for is not known. The debrief remains on this device.`,
   };
 }
@@ -246,7 +247,7 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
     if (error) {
       const failure = classifyError(error, sessionId);
       if (!failure.permanent) return failure;
-      const why = `Session ${sessionId} was not uploaded: ${session.program?.name} refused it under this account. The debrief remains on this device.`;
+      const why = `Session ${sessionId} was not uploaded: ${session.program && programLabel(session.program)} refused it under this account. The debrief remains on this device.`;
       return { ...failure, notUploaded: 'refused', ...(goes.program ? { error: why } : {}) };
     }
   }

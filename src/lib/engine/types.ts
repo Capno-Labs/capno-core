@@ -1180,8 +1180,12 @@ export interface SessionReplay {
 /** A program of an institution whose database has several. */
 export interface SessionProgram {
   id: string;
-  /** As it was called then: it may not be readable later. */
+  /** As it was called then: it may not be readable later. Others can have
+   *  the same name: write it with `programLabel`. */
   name: string;
+  /** Its short name in the institution's database, which no other has. Absent
+   *  where it was not known. */
+  short?: string;
 }
 
 export interface ArchivedSession {

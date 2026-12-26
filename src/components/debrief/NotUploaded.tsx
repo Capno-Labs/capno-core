@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { useAuthStore } from '@/lib/cloud/authStore';
 import { onUploadsChange } from '@/lib/cloud/outbox';
+import { programLabel } from '@/lib/cloud/programLabel';
 import { usePrograms } from '@/lib/cloud/programs';
 import { uploadAgain, uploadState, type UploadState } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
@@ -20,7 +21,7 @@ function useUploadState(session: ArchivedSession): UploadState {
 }
 
 function why(state: NonNullable<UploadState>, session: ArchivedSession): string {
-  const program = session.program?.name;
+  const program = session.program && programLabel(session.program);
   switch (state) {
     case 'no-program':
       return 'This device does not know which program it was run for, so it was not sent to any.';

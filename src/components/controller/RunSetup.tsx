@@ -9,6 +9,7 @@ import { StationLink } from '@/components/controller/StationLink';
 import { useAuthStore } from '@/lib/cloud/authStore';
 import { savedWhere } from '@/components/controller/savedWhere';
 import { uploadsAs } from '@/lib/cloud/outbox';
+import { programLabel } from '@/lib/cloud/programLabel';
 import { chooseProgram, loadPrograms, programGone, programNow, programsOf, usePrograms } from '@/lib/cloud/programs';
 import { optionalConflicts, type StartsBy } from '@/lib/engine/flow';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
@@ -175,16 +176,16 @@ export function RunSetup() {
               </option>
               {choices.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {programLabel(p)}
                 </option>
               ))}
             </select>
           </label>
           <p className="text-xs text-faint">
             {program
-              ? `The debrief is uploaded to ${program.name} and nowhere else. This is fixed when you start. “Run next student” keeps it for this case.`
+              ? `The debrief is uploaded to ${programLabel(program)} and nowhere else. This is fixed when you start. “Run next student” keeps it for this case.`
               : gone
-              ? `You no longer have access to ${gone.name}. Choose another only if this session is for it. If you start without one, the debrief stays on this device and is not uploaded.`
+              ? `You no longer have access to ${programLabel(gone)}. Choose another only if this session is for it. If you start without one, the debrief stays on this device and is not uploaded.`
               : 'If you start without one, the debrief stays on this device and is not uploaded.'}
           </p>
         </section>
