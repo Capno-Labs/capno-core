@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Scenario } from '../../engine';
 import scenarioJson from '../../../scenarios/induction-hypotension.json';
+import bundledCase from '../cases/induction-hypotension.json';
+import bundledLibrary from '../cases/library.json';
 import { blankCase, choices, standing, type Draft } from './author';
 import { at, learner, runSession } from '../testkit';
 import { assembleCase, compileCase } from './compile';
@@ -397,3 +399,51 @@ describe('a time counted from the start of the case', () => {
   });
 });
 
+
+describe('the bundled case, where a library item marks an action and the case writes nothing', () => {
+  // The app's own case and library, as the editor holds them: the case
+  // file whole, and the draft without the four names the editor keeps.
+  const kept = new Set(['id', 'version', 'scenario', 'patient']);
+  const own = Object.fromEntries(Object.entries(bundledCase as Record<string, unknown>).filter(([name]) => !kept.has(name)));
+  const shipped = bundledLibrary as Record<string, unknown>;
+  const made = assembleCase(bundledCase, shipped);
+  if (!made.ok) throw new Error(made.errors.join('; '));
+  const file = made.file;
+  const draft = own as Draft;
+  const MARKED = 'verify-iv';
+  const inherited = file.actions[MARKED];
+  const again = (changed: Draft) => {
+    const reopened = JSON.parse(JSON.stringify(changed)) as Draft;
+    const next = assembleCase({ ...(bundledCase as Record<string, unknown>), ...reopened }, shipped);
+    if (!next.ok) throw new Error(next.errors.join('; '));
+    return { reopened, file: next.file };
+  };
+
+  it('starts with the library’s word for it, a time limit included, and none of the case’s', () => {
+    expect((draft as { actions?: unknown }).actions).toBeUndefined();
+    expect(inherited.deadline).toBeDefined();
+    expect(actionRule(draft, file, MARKED)).toMatchObject({ from: 'library', parts: { done: inherited.done, deadline: inherited.deadline } });
+  });
+
+  it('keeps the time limit when the same choice is picked again, when another is, and through a save and reopen', () => {
+    const same = withDone(draft, file, MARKED, inherited.done);
+    expect(same).toBeDefined();
+    const first = again(same!);
+    expect(first.file.actions[MARKED]).toEqual(inherited);
+    expect(actionRule(first.reopened, first.file, MARKED)).toMatchObject({ from: 'case', parts: { done: inherited.done, deadline: inherited.deadline } });
+
+    const other = withDone(first.reopened, first.file, MARKED, help);
+    expect(other).toBeDefined();
+    const second = again(other!);
+    expect(second.file.actions[MARKED]).toEqual({ ...inherited, done: help });
+    expect(actionRule(second.reopened, second.file, MARKED).parts.deadline).toEqual(inherited.deadline);
+  });
+
+  it('“Take back” leaves the library’s word as it was, time limit and all', () => {
+    const picked = again(withDone(draft, file, MARKED, help)!);
+    const back = again(withoutActionRule(picked.reopened, MARKED));
+    expect((back.reopened as { actions?: unknown }).actions).toBeUndefined();
+    expect(back.file.actions[MARKED]).toEqual(inherited);
+    expect(actionRule(back.reopened, back.file, MARKED)).toMatchObject({ from: 'library', parts: { deadline: inherited.deadline } });
+  });
+});
