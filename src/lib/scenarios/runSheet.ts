@@ -4,7 +4,7 @@ import { phaseStartedBy } from './script';
 /** One event of the case, with what is said around it and what is watched for. */
 export interface SheetRow {
   event: ScenarioEvent;
-  /** The script's lines that lead up to it, and its own. */
+  /** Its phase's lines that lead up to it, and its own. */
   lines: Cue[];
   /** The expected actions it is linked to. */
   actions: ExpectedAction[];
@@ -14,7 +14,8 @@ export interface SheetRow {
 export interface SheetPart {
   phase: Phase | undefined;
   rows: SheetRow[];
-  /** The phase's lines that lead up to no event. */
+  /** The part's lines that go with none of its rows. One can name an event
+   *  that is in another part. */
   lines: Cue[];
   /** The phase's expected actions that no event is linked to. */
   actions: ExpectedAction[];
@@ -27,9 +28,10 @@ export interface SheetPart {
  * what is next (`nextUnfiredEvent`).
  *
  * An event is in the phase its author gave it; with none, in the one whose
- * script or start fires it. A line of a phase's script goes with the event
- * the script fires after it; an "if" line that names an event goes with
- * that one. Every event and every expected action is somewhere on it.
+ * script or start fires it. A line that names an event goes with it, and any
+ * other with the event the script fires next. But a line never leaves the
+ * phase it was written in: where that event is in another phase, or the
+ * line is for any point, it stays with its own part's lines. Every event and every expected action is somewhere on it.
  */
 export function runSheet(
   scenario: Pick<Scenario, 'phases' | 'expectedActions' | 'anytime'>,
@@ -49,27 +51,29 @@ export function runSheet(
     phases.find((p) => p.script?.some((cue) => cue.eventId === event.id)) ??
     phaseStartedBy(phases, event.id);
 
-  /** Gives each line to its event; returns those that lead up to none. */
-  const deal = (script: readonly Cue[]): Cue[] => {
-    let waiting: Cue[] = [];
-    for (const cue of script) {
-      const row = cue.eventId === undefined ? undefined : rows.get(cue.eventId);
-      if (!row) waiting.push(cue);
-      else if (cue.kind === 'sim') {
-        row.lines.push(...waiting, cue);
-        waiting = [];
-      } else row.lines.push(cue);
-    }
-    return waiting;
+  /**
+   * Gives a script's lines to the rows of its own part, in the order they
+   * were written; returns those that go with none of them.
+   */
+  const deal = (script: readonly Cue[], own: readonly SheetRow[]): Cue[] => {
+    const rowOf = (cue: Cue | undefined) => own.find((row) => row.event.id === cue?.eventId);
+    return script.filter((cue, i) => {
+      const row = rowOf(cue.eventId === undefined ? script.slice(i).find((c) => c.kind === 'sim') : cue);
+      row?.lines.push(cue);
+      return !row;
+    });
   };
 
   const linked = new Set([...rows.values()].flatMap((row) => row.actions.map((a) => a.id)));
-  const part = (phase: Phase | undefined, script: readonly Cue[]): SheetPart => ({
-    phase,
-    lines: deal(script),
-    rows: events.filter((e) => phaseOf(e)?.id === phase?.id).map((e) => rows.get(e.id)!),
-    actions: expectedActions.filter((a) => !linked.has(a.id) && phases.find((p) => p.id === a.phase)?.id === phase?.id),
-  });
+  const part = (phase: Phase | undefined, script: readonly Cue[]): SheetPart => {
+    const own = events.filter((e) => phaseOf(e)?.id === phase?.id).map((e) => rows.get(e.id)!);
+    return {
+      phase,
+      rows: own,
+      lines: deal(script, own),
+      actions: expectedActions.filter((a) => !linked.has(a.id) && phases.find((p) => p.id === a.phase)?.id === phase?.id),
+    };
+  };
   const parts = phases.map((phase) => part(phase, phase.script ?? []));
   const loose = part(undefined, scenario.anytime ?? []);
   return loose.rows.length + loose.lines.length + loose.actions.length > 0 ? [...parts, loose] : parts;

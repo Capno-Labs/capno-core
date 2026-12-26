@@ -17,8 +17,8 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 
 const COLUMN = 'text-[10px] font-bold uppercase tracking-wider text-muted';
 
-/** A line of the script, to read. */
-function Line({ cue, said }: { cue: Cue; said: boolean }) {
+/** A line of the script, to read. `fires` is said where the line is not under its event. */
+function Line({ cue, said, fires }: { cue: Cue; said: boolean; fires?: string }) {
   const who = cue.kind === 'if' ? 'If' : cue.kind === 'sim' ? 'When' : (cue.as ?? (cue.kind === 'do' ? 'Do' : 'Say'));
   return (
     <li className={`text-[13px] leading-snug text-ink ${said ? 'opacity-55' : ''}`}>
@@ -29,6 +29,7 @@ function Line({ cue, said }: { cue: Cue; said: boolean }) {
         </>
       )}
       {cue.text}
+      {fires !== undefined && <span className="text-muted"> (fires “{fires}”)</span>}
       {said && <span className="text-muted"> ✓</span>}
     </li>
   );
@@ -98,12 +99,17 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
   const firings = engine.getFirings();
   const fired = new Set(snapshot.firedEventIds);
 
-  const lines = (cues: readonly Cue[]) => {
-    const shown = cues.filter((cue) => cue.text.trim() !== '' || cue.kind === 'if');
+  /** `apart`: the lines are not under their events, so one that names an event says which. */
+  const lines = (cues: readonly Cue[], apart = false) => {
+    const fires = (cue: Cue) => {
+      const event = apart ? events?.find((e) => e.id === cue.eventId) : undefined;
+      return event && (event.label || 'Untitled change');
+    };
+    const shown = cues.filter((cue) => cue.text.trim() !== '' || cue.kind === 'if' || fires(cue) !== undefined);
     return shown.length === 0 ? null : (
       <ul className="space-y-0.5">
         {shown.map((cue) => (
-          <Line key={cue.id} cue={cue} said={ticked.has(cue.id)} />
+          <Line key={cue.id} cue={cue} said={ticked.has(cue.id)} fires={fires(cue)} />
         ))}
       </ul>
     );
@@ -247,7 +253,7 @@ export function RunSheet({ ticked }: { ticked: ReadonlySet<string> }) {
                     () => (
                       <>
                         {phase?.description && <p className="text-xs leading-snug text-muted">{phase.description}</p>}
-                        {lines(rest)}
+                        {lines(rest, true)}
                         {actions.length > 0 && watch(actions)}
                         {phase?.moveOn && (
                           <p className="text-[13px] leading-snug text-ink">

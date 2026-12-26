@@ -46,6 +46,23 @@ describe('the run sheet of a case', () => {
     ]);
   });
 
+  it('keeps a line in the phase it was written in when its event is in another', () => {
+    const phases = [phase('setup'), phase('recovery', [say('leave'), sim('s', 'check'), say('next'), sim('s2', 'wake')])];
+    const events = [event('check', { phaseHint: 'setup' }), event('wake', { phaseHint: 'recovery' })];
+    const anytime: Cue[] = [{ id: 'if-asked', kind: 'if', when: 'asked', text: 'yes', eventId: 'check' }];
+    expect(read(runSheet({ phases, expectedActions: [], anytime }, events))).toEqual([
+      ['setup', ['check:  / '], ' / '],
+      ['recovery', ['wake: next s2 / '], 'leave s / '],
+      ['any', [], 'if-asked / '],
+    ]);
+  });
+
+  it('keeps the lines of one event in the order they were written', () => {
+    const maybe: Cue = { id: 'if', kind: 'if', when: 'asked', text: 'yes', eventId: 'e' };
+    const phases = [phase('p', [say('a'), maybe, say('b'), sim('s', 'e')])];
+    expect(read(runSheet({ phases, expectedActions: [] }, [event('e')]))).toEqual([['p', ['e: a if b s / '], ' / ']]);
+  });
+
   it('keeps the lines around a change that is no longer in the case', () => {
     const phases = [phase('p', [say('a'), sim('s', 'gone'), say('b')])];
     expect(read(runSheet({ phases, expectedActions: [] }, []))).toEqual([['p', [], 'a s b / ']]);
