@@ -98,6 +98,20 @@ test('more of what counts: a pick keeps the library’s time limit, through a sa
   await prompts.getByRole('button', { name: 'Save prompt 1' }).click();
   await expect.poll(async () => (await written(page))?.hints).toEqual([{ tier: 1, afterSec: 20, say: 'Made-up prompt, changed' }]);
 
+  // Another prompt removed while one is being changed: what is typed stays, and follows its prompt up.
+  await prompts.locator('[data-field="tier"]').selectOption('3');
+  await prompts.locator('[data-field="afterSec"]').fill('40');
+  await prompts.locator('[data-field="say"]').fill('Made-up second');
+  await prompts.getByRole('button', { name: 'Add prompt' }).click();
+  await expect(prompts.locator('[data-prompt="1"]')).toContainText('Made-up second');
+  await prompts.getByRole('button', { name: /^Change prompt 2 of/ }).click();
+  await prompts.locator('[data-field="say"]').fill('Made-up second, changed');
+  await prompts.getByRole('button', { name: /^Remove prompt 1 of/ }).click();
+  await expect(prompts.locator('[data-field="say"]')).toHaveValue('Made-up second, changed');
+  await expect(prompts.locator('[data-prompt-stale]')).toHaveCount(0);
+  await prompts.getByRole('button', { name: 'Save prompt 1' }).click();
+  await expect.poll(async () => (await written(page))?.hints).toEqual([{ tier: 3, afterSec: 40, say: 'Made-up second, changed' }]);
+
   // A prompt taken up, then removed from under the edit: Save is off and says why.
   await prompts.getByRole('button', { name: /^Change prompt 1 of/ }).click();
   const file = JSON.parse(await page.getByTestId('rules-text').inputValue()) as { actions: Record<string, { hints?: unknown }> };

@@ -27,6 +27,7 @@ export {
   PART_LABELS,
   rowLabel,
   rowsOf,
+  hintPlace,
   sameHint,
   sinceStart,
   startSeconds,

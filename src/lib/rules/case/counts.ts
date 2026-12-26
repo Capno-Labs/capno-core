@@ -301,6 +301,20 @@ export function sameHint(a: Hint, b: Hint): boolean {
 }
 
 /**
+ * Where the prompt a form took up to change now stands in the list: its own
+ * place while that still holds it; the one other place that holds the same
+ * prompt, when the list has moved under the edit (another prompt removed
+ * before it); and undefined when it is gone, or when more than one place
+ * could be meant. An edit is written only to a place this names.
+ */
+export function hintPlace(hints: readonly (Hint | null)[], at: number, was: Hint): number | undefined {
+  const there = hints[at];
+  if (there && sameHint(there, was)) return at;
+  const found = hints.flatMap((hint, index) => (hint && sameHint(hint, was) ? [index] : []));
+  return found.length === 1 ? found[0] : undefined;
+}
+
+/**
  * Say the one thing that counts as an action done, as a form's single pick
  * does. It is `withActionRule` for "done when": everything else said of
  * the action stays, the case's own or a library item's brought along, so a

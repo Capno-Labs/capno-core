@@ -11,13 +11,13 @@ import {
   hintFields,
   hintFrom,
   hintMissing,
+  hintPlace,
   MOST_HINTS,
   MOST_ROWS,
   MOST_SAY,
   PART_LABELS,
   rowLabel,
   rowsOf,
-  sameHint,
   sinceStart,
   withActionRule,
   withHint,
@@ -310,11 +310,11 @@ function Prompts({
     setEditing(null);
     setAsked(false);
   };
-  // The list can change under an open edit (rewritten in the case file, the case's word taken
-  // back). The place is written to only while it still holds the prompt that was taken up;
-  // otherwise the edit is stale: it saves nothing, and is not turned into a new prompt either.
-  const there = editing === null ? undefined : hints[editing.at];
-  const target = editing !== null && there && sameHint(there, editing.was) ? editing.at : null;
+  // The list can change under an open edit (another prompt removed, the list rewritten in the
+  // case file, the case's word taken back). The edit follows its prompt to where it now stands
+  // (`hintPlace`); where it is gone, or could be one of several, the edit is stale: it saves
+  // nothing, and is not turned into a new prompt either.
+  const target = editing === null ? null : hintPlace(hints, editing.at, editing.was) ?? null;
   const stale = editing !== null && target === null;
   const full = hints.length >= MOST_HINTS && target === null;
 
@@ -361,8 +361,9 @@ function Prompts({
                 className="btn-ghost btn-sm"
                 aria-label={`Remove prompt ${at + 1} of ${label}`}
                 onClick={() => {
+                  // What is being typed is kept, unless it was a change to this very prompt.
+                  if (at === target) clear();
                   onRemove(at);
-                  clear();
                 }}
               >
                 Remove
@@ -414,11 +415,11 @@ function Prompts({
             const hint = hintFrom(fields, editing?.was.when);
             if (hint === null) return setAsked(true);
             if (editing === null) onAdd(hint);
-            else onAdd(hint, editing.at, editing.was);
+            else if (target !== null) onAdd(hint, target, editing.was);
             clear();
           }}
         >
-          {editing === null ? 'Add prompt' : `Save prompt ${editing.at + 1}`}
+          {editing === null ? 'Add prompt' : `Save prompt ${(target ?? editing.at) + 1}`}
         </button>
         {editing !== null && (
           <button type="button" className="btn-ghost btn-sm" onClick={clear}>
