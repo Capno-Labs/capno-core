@@ -370,4 +370,3 @@ export function rowLabel(criterion: Criterion, file: CaseFile, scenario: Scenari
   const sec = startSeconds(criterion);
   return sec === undefined ? describe(criterion, file, scenario) : `${sec} ${sec === 1 ? 'second has' : 'seconds have'} run since the start`;
 }
-
