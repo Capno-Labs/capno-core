@@ -15,9 +15,10 @@ import { useControllerStore } from '@/lib/store/controllerStore';
  * under a monitor scaled to a short window there is none to spare, and a
  * line under the box would push the monitor's top out of sight. The rest
  * are in the Record tab. Written as the case ends by itself, a note goes
- * into the record that was kept.
+ * into the record that was kept. `short`: a hint for a narrow column, where
+ * the longer one would be cut off.
  */
-export function NoteBox() {
+export function NoteBox({ short = false }: { short?: boolean }) {
   const { snapshot, addNote, tryRun } = useControllerStore();
   // The session with a learner station takes a note up to this long.
   const longest = useControllerStore((s) => (s.rules ? 2000 : undefined));
@@ -46,7 +47,9 @@ export function NoteBox() {
             ? `Last note at ${formatClock(last.t)}: ${last.text}`
             : tryRun
               ? 'A note, as in a real session. A try keeps none.'
-              : 'Note for the debrief, e.g. asked for cricoid pressure without indication'
+              : short
+                ? 'Add a faculty note…'
+                : 'Note for the debrief, e.g. asked for cricoid pressure without indication'
         }
         value={text}
         onChange={(e) => setText(e.target.value)}

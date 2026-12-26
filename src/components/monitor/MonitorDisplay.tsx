@@ -17,6 +17,7 @@ import { AlarmBanner } from './AlarmBanner';
 import { AlarmSetup, type AlarmSetupActions } from './AlarmSetup';
 import { BeatClock } from './beatClock';
 import { ExtrasView } from './ExtrasView';
+import { FacultyVitals } from './FacultyVitals';
 import { MonitorAudio, useSoundLevel } from './MonitorAudio';
 import { useMonitorOverlayHost } from './overlayHost';
 import { unlockMonitorAudio, useMonitorAudioRunning } from './monitorAudioContext';
@@ -54,6 +55,13 @@ interface MonitorDisplayProps {
   showVent?: boolean;
   /** Drawn under the header: the student display's view tabs. */
   toolbar?: ReactNode;
+  /**
+   * The instructor's face of the vitals screen, beside the run sheet: the
+   * same signals and readings laid out larger and without boxes. Never on a
+   * screen that learners see. `headerEnd` is drawn at the end of its header,
+   * which leaves out the clock the run screen already shows.
+   */
+  faculty?: { headerEnd?: ReactNode; onCycleCuff?: () => void };
 }
 
 const SOUND_ICON: Record<SoundLevel, string> = { off: '🔇', low: '🔉', full: '🔊' };
@@ -84,6 +92,7 @@ export function MonitorDisplay({
   view = 'vitals',
   showVent = true,
   toolbar,
+  faculty,
 }: MonitorDisplayProps) {
   // Only the vitals screen sounds: it is the bedside monitor. With the views
   // spread over windows, the ventilator and results screens stay quiet so
@@ -213,7 +222,7 @@ export function MonitorDisplay({
   return (
     // `data-monitor` marks one monitor for the browser tests: a page that
     // should hold one can count them.
-    <div className="relative flex h-full flex-col gap-2 bg-monitor-bg p-2 md:p-3" data-monitor>
+    <div className={`relative flex h-full flex-col bg-monitor-bg ${faculty ? 'gap-1 px-2 py-1 roomy:gap-1.5 roomy:py-1.5' : 'gap-2 p-2 md:p-3'}`} data-monitor>
       {sounds && <MonitorAudio snapshot={snapshot} level={soundLevel} clock={clock} />}
       {alarmSetup &&
         setupVitals &&
@@ -231,9 +240,9 @@ export function MonitorDisplay({
           return overlayHost ? createPortal(setup, overlayHost) : setup;
         })()}
       {/* Header: alarms + sound + status + clock */}
-      <div className="flex items-center justify-between gap-3">
+      <div className={`flex items-center justify-between ${faculty ? 'gap-2 [&>:first-child]:min-w-0 [&>:first-child]:flex-1 [&>:first-child]:h-8 [&>:first-child]:gap-3 [&>:first-child]:px-2 [&>:first-child]:text-xs' : 'gap-3'}`}>
         <AlarmBanner alarms={shownAlarms} silenced={snapshot.alarmsSilenced} />
-        <div className="flex items-center gap-3 whitespace-nowrap font-mono text-[#dce3d9]">
+        <div className={`flex items-center whitespace-nowrap ${faculty ? 'shrink-0 gap-1.5' : 'gap-3'} font-mono text-[#dce3d9]`}>
           {alarmSetup && (
             // The monitor's Silence key: acknowledges whatever is alarming
             // now. Those alarms stop sounding and flashing but stay listed;
@@ -278,7 +287,11 @@ export function MonitorDisplay({
               {snapshot.status === 'idle' ? 'standby' : snapshot.status}
             </span>
           )}
-          <span className="text-xl font-bold tabular-nums">{formatClock(snapshot.elapsedSec)}</span>
+          {faculty ? (
+            faculty.headerEnd
+          ) : (
+            <span className="text-xl font-bold tabular-nums">{formatClock(snapshot.elapsedSec)}</span>
+          )}
         </div>
       </div>
 
@@ -291,7 +304,17 @@ export function MonitorDisplay({
           (HR beside ECG, SpO₂ beside pleth, EtCO₂ beside the capnogram),
           like a real OR monitor; parameters without a trace sit in a
           bottom strip. */}
-      {view === 'vitals' && (
+      {view === 'vitals' && faculty && (
+        <FacultyVitals
+          snapshot={snapshot}
+          clock={clock}
+          frozen={frozen}
+          tiles={tiles}
+          readings={{ hr: shownHr, st: stSub, stV5, noPulse, bp: bpValue, map: bpMap, cuffFailed, cuffAge: formatClock(cuffAgeSec), vent, agent, mac }}
+          onCycleCuff={faculty.onCycleCuff}
+        />
+      )}
+      {view === 'vitals' && !faculty && (
         <div className="relative flex flex-1 flex-col justify-around gap-2 rounded-lg bg-monitor-panel/50 p-2 ring-1 ring-monitor-grid">
           {/* CRT vignette (scanlines deliberately omitted — they moiré on projectors) */}
           <div

@@ -21,16 +21,12 @@ import { useMediaQuery } from '@/lib/hooks/useMediaQuery';
  * is found from here, not handed down: a parent's ref is not yet set when
  * this measures on its first draw.) The scale is worked out from the monitor's
  * own height, which does not change with the scale, so it settles at once.
- *
- * In a column narrower than `leastWidth` the monitor is laid out at that
- * width all the same, and scaled to the column's: its tiles keep their
- * places, and no reading goes to a second row.
  */
-export function FitMonitor({ children, leastWidth = 0 }: { children: ReactNode; leastWidth?: number }) {
+export function FitMonitor({ children }: { children: ReactNode }) {
   const fitted = useMediaQuery(FITTED_WINDOW);
   const outer = useRef<HTMLDivElement | null>(null);
   const inner = useRef<HTMLDivElement | null>(null);
-  const [fit, setFit] = useState({ scale: 1, natural: 0, width: 0, left: 0 });
+  const [fit, setFit] = useState({ scale: 1, natural: 0 });
   // What opens over the monitor (its alarm setup) is drawn here, over the
   // scaled picture and at full size, so that it is pressed with a finger
   // at the size it was made for.
@@ -42,7 +38,7 @@ export function FitMonitor({ children, leastWidth = 0 }: { children: ReactNode; 
     const monitor = inner.current;
     if (!box || !frame || !monitor) return;
     if (!fitted) {
-      setFit({ scale: 1, natural: 0, width: 0, left: 0 });
+      setFit({ scale: 1, natural: 0 });
       return;
     }
     const measure = () => {
@@ -56,13 +52,8 @@ export function FitMonitor({ children, leastWidth = 0 }: { children: ReactNode; 
       const others = bottom - frame.getBoundingClientRect().height;
       const style = getComputedStyle(box);
       const room = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) - others;
-      const across = frame.clientWidth;
-      const width = across < leastWidth ? leastWidth : 0;
-      const scale = Math.min(fittingScale(room, natural), width ? across / width : 1);
-      const left = width ? (across - width * scale) / 2 : 0;
-      setFit((was) =>
-        was.scale === scale && was.natural === natural && was.width === width && was.left === left ? was : { scale, natural, width, left },
-      );
+      const scale = fittingScale(room, natural);
+      setFit((was) => (was.scale === scale && was.natural === natural ? was : { scale, natural }));
     };
     measure();
     const watch = new ResizeObserver(measure);
@@ -70,7 +61,7 @@ export function FitMonitor({ children, leastWidth = 0 }: { children: ReactNode; 
     watch.observe(monitor);
     for (const child of box.children) if (!child.contains(monitor)) watch.observe(child);
     return () => watch.disconnect();
-  }, [fitted, leastWidth]);
+  }, [fitted]);
 
   return (
     <div
@@ -81,13 +72,7 @@ export function FitMonitor({ children, leastWidth = 0 }: { children: ReactNode; 
     >
       <div
         ref={inner}
-        style={
-          fit.width
-            ? { width: `${fit.width}px`, transform: `translateX(${fit.left}px) scale(${fit.scale})`, transformOrigin: 'top left' }
-            : fit.scale < 1
-              ? { transform: `scale(${fit.scale})`, transformOrigin: 'top center' }
-              : undefined
-        }
+        style={fit.scale < 1 ? { transform: `scale(${fit.scale})`, transformOrigin: 'top center' } : undefined}
       >
         <MonitorOverlayHost.Provider value={overlay}>{children}</MonitorOverlayHost.Provider>
       </div>

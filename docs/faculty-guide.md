@@ -853,8 +853,25 @@ more. The marks are there to read; you change them in the debrief.
 **Run sheet**, at the top of Now, puts the whole case in Now's place, to run
 it from: a row for each event, with what it changes on the monitor and the
 actions to watch for beside it. The screen makes room for it. The monitor is
-on the left, with the tabs (**Controls** among them), the last few entries of
-the log and the note box under it, and the sheet has the rest.
+on the left, with your tools, what has just happened and the note box under
+it, and the sheet has the rest.
+
+- **The monitor** is laid out for you: larger numbers, no boxes. It shows the
+  same signals, readings, limits and alarms as the learners' monitor, which
+  stays as it was. Tap a number to set its alarm, **Silence** to silence what
+  is sounding, the bell to pause all alarms, and **Cycle cuff** for a new
+  reading.
+- **The tools** take the place of the tabs. **Vitals**, **Rhythm** and
+  **Airway** open Controls at that part; **Results** and **Reference** (the
+  chart) open Patient; **Log action** opens Learners, on a run that takes
+  their entries (otherwise **Note** goes to the note box); **Station** opens
+  Set up. **More** has the log, the notes, the whole Patient tab, Set up, the
+  script, all events and **Focused view**. A tool pressed again, or
+  **Run sheet** over what it opened, goes back to the sheet.
+- **Activity** is the last few things that happened: one line in a short
+  window, up to four in a taller one. Routine cuff readings are left out of
+  it, and alarms are not. **Timeline** opens the log in Record: its recent
+  entries, cuff readings among them. The debrief has all of it.
 
 - **The live row** is the event that fired last (the next one, before any
   has). It is open, with its line to say. Where it asks nothing of the

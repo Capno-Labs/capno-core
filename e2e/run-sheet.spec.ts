@@ -62,6 +62,7 @@ const quick = (page: Page, id: string) => page.locator(`[data-quick="${id}"]`);
 const fire = (page: Page) => page.locator('[data-next-bar] [data-fire]');
 const back = (page: Page) => page.locator('[data-sheet-back]');
 const toggle = (page: Page) => page.locator('[data-sheet-toggle]');
+const tool = (page: Page, id: string) => page.locator(`[data-run-tools] [data-tool="${id}"]`);
 const lastOf = (part: string) => actionId(part, PARTS.find((p) => p.id === part)!.actions.length - 1);
 
 async function open(page: Page, played: { id: string } = scenario) {
@@ -107,10 +108,10 @@ test('the run sheet is off until asked for, takes the place of Now, and gives it
   await expect(page.locator('[data-run-zone="monitor"] [data-note-box]')).toBeVisible();
 
   // The Controls are one tap away, and the sheet one tap back.
-  await page.getByRole('tab', { name: 'Controls', exact: true }).click();
+  await tool(page, 'vitals').click();
   await expect(page.locator('[data-run-zone="controls"]')).toBeVisible();
   await expect(sheet(page)).toBeHidden();
-  await page.getByRole('tab', { name: 'Run', exact: true }).click();
+  await page.locator('[data-to-sheet]').click();
   await expect(sheet(page)).toBeVisible();
 
   await quick(page, actionId('one', 0)).click();
@@ -142,6 +143,22 @@ for (const [width, height] of [[1440, 900], [1024, 640]]) {
     expect(await inReach(page.locator('[data-run-zone="monitor"] [data-monitor]')), 'the monitor is whole').toBe(true);
     expect(await inReach(fire(page)), 'Fire').toBe(true);
     await expect(page.locator('[data-next-bar]')).toContainText('Third change');
+    const tools = page.locator('[data-run-tools] button');
+    for (const one of await tools.all()) {
+      expect(await inReach(one), 'a tool').toBe(true);
+      expect((await one.boundingBox())!.height, 'room for a finger').toBeGreaterThanOrEqual(44);
+    }
+    const tops = await tools.evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
+    expect(new Set(tops).size, 'two rows').toBe(2);
+    expect(await inReach(page.locator('[data-run-history]')), 'the way to the log').toBe(true);
+    await expect(page.locator('[data-run-activity]')).toContainText('Second change');
+    expect(await inReach(page.locator('[data-note-box] input')), 'the note box').toBe(true);
+    // Small print under this could not be read.
+    expect(Number(await page.locator('[data-monitor-scale]').getAttribute('data-monitor-scale'))).toBeGreaterThanOrEqual(0.8);
+    const cut = await page
+      .locator('[data-monitor-face] [data-tile-value]')
+      .evaluateAll((all) => all.filter((one) => one.parentElement!.scrollWidth > one.parentElement!.clientWidth + 1).map((one) => one.textContent));
+    expect(cut, 'no number is cut off').toEqual([]);
     if (width === 1440) for (const p of PARTS) expect(await inReach(row(page, p.id)), p.label).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight), 'the page does not scroll').toBeLessThanOrEqual(1);
 
@@ -210,7 +227,7 @@ test('a quick correction is taken, and recorded once; the same spot pressed twic
   await expect(quick(page, id)).toContainText(/\d:\d\d/);
   const entries = page.locator('[data-run-activity]').getByRole('listitem').filter({ hasText: PARTS[0].actions[0] });
   await expect(entries).toHaveCount(1);
-  await expect(entries).toContainText('delayed');
+  await expect(entries).toContainText('Delayed');
 
   // Opened and closed by the same spot: the doubled press is not the closing.
   await page.waitForTimeout(500);
@@ -351,4 +368,114 @@ test('a case with no script has its run sheet too', async ({ page }) => {
   await fireAs(page, 'two');
   await expect(sheet(page).locator('[data-sheet-line]')).toHaveCount(0);
   await expect(quick(page, lastOf('two'))).toBeVisible();
+});
+
+test('the tools open what the tabs hold, at the right part, and go back to the sheet', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await start(page);
+  await toggle(page).click();
+  await expect(page.getByRole('tablist', { name: 'Run screen' })).toHaveCount(0);
+
+  const group = (id: string) => page.locator(`[data-run-zone="controls"] [data-group="${id}"]`);
+  await tool(page, 'rhythm').click();
+  await expect(tool(page, 'rhythm')).toHaveAttribute('aria-pressed', 'true');
+  await expect(group('rhythm').getByRole('button').first()).toHaveAttribute('aria-expanded', 'true');
+  expect(await inReach(group('rhythm').getByRole('button').first()), 'Rhythm').toBe(true);
+  await tool(page, 'airway').click();
+  await expect(group('capno').getByRole('button').first()).toHaveAttribute('aria-expanded', 'true');
+  expect(await inReach(group('capno').getByRole('button').first()), 'CO₂ waveform').toBe(true);
+  await expect(group('rhythm').getByRole('button').first()).toHaveAttribute('aria-expanded', 'false');
+  // Closed by hand, it is open again when it is next asked for.
+  for (const [id, part] of [['rhythm', 'rhythm'], ['airway', 'capno']]) {
+    const head = group(part).getByRole('button').first();
+    await page.waitForTimeout(500);
+    if ((await tool(page, id).getAttribute('aria-pressed')) !== 'true') await tool(page, id).click();
+    await head.click();
+    await expect(head).toHaveAttribute('aria-expanded', 'false');
+    await page.locator('[data-to-sheet]').click();
+    await page.waitForTimeout(500);
+    await tool(page, id).click();
+    await expect(head).toHaveAttribute('aria-expanded', 'true');
+  }
+  // Opened by a tool is not opened for good.
+  expect(await page.evaluate(() => localStorage.getItem('capno:run-layout:v1') ?? '')).not.toContain('capno"');
+
+  await tool(page, 'results').click();
+  await expect(page.locator('[data-run-part="results"]')).toBeVisible();
+  await expect(page.locator('[data-run-part="results"]')).toContainText(RESULT);
+  await tool(page, 'reference').click();
+  await expect(tool(page, 'results')).toHaveAttribute('aria-pressed', 'false');
+  expect(await inReach(page.locator('[data-run-part="chart"] h2')), 'the chart').toBe(true);
+  await page.waitForTimeout(500);
+  await tool(page, 'reference').click();
+  await expect(sheet(page)).toBeVisible();
+
+  await tool(page, 'station').click();
+  await expect(page.locator('[data-run-setup]')).toBeVisible();
+
+  // The rest, behind More; a doubled tap on it is one.
+  for (const [id, shows] of [
+    ['log', '[data-run-record]'],
+    ['notes', '[data-run-record]'],
+    ['patient', '[data-run-patient]'],
+    ['setup', '[data-run-setup]'],
+    ['events', '[data-flow-card]'],
+  ]) {
+    await page.waitForTimeout(500);
+    await tool(page, 'more').dblclick();
+    await tool(page, id).click();
+    await expect(page.locator(shows).first()).toBeVisible();
+    await expect(tool(page, 'vitals')).toBeVisible();
+  }
+  await page.waitForTimeout(500);
+  await tool(page, 'more').click();
+  await page.waitForTimeout(500);
+  await tool(page, 'focused').click();
+  await expect(page.locator('[data-now]')).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Controls', exact: true })).toBeVisible();
+});
+
+test('activity leaves out routine cuff readings and the log keeps them; the note box is by it', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await start(page);
+  await toggle(page).click();
+  await fireAs(page, 'one');
+  const activity = page.locator('[data-run-activity]');
+  for (let i = 0; i < 5; i++) await page.locator('[data-cycle-cuff]').click();
+  await expect(activity).toContainText('First change · fired');
+  await expect(activity).not.toContainText('NIBP');
+
+  await page.locator('[data-note-box] input').fill('spoke up early');
+  await page.locator('[data-note-box] input').press('Enter');
+  await expect(activity.getByRole('listitem').first()).toContainText('Note · spoke up early');
+
+  await page.locator('[data-run-history]').click();
+  const log = page.getByRole('list', { name: 'Log', exact: true });
+  await expect(log).toBeVisible();
+  expect(await log.getByRole('listitem').filter({ hasText: 'cuff cycle' }).count()).toBeGreaterThanOrEqual(5);
+  await page.locator('[data-to-sheet]').click();
+  await expect(sheet(page)).toBeVisible();
+});
+
+test('the instructor\'s monitor keeps its alarms and their setup, and the learners\' monitor keeps its own face', async ({ page, context }) => {
+  await start(page);
+  const code = (await page.locator('[data-session-code]').first().innerText()).trim();
+  await expect(page.locator('[data-monitor-face]')).toHaveCount(0);
+  await toggle(page).click();
+  await expect(page.locator('[data-monitor]')).toHaveCount(1);
+  await expect(page.locator('[data-monitor-face="faculty"]')).toBeVisible();
+  for (const name of ['HR', 'SpO₂', 'EtCO₂', 'NIBP', 'RR', 'Temp']) {
+    await expect(page.locator('[data-monitor]').getByRole('button', { name: `${name} alarm setup` })).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Silence alarms' })).toBeVisible();
+  const pause = page.locator('[data-pause-alarms]');
+  await pause.click();
+  await expect(pause).toHaveAttribute('aria-pressed', 'true');
+  await pause.click();
+  await expect(pause).toHaveAttribute('aria-pressed', 'false');
+
+  const display = await context.newPage();
+  await display.goto(`/student?code=${code}`);
+  await expect(display.locator('[data-monitor]')).toBeVisible();
+  await expect(display.locator('[data-monitor-face]')).toHaveCount(0);
 });

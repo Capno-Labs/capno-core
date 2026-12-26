@@ -338,7 +338,12 @@ instead of guessing in either direction.
   `fireOnce.ts`: a control that fires an event for the first time uses it
   too. The run sheet (`RunSheet.tsx`, from `runSheet` in
   `src/lib/scenarios/runSheet.ts`) takes Now's place when it is asked for,
-  and `RunCockpit` lays the screen out in two columns for it. Its actions
+  and `RunCockpit` lays the screen out in two columns for it. The tabs are
+  then tools under the monitor (`RunTools.tsx`): every tab, and every view
+  in one, needs a tool that opens it. The monitor has a face of its own there
+  (`FacultyVitals.tsx`, the `faculty` prop of `MonitorDisplay`): a reading
+  added to the learners' monitor is added to it too, and no screen that
+  learners see passes that prop. Its actions
   are marked where they stand (`QuickMark.tsx`); nothing on it fires an
   event or moves the case.
   A line the case gives one of its cast (`told` with a speaker) stands over
