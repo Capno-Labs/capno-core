@@ -3,6 +3,7 @@
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { useAuthStore } from '@/lib/cloud/authStore';
+import { usePrograms } from '@/lib/cloud/programs';
 import { claimSession, mayClaim } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
 import { toast } from '@/lib/store/toastStore';
@@ -12,6 +13,7 @@ import { toast } from '@/lib/store/toastStore';
 export function ClaimUpload({ session, onClaimed }: { session: ArchivedSession; onClaimed: (now: ArchivedSession) => void }) {
   const user = useAuthStore((s) => s.user);
   useAuthStore((s) => s.profile?.role);
+  usePrograms(); // where there are any, it is not offered
   const by = mayClaim(session);
   if (!by || by !== user?.id) return null;
   return (

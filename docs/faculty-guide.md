@@ -1051,6 +1051,18 @@ debrief.
 > account. After an update it may ask **Whose uploads are these?** about
 > changes that waited since before: press **Upload as mine** only for your own.
 >
+> **Which program a session goes to.** Where your institution has programs, a
+> session is uploaded only to the program it was started for. **Set up** shows
+> it before you start; with more than one, choose it there. **Run next student**
+> keeps the choice for the same case. For another case, or after signing in
+> again, you choose again. If you lose access to the program shown, nothing is
+> put in its place: choose another, or the debrief stays on the device. Joining or leaving a
+> program later never sends a session to another one. A debrief marked **Not
+> uploaded** is on this device only, and says why: no program was set when it
+> started, or you no longer have access to that program. It stays here until
+> you delete it. **Export JSON** makes a copy. If your access comes back, press
+> **Try again** on the debrief.
+>
 > **Deleting from the Institution archive.** Each archive row has a **⋯** menu
 > with **Delete from archive**. It removes the session from the shared archive
 > for everyone and cannot be undone. The instructor who ran the session can do

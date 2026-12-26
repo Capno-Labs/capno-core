@@ -5,7 +5,7 @@ import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
 import { getSession, listSessions, updateSession } from '../store/sessionArchive';
 import { validateArchivedSession } from '../store/sessionExport';
-import { getSupabase } from '../sync/supabase';
+import { getSupabase, supabaseConfigured } from '../sync/supabase';
 import { isCloudFaculty, onSignedIn, useAuthStore } from './authStore';
 import {
   account,
@@ -16,12 +16,16 @@ import {
   getPushedAt,
   getSyncMeta,
   inTurn,
+  isQueued,
   markCloudDeleted,
   markPushed,
   queuedOwner,
   registerPushHandler,
+  waitsAfterTry,
+  type NotUploaded,
   type OutboxOp,
 } from './outbox';
+import { askPrograms, notePrograms, programsOf } from './programs';
 
 /**
  * Session cloud sync — pushes archived debriefs to the `sessions` table.
@@ -44,6 +48,12 @@ import {
  * row deleted from the archive is not put back by a device that still holds
  * the debrief. A device that never pushed the row (a JSON import) has no such
  * record and can still create it.
+ *
+ * Where the institution's database has programs, that first push names the
+ * one the session was started for (`ArchivedSession.program`), and is made
+ * only while the instructor still has access to it. With no program written
+ * down it is not made, and none is worked out from those the instructor is
+ * in by now: the session stays on the device, which says "Not uploaded".
  */
 
 /** Id of the `sessions` row this debrief is, or would be, stored as. */
@@ -78,6 +88,8 @@ interface PushFailure {
   ok: false;
   permanent: boolean;
   error: string;
+  /** Said of a first upload that is given up. */
+  notUploaded?: NotUploaded;
 }
 
 function classifyError(error: { code?: string; message?: string }, id: string): PushFailure {
@@ -95,6 +107,45 @@ function classifyError(error: { code?: string; message?: string }, id: string): 
 /** The database has no `replay` column: it has not run migration 0006. */
 function lacksReplayColumn(error: { code?: string; message?: string }): boolean {
   return (error.code === 'PGRST204' || error.code === '42703') && /replay/i.test(error.message ?? '');
+}
+
+/** Where the first upload of a session goes. */
+type Destination =
+  /** `program` is absent on a database that has none. */
+  | { to: 'insert'; program?: string }
+  /** It is there: an upload landed, and no answer to it was heard. */
+  | { to: 'update' }
+  | PushFailure;
+
+async function destination(supabase: SupabaseClient, session: ArchivedSession, owner: string): Promise<Destination> {
+  const { sessionId, program } = session;
+  const known = await askPrograms(owner);
+  const later = (error: string): PushFailure => ({ ok: false, permanent: false, error });
+  if (known.kind === 'unknown') return later('The institution could not be asked which programs this account is in.');
+  if (known.kind === 'none') {
+    // Run for a program, so of another database than this one.
+    if (program) return later('The institution’s programs could not be read.');
+    return { to: 'insert' };
+  }
+  notePrograms(owner, known);
+  if (program && known.programs.some((p) => p.id === program.id)) return { to: 'insert', program: program.id };
+  // Not to be sent. It can have landed already, though, and is then this
+  // account's to change, as any session that was uploaded.
+  const { data: row, error } = await supabase
+    .from('sessions')
+    .select('id, org_id, faculty_id')
+    .eq('id', sessionCloudId(session))
+    .maybeSingle();
+  if (error) return later(error.message);
+  if (row && row.faculty_id === owner && (!program || row.org_id === program.id)) return { to: 'update' };
+  return {
+    ok: false,
+    permanent: true,
+    notUploaded: program ? 'ended' : 'no-program',
+    error: program
+      ? `Session ${sessionId} was not uploaded: your account no longer has access to ${program.name}. The debrief remains on this device.`
+      : `Session ${sessionId} was not uploaded: which program it was run for is not known. The debrief remains on this device.`,
+  };
 }
 
 /** How long a push waits for a run this tab does not have: it may wait to be
@@ -167,7 +218,9 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
   // named when the session has them, and left out on a second try if the
   // database has no column for them: the session is saved either way.
   const replay = session.replay !== undefined ? { replay: session.replay } : {};
-  if (sessionWasPushed(session)) {
+  const goes: Destination = sessionWasPushed(session) ? { to: 'update' } : await destination(supabase, session, op.owner ?? '');
+  if ('ok' in goes) return goes;
+  if (goes.to === 'update') {
     // An amendment. Update only: if the row is gone, it stays gone.
     const update = (row: typeof fields) => supabase.from('sessions').update(row).eq('id', rowId).select('id');
     let { data, error } = await update({ ...fields, ...replay });
@@ -183,14 +236,21 @@ async function pushSession(id: string, op: OutboxOp): Promise<{ ok: true } | Pus
       };
     }
   } else {
-    let { error } = await supabase.from('sessions').upsert({ id: rowId, ...fields, ...replay });
-    if (error && lacksReplayColumn(error)) ({ error } = await supabase.from('sessions').upsert({ id: rowId, ...fields }));
+    // Named on every try: what is not named is not to be filled in.
+    const first = { id: rowId, ...fields, ...(goes.program ? { org_id: goes.program } : {}) };
+    let { error } = await supabase.from('sessions').upsert({ ...first, ...replay });
+    if (error && lacksReplayColumn(error)) ({ error } = await supabase.from('sessions').upsert(first));
     // Deleted while this was on its way, by a tab that did not wait for it.
     // It can have landed although no answer came.
     if (rowWasDeleted(session)) await supabase.from('sessions').delete().eq('id', rowId).select('id');
-    if (error) return classifyError(error, sessionId);
+    if (error) {
+      const failure = classifyError(error, sessionId);
+      if (!failure.permanent) return failure;
+      const why = `Session ${sessionId} was not uploaded: ${session.program?.name} refused it under this account. The debrief remains on this device.`;
+      return { ...failure, notUploaded: 'refused', ...(goes.program ? { error: why } : {}) };
+    }
   }
-  markPushed('session', rowId, { cloudRowId: rowId, cloudOwnerId: op.owner });
+  markPushed('session', rowId, { cloudRowId: rowId, cloudOwnerId: op.owner, notUploaded: undefined });
   return { ok: true };
 }
 
@@ -214,10 +274,43 @@ registerPushHandler(
 /** The account that can say this session is its own: nobody was signed in when
  *  it was started, or an older version did not write down who was, and it has
  *  not been uploaded from here, nor deleted from the archive, and no account
- *  has said so of its upload, which can still wait. */
+ *  has said so of its upload, which can still wait. Not where there are
+ *  programs: whose it is does not say which of them it was run for. */
 export function mayClaim(a: ArchivedSession): string | null {
   const known = a.facultyId ?? queuedOwner('session', sessionCloudId(a));
-  return known || sessionWasPushed(a) || rowWasDeleted(a) ? null : account();
+  if (known || sessionWasPushed(a) || rowWasDeleted(a)) return null;
+  const as = account();
+  return programsOf(as).kind === 'programs' ? null : as;
+}
+
+/**
+ * Whether a session's upload is outstanding, and why, for its debrief to say.
+ * `waits`: tried, and to be tried again by itself. `unheard`: nothing here
+ * says it ever arrived. Null when there is nothing to say: it is uploaded, on
+ * its way, or not for an institution.
+ */
+export type UploadState = NotUploaded | 'waits' | 'unheard' | null;
+
+export function uploadState(a: ArchivedSession): UploadState {
+  if (!supabaseConfigured() || sessionWasPushed(a) || rowWasDeleted(a)) return null;
+  const rowId = sessionCloudId(a);
+  if (waitsAfterTry('session', rowId)) return 'waits';
+  if (isQueued('session', rowId)) return null;
+  const why = getSyncMeta('session', rowId)?.notUploaded;
+  if (why) return why;
+  // A backup's session can have been uploaded where it was run.
+  if (a.facultyId) return a.imported ? null : 'unheard';
+  return programsOf(account()).kind === 'programs' ? 'no-program' : null;
+}
+
+/** The instructor asks for it to be tried again: it goes where it would have
+ *  gone, or nowhere. False when it is not theirs to ask. */
+export function uploadAgain(a: ArchivedSession): boolean {
+  const as = account();
+  if (!as || a.facultyId !== as) return false;
+  enqueue('session', a.sessionId, as);
+  void drain();
+  return true;
 }
 
 /** `by` says that this run is theirs. The word is that account's, on this
@@ -244,7 +337,7 @@ onSignedIn(() => {
   if (!user || !profile?.role || isCloudFaculty()) return;
   dropUploadsOf(user.id);
   for (const { sessionId, facultyId } of listSessions()) {
-    if (facultyId === user.id) updateSession(sessionId, () => ({ facultyId: undefined }));
+    if (facultyId === user.id) updateSession(sessionId, () => ({ facultyId: undefined, program: undefined }));
   }
 });
 

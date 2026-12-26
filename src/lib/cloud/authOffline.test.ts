@@ -14,6 +14,10 @@ const server = {
   tokens: 0,
   /** Takes a request's place, or lets it by. */
   meet: undefined as ((path: string) => Promise<Response> | undefined) | undefined,
+  /** The programs the account is in; undefined where there are none at all. */
+  programs: undefined as string[] | undefined,
+  /** The program each row that landed was sent to, by name. */
+  sentTo: [] as (string | undefined)[],
 };
 
 const base64 = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -47,12 +51,23 @@ async function network(input: string | URL | Request, init: RequestInit = {}) {
   const { sub, exp } = claims ? JSON.parse(Buffer.from(claims, 'base64url').toString()) : { sub: null, exp: 0 };
   const as: string | null = exp * 1000 > Date.now() ? sub : null;
   if (url.pathname.endsWith('/profiles')) return as ? json(200, { display_name: as, role: as === 'sam' ? 'student' : 'faculty' }) : json(406, { code: 'PGRST116', message: 'no rows' });
+  if (url.pathname.endsWith('/org_members')) {
+    // Unless a test says otherwise it has no programs, as set up from db/schema.sql.
+    if (!server.programs) return json(404, { code: 'PGRST205', message: "Could not find the table 'public.org_members' in the schema cache" });
+    expect([url.searchParams.get('select'), url.searchParams.get('user_id')]).toEqual(['org_id,role,organizations(name)', expect.stringMatching(/^eq\./)]);
+    const mine = as && url.searchParams.get('user_id') === `eq.${as}` ? server.programs : [];
+    return json(200, mine.map((id) => ({ org_id: id, role: 'faculty', organizations: { name: `Program ${id}` } })));
+  }
+  if (url.pathname.endsWith('/sessions') && url.searchParams.get('select') === 'org_id') {
+    return server.programs ? json(200, []) : json(400, { code: '42703', message: 'column sessions.org_id does not exist' });
+  }
   if (init.method === 'PATCH') {
     const id = url.searchParams.get('id')!.slice(3);
     return json(200, server.rows.get(id) === as ? [{ id }] : []);
   }
   if (!as || body.faculty_id !== as || (server.rows.get(body.id) ?? as) !== as) return json(403, { code: '42501', message: 'row-level security' });
   server.rows.set(body.id, as);
+  server.sentTo.push(body.org_id);
   return new Response(null, { status: 201 });
 }
 
@@ -78,7 +93,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   device = new Map();
   stored = [];
-  Object.assign(server, { reach: 'all', rows: new Map(), tokens: 0, meet: undefined });
+  Object.assign(server, { reach: 'all', rows: new Map(), tokens: 0, meet: undefined, programs: undefined, sentTo: [] });
   vi.stubGlobal('window', {
     localStorage: storage(device),
     sessionStorage: storage(new Map()),
@@ -104,6 +119,7 @@ async function openPage() {
   const { useAuthStore } = await import('./authStore');
   const queue = await import('./outbox');
   await import('./sessionCloud');
+  const { openRun, programNow } = await import('./programs');
   const archive = await import('../store/sessionArchive');
   pages.push((await import('../sync/supabase')).getSupabase()!);
   useAuthStore.getState().init();
@@ -129,8 +145,9 @@ async function openPage() {
     },
     /** As the controller store keeps a run that has ended. */
     end: async (id: string) => {
+      openRun({ caseId: 'x', code: id });
       const facultyId = queue.uploadsAs() ?? undefined;
-      archive.archiveSession({ sessionId: id, facultyId, scenario: { id: 'x' }, snapshot: {}, endedAtIso: ENDED, score: {} } as unknown as ArchivedSession);
+      archive.archiveSession({ sessionId: id, facultyId, program: programNow(facultyId ?? null), scenario: { id: 'x' }, snapshot: {}, endedAtIso: ENDED, score: {} } as unknown as ArchivedSession);
       await send(id);
     },
     name: async (id: string, name: string) => {
@@ -215,6 +232,22 @@ it('a token that cannot be renewed for now: what is refused meanwhile is sent la
   server.reach = 'all';
   await pass(HOUR);
   expect(by('AAAA')).toBe('ana');
+});
+
+it('with programs, a token that has run out is no word on them: it waits, and goes to its own', async () => {
+  server.programs = ['a'];
+  await (await openPage()).signIn('ana');
+  // The page is opened with a token that has run out: its programs are known from before.
+  server.reach = 'all but sign-in';
+  vi.setSystemTime(Date.now() + 2 * HOUR);
+  const page = await openPage();
+  await page.end('AAAA');
+  await pass(5 * 60_000);
+  expect([by('AAAA'), page.queued()]).toEqual([undefined, 1]);
+  server.reach = 'all';
+  server.programs = ['a', 'b'];
+  await pass(HOUR);
+  expect([by('AAAA'), server.sentTo]).toEqual(['ana', ['a']]);
 });
 
 it.each([1, 2])('one of two questions for the role is answered (%i): it stands', async (answered) => {

@@ -1,12 +1,15 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SyncHealthBadge } from '@/components/SyncHealthBadge';
 import { CopyJoinLinkButton, joinUrl } from '@/components/controller/JoinLink';
 import { SoloLink } from '@/components/controller/SoloLink';
 import { StationLink } from '@/components/controller/StationLink';
+import { useAuthStore } from '@/lib/cloud/authStore';
+import { savedWhere } from '@/components/controller/savedWhere';
 import { uploadsAs } from '@/lib/cloud/outbox';
+import { chooseProgram, loadPrograms, programGone, programNow, programsOf, usePrograms } from '@/lib/cloud/programs';
 import { optionalConflicts, type StartsBy } from '@/lib/engine/flow';
 import { ALARM_PROFILE_LABELS } from '@/lib/engine/types';
 import { ALARM_PARAM_META } from '@/lib/engine/vitals';
@@ -36,7 +39,7 @@ const FIRES_BY: Record<StartsBy, string> = {
  * screen) is offered only then. Nothing here gates the Start button.
  */
 export function RunSetup() {
-  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, startedBy, tryRun, setPreBrief, changeSession } =
+  const { engine, snapshot, sessionCode, syncHealth, rules, coaching, stationSecret, stationsHere, startedBy, startedFor, tryRun, setPreBrief, changeSession } =
     useControllerStore();
   // The scenario as the library has it: with rules on, the engine's copy is
   // the case's, which may carry events of its own.
@@ -60,6 +63,16 @@ export function RunSetup() {
     lost: string[];
   } | null>(null);
 
+  // The programs it could be for, asked again for each run: the page can have
+  // been open for days. What a run was started for is not changed by it.
+  usePrograms();
+  const user = useAuthStore((s) => s.user?.id);
+  const role = useAuthStore((s) => s.profile?.role);
+  const loaded = snapshot?.sessionId;
+  useEffect(() => {
+    if (!tryRun) void loadPrograms();
+  }, [loaded, user, role, tryRun]);
+
   if (!engine || !snapshot) return null;
 
   const scenario = engine.scenario;
@@ -79,25 +92,11 @@ export function RunSetup() {
   // A run that has started is uploaded for the account that started it.
   const as = uploadsAs();
   const runBy = startedBy === undefined ? as : startedBy;
-  const storage = tryRun
-    ? { label: 'A try: nothing is kept', detail: 'This is your draft from the case editor. Ending it saves no debrief and uploads nothing, and your draft stays as it is.' }
-    : runBy
-    ? {
-        label: 'Institution archive enabled',
-        detail:
-          runBy === as
-            ? 'The debrief saves on this device and syncs to your institution archive.'
-            : 'The debrief saves on this device. It uploads when the account that started this session is signed in here.',
-      }
-    : as
-      ? {
-          label: 'This device only',
-          detail: 'Nobody was signed in when this session started. The debrief saves in this browser; if you ran the session, you can upload it from there.',
-        }
-    : {
-        label: 'This device only',
-        detail: 'The debrief saves in this browser. Sign in on the Account page to enable the institution archive.',
-      };
+  const known = programsOf(runBy ?? as);
+  const program = startedBy === undefined ? programNow(as) : startedFor;
+  const gone = programGone(as);
+  const choices = known.kind === 'programs' && known.programs.length > (program ? 1 : 0) ? known.programs : null;
+  const storage = savedWhere({ tryRun, started: startedBy !== undefined, runBy, as, program, known });
 
   // Rules and the station are turned on or off before the start: the case
   // is loaded again on the same code with what was set up given to it
@@ -166,6 +165,30 @@ export function RunSetup() {
 
   return (
     <div className="space-y-3" data-testid="run-setup">
+      {idle && !tryRun && as && choices && (
+        <section className="card space-y-2 !p-3 text-sm" data-testid="program-choice" aria-label="Program">
+          <label className="block space-y-1">
+            <span className="label">Program this session is for</span>
+            <select className="input" value={program?.id ?? ''} onChange={(e) => chooseProgram(as, e.target.value)}>
+              <option value="" disabled>
+                Choose a program
+              </option>
+              {choices.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="text-xs text-faint">
+            {program
+              ? `The debrief is uploaded to ${program.name} and nowhere else. This is fixed when you start. “Run next student” keeps it for this case.`
+              : gone
+              ? `You no longer have access to ${gone.name}. Choose another only if this session is for it. If you start without one, the debrief stays on this device and is not uploaded.`
+              : 'If you start without one, the debrief stays on this device and is not uploaded.'}
+          </p>
+        </section>
+      )}
       <section className="card space-y-2 !p-3" data-tour="connect" aria-label="Connect the student display">
         <h3 className="label">Connect the student display</h3>
         <div className="flex flex-wrap items-center gap-2 rounded-ctl bg-panel-2 p-2.5">
