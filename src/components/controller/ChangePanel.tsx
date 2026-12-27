@@ -29,13 +29,26 @@ import { useControllerStore } from '@/lib/store/controllerStore';
 const DOUBLED_MS = 500;
 const SAME_SPOT_PX = 24;
 
-export type ChangeView = { list: 'events' | 'vitals'; vital: VitalId };
-
 /** A target and a time as they stand in the form. */
 interface Draft {
   typed: string[];
   overSec: number;
 }
+
+/**
+ * What the panel stands on. The screen keeps it, by run, so that a way back
+ * is as it was left when the run sheet, and this panel with it, has been
+ * away.
+ */
+export interface ChangeView {
+  list: 'events' | 'vitals';
+  vital: VitalId;
+  /** What is typed for each vital sign: once it is changed, its way back. */
+  drafts: Partial<Record<VitalId, Draft>>;
+  /** What has been started here and not given back, on a run that holds nothing. */
+  started: readonly VitalId[];
+}
+export const NO_CHANGE: ChangeView = { list: 'events', vital: 'hr', drafts: {}, started: [] };
 const draftOf = (vital: LiveVital, values: readonly number[], overSec: number): Draft => ({
   typed: vital.keys.map((key, i) => roundVital(key, values[i]).toFixed(VITAL_META[key].decimals)),
   overSec,
@@ -109,11 +122,10 @@ export function ChangePanel({
   const { active } = useTabPanel();
   const [shortcut, setShortcut] = useState<string | null>(null);
   const [opening, setOpening] = useState<Draft | null>(null);
-  const [drafts, setDrafts] = useState<Partial<Record<VitalId, Draft>>>({});
-  /** What has been started here and not given back, on a run that holds nothing. */
-  const [started, setStarted] = useState<readonly VitalId[]>([]);
+  const { drafts, started } = view;
+  const withStarted = (id: VitalId) => (started.includes(id) ? started : [...started, id]);
 
-  const pressed = useRef<{ at: number; x: number; y: number; on: Element | null }>({ at: -Infinity, x: 0, y: 0, on: null });
+  const pressed = useRef<{ at: number; x: number; y: number; on: Element | null; key: boolean }>({ at: -Infinity, x: 0, y: 0, on: null, key: false });
   /** A second press of the same place is the first one again, unless it is a step that can be pressed again and again. */
   const once = (e: MouseEvent) => {
     const on = (e.target as Element).closest('button');
@@ -121,13 +133,15 @@ export function ChangePanel({
     const was = pressed.current;
     const at = performance.now();
     const again = on === was.on && on.dataset.again !== undefined;
-    const samePlace = e.detail === 0 ? was.x < 0 : Math.hypot(e.clientX - was.x, e.clientY - was.y) <= SAME_SPOT_PX;
+    // By key it is the button that counts, or the one the focus went to when
+    // the first press took its button away.
+    const samePlace = e.detail === 0 ? was.key && (on === was.on || !was.on?.isConnected) : !was.key && Math.hypot(e.clientX - was.x, e.clientY - was.y) <= SAME_SPOT_PX;
     if (!again && samePlace && at - was.at < DOUBLED_MS) {
       e.preventDefault();
       e.stopPropagation();
       return;
     }
-    pressed.current = e.detail === 0 ? { at, x: -1e4, y: -1e4, on } : { at, x: e.clientX, y: e.clientY, on };
+    pressed.current = { at, x: e.clientX, y: e.clientY, on, key: e.detail === 0 };
   };
 
   // Behind its tab it draws nothing: the marks on it are the sheet's too. What was typed stays.
@@ -145,7 +159,7 @@ export function ChangePanel({
   const now = course(vital.id);
   const mine = now.manual || started.includes(vital.id);
   const draft = events ? opening : (drafts[vital.id] ?? draftOf(vital, now.values, RECOVERY_SEC));
-  const setDraft = (next: Draft) => (events ? setOpening(next) : setDrafts({ ...drafts, [vital.id]: next }));
+  const setDraft = (next: Draft) => (events ? setOpening(next) : onView({ ...view, drafts: { ...drafts, [vital.id]: next } }));
   const target = draft ? readTarget(vital, draft.typed) : null;
   const ready = target !== null && 'values' in target;
 
@@ -153,24 +167,25 @@ export function ChangePanel({
   const begin = () => {
     if (!draft || !target || !('values' in target)) return;
     takeVitals(valuesFor(vital, target.values), draft.overSec, chosen ? chosen.label : `${vital.short} ${mine ? 'recovery' : 'change'}`);
-    if (!started.includes(vital.id)) setStarted([...started, vital.id]);
-    // The way back: to where it stood, unless one is there already.
-    if (!mine || !drafts[vital.id]) setDrafts({ ...drafts, [vital.id]: draftOf(vital, now.values, RECOVERY_SEC) });
     setShortcut(null);
     setOpening(null);
-    onView({ list: 'vitals', vital: vital.id });
+    onView({
+      list: 'vitals',
+      vital: vital.id,
+      started: withStarted(vital.id),
+      // The way back: to where it stood, unless one is there already.
+      drafts: mine && drafts[vital.id] ? drafts : { ...drafts, [vital.id]: draftOf(vital, now.values, RECOVERY_SEC) },
+    });
   };
   const hold = () => {
-    // The form is as it was: what was typed for the way back stays.
-    if (!drafts[vital.id] && draft) setDrafts({ ...drafts, [vital.id]: draft });
     takeVitals(valuesFor(vital, now.values.map((value, i) => roundVital(vital.keys[i], value))), 0, `${vital.short} held`);
-    if (!started.includes(vital.id)) setStarted([...started, vital.id]);
+    // The form is as it was: what was typed for the way back stays.
+    onView({ ...view, started: withStarted(vital.id), drafts: { ...drafts, [vital.id]: draft ?? undefined } });
   };
   const giveBack = () => {
     returnVitals(vital.keys, draft?.overSec ?? RECOVERY_SEC);
-    setStarted(started.filter((id) => id !== vital.id));
     // The next change of it starts from where it stands then.
-    setDrafts({ ...drafts, [vital.id]: undefined });
+    onView({ ...view, started: started.filter((id) => id !== vital.id), drafts: { ...drafts, [vital.id]: undefined } });
   };
 
   const others = LIVE_VITALS.filter((v) => v.id !== vital.id).flatMap((v) => {
@@ -234,7 +249,7 @@ export function ChangePanel({
                       </span>
                       {c.manual && <span className="font-bold text-brand-strong">Manual</span>}
                     </>,
-                    () => onView({ list: 'vitals', vital: v.id }),
+                    () => onView({ ...view, list: 'vitals', vital: v.id }),
                   );
                 })}
           </div>

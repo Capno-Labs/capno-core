@@ -143,12 +143,51 @@ test('what was typed for the recovery stays through Hold, other vitals and other
   await tool(page, 'focused').click();
   await expect(chip(page)).toHaveText('HR, SpO₂ manual');
   await chip(page).click();
+  await expect(target(page, 'HR')).toHaveValue('92');
+  await expect(page.locator('[data-change-time="60"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('[data-change-time="0"]').click();
+  await settle(page);
+  await go(page).click();
+  await expect(tile(page, 'hr')).toContainText('92 Holding');
   await settle(page);
   await page.locator('[data-change-back]').click();
   await expect(chip(page)).toHaveText('SpO₂ manual');
   await expect(tile(page, 'hr')).toContainText('80');
   await expect(page.locator('[data-run-activity]')).toContainText('Back to the case plan');
+});
+
+test('the recovery nobody touched is there after the focused view, and moves the number', async ({ page }) => {
+  await start(page);
+  await tool(page, 'add-event').click();
+  await tile(page, 'bradycardia').click();
+  await page.locator('[data-change-time="0"]').click();
+  await go(page).click();
+  await expect(tile(page, 'hr')).toContainText('48 Holding');
+  await tool(page, 'more').click();
+  await tool(page, 'focused').click();
+  await chip(page).click();
+  await expect(target(page, 'HR')).toHaveValue('80');
+  await expect(page.locator('[data-change-time="30"]')).toHaveAttribute('aria-pressed', 'true');
+  await go(page).click();
+  await expect(tile(page, 'hr')).toContainText('→ 80');
+});
+
+test('by key, two buttons soon after each other are both pressed, and a doubled key is one press', async ({ page }) => {
+  await start(page);
+  await lose(page);
+  await tool(page, 'add-event').click();
+  /** Enter on each, without a wait between: a key's click has no `detail`. */
+  const keys = (...on: string[]) =>
+    page.evaluate((all) => all.forEach((one) => document.querySelector<HTMLElement>(one)!.click()), on);
+  await keys('[data-change-moment] [data-quick="looks"]', '[data-change-moment] [data-quick="asks"]');
+  for (const id of ['looks', 'asks']) await expect(page.locator(`[data-change-moment] [data-quick="${id}"]`)).toContainText('Observed');
+  await tile(page, 'bradycardia').click();
+  await page.locator('[data-change-time="0"]').click();
+  await settle(page);
+  await go(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(tile(page, 'hr')).toContainText('48 Holding');
 });
 
 test('a target that cannot be is refused, and a paused case takes a change', async ({ page }) => {

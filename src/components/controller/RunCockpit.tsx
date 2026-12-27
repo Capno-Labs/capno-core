@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityFeed } from '@/components/controller/ActivityFeed';
-import { ChangePanel, ManualChip, type ChangeView } from '@/components/controller/ChangePanel';
+import { ChangePanel, ManualChip, NO_CHANGE, type ChangeView } from '@/components/controller/ChangePanel';
 import { FitMonitor } from '@/components/controller/FitMonitor';
 import { FlowRail, type FlowView } from '@/components/controller/FlowRail';
 import { FITTED_WINDOW } from '@/components/controller/fitScale';
@@ -252,7 +252,7 @@ export function RunCockpit({
   const [review, setReview] = useState(0);
   const setFlowView = (view: FlowView) => setFlow({ sessionId, idle, view });
   const [change, setChange] = useState<{ sessionId: string; view: ChangeView } | null>(null);
-  const changeView: ChangeView = change?.sessionId === sessionId ? change.view : { list: 'events', vital: 'hr' };
+  const changeView: ChangeView = change?.sessionId === sessionId ? change.view : NO_CHANGE;
   const setChangeView = (view: ChangeView) => setChange({ sessionId, view });
   // Beside the run sheet the tabs are tools, and some open a part of a tab:
   // which one was pressed, and the part to bring to the top once it is drawn.
@@ -599,7 +599,7 @@ export function RunCockpit({
           <div className="min-w-0 flex-1">
             <PhaseStepper />
           </div>
-          <ManualChip onOpen={(vital) => openChange({ list: 'vitals', vital })} />
+          <ManualChip onOpen={(vital) => openChange({ ...changeView, list: 'vitals', vital })} />
           {barEnd}
         </div>
       </div>
