@@ -48,17 +48,15 @@ const fake = vi.hoisted(() => {
     from: (table: string) => {
       // Set up from db/schema.sql: it has no programs.
       if (table === 'org_members') return { select: () => ({ eq: async () => ({ data: null, error: { code: 'PGRST205', message: 'no such table' } }) }) };
+      if (table === 'profiles') return { select: () => ({ eq: () => ({ maybeSingle: async () => (db.offline ? { data: null, error: down } : { data: { id: db.uid }, error: null }) }) }) };
       if (table !== 'sessions') throw new Error(`unexpected table ${table}`);
       return {
-        upsert: async (row: Row) => {
-          db.calls.push('upsert');
+        insert: async (row: Row) => {
+          db.calls.push('insert');
           if (db.offline) return { error: down };
           if (db.noReplayColumn && 'replay' in row) return { error: noColumn };
-          const existing = db.rows.get(row.id);
-          if (existing && existing.faculty_id !== db.uid) {
-            return { error: { code: '42501', message: 'new row violates row-level security policy' } };
-          }
-          db.rows.set(row.id, { ...existing, ...row });
+          if (db.rows.has(row.id)) return { error: { code: '23505', message: 'duplicate key value' } };
+          db.rows.set(row.id, row);
           return { error: null };
         },
         update: (fields: Partial<Row>) => ({
@@ -95,7 +93,7 @@ const fake = vi.hoisted(() => {
               db.calls.push('select');
               if (db.offline) return { data: null, error: down };
               const existing = db.rows.get(id);
-              return { data: existing && visible(existing) ? { id } : null, error: null };
+              return { data: existing && visible(existing) ? existing : null, error: null };
             },
           }),
         }),
@@ -174,7 +172,7 @@ describe('session push', () => {
     const rowId = await runAndPush(s);
 
     expect(rowId).toBe(`AB12-${ENDED}`);
-    expect(db.calls).toEqual(['upsert']);
+    expect(db.calls).toEqual(['insert']);
     expect(db.rows.get(rowId)).toMatchObject({ faculty_id: 'ana', learner_names: [] });
     expect(getSyncMeta('session', rowId)?.cloudRowId).toBe(rowId);
     expect(sessionWasPushed(s)).toBe(true);
@@ -187,7 +185,7 @@ describe('session push', () => {
     const result = await amendAndPush('AB12', ['Sam']);
 
     expect(result).toMatchObject({ pushed: 1, dropped: [] });
-    expect(db.calls).toEqual(['update']);
+    expect(db.calls).toEqual(['select', 'update']);
     expect(db.rows.get(rowId)?.learner_names).toEqual(['Sam']);
   });
 
@@ -198,7 +196,7 @@ describe('session push', () => {
 
     const result = await amendAndPush('AB12', ['Sam']);
 
-    expect(db.calls).toEqual(['update']);
+    expect(db.calls).toEqual(['select', 'select']);
     expect(db.rows.has(rowId)).toBe(false);
     expect(result.pushed).toBe(0);
     expect(result.dropped).toHaveLength(1);
@@ -224,7 +222,7 @@ describe('session push', () => {
     // The row was deleted in the cloud before this device pushed again.
     const result = await amendAndPush('AB12', ['Sam']);
 
-    expect(db.calls).toEqual(['update']);
+    expect(db.calls).toEqual(['select', 'select']);
     expect(db.rows.size).toBe(0);
     expect(result.dropped).toHaveLength(1);
   });
@@ -240,7 +238,7 @@ describe('session push', () => {
     db.calls.length = 0;
     const newerRow = await runAndPush(newer);
 
-    expect(db.calls).toEqual(['upsert']);
+    expect(db.calls).toEqual(['insert']);
     expect(db.rows.has(newerRow)).toBe(true);
     expect(db.rows.has(olderRow)).toBe(false);
   });
@@ -283,12 +281,12 @@ describe('the inputs of a session run by a case’s rules', () => {
   it('are left out, and the session still saved, where the database has no column for them', async () => {
     db.noReplayColumn = true;
     const id = await runAndPush(ran());
-    expect(db.calls).toEqual(['upsert', 'upsert']);
+    expect(db.calls).toEqual(['insert', 'insert']);
     expect(db.rows.get(id)).toBeDefined();
     expect('replay' in (db.rows.get(id) as Row)).toBe(false);
     db.calls.length = 0;
     expect(await amendAndPush('RU1E', ['A. Learner'])).toMatchObject({ pushed: 1, failed: 0 });
-    expect(db.calls).toEqual(['update', 'update']);
+    expect(db.calls).toEqual(['select', 'update', 'update']);
     expect(db.rows.get(id)?.learner_names).toEqual(['A. Learner']);
   });
 });
@@ -633,22 +631,26 @@ describe('a run whose code comes to be another run’s', () => {
     expect(merged.map((s) => s.learnerNames?.[0]).sort()).toEqual(['One', 'Two']);
   });
 
-  it.each([false, true])('has the change made last, when two copies of it are here all the same (offline: %s)', async (offline) => {
+  it.each([false, true])('two copies of it here that say different things: neither takes the other’s place unasked (offline: %s)', async (offline) => {
     const { here, id } = await backupOpened();
     here.archive.archiveSession(first);
+    const before = inArchive();
     db.offline = offline;
     await amend(here, 'WXYZ', ['One']);
     await amend(here, id, ['Two']);
     db.offline = false;
     await here.queue.drain();
+    expect(inArchive()).toEqual(before);
+    const two = here.archive.getSession(id)!;
+    expect(here.cloud.uploadState(two)).toBe('differs');
+    expect([here.archive.getSession('WXYZ')?.learnerNames, two.learnerNames]).toEqual([['One'], ['Two']]);
+    // The one that somebody chooses does.
+    expect(await here.cloud.replaceArchived((await here.cloud.compareArchived(two, 'ana'))!)).toBe('replaced');
     expect(inArchive()).toEqual([`${firstRow} Two`]);
-    // One of the copies deleted, the other's change is still sent.
-    db.offline = true;
-    await amend(here, 'WXYZ', ['Three']);
+    // The other, left alone here, is still not that one.
     here.late.deleteHere(id);
-    db.offline = false;
-    await here.queue.drain();
-    expect(inArchive()).toEqual([`${firstRow} Three`]);
+    await amend(here, 'WXYZ', ['Three']);
+    expect(inArchive()).toEqual([`${firstRow} Two`]);
   });
 
   it('is the same row from a backup of it, on another device', async () => {
@@ -662,7 +664,16 @@ describe('a run whose code comes to be another run’s', () => {
     if (!saved) throw new Error('not saved');
     importOther(elsewhere, saved);
     await amend(elsewhere, saved.sessionId, ['First learner', 'Sam']);
+    // This device never uploaded it: what is there is replaced when somebody says so.
+    expect(inArchive()).toEqual([`${firstRow} First learner`]);
+    const copy = elsewhere.archive.getSession(saved.sessionId)!;
+    expect(elsewhere.cloud.uploadState(copy)).toBe('differs');
+    const compared = await elsewhere.cloud.compareArchived(copy, 'ana');
+    expect(await elsewhere.cloud.replaceArchived(compared!)).toBe('replaced');
     expect(inArchive()).toEqual([`${firstRow} First learner,Sam`]);
+    // From then on its changes go by themselves.
+    await amend(elsewhere, saved.sessionId, ['Sam']);
+    expect(inArchive()).toEqual([`${firstRow} Sam`]);
   });
 
   describe('with what an older version left', () => {

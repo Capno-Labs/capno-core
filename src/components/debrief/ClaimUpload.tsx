@@ -4,9 +4,11 @@ import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { useAuthStore } from '@/lib/cloud/authStore';
 import { usePrograms } from '@/lib/cloud/programs';
-import { claimSession, mayClaim } from '@/lib/cloud/sessionCloud';
+import { claimSession, mayClaim, sessionCloudId } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
+import { getSession } from '@/lib/store/sessionArchive';
 import { toast } from '@/lib/store/toastStore';
+import { askedUpload } from './askedUpload';
 
 /** A session of which it is not known whose it is goes to nobody's archive by
  *  itself. Whoever ran it can say so; left alone, it stays on this device. */
@@ -27,9 +29,14 @@ export function ClaimUpload({ session, onClaimed }: { session: ArchivedSession; 
           size="sm"
           className="mt-2"
           onClick={() => {
-            const now = claimSession(session, by);
-            if (now) onClaimed(now);
-            else toast('Not uploaded: the account or the session has changed since this was shown. Reload the page.', 'error');
+            void askedUpload(session, by, () => {
+              const now = claimSession(session, by);
+              if (now) onClaimed(now);
+              else toast('Not uploaded: the account or the session has changed since this was shown. Reload the page.', 'error');
+            }).then(() => {
+              const now = getSession(session.sessionId);
+              if (now && sessionCloudId(now) === sessionCloudId(session) && now.facultyId === by) onClaimed(now);
+            });
           }}
         >
           I ran it: upload it

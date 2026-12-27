@@ -1096,7 +1096,8 @@ debrief.
 > On installations with institution
 > accounts, ended sessions also sync to the shared **Institution archive** on
 > the Debrief page (read-only from other devices; amendments happen on the
-> device that ran the session and re-sync automatically).
+> device that ran the session and re-sync automatically,
+> unless the debrief says otherwise).
 >
 > **Several instructors on one device.** What waits to upload belongs to the
 > account that made it: a session, to the account that started the run (with
@@ -1110,6 +1111,19 @@ debrief.
 > opened on another device, stays on that device. Debriefs says when something waits for another
 > account. After an update it may ask **Whose uploads are these?** about
 > changes that waited since before: press **Upload as mine** only for your own.
+> Where your institution has programs, a session from before the update does
+> not say which program it was run for, so it can no longer be uploaded. It
+> stays on this device, marked **Upload not confirmed**, and **Export JSON**
+> makes a copy. It may have arrived before the update: **Check the archive**
+> looks for it, and changes nothing here or there. An upload you ask for looks
+> first too: if the session is already in the archive, nothing is replaced
+> until you confirm **Replace archived copy**. Changes to a debrief
+> upload by themselves while the archive still has the copy they were made to.
+> If it was changed from another device since, or you opened an older backup,
+> the debrief says **Not the same as the archived copy**: your change stays on
+> this device until you confirm. If the archive no longer has the session, or
+> takes no change to it from your account, it says **Latest changes saved on
+> this device only**: **Export JSON** keeps a copy.
 >
 > **Which program a session goes to.** Where your institution has programs, a
 > session is uploaded only to the program it was started for. **Set up** shows
