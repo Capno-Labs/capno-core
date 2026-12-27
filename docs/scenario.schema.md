@@ -760,6 +760,10 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   marking either, and draws that label plain. It does not know of what
   is counted one at a time, and shows none of it until it is reloaded. It
   does not take a bag with no presets at all: reload it.
+- A criterion can wait for an event to have happened:
+  `{ "happened": "<event id>" }` holds once that event has fired in the
+  session, whether an instructor fired it, its own time did, or a rule
+  did, and from then on. It moves no phase by itself.
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Learner station** step says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run

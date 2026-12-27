@@ -355,6 +355,8 @@ group('a criterion in plain words', () => {
     expect(say({ ask: 'made_up_missing' })).toBe('“made_up_missing” is asked');
     expect(say({ say: 'plan', topic: 'made_up_missing' })).toBe('made_up_missing is planned');
     expect(say({ atItsTime: 'made-up-event' })).toBe("the scenario's time for “made-up-event”");
+    expect(say({ happened: 'surgical-incision' })).toBe('“Surgical incision” has happened');
+    expect(say({ happened: 'made-up-event' })).toBe('“made-up-event” has happened');
   });
 });
 

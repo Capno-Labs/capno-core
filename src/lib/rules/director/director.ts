@@ -51,6 +51,9 @@ export interface DirectorHost {
    *  moment it was reached. */
   markAction(actionId: string, status: Exclude<ActionStatus, 'pending'>, countedAtSec?: number): void;
   fireEvent(eventId: string): void;
+  /** Whether a scenario event has fired in this session, whoever or
+   *  whatever fired it. */
+  fired(eventId: string): boolean;
   log(label: string): void;
   cue(cue: Cue): void;
   /** `speaker`: the member of the pack's cast the line is given to. */
@@ -496,6 +499,9 @@ export class Director {
       this.heldSince.set(path, since);
       return nowSec - since >= cond.forSec ? nowSec : null;
     }
+    // Like a fact: true now, for as long as it holds. An event that has
+    // fired stays fired, so it holds from the step it is first seen on.
+    if ('event' in cond) return this.host.fired(cond.event) ? nowSec : null;
     const need = cond.count ?? 1;
     const seen = new Set<Scalar | undefined>();
     let found = 0;
@@ -542,6 +548,32 @@ export function namedFacts(spec: DirectorSpec): string[] {
   return [...names];
 }
 
+/** Every condition a rule set holds, wherever the format has one. */
+function conditions(spec: DirectorSpec): (Condition | undefined)[] {
+  return [
+    ...spec.transitions.map((t) => t.when),
+    ...spec.detectors.flatMap((d) => [d.opens, d.done, d.deadline, d.incorrectWhen, ...(d.hints ?? []).map((hint) => hint.when)]),
+    ...spec.rules.map((r) => r.when),
+    ...spec.reactions.map((r) => r.when),
+    ...spec.end.map((e) => e.when),
+  ];
+}
+
+/** Every scenario event a condition of a rule set waits for, each once, in
+ *  the order first met. */
+export function awaitedEvents(spec: DirectorSpec): string[] {
+  const ids = new Set<string>();
+  const walk = (cond: Condition | undefined): void => {
+    if (!cond) return;
+    if ('all' in cond) cond.all.forEach(walk);
+    else if ('any' in cond) cond.any.forEach(walk);
+    else if ('not' in cond) walk(cond.not);
+    else if ('event' in cond) ids.add(cond.event);
+  };
+  conditions(spec).forEach(walk);
+  return [...ids];
+}
+
 /** Problems that make a director spec unusable with a scenario, and the
  *  expected actions nothing is watching for (they can only end `missed`). */
 export function lintDirector(
@@ -583,6 +615,7 @@ export function lintDirector(
       if ('setPhase' in effect && !phaseIds.has(effect.setPhase)) problems.push(`unknown phase "${effect.setPhase}"`);
     }
   }
+  for (const id of awaitedEvents(spec)) if (!eventIds.has(id)) problems.push(`a condition waits for unknown event "${id}"`);
   const unobserved = scenario.expectedActions.map((a) => a.id).filter((id) => !watched.has(id));
   return { problems, unobserved };
 }

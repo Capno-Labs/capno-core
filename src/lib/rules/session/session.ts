@@ -229,6 +229,7 @@ export class BrainSession {
       markAction: (actionId, status, countedAtSec) =>
         this.decide({ kind: 'mark', actionId, status, ...(countedAtSec === undefined ? {} : { countedAtSec }) }),
       fireEvent: (eventId) => this.decide({ kind: 'event', eventId }),
+      fired: (eventId) => this.engine.hasFired(eventId),
       log: (label) => this.engine.applyNamedEffect(label, {}),
       cue: (cue) => this.out.push({ type: 'cue', atSec: this.engine.getElapsedSec(), ...cue }),
       tell: (say, speaker) => {
