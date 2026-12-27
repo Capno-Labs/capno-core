@@ -2,6 +2,7 @@
   "name": "capno",
   "version": "0.1.0",
   "private": true,
+  "author": "Arthur Ke, Jr., CAA",
   "description": "Capno — open anesthesia simulation lab platform: faculty-controlled patient monitor, scenario engine, and structured debriefing.",
   "license": "Apache-2.0",
   "scripts": {

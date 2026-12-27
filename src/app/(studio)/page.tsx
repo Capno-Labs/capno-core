@@ -142,6 +142,7 @@ export default function HomePage() {
         <a className="underline hover:text-muted" href="https://github.com/Capno-Labs/capno-core">
           GitHub
         </a>
+        <p className="mt-1">© 2026 Capno Labs LLC</p>
       </footer>
     </div>
   );
