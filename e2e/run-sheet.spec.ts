@@ -469,6 +469,71 @@ test('a quick press on another tool is taken, and a doubled one is one press', a
   await expect(page.locator('[data-run-part="results"]')).toBeVisible();
 });
 
+/** How the monitor's column stands: each tool's top, and what hangs out below the column. */
+type Stand = { tools: number[]; below: number };
+
+test('the sheet opens and closes in its place: nothing in the column is cut off first and moved after', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await start(page);
+  await expect(page.locator('[data-monitor-scale]')).not.toHaveAttribute('data-monitor-scale', '1.00');
+  /** Presses, and reads the column before a frame of it is drawn and in the frames of the next second. */
+  const press = () =>
+    page.evaluate(async () => {
+      const stand = () => {
+        const column = document.querySelector('[data-fit-column]')!;
+        return {
+          tools: [...document.querySelectorAll('[data-run-tools] button')].map((one) => Math.round(one.getBoundingClientRect().top)),
+          below: Math.round(column.lastElementChild!.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom),
+        };
+      };
+      document.querySelector<HTMLElement>('[data-sheet-toggle]')!.click();
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      const stood = [stand()];
+      for (const until = performance.now() + 1000; performance.now() < until; ) {
+        await new Promise(requestAnimationFrame);
+        stood.push(stand());
+      }
+      return stood;
+    });
+  const opened: Stand[] = await press();
+  expect(opened[0].tools.length, 'the tools are there').toBeGreaterThan(0);
+  expect([...new Set(opened.map((one) => JSON.stringify(one)))], 'opened, it stands still').toHaveLength(1);
+  expect(opened[0].below, 'and whole').toBeLessThanOrEqual(0);
+  const closed: Stand[] = await press();
+  expect(closed[0].tools).toEqual([]);
+  expect([...new Set(closed.map((one) => JSON.stringify(one)))], 'closed, it stands still').toHaveLength(1);
+  expect(closed[0].below, 'and whole').toBeLessThanOrEqual(0);
+});
+
+for (const [what, part] of [['tools', '[data-run-tools]'], ['note box', '[data-note-box]']]) {
+  test(`the monitor gives way in the same frame when the ${what} beside it on the sheet grow${what === 'tools' ? '' : 's'}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height: 640 });
+    await start(page);
+    await toggle(page).click();
+    await expect(tool(page, 'vitals')).toBeVisible();
+    await page.waitForTimeout(500);
+    const below = await page.evaluate(async (selector) => {
+      const column = document.querySelector('[data-fit-column]')!;
+      const grown = document.querySelector<HTMLElement>(selector)!;
+      const out = () => Math.round(column.lastElementChild!.getBoundingClientRect().bottom - column.getBoundingClientRect().bottom);
+      const seen: number[] = [];
+      // Told after the page's own observers, and before the frame is drawn.
+      const watch = new ResizeObserver(() => seen.push(out()));
+      watch.observe(grown);
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const before = seen.length;
+      grown.style.minHeight = `${grown.offsetHeight + 80}px`;
+      await new Promise((done) => setTimeout(done, 1000));
+      watch.disconnect();
+      return { frames: seen.slice(before), after: out() };
+    }, part);
+    expect(below.frames.length, 'it was seen to grow').toBeGreaterThan(0);
+    expect(Math.max(...below.frames), 'in the frame it grew in').toBeLessThanOrEqual(0);
+    expect(below.after, 'and after').toBeLessThanOrEqual(0);
+  });
+}
+
 test('two alarms and every limit are read whole in a short window, and an alarm moves none of the tools', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 640 });
   const alarming = {

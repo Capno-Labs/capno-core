@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { FITTED_WINDOW, fittingScale } from '@/components/controller/fitScale';
 import { MonitorOverlayHost } from '@/components/monitor/overlayHost';
 import { useMediaQuery } from '@/lib/hooks/useMediaQuery';
@@ -21,8 +22,11 @@ import { useMediaQuery } from '@/lib/hooks/useMediaQuery';
  * is found from here, not handed down: a parent's ref is not yet set when
  * this measures on its first draw.) The scale is worked out from the monitor's
  * own height, which does not change with the scale, so it settles at once.
+ *
+ * `layout` names what stands in the column with it. When that changes it is
+ * measured again before the change is drawn, and what is new there is watched.
  */
-export function FitMonitor({ children }: { children: ReactNode }) {
+export function FitMonitor({ layout, children }: { layout: string; children: ReactNode }) {
   const fitted = useMediaQuery(FITTED_WINDOW);
   const outer = useRef<HTMLDivElement | null>(null);
   const inner = useRef<HTMLDivElement | null>(null);
@@ -56,12 +60,14 @@ export function FitMonitor({ children }: { children: ReactNode }) {
       setFit((was) => (was.scale === scale && was.natural === natural ? was : { scale, natural }));
     };
     measure();
-    const watch = new ResizeObserver(measure);
+    // Told of a new size before the frame that has it is drawn: the monitor
+    // gives way in that same frame, so nothing under it is cut off for one.
+    const watch = new ResizeObserver(() => flushSync(measure));
     watch.observe(box);
     watch.observe(monitor);
     for (const child of box.children) if (!child.contains(monitor)) watch.observe(child);
     return () => watch.disconnect();
-  }, [fitted]);
+  }, [fitted, layout]);
 
   return (
     <div

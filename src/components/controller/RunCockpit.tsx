@@ -665,7 +665,7 @@ export function RunCockpit({
                 {snapshot.alarmsSilenced ? 'alarms paused' : 'pause all alarms'}
               </button>
             </div>
-            <FitMonitor>
+            <FitMonitor layout={sheet ? 'sheet' : 'panels'}>
               <MonitorDisplay
                 snapshot={snapshot}
                 compact
