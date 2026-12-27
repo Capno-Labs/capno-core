@@ -850,6 +850,66 @@ A case can end by its own rules while you are on this screen. Now then says
 so, and nothing in Now, the script or All events can be fired or marked any
 more. The marks are there to read; you change them in the debrief.
 
+**Run sheet**, at the top of Now, puts the whole case in Now's place, to run
+it from: a row for each event, with what it changes on the monitor and the
+actions to watch for beside it. The screen makes room for it. The monitor is
+on the left, with your tools, what has just happened and the note box under
+it, and the sheet has the rest.
+
+- **The monitor** is laid out for you: larger numbers, no boxes. It shows the
+  same signals, readings, limits and alarms as the learners' monitor, which
+  stays as it was. Tap a number to set its alarm, **Silence** to silence what
+  is sounding, the bell to pause all alarms, and **Cycle cuff** for a new
+  reading.
+- **The tools** take the place of the tabs. **Events** and **Vitals** change
+  one vital sign (below); **Rhythm** and **Airway** open Controls at that
+  part; **Results** and **Reference** (the chart) open Patient; **Log action**
+  opens Learners, on a run that takes their entries (otherwise **Note** goes
+  to the note box). **More** has the log, the notes, the whole Patient tab,
+  Set up (with the learner station), the script, all events and
+  **Focused view**. A tool pressed again, or **Run sheet** over what it
+  opened, goes back to the sheet.
+- **Events** has six quick changes: bradycardia, tachycardia, a pressure drop,
+  desaturation, a CO₂ rise and slow breathing. **Vitals** has the six vital
+  signs, each with a target and a time of your own. Either way nothing changes
+  until you press **Start**; before that you read what it replaces, what goes
+  on, and what the case still has to come. Only that vital sign changes. A
+  pressure drop goes on dropping while you slow the heart rate.
+  - What you start is **manual**: the case no longer moves it, and the top bar
+    says so in every view. If the case changes it later, that part is skipped
+    and the log says so; what the case does to the others still happens.
+  - The way back is ready at once, in the same place: **Start HR recovery**
+    takes it to where it was, over 30 seconds. Change the target or the time
+    first if you like; what you set stays for the rest of the run. Nothing
+    recovers until you press it.
+  - **Hold** stops that vital sign where it is. **Use case plan** gives it
+    back to the case, and it goes to where the case has it by now.
+  - Once a case's rules are on, or a learner station is joined, a number you
+    change here is set and not kept: the case can change it again, and the
+    panel says so.
+- **Activity** is the last few things that happened: one line in a short
+  window, up to four in a taller one. Routine cuff readings are left out of
+  it, and alarms are not. **Timeline** opens the log in Record: its recent
+  entries, cuff readings among them. The debrief has all of it.
+
+- **The live row** is the event that fired last (the next one, before any
+  has). It is open, with its line to say. Where it asks nothing of the
+  learners the next row is open too. Every other row is one line: tap it to
+  open it. The next one shows the line that leads up to it.
+- **To mark an action**, tap it: it is marked observed. **⋯** beside it opens
+  all four marks. On an action already marked a tap opens them too, so a
+  mark is not changed by one stray tap; press the mark it has to clear it.
+- **"2 earlier to mark"** counts what was passed over with no mark, and opens
+  those rows.
+- Nothing on the sheet fires an event or moves the case: that is **Fire**
+  under it, or **N**. A line ticked as said is not a mark.
+- The sheet follows the case. Once you scroll it, or open a row other than
+  the live one and the next, it stays where you are reading, whatever fires;
+  **Back to live** returns to what is happening.
+
+**Focused view** puts Now back, and what you marked is there too. Every run
+starts on Now, also when you read the sheet before the start. Displays and learner stations are not sent the sheet.
+
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with
 a caption where the case moves into a new phase and a colour dot for the

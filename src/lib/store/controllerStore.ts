@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { isValidSessionCode, SimulationEngine, typedResult } from '../engine/engine';
+import { isValidSessionCode, MANUAL_VITALS, SimulationEngine, typedResult, type ManualVital } from '../engine/engine';
 import { adhocEventId } from '../engine/flow';
 import { VENT_KEYS } from '../engine/types';
 import { eventSchema } from '../engine/schema';
@@ -283,6 +283,16 @@ interface ControllerState {
   ending: Ending | null;
 
   setVital: (key: keyof NumericVitals, value: number, overSec?: number) => void;
+  /**
+   * Take vital signs over from the case, each by itself: they stay the
+   * instructor's, whatever the case does with them, until `returnVitals`.
+   * `label` opens the log's line. On a run with rules a number its patient
+   * computes is held, and any other is set: there the case can still
+   * change it.
+   */
+  takeVitals: (values: Partial<Record<ManualVital, number>>, overSec: number, label: string) => void;
+  /** Give them back to the case: to where it has them going by now. */
+  returnVitals: (keys: readonly ManualVital[], overSec: number) => void;
   setRhythm: (rhythm: Rhythm) => void;
   setCapnoShape: (shape: CapnoShape) => void;
   setPvcFrequency: (freq: PvcFrequency) => void;
@@ -1414,6 +1424,22 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         (e) => e.setVital(key, value, overSec),
         () =>
           command({ name: run?.pack.kind.ownedVitals.includes(key) ? 'hold_vital' : 'set_vital', key, value, overSec }),
+      ),
+    takeVitals: (values, overSec, label) =>
+      control(
+        (e) => e.takeVitals(values, overSec, label),
+        () => {
+          // The systolic first: the diastolic is judged against it.
+          for (const key of MANUAL_VITALS) if (values[key] !== undefined) get().setVital(key, values[key], overSec);
+        },
+      ),
+    returnVitals: (keys, overSec) =>
+      control(
+        (e) => e.returnVitals(keys, overSec),
+        () => {
+          const held = run?.heldVitals().map((h) => h.key) ?? [];
+          for (const key of keys) if (held.includes(key)) command({ name: 'release_vital', key, overSec });
+        },
       ),
     setRhythm: (rhythm) => control((e) => e.setRhythm(rhythm), () => command({ name: 'set_rhythm', rhythm })),
     setCapnoShape: (shape) => control((e) => e.setCapnoShape(shape), () => command({ name: 'set_capno_shape', shape })),
