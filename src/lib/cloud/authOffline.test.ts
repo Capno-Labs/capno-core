@@ -54,9 +54,9 @@ async function network(input: string | URL | Request, init: RequestInit = {}) {
   if (url.pathname.endsWith('/org_members')) {
     // Unless a test says otherwise it has no programs, as set up from db/schema.sql.
     if (!server.programs) return json(404, { code: 'PGRST205', message: "Could not find the table 'public.org_members' in the schema cache" });
-    expect([url.searchParams.get('select'), url.searchParams.get('user_id')]).toEqual(['org_id,role,organizations(name)', expect.stringMatching(/^eq\./)]);
+    expect([url.searchParams.get('select'), url.searchParams.get('user_id')]).toEqual(['org_id,role,organizations(name,slug)', expect.stringMatching(/^eq\./)]);
     const mine = as && url.searchParams.get('user_id') === `eq.${as}` ? server.programs : [];
-    return json(200, mine.map((id) => ({ org_id: id, role: 'faculty', organizations: { name: `Program ${id}` } })));
+    return json(200, mine.map((id) => ({ org_id: id, role: 'faculty', organizations: { name: `Program ${id}`, slug: `program-${id}` } })));
   }
   if (url.pathname.endsWith('/sessions') && url.searchParams.get('select') === 'org_id') {
     return server.programs ? json(200, []) : json(400, { code: '42703', message: 'column sessions.org_id does not exist' });
