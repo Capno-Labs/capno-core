@@ -198,6 +198,8 @@ const STORE: Record<StoreMethod, { command: string } | { action: string } | { ho
   // "pending") is `clear_mark`.
   markAction: { action: 'mark_action' },
   setVital: { command: 'set_vital' },
+  takeVitals: { host: 'sent as `set_vital`, or `hold_vital` for a number the patient computes: one for each' },
+  returnVitals: { host: 'sent as `release_vital`, one for each number that is held' },
   setRhythm: { command: 'set_rhythm' },
   setCapnoShape: { command: 'set_capno_shape' },
   setPvcFrequency: { command: 'set_pvc_frequency' },

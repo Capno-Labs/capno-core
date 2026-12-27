@@ -10,9 +10,10 @@ import { TOF_PULSE_INTERVAL_MS, twitchHeights } from './readouts';
  * displays a TOF count value instead") and an Organon TOF-Watch SX do — with
  * the post-tetanic count beneath when there are none. Four bars show the
  * twitches of the last train; they appear one after another at the stimulus
- * rate each time the monitor measures.
+ * rate each time the monitor measures. `plain` is without the box, smaller,
+ * for the instructor's face of the monitor.
  */
-export function TofTile({ reading }: { reading: TofReading }) {
+export function TofTile({ reading, plain = false }: { reading: TofReading; plain?: boolean }) {
   const heights = twitchHeights(reading);
   const hasRatio = reading.ratio !== null;
   const sub = hasRatio
@@ -22,7 +23,7 @@ export function TofTile({ reading }: { reading: TofReading }) {
       : 'No ratio under 4 twitches';
 
   return (
-    <div className="rounded-lg bg-monitor-panel px-3 py-2 ring-1 ring-monitor-grid">
+    <div className={plain ? 'px-1' : 'rounded-lg bg-monitor-panel px-3 py-2 ring-1 ring-monitor-grid'}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-[11px] font-semibold uppercase tracking-wider text-monitor-ink opacity-80">
           TOF
@@ -30,13 +31,13 @@ export function TofTile({ reading }: { reading: TofReading }) {
         <span className="text-[10px] text-[#8d9688]">{hasRatio ? '%' : 'count'}</span>
       </div>
       <div className="flex items-end justify-between gap-2">
-        <span className="font-mono text-3xl font-bold leading-none text-monitor-ink md:text-4xl">
+        <span className={`font-bold leading-none text-monitor-ink ${plain ? 'text-[22px] tabular-nums' : 'font-mono text-3xl md:text-4xl'}`}>
           {hasRatio ? reading.ratio : `${reading.count}/4`}
         </span>
         {/* Re-keyed on each measurement so the four twitches play again. */}
         <span
           key={reading.atSec}
-          className="flex h-8 items-end gap-1 border-b border-monitor-grid md:h-9"
+          className={`flex items-end border-b border-monitor-grid ${plain ? 'h-5 gap-0.5' : 'h-8 gap-1 md:h-9'}`}
           role="img"
           aria-label={`Twitches: ${reading.count} of 4`}
         >

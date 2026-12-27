@@ -7,6 +7,7 @@ import {
   addPhase,
   describeEffect,
   describeEvent,
+  describePlanned,
   describeTrigger,
   duplicateEvent,
   groupByPhase,
@@ -201,6 +202,21 @@ describe('summaries', () => {
   it('describes an event with no effects as a log note', () => {
     expect(describeEvent({ effects: [] })).toMatch(/note in the log/);
     expect(describeEvent({ effects: [{}] })).toMatch(/note in the log/);
+  });
+
+  it('names the results an event sends, alone or with its effects', () => {
+    const results = [
+      { id: 'gas', label: 'Blood gas', items: [] },
+      { id: 'count', label: ' ', items: [] },
+    ];
+    const effects = [{ vitals: { hr: 120 } }];
+    expect(describePlanned({ effects: [], releasesResults: ['gas'] }, results)).toBe('Sends to the displays: Blood gas');
+    expect(describePlanned({ effects: [{}], releasesResults: ['gas', 'count'] }, results)).toBe('Sends to the displays: Blood gas, Untitled result');
+    expect(describePlanned({ effects, releasesResults: ['gas'] }, results)).toBe('HR 120. Sends to the displays: Blood gas');
+    // Nothing to send, or nothing by that name: what the event does without it.
+    expect(describePlanned({ effects }, results)).toBe('HR 120');
+    expect(describePlanned({ effects: [], releasesResults: ['gone'] }, results)).toMatch(/note in the log/);
+    expect(describePlanned({ effects: [], releasesResults: ['gas'] })).toMatch(/note in the log/);
   });
 
   it('has something to say about every built-in effect', () => {

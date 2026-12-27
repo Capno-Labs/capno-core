@@ -59,6 +59,8 @@ interface WaveformProps {
    */
   clock?: BeatClock;
   heightClass?: string;
+  /** The faint grid behind the trace. On unless it is turned off. */
+  graticule?: boolean;
 }
 
 /** Stands in for the machine readings when a flow trace has none. */
@@ -97,6 +99,7 @@ export function Waveform({
   frozen = false,
   clock,
   heightClass = 'h-20 md:h-24',
+  graticule = true,
 }: WaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const live = useRef({ hr, rr, spo2, etco2, sbp, dbp, rhythm, capnoShape, fico2, vent, pvcFrequency, ecg, lead, pulseless, frozen });
@@ -285,7 +288,7 @@ export function Waveform({
     (kind === 'pleth' && pulseless) || (kind === 'capno' && (rr <= 0 || etco2 <= 0));
 
   return (
-    <div className={`wave-graticule relative w-full ${heightClass}`}>
+    <div className={`${graticule ? 'wave-graticule ' : ''}relative w-full ${heightClass}`}>
       {/* Out of flow, so the canvas's own pixel size never sets the row's
           height — a flexible row would otherwise grow to fit its bitmap. */}
       <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" aria-hidden />

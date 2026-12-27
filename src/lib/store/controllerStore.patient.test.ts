@@ -160,6 +160,38 @@ describe('what the patient of a run with rules reports, on the controller', () =
     expect(store().patient?.held).toEqual([{ key: 'hr', value: 100, own: 60 }]);
   });
 
+  it('takes a number the patient computes over, and gives it back, by the same two inputs', () => {
+    const pack = pokedPack();
+    store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });
+    store().start();
+    pass(1);
+    store().takeVitals({ hr: 100 }, 0, 'Tachycardia');
+    pass(1);
+    expect(store().patient?.held).toEqual([{ key: 'hr', value: 100, own: 60 }]);
+    // One that is not held is left alone, and says nothing.
+    store().returnVitals(['hr', 'spo2'], 0);
+    pass(1);
+    expect(store().patient?.held).toEqual([]);
+    expect(store().snapshot?.vitals.hr).toBe(60);
+    expect(toasts()).toEqual([]);
+  });
+
+  it('sets, and does not hold, a number of a scripted patient on a run with rules', () => {
+    const read = parsePack(SCRIPTED_FIXTURE_PACK);
+    if (!read.ok) throw new Error(read.errors.join('; '));
+    const { pack } = read;
+    store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });
+    store().start();
+    pass(1);
+    const before = store().snapshot!.vitals;
+    store().takeVitals({ sbp: 72, dbp: 40 }, 0, 'Pressure drop');
+    pass(1);
+    expect(store().snapshot!.vitals).toMatchObject({ sbp: 72, dbp: 40, hr: before.hr, spo2: before.spo2 });
+    expect(store().engine!.getVitalCourse('sbp').manual).toBe(false);
+    expect(store().patient?.held).toEqual([]);
+    expect(toasts()).toEqual([]);
+  });
+
   it('lets a held number go: it goes back to the patient’s own, and the record has it', () => {
     const pack = pokedPack();
     store().loadScenario(pack.scenario, undefined, { pack, level: 'automatic' });

@@ -317,8 +317,20 @@ const TOGGLE_ROW = 'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 roun
 /** "0:42", for a reading's time. */
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
-/** Manual vital sign control: sliders + rhythm selector + transition speed. */
-export function VitalControls() {
+/** Groups asked for by a shortcut; `visit` is another number each time one is. */
+export interface Reveal {
+  visit: number;
+  groups: readonly ControlGroup[];
+}
+const NOTHING: Reveal = { visit: 0, groups: [] };
+
+/**
+ * Manual vital sign control: sliders + rhythm selector + transition speed.
+ * `reveal`: groups open for now because the instructor asked for them by a
+ * shortcut. That is not one of the groups they keep open, and is not
+ * remembered. One closed by hand is open again when it is next asked for.
+ */
+export function VitalControls({ reveal: { visit, groups: revealed } = NOTHING }: { reveal?: Reveal }) {
   const engine = useControllerStore((s) => s.engine);
   const snapshot = useControllerStore((s) => s.snapshot);
   const setRhythm = useControllerStore((s) => s.setRhythm);
@@ -357,8 +369,17 @@ export function VitalControls() {
   const [confirmReturn, setConfirmReturn] = useState(false);
   // Which groups are open: read as the card mounts, like the ramp.
   const [openGroups, setOpenGroups] = useState<ControlGroup[]>(() => loadRunLayout().openControls);
-  const isOpen = (group: ControlGroup) => openGroups.includes(group);
+  // Those revealed that have been closed by hand in this visit.
+  const [closed, setClosed] = useState<{ visit: number; groups: ControlGroup[] }>({ visit, groups: [] });
+  const shut = closed.visit === visit ? closed.groups : [];
+  const isOpen = (group: ControlGroup) => (revealed.includes(group) ? !shut.includes(group) : openGroups.includes(group));
   const toggle = (group: ControlGroup) => {
+    if (revealed.includes(group)) {
+      const open = isOpen(group);
+      setClosed({ visit, groups: open ? [...shut, group] : shut.filter((g) => g !== group) });
+      // Closed by hand, it is not kept open either.
+      if (!open || !openGroups.includes(group)) return;
+    }
     const next = toggleControlGroup(openGroups, group);
     setOpenGroups(next);
     saveRunLayout({ openControls: next });
