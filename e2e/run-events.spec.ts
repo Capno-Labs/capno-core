@@ -156,20 +156,21 @@ test('what was typed for the recovery stays through Hold, other vitals and other
   await expect(page.locator('[data-run-activity]')).toContainText('Back to the case plan');
 });
 
-test('a short window with three marks: what comes next and what the case goes on with can be seen, for one number and for a pressure', async ({ page }, info) => {
+// The second name is long enough that what comes next takes two lines, whatever the device's font.
+for (const [lines, label] of [['', scenario.events[0].label], [', what comes next in two lines', 'Gradual loss that nobody has seen']] as const) test(`a short window with three marks${lines}: what comes next and what the case goes on with can be seen, for one number and for a pressure`, async ({ page }, info) => {
   await page.setViewportSize({ width: 1024, height: 640 });
   const three = ['looks', 'asks', 'calls'];
   await start(page, {
     ...scenario,
     // The second change comes late enough to be still to come all through.
-    events: scenario.events.map((e) => ({ ...e, actionIds: three, effects: e.effects.map((f) => (f.afterSec ? { ...f, afterSec: 90 } : f)) })),
+    events: scenario.events.map((e) => ({ ...e, label, actionIds: three, effects: e.effects.map((f) => (f.afterSec ? { ...f, afterSec: 90 } : f)) })),
     expectedActions: three.map((id) => ({ id, label: `Someone ${id}`, phase: 'main', critical: false, points: 1 })),
   });
   await lose(page);
   await tool(page, 'vitals').click();
   /** All of it at once, with nothing scrolled. */
   const seen = async (which: string, goesOn: string) => {
-    await expect(says(page).locator('li').nth(0)).toContainText('Gradual loss: ');
+    await expect(says(page).locator('li').nth(0)).toContainText(`${label}: `);
     await expect(says(page).locator('li').nth(1)).toContainText(`Goes on: ${goesOn} → `);
     await page.screenshot({ path: info.outputPath(`${which}.png`) });
     for (const [what, where] of [
@@ -197,6 +198,10 @@ test('a short window with three marks: what comes next and what the case goes on
   await settle(page);
   await go(page).click();
   await expect(go(page)).toContainText('Start BP recovery');
+  if (lines) {
+    const tall = await says(page).locator('li').nth(0).evaluate((el) => el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+    expect(Math.round(tall), 'lines of what comes next').toBe(2);
+  }
   await seen('bp', 'HR');
 });
 

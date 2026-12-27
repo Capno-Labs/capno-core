@@ -78,7 +78,7 @@ function LiveMoment() {
     </>
   );
   return (
-    <section aria-label={row.event.label || 'This moment'} className="shrink-0 space-y-1.5 rounded-xl bg-panel p-2 ring-1 ring-line fit:p-1.5 roomy:p-2" data-change-moment>
+    <section aria-label={row.event.label || 'This moment'} className="shrink-0 space-y-1.5 rounded-xl bg-panel p-2 ring-1 ring-line fit:p-1 roomy:p-2" data-change-moment>
       {said && (
         <p className={`truncate text-[13px] text-ink ${beside ? 'fit:hidden roomy:block' : ''}`} title={said.text}>
           {words}
@@ -227,10 +227,13 @@ export function ChangePanel({
   );
 
   return (
-    <div className="flex flex-col gap-2 fit:h-full fit:min-h-0" onClickCapture={once} data-change-panel={view.list}>
+    // In a short window the room between things is small on purpose: what comes
+    // next can take two lines, as the text is wider on some devices, and what
+    // goes on has to be seen under it.
+    <div className="flex flex-col gap-2 fit:h-full fit:min-h-0 fit:gap-1 roomy:gap-2" onClickCapture={once} data-change-panel={view.list}>
       <LiveMoment />
-      <div className={`card flex flex-col gap-2 fit:min-h-0 fit:flex-1 ${events ? 'fit:p-2.5' : 'fit:gap-1.5 fit:p-2 roomy:gap-2 roomy:p-2.5'}`}>
-        <div className={`space-y-2 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-px ${events ? '' : 'fit:space-y-1.5 roomy:space-y-2'}`} data-change-form>
+      <div className={`card flex flex-col gap-2 fit:min-h-0 fit:flex-1 ${events ? 'fit:p-2.5' : 'fit:gap-1 fit:p-1.5 roomy:gap-2 roomy:p-2.5'}`}>
+        <div className={`space-y-2 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-px ${events ? '' : 'fit:space-y-1 roomy:space-y-2'}`} data-change-form>
           {/* In a short window the form needs the room: what is chosen is in it and
               on Start, and Cancel brings the shortcuts back. */}
           <div
@@ -271,7 +274,7 @@ export function ChangePanel({
             <>
               {/* For one vital sign, in a short window: the target and the times
                   side by side where they fit. The tile and Start name what it is. */}
-              <div className={events ? 'space-y-2' : 'space-y-2 fit:flex fit:flex-wrap fit:gap-x-2 fit:gap-y-1.5 fit:space-y-0 roomy:block roomy:space-y-2'}>
+              <div className={events ? 'space-y-2' : 'space-y-2 fit:flex fit:flex-wrap fit:gap-x-2 fit:gap-y-1 fit:space-y-0 roomy:block roomy:space-y-2'}>
                 <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 ${events ? '' : 'fit:gap-x-2 roomy:gap-x-3'}`}>
                   <h3 className={`w-full text-[13px] font-bold leading-tight text-ink ${events ? '' : 'fit:hidden roomy:block'}`}>
                     {vital.name} {mine && !chosen ? 'recovery target' : 'target'} <span className="font-normal text-muted">{vital.unit}</span>
@@ -324,7 +327,7 @@ export function ChangePanel({
                   ))}
                 </div>
               </div>
-              <ul className="space-y-0.5 rounded-ctl bg-panel-2 px-2.5 py-1 text-xs leading-snug text-ink-2" data-change-says>
+              <ul className={`space-y-0.5 rounded-ctl bg-panel-2 px-2.5 py-1 text-xs leading-snug text-ink-2 ${events ? '' : 'fit:py-0.5 roomy:py-1'}`} data-change-says>
                 {target && 'problem' in target && (
                   <li role="alert" className="font-semibold text-red">
                     {target.problem}
