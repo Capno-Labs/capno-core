@@ -52,10 +52,10 @@ const target = (page: Page, label: string) => page.getByRole('textbox', { name: 
 /** Past the time in which a second press of the same place is the first one doubled. */
 const settle = (page: Page) => page.waitForTimeout(600);
 
-async function start(page: Page) {
+async function start(page: Page, what = scenario) {
   await page.addInitScript(
     (records) => localStorage.setItem('capno:custom-scenarios:v1', JSON.stringify(records)),
-    [{ id: scenario.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario }] }],
+    [{ id: scenario.id, versions: [{ savedAtIso: '2026-01-01T00:00:00.000Z', scenario: what }] }],
   );
   await page.goto(`/faculty/run/${scenario.id}`);
   await page.locator('[data-tour="start"]').click();
@@ -154,6 +154,50 @@ test('what was typed for the recovery stays through Hold, other vitals and other
   await expect(chip(page)).toHaveText('SpO₂ manual');
   await expect(tile(page, 'hr')).toContainText('80');
   await expect(page.locator('[data-run-activity]')).toContainText('Back to the case plan');
+});
+
+test('a short window with three marks: what comes next and what the case goes on with can be seen, for one number and for a pressure', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  const three = ['looks', 'asks', 'calls'];
+  await start(page, {
+    ...scenario,
+    // The second change comes late enough to be still to come all through.
+    events: scenario.events.map((e) => ({ ...e, actionIds: three, effects: e.effects.map((f) => (f.afterSec ? { ...f, afterSec: 90 } : f)) })),
+    expectedActions: three.map((id) => ({ id, label: `Someone ${id}`, phase: 'main', critical: false, points: 1 })),
+  });
+  await lose(page);
+  await tool(page, 'vitals').click();
+  /** All of it at once, with nothing scrolled. */
+  const seen = async (which: string, goesOn: string) => {
+    await expect(says(page).locator('li').nth(0)).toContainText('Gradual loss: ');
+    await expect(says(page).locator('li').nth(1)).toContainText(`Goes on: ${goesOn} → `);
+    await page.screenshot({ path: info.outputPath(`${which}.png`) });
+    for (const [what, where] of [
+      ['Start', go(page)],
+      ['Hold', page.locator('[data-change-hold]')],
+      ['the target', page.locator('[data-change-form] input').last()],
+      ['the first time', page.locator('[data-change-time="0"]')],
+      ['the last time', page.locator('[data-change-time="90"]')],
+      ['the next change', says(page).locator('li').nth(0)],
+      ['what goes on', says(page).locator('li').nth(1)],
+      ['what is said', page.locator('[data-change-said]')],
+      ...three.map((id) => [id, page.locator(`[data-change-moment] [data-quick="${id}"]`)] as const),
+    ] as const) {
+      expect(await inReach(where), `${which}: ${what}`).toBe(true);
+    }
+  };
+  await target(page, 'HR').fill('60');
+  await page.locator('[data-change-time="60"]').click();
+  await go(page).click();
+  await expect(go(page)).toContainText('Start HR recovery');
+  await seen('hr', 'BP');
+  await expect(says(page)).toContainText('HR stays manual, 130 skipped');
+
+  await tile(page, 'bp').click();
+  await settle(page);
+  await go(page).click();
+  await expect(go(page)).toContainText('Start BP recovery');
+  await seen('bp', 'HR');
 });
 
 test('the recovery nobody touched is there after the focused view, and moves the number', async ({ page }) => {

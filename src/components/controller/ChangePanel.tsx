@@ -68,16 +68,29 @@ function LiveMoment() {
     .find((r) => r.event.id === lead?.id);
   const said = row?.lines.find((cue) => cue.kind === 'say' && cue.text.trim() !== '');
   if (!row || (!said && row.actions.length === 0)) return null;
+  // Two marks to a line leave half a line over when their number is odd: in a
+  // short window what is said stands there, and the form gets its line.
+  const beside = said && row.actions.length % 2 === 1;
+  const words = said && (
+    <>
+      <span className="font-bold text-brand-strong">{said.as ?? 'Say'} </span>
+      {said.text}
+    </>
+  );
   return (
-    <section aria-label={row.event.label || 'This moment'} className="shrink-0 space-y-1.5 rounded-xl bg-panel p-2 ring-1 ring-line" data-change-moment>
+    <section aria-label={row.event.label || 'This moment'} className="shrink-0 space-y-1.5 rounded-xl bg-panel p-2 ring-1 ring-line fit:p-1.5 roomy:p-2" data-change-moment>
       {said && (
-        <p className="truncate text-[13px] text-ink" title={said.text}>
-          <span className="font-bold text-brand-strong">{said.as ?? 'Say'} </span>
-          {said.text}
+        <p className={`truncate text-[13px] text-ink ${beside ? 'fit:hidden roomy:block' : ''}`} title={said.text}>
+          {words}
         </p>
       )}
       {row.actions.length > 0 && (
         <ul className="grid max-h-[6.5rem] gap-1 overflow-y-auto sm:grid-cols-2 roomy:max-h-[13rem]">
+          {beside && (
+            <li className="hidden min-h-11 items-center px-1 fit:flex roomy:hidden" title={said.text} data-change-said>
+              <span className="line-clamp-2 text-[13px] leading-tight text-ink">{words}</span>
+            </li>
+          )}
           {row.actions.map((a) => (
             <QuickMark
               key={a.id}
@@ -201,7 +214,7 @@ export function ChangePanel({
       data-change-tile={id}
       aria-pressed={on}
       onClick={press}
-      className={`flex h-12 min-w-0 items-center gap-2 rounded-ctl px-2 text-left ring-1 ring-inset ${events ? '' : 'fit:px-1 roomy:px-2'} ${
+      className={`flex h-12 min-w-0 items-center gap-2 rounded-ctl px-2 text-left ring-1 ring-inset ${events ? '' : 'fit:h-11 fit:px-1 roomy:h-12 roomy:px-2'} ${
         on ? 'bg-brand-soft ring-brand' : 'bg-panel ring-line-2 hover:bg-panel-3'
       }`}
     >
@@ -216,8 +229,8 @@ export function ChangePanel({
   return (
     <div className="flex flex-col gap-2 fit:h-full fit:min-h-0" onClickCapture={once} data-change-panel={view.list}>
       <LiveMoment />
-      <div className="card flex flex-col gap-2 fit:min-h-0 fit:flex-1 fit:p-2.5">
-        <div className="space-y-2 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-px" data-change-form>
+      <div className={`card flex flex-col gap-2 fit:min-h-0 fit:flex-1 ${events ? 'fit:p-2.5' : 'fit:gap-1.5 fit:p-2 roomy:gap-2 roomy:p-2.5'}`}>
+        <div className={`space-y-2 fit:min-h-0 fit:flex-1 fit:overflow-y-auto fit:overscroll-contain fit:p-px ${events ? '' : 'fit:space-y-1.5 roomy:space-y-2'}`} data-change-form>
           {/* In a short window the form needs the room: what is chosen is in it and
               on Start, and Cancel brings the shortcuts back. */}
           <div
@@ -256,56 +269,60 @@ export function ChangePanel({
 
           {draft && (
             <>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                <h3 className="w-full text-[13px] font-bold leading-tight text-ink">
-                  {vital.name} {mine && !chosen ? 'recovery target' : 'target'} <span className="font-normal text-muted">{vital.unit}</span>
-                </h3>
-                <span className="text-lg font-bold tabular-nums text-ink" data-change-now>
-                  <span className="sr-only">Now </span>
-                  {valueWords(vital, now.values)} <span aria-hidden>→</span>
-                </span>
-                {vital.keys.map((key, i) => {
-                  const { step, min, max, decimals, label } = VITAL_META[key];
-                  const type = (text: string) => setDraft({ ...draft, typed: draft.typed.map((was, j) => (j === i ? text : was)) });
-                  const by = (d: number) => {
-                    const was = Number(draft.typed[i]);
-                    if (draft.typed[i].trim() !== '' && Number.isFinite(was)) type(Math.min(max, Math.max(min, was + d * step)).toFixed(decimals));
-                  };
-                  return (
-                    <span key={key} className="flex items-center gap-1">
-                      <button type="button" data-again aria-label={`Lower ${label} target`} onClick={() => by(-1)} className="btn-secondary h-11 w-9 justify-center px-0 text-base">
-                        −
-                      </button>
-                      <input
-                        inputMode="decimal"
-                        aria-label={`${label} target`}
-                        value={draft.typed[i]}
-                        onChange={(e) => type(e.target.value)}
-                        onFocus={(e) => e.target.select()}
-                        className="h-11 w-14 rounded-ctl bg-panel-2 text-center text-lg font-bold tabular-nums text-brand-strong outline-none ring-1 ring-line-2 focus:ring-focus"
-                      />
-                      <button type="button" data-again aria-label={`Raise ${label} target`} onClick={() => by(1)} className="btn-secondary h-11 w-9 justify-center px-0 text-base">
-                        +
-                      </button>
-                    </span>
-                  );
-                })}
-              </div>
-              <div role="group" aria-label="Time to get there" className="grid grid-cols-6 gap-1">
-                {TIMES.map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    data-change-time={sec}
-                    aria-pressed={draft.overSec === sec}
-                    onClick={() => setDraft({ ...draft, overSec: sec })}
-                    className={`h-11 rounded-ctl text-xs font-bold ring-1 ring-inset ${
-                      draft.overSec === sec ? 'bg-brand-soft text-ink ring-brand' : 'bg-panel text-ink-2 ring-line-2 hover:bg-panel-3'
-                    }`}
-                  >
-                    {sec === 0 ? 'At once' : `${sec} s`}
-                  </button>
-                ))}
+              {/* For one vital sign, in a short window: the target and the times
+                  side by side where they fit. The tile and Start name what it is. */}
+              <div className={events ? 'space-y-2' : 'space-y-2 fit:flex fit:flex-wrap fit:gap-x-2 fit:gap-y-1.5 fit:space-y-0 roomy:block roomy:space-y-2'}>
+                <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 ${events ? '' : 'fit:gap-x-2 roomy:gap-x-3'}`}>
+                  <h3 className={`w-full text-[13px] font-bold leading-tight text-ink ${events ? '' : 'fit:hidden roomy:block'}`}>
+                    {vital.name} {mine && !chosen ? 'recovery target' : 'target'} <span className="font-normal text-muted">{vital.unit}</span>
+                  </h3>
+                  <span className="text-lg font-bold tabular-nums text-ink" data-change-now>
+                    <span className="sr-only">Now </span>
+                    {valueWords(vital, now.values)} <span aria-hidden>→</span>
+                  </span>
+                  {vital.keys.map((key, i) => {
+                    const { step, min, max, decimals, label } = VITAL_META[key];
+                    const type = (text: string) => setDraft({ ...draft, typed: draft.typed.map((was, j) => (j === i ? text : was)) });
+                    const by = (d: number) => {
+                      const was = Number(draft.typed[i]);
+                      if (draft.typed[i].trim() !== '' && Number.isFinite(was)) type(Math.min(max, Math.max(min, was + d * step)).toFixed(decimals));
+                    };
+                    return (
+                      <span key={key} className="flex items-center gap-1">
+                        <button type="button" data-again aria-label={`Lower ${label} target`} onClick={() => by(-1)} className="btn-secondary h-11 w-9 justify-center px-0 text-base">
+                          −
+                        </button>
+                        <input
+                          inputMode="decimal"
+                          aria-label={`${label} target`}
+                          value={draft.typed[i]}
+                          onChange={(e) => type(e.target.value)}
+                          onFocus={(e) => e.target.select()}
+                          className="h-11 w-14 rounded-ctl bg-panel-2 text-center text-lg font-bold tabular-nums text-brand-strong outline-none ring-1 ring-line-2 focus:ring-focus"
+                        />
+                        <button type="button" data-again aria-label={`Raise ${label} target`} onClick={() => by(1)} className="btn-secondary h-11 w-9 justify-center px-0 text-base">
+                          +
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+                <div role="group" aria-label="Time to get there" className={`grid grid-cols-6 gap-1 ${events ? '' : 'fit:min-w-[17.5rem] fit:flex-1'}`}>
+                  {TIMES.map((sec) => (
+                    <button
+                      key={sec}
+                      type="button"
+                      data-change-time={sec}
+                      aria-pressed={draft.overSec === sec}
+                      onClick={() => setDraft({ ...draft, overSec: sec })}
+                      className={`h-11 rounded-ctl text-xs font-bold leading-tight ring-1 ring-inset ${
+                        draft.overSec === sec ? 'bg-brand-soft text-ink ring-brand' : 'bg-panel text-ink-2 ring-line-2 hover:bg-panel-3'
+                      }`}
+                    >
+                      {sec === 0 ? 'At once' : `${sec} s`}
+                    </button>
+                  ))}
+                </div>
               </div>
               <ul className="space-y-0.5 rounded-ctl bg-panel-2 px-2.5 py-1 text-xs leading-snug text-ink-2" data-change-says>
                 {target && 'problem' in target && (
@@ -318,6 +335,7 @@ export function ChangePanel({
                     {line}
                   </li>
                 ))}
+                {others.length > 0 && <li>Goes on: {others.join('; ')}.</li>}
                 {now.leftSec > 0 && (
                   <li>
                     Replaces {vital.short} {courseWords(vital, now)}.
@@ -328,7 +346,6 @@ export function ChangePanel({
                     ? `Only ${vital.short} changes. It stays manual until you give it back to the case.`
                     : `Only ${vital.short} changes. In this run the case can change it again.`}
                 </li>
-                {others.length > 0 && <li>Goes on: {others.join('; ')}.</li>}
                 {vital.id === 'bp' && snapshot.nibp && <li>The monitor shows a pressure when the cuff next reads.</li>}
               </ul>
             </>
