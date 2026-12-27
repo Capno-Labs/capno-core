@@ -162,6 +162,10 @@ localStorage is always the local source of truth; cloud pushes queue in an
 offline outbox and drain when connectivity and sign-in are available.
 Each upload goes only under the account that made it: on a shared device it
 waits until that account signs in there again.
+Where the database also has programs (an `org_members` table and an `org_id`
+on `sessions`, which `db/schema.sql` does not make), the first upload of a
+session names the one it was started for, or is not made. Without them nothing
+changes.
 One that fails is tried again by itself while a page is open: after half a
 minute, then less often, up to every ten minutes.
 Faculty can additionally export/import scenarios and session archives as

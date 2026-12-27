@@ -75,7 +75,14 @@ export interface SyncMetaEntry {
   /** The account this device's last push wrote the row under. Only that one
    *  may change a session's. */
   cloudOwnerId?: string;
+  /** Session: why its first upload was given up. It is on this device only. */
+  notUploaded?: NotUploaded;
 }
+
+/** `no-program`: which program it was run for is not known. `ended`: its
+ *  instructor has no access to that program any more. `refused`: the database
+ *  would not take it. */
+export type NotUploaded = 'no-program' | 'ended' | 'refused';
 
 type SyncMeta = Record<string, SyncMetaEntry>;
 
@@ -85,7 +92,24 @@ export type SyncMetaPatch = Partial<Omit<SyncMetaEntry, 'pushedAtIso'>>;
 export type PushHandler = (
   id: string,
   op: OutboxOp,
-) => Promise<{ ok: true } | { ok: false; permanent: boolean; error: string }>;
+) => Promise<{ ok: true } | { ok: false; permanent: boolean; error: string; notUploaded?: NotUploaded }>;
+
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((listener) => listener());
+
+/** Called when what waits, or what is known of an upload, changes: here or in
+ *  another tab. */
+export function onUploadsChange(listener: () => void): () => void {
+  const elsewhere = (event: StorageEvent) => {
+    if (event.key === null || event.key === OUTBOX_KEY || event.key === SYNC_META_KEY) listener();
+  };
+  listeners.add(listener);
+  window.addEventListener('storage', elsewhere);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener('storage', elsewhere);
+  };
+}
 
 const pushHandlers = new Map<OutboxKind, PushHandler>();
 /** The row that what has an id goes to, and the account that made it, where
@@ -146,6 +170,7 @@ function writeOutbox(ops: OutboxOp[]): void {
     // Storage full — the queue is reconstructible (drain re-reads local data),
     // so losing it degrades to "push again on next save", not data loss.
   }
+  changed();
 }
 
 function readSyncMeta(): SyncMeta {
@@ -165,6 +190,7 @@ function writeSyncMeta(meta: SyncMeta): void {
   } catch {
     // Badges degrade to "pending"; harmless.
   }
+  changed();
 }
 
 function metaKey(kind: OutboxKind, id: string): string {
@@ -181,6 +207,19 @@ export function markPushed(kind: OutboxKind, id: string, patch: SyncMetaPatch = 
   const key = metaKey(kind, id);
   meta[key] = { ...meta[key], ...patch, pushedAtIso: new Date().toISOString() };
   writeSyncMeta(meta);
+}
+
+/** Its first upload was given up: it is not in the cloud, and why. */
+function markNotUploaded(kind: OutboxKind, id: string, why: NotUploaded): void {
+  const meta = readSyncMeta();
+  const key = metaKey(kind, id);
+  meta[key] = { ...meta[key], notUploaded: why };
+  writeSyncMeta(meta);
+}
+
+/** Whether an upload of this row waits after a try that did not get through. */
+export function waitsAfterTry(kind: OutboxKind, rowId: string): boolean {
+  return readOutbox().some((op) => op.kind === kind && op.attempts > 0 && rowOf(op) === rowId);
 }
 
 /**
@@ -460,7 +499,7 @@ async function send(op: OutboxOp, result: DrainResult): Promise<void> {
   if (!handler || !readOutbox().some((o) => changeOf(o) === changeOf(op))) return;
   const signIn = signIns;
   // A network or an unexpected error keeps it queued.
-  const pushed = await handler(op.id, op).catch(() => ({ ok: false, permanent: false, error: '' }) as const);
+  const pushed: Awaited<ReturnType<PushHandler>> = await handler(op.id, op).catch(() => ({ ok: false, permanent: false, error: '' }));
   // Nor is a refusal the last word when the account signed out meanwhile.
   const heard = pushed.ok || (pushed.permanent && (await requestsAre(as)) && account() === as && signIns === signIn);
   if (!heard) {
@@ -468,6 +507,7 @@ async function send(op: OutboxOp, result: DrainResult): Promise<void> {
     writeOutbox(readOutbox().map((o) => (subject(o) === subject(op) && o.kind === op.kind ? { ...o, attempts: o.attempts + 1 } : o)));
     return;
   }
+  if (!pushed.ok && pushed.notUploaded) markNotUploaded(op.kind, subject(op), pushed.notUploaded);
   // This change is done with. One made to the same thing meanwhile is not.
   writeOutbox(readOutbox().filter((o) => changeOf(o) !== changeOf(op)));
   if (!pushed.ok) {

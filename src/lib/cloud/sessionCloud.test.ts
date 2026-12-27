@@ -46,6 +46,8 @@ const fake = vi.hoisted(() => {
   const noColumn = { code: 'PGRST204', message: "Could not find the 'replay' column of 'sessions' in the schema cache" };
   return {
     from: (table: string) => {
+      // Set up from db/schema.sql: it has no programs.
+      if (table === 'org_members') return { select: () => ({ eq: async () => ({ data: null, error: { code: 'PGRST205', message: 'no such table' } }) }) };
       if (table !== 'sessions') throw new Error(`unexpected table ${table}`);
       return {
         upsert: async (row: Row) => {
@@ -87,6 +89,7 @@ const fake = vi.hoisted(() => {
           }),
         }),
         select: () => ({
+          limit: async () => ({ data: null, error: { code: '42703', message: 'column sessions.org_id does not exist' } }),
           eq: (_col: string, id: string) => ({
             maybeSingle: async () => {
               db.calls.push('select');
@@ -109,7 +112,7 @@ vi.mock('../sync/supabase', () => ({
 vi.mock('./authStore', () => ({
   isCloudFaculty: () => db.faculty,
   onSignedIn: () => () => {},
-  useAuthStore: { getState: () => ({ user: { id: db.uid } }) },
+  useAuthStore: { subscribe: () => () => {}, getState: () => ({ user: { id: db.uid } }) },
 }));
 
 const SYNC_META_KEY = 'capno:cloud-sync-meta:v1';
