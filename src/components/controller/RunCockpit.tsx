@@ -650,7 +650,7 @@ export function RunCockpit({
                   sheet
                     ? {
                         onCycleCuff: cycleNibp,
-                        headerEnd: (
+                        footEnd: (
                           <button
                             type="button"
                             data-pause-alarms
@@ -658,7 +658,7 @@ export function RunCockpit({
                             aria-label="Pause all alarms"
                             title={snapshot.alarmsSilenced ? 'All alarms are paused: press to turn them on' : 'Pause all alarms'}
                             onClick={() => setAlarmsSilenced(!snapshot.alarmsSilenced)}
-                            className={`flex h-8 w-8 items-center justify-center rounded ring-1 ${
+                            className={`flex h-11 w-9 items-center justify-center rounded ring-1 ${
                               snapshot.alarmsSilenced ? 'bg-yellow-950 text-yellow-300 ring-yellow-500/70' : 'ring-monitor-grid hover:bg-monitor-panel'
                             }`}
                           >

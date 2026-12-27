@@ -97,23 +97,25 @@ export function VitalTile({
 
   if (plain) {
     const lead = plain === 'lead';
+    // On the strip the unit goes where there is room for it.
+    const unitAbove = lead || beside !== undefined || !(limits || alarmsOff);
     return (
       <div
-        className={`min-w-0 rounded-md px-1 ${lead ? 'text-right' : ''} ${alarm ? alarmClass : ''} ${
+        className={`min-w-0 rounded-md ${lead ? 'px-1 text-right' : 'px-0.5'} ${alarm ? alarmClass : ''} ${
           onSetup ? 'cursor-pointer hover:bg-monitor-panel focus:outline-none focus-visible:ring-2 focus-visible:ring-white/70' : ''
         }`}
         {...operable}
       >
-        <div className={`flex items-baseline gap-1 whitespace-nowrap text-[10px] leading-tight text-[#a8b0a2] ${lead ? 'justify-end' : ''}`}>
+        <div className={`flex flex-wrap items-baseline gap-x-1 whitespace-nowrap text-[10px] leading-tight text-[#a8b0a2] ${lead ? 'justify-end' : ''}`}>
           <span className={`text-[11px] font-bold ${color}`}>{label}</span>
-          {lead && unit && <span>{unit}</span>}
+          {unitAbove && unit && <span>{unit}</span>}
           {alarmsOff ? (
             <span title="Alarms off for this measurement" aria-label="Alarms off">
               🔕
             </span>
           ) : (
             limits && (
-              <span className="min-w-0 truncate tabular-nums" title={`Alarm limits ${limits}`}>
+              <span className="tabular-nums" data-tile-limits title={`Alarm limits ${limits}`}>
                 {limits}
               </span>
             )
@@ -132,10 +134,10 @@ export function VitalTile({
             {value}
           </span>
           {beside && <span className={`text-[11px] tabular-nums ${color}`}>{beside}</span>}
-          {!lead && unit && <span className="min-w-0 truncate text-[10px] text-[#a8b0a2]">{unit}</span>}
+          {!unitAbove && unit && <span className="text-[10px] text-[#a8b0a2]">{unit}</span>}
         </div>
         {sub && (
-          <div className="truncate text-[10px] leading-tight tabular-nums text-[#a8b0a2]" title={sub}>
+          <div className="text-[10px] leading-tight tabular-nums text-[#a8b0a2]">
             {sub}
           </div>
         )}

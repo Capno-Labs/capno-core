@@ -57,6 +57,7 @@ export function FacultyVitals({
   tiles: { tileAlarm, setupFor, isOff },
   readings: r,
   onCycleCuff,
+  footEnd,
 }: {
   snapshot: DisplaySnapshot;
   clock: BeatClock;
@@ -64,6 +65,8 @@ export function FacultyVitals({
   tiles: TileHelpers;
   readings: MonitorReadings;
   onCycleCuff?: () => void;
+  /** After Cycle cuff, at the end of the foot. */
+  footEnd?: ReactNode;
 }) {
   const v = snapshot.vitals;
   const lim = snapshot.alarmLimits;
@@ -111,7 +114,7 @@ export function FacultyVitals({
         <VitalTile plain="lead" label="EtCO₂" value={String(Math.round(v.etco2))} unit="mmHg" limits={limitsText(lim?.etco2)} alarmsOff={isOff('etco2')} onSetup={setupFor('etco2', 'rr')} color="text-vital-etco2" {...tileAlarm('etco2')} trendValue={v.etco2} />
       </div>
 
-      <div className={`grid gap-1 ${cuff ? 'grid-cols-[1.75fr_0.8fr_0.95fr_0.95fr]' : 'grid-cols-3'}`}>
+      <div className={`grid gap-0.5 ${cuff ? 'grid-cols-[1.95fr_1.05fr_1.35fr_0.95fr]' : 'grid-cols-3'}`}>
         {cuff && (
           <VitalTile plain="row" label="NIBP" value={r.bp} beside={r.cuffFailed ? undefined : `(${r.map})`} unit="mmHg" limits={limitsText(lim?.sbp)} alarmsOff={isOff('sbp')} onSetup={setupFor('sbp')} sub={r.cuffFailed ? 'no reading' : undefined} color="text-vital-nibp" {...tileAlarm('sbp', 'dbp')} trendValue={r.cuffFailed ? undefined : cuff.sbp} />
         )}
@@ -131,21 +134,28 @@ export function FacultyVitals({
           {snapshot.tof && <TofTile plain reading={snapshot.tof} />}
         </div>
       )}
-      <div className="flex min-h-7 items-center justify-between gap-2 text-[11px] text-[#a8b0a2]">
-        <span className="min-w-0 truncate tabular-nums">
-          {cuff && `Cuff ${r.cuffAge} ago · `}
-          {`Fi ${v.agentFi.toFixed(1)}${r.mac === undefined ? '' : ` · MAC ${r.mac.toFixed(1)}`} · Depth ${Math.round(v.depth)}`}
-        </span>
+      <div className="flex min-h-11 items-center gap-1.5 text-[11px] leading-tight text-[#a8b0a2]">
+        <div className="min-w-0 flex-1 tabular-nums">
+          {(frozen || cuff) && (
+            <div>
+              {frozen && <span className="font-bold capitalize">{snapshot.status === 'idle' ? 'standby' : snapshot.status}</span>}
+              {frozen && cuff && ' · '}
+              {cuff && `Cuff ${r.cuffAge} ago`}
+            </div>
+          )}
+          <div>{`Fi ${v.agentFi.toFixed(1)}${r.mac === undefined ? '' : ` · MAC ${r.mac.toFixed(1)}`} · Depth ${Math.round(v.depth)}`}</div>
+        </div>
         {cuff && onCycleCuff && (
           <button
             type="button"
             data-cycle-cuff
             onClick={onCycleCuff}
-            className="min-h-7 shrink-0 roomy:min-h-8 rounded-md bg-monitor-panel px-2.5 text-xs font-semibold text-monitor-ink ring-1 ring-inset ring-monitor-grid hover:bg-monitor-grid"
+            className="h-11 shrink-0 rounded-md bg-monitor-panel px-2 text-xs font-semibold text-monitor-ink ring-1 ring-inset ring-monitor-grid hover:bg-monitor-grid"
           >
             Cycle cuff
           </button>
         )}
+        <div className="flex shrink-0 gap-1.5 text-[#dce3d9]">{footEnd}</div>
       </div>
     </div>
   );

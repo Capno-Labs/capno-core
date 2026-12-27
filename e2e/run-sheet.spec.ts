@@ -435,6 +435,54 @@ test('the tools open what the tabs hold, at the right part, and go back to the s
   await expect(page.getByRole('tab', { name: 'Controls', exact: true })).toBeVisible();
 });
 
+test('two alarms and every limit are read whole in a short window, and an alarm moves none of the tools', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  const alarming = {
+    ...scenario,
+    events: scenario.events.map((e) => (e.id === 'one' ? { ...e, effects: [{ vitals: { hr: 118, sbp: 86, dbp: 52 }, overSec: 0 }] } : e)),
+  };
+  await start(page, alarming);
+  await toggle(page).click();
+  const places = () => page.locator('[data-run-tools] button').evaluateAll((all) => all.map((one) => Math.round(one.getBoundingClientRect().top)));
+  const before = await places();
+  await fireAs(page, 'one');
+  const cycle = page.locator('[data-cycle-cuff]');
+  expect((await cycle.boundingBox())!.height, 'room for a finger').toBeGreaterThanOrEqual(44);
+  await cycle.click();
+
+  const alert = page.locator('[data-monitor] [role="alert"]');
+  await expect(alert).toContainText(/hr high 118/i);
+  await expect(alert).toContainText(/sbp low 86/i);
+  /** What runs out of `box`, to any side. */
+  const cutOff = (box: string, parts: string) =>
+    page.evaluate(
+      ([outer, inner]) =>
+        [...document.querySelectorAll(outer)].flatMap((frame) => {
+          const f = frame.getBoundingClientRect();
+          return [...frame.querySelectorAll(inner)]
+            .filter((part) => {
+              const p = part.getBoundingClientRect();
+              return p.left < f.left - 1 || p.right > f.right + 1 || p.top < f.top - 1 || p.bottom > f.bottom + 1 || (part.scrollWidth > part.clientWidth + 1 && getComputedStyle(part).overflowX !== 'visible');
+            })
+            .map((part) => part.textContent);
+        }),
+      [box, parts],
+    );
+  expect(await cutOff('[data-monitor] [role="alert"]', 'span'), 'an alarm').toEqual([]);
+  expect(await cutOff('[data-monitor-face] [aria-label$="alarm setup"]', 'span, div'), 'a limit or a reading').toEqual([]);
+  expect(await cutOff('[data-monitor]', '[data-monitor-face] *'), 'anything on the monitor').toEqual([]);
+  await expect(page.locator('[data-monitor]').getByRole('button', { name: 'Temp alarm setup' }).locator('[data-tile-limits]')).toHaveText(/\d$/);
+
+  expect(await places(), 'the tools stay where they were').toEqual(before);
+  expect(await inReach(page.locator('[data-monitor]')), 'the monitor is whole').toBe(true);
+  expect(await inReach(page.locator('[data-note-box] input')), 'the note box').toBe(true);
+  expect(await inReach(fire(page)), 'Fire').toBe(true);
+  // Silenced, they are still read whole.
+  await page.getByRole('button', { name: 'Silence alarms' }).click();
+  await expect(alert).toContainText('✓');
+  expect(await cutOff('[data-monitor] [role="alert"]', 'span'), 'a silenced alarm').toEqual([]);
+});
+
 test('activity leaves out routine cuff readings and the log keeps them; the note box is by it', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await start(page);

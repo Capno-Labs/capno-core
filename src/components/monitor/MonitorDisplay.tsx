@@ -58,10 +58,11 @@ interface MonitorDisplayProps {
   /**
    * The instructor's face of the vitals screen, beside the run sheet: the
    * same signals and readings laid out larger and without boxes. Never on a
-   * screen that learners see. `headerEnd` is drawn at the end of its header,
-   * which leaves out the clock the run screen already shows.
+   * screen that learners see. `footEnd` is drawn at the end of its foot,
+   * after the sound button. Its header leaves out the clock, which the run
+   * screen already shows, and has the width for the alarms.
    */
-  faculty?: { headerEnd?: ReactNode; onCycleCuff?: () => void };
+  faculty?: { footEnd?: ReactNode; onCycleCuff?: () => void };
 }
 
 const SOUND_ICON: Record<SoundLevel, string> = { off: '🔇', low: '🔉', full: '🔊' };
@@ -219,6 +220,30 @@ export function MonitorDisplay({
     ? 'grid-cols-[1fr_minmax(104px,132px)]'
     : 'grid-cols-[1fr_minmax(128px,168px)] md:grid-cols-[1fr_minmax(168px,224px)]';
 
+  const soundButton = sounds && (
+    <button
+      onClick={() => {
+        // While locked, the tap that reaches this button is the unlock
+        // itself — don't also change the level out from under it.
+        if (soundLocked) unlockMonitorAudio();
+        else setSoundLevel(nextSoundLevel(soundLevel));
+      }}
+      className={`rounded ${faculty ? 'h-11 w-9' : 'px-1.5 py-0.5'} text-base ring-1 ring-monitor-grid hover:bg-monitor-panel ${
+        soundLocked ? 'motion-safe:animate-pulse' : ''
+      }`}
+      title={soundLocked ? 'Tap anywhere to start sound' : SOUND_TITLE[soundLevel]}
+      aria-label={soundLocked ? 'Start monitor sound' : `Monitor ${SOUND_TITLE[soundLevel].toLowerCase()}`}
+    >
+      {soundLocked && faculty ? (
+        '🔈'
+      ) : soundLocked ? (
+        <span className="text-xs font-bold uppercase tracking-wider">🔈 tap for sound</span>
+      ) : (
+        SOUND_ICON[soundLevel]
+      )}
+    </button>
+  );
+
   return (
     // `data-monitor` marks one monitor for the browser tests: a page that
     // should hold one can count them.
@@ -240,8 +265,8 @@ export function MonitorDisplay({
           return overlayHost ? createPortal(setup, overlayHost) : setup;
         })()}
       {/* Header: alarms + sound + status + clock */}
-      <div className={`flex items-center justify-between ${faculty ? 'gap-2 [&>:first-child]:min-w-0 [&>:first-child]:flex-1 [&>:first-child]:h-8 [&>:first-child]:gap-3 [&>:first-child]:px-2 [&>:first-child]:text-xs' : 'gap-3'}`}>
-        <AlarmBanner alarms={shownAlarms} silenced={snapshot.alarmsSilenced} />
+      <div className={`flex items-center justify-between ${faculty ? 'gap-1.5' : 'gap-3'}`}>
+        <AlarmBanner alarms={shownAlarms} silenced={snapshot.alarmsSilenced} twoLines={faculty !== undefined} />
         <div className={`flex items-center whitespace-nowrap ${faculty ? 'shrink-0 gap-1.5' : 'gap-3'} font-mono text-[#dce3d9]`}>
           {alarmSetup && (
             // The monitor's Silence key: acknowledges whatever is alarming
@@ -250,7 +275,7 @@ export function MonitorDisplay({
             <button
               onClick={alarmSetup.silence}
               disabled={!canSilence}
-              className="rounded px-2 py-0.5 text-xs font-bold uppercase tracking-wider ring-1 ring-monitor-grid hover:bg-monitor-panel disabled:opacity-40"
+              className={`rounded px-2 text-xs font-bold uppercase tracking-wider ring-1 ring-monitor-grid hover:bg-monitor-panel disabled:opacity-40 ${faculty ? 'h-10' : 'py-0.5'}`}
               title={
                 canSilence
                   ? 'Silence the alarms sounding now — a new alarm will still sound'
@@ -261,37 +286,13 @@ export function MonitorDisplay({
               🔕 Silence
             </button>
           )}
-          {sounds && (
-            <button
-              onClick={() => {
-                // While locked, the tap that reaches this button is the unlock
-                // itself — don't also change the level out from under it.
-                if (soundLocked) unlockMonitorAudio();
-                else setSoundLevel(nextSoundLevel(soundLevel));
-              }}
-              className={`rounded px-1.5 py-0.5 text-base ring-1 ring-monitor-grid hover:bg-monitor-panel ${
-                soundLocked ? 'motion-safe:animate-pulse' : ''
-              }`}
-              title={soundLocked ? 'Tap anywhere to start sound' : SOUND_TITLE[soundLevel]}
-              aria-label={soundLocked ? 'Start monitor sound' : `Monitor ${SOUND_TITLE[soundLevel].toLowerCase()}`}
-            >
-              {soundLocked ? (
-                <span className="text-xs font-bold uppercase tracking-wider">🔈 tap for sound</span>
-              ) : (
-                SOUND_ICON[soundLevel]
-              )}
-            </button>
-          )}
-          {frozen && (
+          {!faculty && soundButton}
+          {!faculty && frozen && (
             <span className="rounded bg-[#293027] px-2 py-0.5 text-xs uppercase tracking-widest">
               {snapshot.status === 'idle' ? 'standby' : snapshot.status}
             </span>
           )}
-          {faculty ? (
-            faculty.headerEnd
-          ) : (
-            <span className="text-xl font-bold tabular-nums">{formatClock(snapshot.elapsedSec)}</span>
-          )}
+          {!faculty && <span className="text-xl font-bold tabular-nums">{formatClock(snapshot.elapsedSec)}</span>}
         </div>
       </div>
 
@@ -312,6 +313,12 @@ export function MonitorDisplay({
           tiles={tiles}
           readings={{ hr: shownHr, st: stSub, stV5, noPulse, bp: bpValue, map: bpMap, cuffFailed, cuffAge: formatClock(cuffAgeSec), vent, agent, mac }}
           onCycleCuff={faculty.onCycleCuff}
+          footEnd={
+            <>
+              {soundButton}
+              {faculty.footEnd}
+            </>
+          }
         />
       )}
       {view === 'vitals' && !faculty && (
