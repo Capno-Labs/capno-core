@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityFeed } from '@/components/controller/ActivityFeed';
+import { ChangePanel, ManualChip, type ChangeView } from '@/components/controller/ChangePanel';
 import { FitMonitor } from '@/components/controller/FitMonitor';
 import { FlowRail, type FlowView } from '@/components/controller/FlowRail';
 import { FITTED_WINDOW } from '@/components/controller/fitScale';
@@ -104,8 +105,8 @@ const FRAMED = 'space-y-3 fit:flex fit:min-h-0 fit:flex-1 fit:flex-col';
  */
 const ALONE = 'mx-auto w-full max-w-[1760px] space-y-3 px-4 pb-6 md:px-7 fit:flex fit:h-dvh fit:flex-col fit:pb-3';
 
-/** The panel's tabs, in their order. */
-type PanelTab = 'run' | 'controls' | 'learners' | 'patient' | 'record' | 'setup';
+/** The panel's tabs, in their order. `change` (a shortcut, or one vital sign) is there beside the run sheet only. */
+type PanelTab = 'run' | 'change' | 'controls' | 'learners' | 'patient' | 'record' | 'setup';
 
 /** Where the Controls leave the tabs for a column of their own: the `desk` breakpoint. */
 const WIDE = '(min-width: 1440px)';
@@ -228,7 +229,7 @@ export function RunCockpit({
   const [sheetFor, setSheetFor] = useState<{ sessionId: string; idle: boolean } | null>(null);
   const sheet = sheetFor?.sessionId === sessionId && sheetFor.idle === idle;
   const ownColumn = wide && !sheet;
-  const shown: PanelTab = ownColumn && tab === 'controls' ? 'run' : tab;
+  const shown: PanelTab = (ownColumn && tab === 'controls') || (!sheet && tab === 'change') ? 'run' : tab;
   const panels = useId();
   // The Controls are hidden by width and tab together, and not by a
   // `TabPanel`: the focus is taken back here from them once they are gone.
@@ -250,6 +251,9 @@ export function RunCockpit({
   const flowView = flow?.sessionId === sessionId && flow.idle === idle ? flow.view : null;
   const [review, setReview] = useState(0);
   const setFlowView = (view: FlowView) => setFlow({ sessionId, idle, view });
+  const [change, setChange] = useState<{ sessionId: string; view: ChangeView } | null>(null);
+  const changeView: ChangeView = change?.sessionId === sessionId ? change.view : { list: 'events', vital: 'hr' };
+  const setChangeView = (view: ChangeView) => setChange({ sessionId, view });
   // Beside the run sheet the tabs are tools, and some open a part of a tab:
   // which one was pressed, and the part to bring to the top once it is drawn.
   const [tool, setTool] = useState<string | null>(null);
@@ -340,6 +344,7 @@ export function RunCockpit({
 
   const tabs: TabItem<PanelTab>[] = [
     { id: 'run', label: 'Run' },
+    ...(sheet ? [{ id: 'change' as const, label: changeView.list === 'events' ? 'Events' : 'Vitals' }] : []),
     ...(ownColumn ? [] : [{ id: 'controls' as const, label: 'Controls' }]),
     ...(takesLearners ? [{ id: 'learners' as const, label: 'Learners' }] : []),
     { id: 'patient', label: 'Patient' },
@@ -469,8 +474,27 @@ export function RunCockpit({
       },
     };
   };
+  const openChange = (view: ChangeView) => {
+    setSheetFor({ sessionId, idle });
+    setChangeView(view);
+    pageTo.current = 'panel';
+    chooseTab('change');
+  };
+  const inChange = (list: ChangeView['list'], label: string, icon: RunTool['icon'], title: string): RunTool => {
+    const on = shown === 'change' && changeView.list === list;
+    return {
+      id: list === 'events' ? 'add-event' : 'vitals',
+      label,
+      icon,
+      title,
+      on,
+      panel: tabPanelId(panels, 'change'),
+      onPress: () => (on ? toSheet() : openChange({ ...changeView, list })),
+    };
+  };
   const tools: RunTool[] = [
-    opens('vitals', 'Vitals', 'settings', 'Set the vital signs', 'controls', '[data-run-zone="controls"]'),
+    inChange('events', 'Events', 'plus', 'Change one vital sign now, from a shortcut'),
+    inChange('vitals', 'Vitals', 'settings', 'Change, hold or give back one vital sign'),
     opens('rhythm', 'Rhythm', 'pulse', 'Rhythm, in Controls', 'controls', '[data-run-zone="controls"] [data-group="rhythm"]'),
     opens('airway', 'Airway', 'airflow', 'CO₂ waveform, machine and agent, in Controls', 'controls', '[data-run-zone="controls"] [data-group="capno"]'),
     opens('results', 'Results', 'flask', 'Results to send', 'patient', '[data-run-part="results"]'),
@@ -483,14 +507,13 @@ export function RunCockpit({
           title: 'Write a note for the debrief',
           onPress: () => document.querySelector<HTMLElement>('[data-note-box] input')?.focus(),
         },
-    ...(hasSetup ? [opens('station', 'Station', 'tablet', 'The learner station and displays, in Set up', 'setup')] : []),
     opens('reference', 'Reference', 'book', 'The patient’s chart', 'patient', '[data-run-part="chart"]'),
   ];
   const moreTools: RunTool[] = [
     inRecord('log', 'Log', 'file', 'The recent log, in Record'),
     inRecord('notes', 'Notes', 'edit', 'The notes taken, in Record'),
     opens('patient', 'Patient', 'user', 'The whole Patient tab', 'patient', '[data-run-patient]'),
-    ...(hasSetup ? [opens('setup', 'Set up', 'settings', 'What this run is set to', 'setup')] : []),
+    ...(hasSetup ? [opens('setup', 'Set up', 'tablet', 'The learner station, the displays, and what this run is set to', 'setup')] : []),
     ...(hasScript(engine.scenario) ? [inFlow('script', 'Script', 'file', 'The script, phase by phase')] : []),
     inFlow('events', 'All events', 'library', 'Every event, to fire any of them'),
     {
@@ -576,6 +599,7 @@ export function RunCockpit({
           <div className="min-w-0 flex-1">
             <PhaseStepper />
           </div>
+          <ManualChip onOpen={(vital) => openChange({ list: 'vitals', vital })} />
           {barEnd}
         </div>
       </div>
@@ -724,6 +748,23 @@ export function RunCockpit({
                 />
               </div>
             </TabPanel>
+            {sheet && (
+              <TabPanel {...panel('change')} className="fit:min-h-0 fit:flex-1">
+                <ChangePanel
+                  key={sessionId}
+                  view={changeView}
+                  onView={setChangeView}
+                  onAllEvents={() => {
+                    setFlowView('events');
+                    chooseTab('run');
+                  }}
+                  onControls={() => {
+                    pageTo.current = 'panel';
+                    chooseTab('controls');
+                  }}
+                />
+              </TabPanel>
+            )}
             {takesLearners && (
               <TabPanel {...panel('learners')} className={`space-y-2 ${SCROLLS}`}>
                 <LearnersLast />

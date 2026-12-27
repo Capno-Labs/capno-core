@@ -861,13 +861,32 @@ it, and the sheet has the rest.
   stays as it was. Tap a number to set its alarm, **Silence** to silence what
   is sounding, the bell to pause all alarms, and **Cycle cuff** for a new
   reading.
-- **The tools** take the place of the tabs. **Vitals**, **Rhythm** and
-  **Airway** open Controls at that part; **Results** and **Reference** (the
-  chart) open Patient; **Log action** opens Learners, on a run that takes
-  their entries (otherwise **Note** goes to the note box); **Station** opens
-  Set up. **More** has the log, the notes, the whole Patient tab, Set up, the
-  script, all events and **Focused view**. A tool pressed again, or
-  **Run sheet** over what it opened, goes back to the sheet.
+- **The tools** take the place of the tabs. **Events** and **Vitals** change
+  one vital sign (below); **Rhythm** and **Airway** open Controls at that
+  part; **Results** and **Reference** (the chart) open Patient; **Log action**
+  opens Learners, on a run that takes their entries (otherwise **Note** goes
+  to the note box). **More** has the log, the notes, the whole Patient tab,
+  Set up (with the learner station), the script, all events and
+  **Focused view**. A tool pressed again, or **Run sheet** over what it
+  opened, goes back to the sheet.
+- **Events** has six quick changes: bradycardia, tachycardia, a pressure drop,
+  desaturation, a CO₂ rise and slow breathing. **Vitals** has the six vital
+  signs, each with a target and a time of your own. Either way nothing changes
+  until you press **Start**; before that you read what it replaces, what goes
+  on, and what the case still has to come. Only that vital sign changes. A
+  pressure drop goes on dropping while you slow the heart rate.
+  - What you start is **manual**: the case no longer moves it, and the top bar
+    says so in every view. If the case changes it later, that part is skipped
+    and the log says so; what the case does to the others still happens.
+  - The way back is ready at once, in the same place: **Start HR recovery**
+    takes it to where it was, over 30 seconds. Change the target or the time
+    first if you like; what you set stays for the rest of the run. Nothing
+    recovers until you press it.
+  - **Hold** stops that vital sign where it is. **Use case plan** gives it
+    back to the case, and it goes to where the case has it by now.
+  - Once a case's rules are on, or a learner station is joined, a number you
+    change here is set and not kept: the case can change it again, and the
+    panel says so.
 - **Activity** is the last few things that happened: one line in a short
   window, up to four in a taller one. Routine cuff readings are left out of
   it, and alarms are not. **Timeline** opens the log in Record: its recent

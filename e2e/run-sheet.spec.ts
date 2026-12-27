@@ -109,9 +109,9 @@ test('the run sheet is off until asked for, takes the place of Now, and gives it
   await expect(page.locator('[data-run-zone="monitor"] [data-run-activity]')).toBeVisible();
   await expect(page.locator('[data-run-zone="monitor"] [data-note-box]')).toBeVisible();
 
-  // The Controls are one tap away, and the sheet one tap back.
+  // The vital signs are one tap away, and the sheet one tap back.
   await tool(page, 'vitals').click();
-  await expect(page.locator('[data-run-zone="controls"]')).toBeVisible();
+  await expect(page.locator('[data-change-panel="vitals"]')).toBeVisible();
   await expect(sheet(page)).toBeHidden();
   await page.locator('[data-to-sheet]').click();
   await expect(sheet(page)).toBeVisible();
@@ -414,9 +414,6 @@ test('the tools open what the tabs hold, at the right part, and go back to the s
   await tool(page, 'reference').click();
   await expect(sheet(page)).toBeVisible();
 
-  await tool(page, 'station').click();
-  await expect(page.locator('[data-run-setup]')).toBeVisible();
-
   // The rest, behind More.
   for (const [id, shows] of [
     ['log', '[data-run-record]'],
@@ -446,7 +443,7 @@ test('a quick press on another tool is taken, and a doubled one is one press', a
   await toggle(page).click();
   const at = (id: string) => `[data-run-tools] [data-tool="${id}"]`;
   const record = page.locator('[data-run-record]');
-  const controls = page.locator('[data-run-zone="controls"]');
+  const change = page.locator('[data-change-panel]');
 
   // More, doubled: the grid turns once.
   await pressTwice(page, at('more'), at('more'), 150);
@@ -456,15 +453,15 @@ test('a quick press on another tool is taken, and a doubled one is one press', a
   // One of its tools, doubled: what comes to stand in that place is not pressed.
   await page.waitForTimeout(500);
   const place = await tool(page, 'log').boundingBox();
-  await pressTwice(page, at('log'), at('vitals'), 150);
-  expect(await tool(page, 'vitals').boundingBox(), 'the same place').toEqual(place);
+  await pressTwice(page, at('log'), at('add-event'), 150);
+  expect(await tool(page, 'add-event').boundingBox(), 'the same place').toEqual(place);
   await expect(record).toBeVisible();
-  await expect(controls).toBeHidden();
+  await expect(change).toHaveCount(0);
 
   // Two places, one quickly after the other: both are meant.
   await page.waitForTimeout(500);
   await tool(page, 'vitals').click();
-  await expect(controls).toBeVisible();
+  await expect(change).toBeVisible();
   await page.waitForTimeout(500);
   await pressTwice(page, at('more'), at('log'), 150);
   await expect(record).toBeVisible();

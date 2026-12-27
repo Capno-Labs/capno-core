@@ -45,6 +45,8 @@ describe('the feed of what the learners did', () => {
 describe('the written record’s timeline', () => {
   it('keeps what the learners did in a log too long to show every change to the vitals', () => {
     const changes = Array.from({ length: 90 }, (_, i) => other(i, `HR ${i}`));
+    const manual = other(90, 'Bradycardia: HR → 48 bpm', 'vital_change');
+    expect(timeline([...changes, { ...manual, detail: 'manual, over 15s' }]).map((r) => r.entry.label)).toEqual([manual.label]);
     const rows = timeline([...changes, did(91, 'Given', 'station-a'), other(92, 'An event', 'event')]);
     expect(rows.map((r) => [r.entry.label, r.from])).toEqual([
       ['Given', 'Station 1'],

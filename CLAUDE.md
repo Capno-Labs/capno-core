@@ -340,7 +340,12 @@ instead of guessing in either direction.
   `src/lib/scenarios/runSheet.ts`) takes Now's place when it is asked for,
   and `RunCockpit` lays the screen out in two columns for it. The tabs are
   then tools under the monitor (`RunTools.tsx`): every tab, and every view
-  in one, needs a tool that opens it. The monitor has a face of its own there
+  in one, needs a tool that opens it. Events and Vitals there
+  (`ChangePanel.tsx`) take one vital sign over from the case
+  (`takeVitals` in the engine): the case's own course for it goes on
+  underneath, unseen, until it is given back. That is not in the snapshot.
+  A run on the rules session sets the number instead, and does not hold it:
+  holding it there would widen the protocol, a maintainer decision. The monitor has a face of its own there
   (`FacultyVitals.tsx`, the `faculty` prop of `MonitorDisplay`): a reading
   added to the learners' monitor is added to it too, and no screen that
   learners see passes that prop. Its actions
