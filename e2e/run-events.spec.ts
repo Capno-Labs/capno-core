@@ -176,10 +176,18 @@ test('by key, two buttons soon after each other are both pressed, and a doubled 
   await start(page);
   await lose(page);
   await tool(page, 'add-event').click();
-  /** Enter on each, without a wait between: a key's click has no `detail`. */
-  const keys = (...on: string[]) =>
-    page.evaluate((all) => all.forEach((one) => document.querySelector<HTMLElement>(one)!.click()), on);
-  await keys('[data-change-moment] [data-quick="looks"]', '[data-change-moment] [data-quick="asks"]');
+  await page.evaluate(() => {
+    const at: number[] = [];
+    Object.assign(window, { pressedAt: at });
+    addEventListener('click', () => at.push(performance.now()), true);
+  });
+  for (const id of ['looks', 'asks']) {
+    await page.locator(`[data-change-moment] [data-quick="${id}"]`).focus();
+    await page.keyboard.press('Enter');
+  }
+  // Soon enough after each other to have been taken for one press.
+  const [first, second] = await page.evaluate(() => (window as unknown as { pressedAt: number[] }).pressedAt);
+  expect(second - first).toBeLessThan(500);
   for (const id of ['looks', 'asks']) await expect(page.locator(`[data-change-moment] [data-quick="${id}"]`)).toContainText('Observed');
   await tile(page, 'bradycardia').click();
   await page.locator('[data-change-time="0"]').click();
