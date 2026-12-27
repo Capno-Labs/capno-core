@@ -2,9 +2,10 @@ import { expect, showControls, test, tileNumber } from './fixtures';
 
 const SAFETY = 'Simulation only — not for clinical use';
 
-test('the home page and the case library open, with the safety line', async ({ page }) => {
+test('the home page shows the safety line and copyright, and the case library opens', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText(SAFETY).first()).toBeVisible();
+  await expect(page.locator('footer').getByText(/© \d{4} Capno Labs LLC/)).toBeVisible();
   // No account portal is configured, so no way back to a program's home.
   await expect(page.getByTestId('program-home')).toHaveCount(0);
 

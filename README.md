@@ -4,6 +4,8 @@
 
 CAPNO Core is an open, installable web app for running realistic anesthesia scenarios in a simulation lab. Faculty drive a simulated patient monitor in real time — vitals, rhythms, and prebuilt clinical events — while students follow on a full-screen OR-style **student monitor** on a projector, wall display, or iPad. Scenarios come from the built-in **case library and editor**, and every session ends in a **debrief walkthrough** — full-screen cards in PEARLS order, built from the case and what was marked — with a printable record behind it.
 
+Created and maintained by **[Arthur Ke, Jr., CAA](https://www.linkedin.com/in/arthurke/)**, founder of **Capno Labs LLC**.
+
 > ⚠️ **For simulation and education only. Not a medical device. Never use for clinical care.**
 
 ## Highlights
@@ -193,7 +195,5 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — covers Vercel, self-hosted Node
 ## License
 
 Core: [Apache-2.0](LICENSE). The twelve starter scenarios are provided under the same license — no additional restrictions. Institutional/hosted features are intended to live outside this repository.
-
-Built and maintained by [Arthur Ke Jr., CAA](https://www.linkedin.com/in/arthurke/), founder of Capno Labs LLC.
 
 © 2026 Capno Labs LLC · Apache-2.0
