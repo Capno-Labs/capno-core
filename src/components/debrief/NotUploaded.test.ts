@@ -4,8 +4,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { UploadState } from '@/lib/cloud/sessionCloud';
 import type { ArchivedSession } from '@/lib/engine/types';
 
-const now = vi.hoisted(() => ({ state: null as unknown }));
-vi.mock('@/lib/cloud/sessionCloud', () => ({ uploadState: () => now.state, uploadAgain: () => true }));
+const now = vi.hoisted(() => ({ state: null as unknown, onlyCheck: false, claimant: null as string | null }));
+vi.mock('@/lib/cloud/sessionCloud', () => ({
+  uploadState: () => now.state,
+  uploadAgain: () => true,
+  canOnlyCheck: () => now.onlyCheck,
+  mayClaim: () => now.claimant,
+  lookUp: async () => 'unknown',
+  learnArchived: async () => {},
+}));
 
 import { programLabel } from '@/lib/cloud/programLabel';
 import { savedWhere } from '../controller/savedWhere';
@@ -16,7 +23,7 @@ const draw = (part: typeof NotUploaded, state: UploadState) => {
   now.state = state;
   return renderToStaticMarkup(createElement(part, { session })).replace(/<[^>]+>/g, ' ');
 };
-beforeEach(() => void (now.state = null));
+beforeEach(() => void Object.assign(now, { state: null, onlyCheck: false, claimant: null }));
 
 it.each([
   ['no-program', /does not know which program/],
@@ -32,10 +39,39 @@ it.each([
   expect(draw(NotUploadedNote, state)).toMatch(/Not uploaded(?! yet)/);
 });
 
-it('says “Not uploaded yet” of one that is tried again, and nothing of one that is uploaded', () => {
-  expect(draw(NotUploaded, 'waits')).toMatch(/Not uploaded yet/);
-  expect(draw(NotUploadedNote, 'waits')).toMatch(/Not uploaded yet/);
+it('says “Upload not confirmed yet” of one that is tried again, and nothing of one that is uploaded', () => {
+  expect(draw(NotUploaded, 'waits')).toMatch(/Upload not confirmed yet/);
+  expect(draw(NotUploadedNote, 'waits')).toMatch(/Upload not confirmed yet/);
+  expect(draw(NotUploaded, 'changes-wait')).toMatch(/Latest changes not confirmed yet.*may or may not have arrived.*tried again by themselves/);
   expect([draw(NotUploaded, null), draw(NotUploadedNote, null)]).toEqual(['', '']);
+});
+
+it('says of changes the archive did not take that they are here only, and promises nothing', () => {
+  const text = draw(NotUploaded, 'changes-kept');
+  expect(text).toMatch(/Latest changes saved on this device only.*did not take them.*not tried again by themselves, and are on this device only.*Export JSON/);
+  expect(text).not.toMatch(/Try again|may have arrived/);
+  expect(draw(NotUploadedNote, 'changes-kept')).toMatch(/Latest changes saved on this device only/);
+});
+
+it('says of one the archive has another copy of, that it was not sent over it', () => {
+  expect(draw(NotUploaded, 'differs')).toMatch(/Not the same as the archived copy.*changed elsewhere, this copy is older, or the connection was lost.*not sent over it/);
+  expect(draw(NotUploadedNote, 'differs')).toMatch(/Not the same as the archived copy/);
+});
+
+it.each([
+  [true, /for which program, so it is not sent by itself and cannot be sent to a program now.*Debriefs can check the archive/],
+  [false, /does not know which account ran it, so it is not sent by itself\. If you ran it, say so in Debriefs/],
+])('promises no other try of one that waits for a word on whose it is (where there are programs: %s)', (programs, why) => {
+  now.onlyCheck = programs;
+  const text = draw(NotUploaded, 'unclaimed');
+  expect(text).toMatch(/Upload not confirmed/);
+  expect(text).toMatch(why);
+  expect(text).toMatch(/The debrief is on this device\. Export JSON/);
+  expect(text).not.toMatch(/tried again|Try again/);
+  expect(draw(NotUploadedNote, 'unclaimed')).toMatch(/Upload not confirmed/);
+  // Where its debrief asks whose it is, that says it.
+  now.claimant = 'ana';
+  expect(draw(NotUploaded, 'unclaimed')).toBe('');
 });
 
 const A = { id: 'a', name: 'Program A', short: 'prog-a' };

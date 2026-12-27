@@ -36,7 +36,7 @@ vi.mock('../sync/supabase', () => ({
       // Set up from db/schema.sql: it has no programs.
       if (table === 'org_members') return { select: () => ({ eq: async () => ({ data: null, error: { code: 'PGRST205', message: 'no such table' } }) }) };
       if (table !== 'sessions' || !mock.insert) throw new Error('Unexpected table');
-      return {upsert: mock.insert, select: () => ({ limit: async () => ({ data: null, error: { code: '42703', message: 'column sessions.org_id does not exist' } }) })};
+      return {insert: mock.insert, select: () => ({ limit: async () => ({ data: null, error: { code: '42703', message: 'column sessions.org_id does not exist' } }) })};
     },
   }),
 }));
