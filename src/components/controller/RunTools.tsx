@@ -16,8 +16,8 @@ export interface RunTool {
   onPress: () => void;
 }
 
-/** What a press that turns the grid is known by. */
-const TURN = 'turn';
+/** The place of More, and of the way back from it: the last one, always. */
+const TURN = -1;
 
 /** The second tap of a doubled one, by when something else can stand there. */
 const DOUBLED_MS = 400;
@@ -30,13 +30,12 @@ const DOUBLED_MS = 400;
  */
 export function RunTools({ first, more }: { first: readonly RunTool[]; more: readonly RunTool[] }) {
   const [rest, setRest] = useState(false);
-  const pressed = useRef({ id: '', at: -Infinity });
-  const press = (id: string, turns: boolean, then: () => void) => {
+  const pressed = useRef({ place: Number.NaN, at: -Infinity });
+  /** A quick second press of the same place was meant for what stood there. One of another place is meant. */
+  const press = (place: number, then: () => void) => {
     const at = performance.now();
-    const was = pressed.current;
-    // After a turn every place holds something else.
-    if (at - was.at < DOUBLED_MS && (was.id === id || was.id === TURN)) return;
-    pressed.current = { id: turns ? TURN : id, at };
+    if (pressed.current.place === place && at - pressed.current.at < DOUBLED_MS) return;
+    pressed.current = { place, at };
     then();
   };
   const turn: RunTool = {
@@ -62,7 +61,7 @@ export function RunTools({ first, more }: { first: readonly RunTool[]; more: rea
           aria-controls={tool.panel}
           aria-pressed={tool === turn ? undefined : (tool.on ?? false)}
           onClick={() =>
-            press(tool.id, tool === turn || rest, () => {
+            press(tool === turn ? TURN : i, () => {
               if (tool !== turn) setRest(false);
               tool.onPress();
             })

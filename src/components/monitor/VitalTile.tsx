@@ -123,7 +123,8 @@ export function VitalTile({
         </div>
         <div className={`flex items-baseline gap-1 whitespace-nowrap ${lead ? 'justify-end' : ''}`}>
           {trend && (
-            <span className={`${color} ${lead ? 'text-sm' : 'order-last text-[10px]'}`} title={trend === 'up' ? 'rising' : 'falling'}>
+            // Off the numbers' line, so that one that comes makes the row no taller.
+            <span className={`self-center leading-none ${color} ${lead ? 'text-sm' : 'order-last text-[10px]'}`} title={trend === 'up' ? 'rising' : 'falling'}>
               {trend === 'up' ? '▲' : '▼'}
             </span>
           )}

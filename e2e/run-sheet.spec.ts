@@ -62,6 +62,8 @@ const quick = (page: Page, id: string) => page.locator(`[data-quick="${id}"]`);
 const fire = (page: Page) => page.locator('[data-next-bar] [data-fire]');
 const back = (page: Page) => page.locator('[data-sheet-back]');
 const toggle = (page: Page) => page.locator('[data-sheet-toggle]');
+/** One of the four marks of an action on the sheet: All events, behind its tab, has them too. */
+const mark = (page: Page, id: string, status: string) => sheet(page).locator(`[data-mark="${id}:${status}"]`);
 const tool = (page: Page, id: string) => page.locator(`[data-run-tools] [data-tool="${id}"]`);
 const lastOf = (part: string) => actionId(part, PARTS.find((p) => p.id === part)!.actions.length - 1);
 
@@ -177,7 +179,7 @@ test('a mark is changed and cleared in place, and a doubled tap is one', async (
   await start(page);
   await toggle(page).click();
   const action = quick(page, actionId('one', 0));
-  const choice = (status: string) => page.locator(`[data-mark="${actionId('one', 0)}:${status}"]`);
+  const choice = (status: string) => mark(page, actionId('one', 0), status);
   await action.dblclick();
   await expect(action).toContainText('Observed');
   await expect(choice('done')).toBeHidden();
@@ -232,7 +234,7 @@ test('a quick correction is taken, and recorded once; the same spot pressed twic
   // Opened and closed by the same spot: the doubled press is not the closing.
   await page.waitForTimeout(500);
   await pressTwice(page, other, other, 150);
-  await expect(page.locator(`[data-mark="${id}:done"]`)).toBeVisible();
+  await expect(mark(page, id, 'done')).toBeVisible();
   await expect(entries).toHaveCount(1);
 });
 
@@ -247,11 +249,11 @@ test('a quick correction by key is taken, and a doubled key is one press', async
     await new Promise((done) => setTimeout(done, 150));
     (document.activeElement as HTMLElement).click();
   });
-  await expect(page.locator(`[data-mark="${id}:done"]`)).toBeFocused();
-  await expect(page.locator(`[data-mark="${id}:done"]`)).toHaveAttribute('aria-pressed', 'false');
+  await expect(mark(page, id, 'done')).toBeFocused();
+  await expect(mark(page, id, 'done')).toHaveAttribute('aria-pressed', 'false');
   await page.keyboard.press('Tab');
   // Not every browser goes to a button by Tab.
-  await page.locator(`[data-mark="${id}:delayed"]`).focus();
+  await mark(page, id, 'delayed').focus();
   await page.keyboard.press('Enter');
   await expect(quick(page, id)).toContainText('Delayed');
 });
@@ -296,6 +298,8 @@ test('as an event fires, a press on a mark that stayed put is taken and one on a
 
 test('a sheet read before the start is not what the run starts on; pausing keeps it, a Reset does not', async ({ page }) => {
   await open(page);
+  // Set up is the tab open before the start.
+  await page.getByRole('tab', { name: 'Run', exact: true }).click();
   await page.locator('[data-run-zone="flow"] [data-tab="now"]').click();
   await toggle(page).click();
   await expect(sheet(page)).toBeVisible();
@@ -413,7 +417,7 @@ test('the tools open what the tabs hold, at the right part, and go back to the s
   await tool(page, 'station').click();
   await expect(page.locator('[data-run-setup]')).toBeVisible();
 
-  // The rest, behind More; a doubled tap on it is one.
+  // The rest, behind More.
   for (const [id, shows] of [
     ['log', '[data-run-record]'],
     ['notes', '[data-run-record]'],
@@ -422,7 +426,8 @@ test('the tools open what the tabs hold, at the right part, and go back to the s
     ['events', '[data-flow-card]'],
   ]) {
     await page.waitForTimeout(500);
-    await tool(page, 'more').dblclick();
+    await tool(page, 'more').click();
+    await page.waitForTimeout(500);
     await tool(page, id).click();
     await expect(page.locator(shows).first()).toBeVisible();
     await expect(tool(page, 'vitals')).toBeVisible();
@@ -433,6 +438,38 @@ test('the tools open what the tabs hold, at the right part, and go back to the s
   await tool(page, 'focused').click();
   await expect(page.locator('[data-now]')).toBeVisible();
   await expect(page.getByRole('tab', { name: 'Controls', exact: true })).toBeVisible();
+});
+
+test('a quick press on another tool is taken, and a doubled one is one press', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await start(page);
+  await toggle(page).click();
+  const at = (id: string) => `[data-run-tools] [data-tool="${id}"]`;
+  const record = page.locator('[data-run-record]');
+  const controls = page.locator('[data-run-zone="controls"]');
+
+  // More, doubled: the grid turns once.
+  await pressTwice(page, at('more'), at('more'), 150);
+  await expect(tool(page, 'log')).toBeVisible();
+  await expect(tool(page, 'vitals')).toHaveCount(0);
+
+  // One of its tools, doubled: what comes to stand in that place is not pressed.
+  await page.waitForTimeout(500);
+  const place = await tool(page, 'log').boundingBox();
+  await pressTwice(page, at('log'), at('vitals'), 150);
+  expect(await tool(page, 'vitals').boundingBox(), 'the same place').toEqual(place);
+  await expect(record).toBeVisible();
+  await expect(controls).toBeHidden();
+
+  // Two places, one quickly after the other: both are meant.
+  await page.waitForTimeout(500);
+  await tool(page, 'vitals').click();
+  await expect(controls).toBeVisible();
+  await page.waitForTimeout(500);
+  await pressTwice(page, at('more'), at('log'), 150);
+  await expect(record).toBeVisible();
+  await pressTwice(page, at('rhythm'), at('results'), 150);
+  await expect(page.locator('[data-run-part="results"]')).toBeVisible();
 });
 
 test('two alarms and every limit are read whole in a short window, and an alarm moves none of the tools', async ({ page }) => {

@@ -170,29 +170,33 @@ export function RunSheet({
     }
     return row;
   }, []);
-  // The row at the top of what is seen, and where it stood: what fires can
-  // add a line to a row above the place being read.
-  const topRow = useRef<{ row: HTMLElement; at: number } | null>(null);
-  const seeTop = useCallback(() => {
+  // The row being read, and where it stood: what fires can add a line to a
+  // row above it. It is the one last opened by hand while any of it is seen,
+  // and otherwise the one at the top of what is seen.
+  const opened = useRef<string | null>(null);
+  const readRow = useRef<{ row: HTMLElement; at: number } | null>(null);
+  const seeRow = useCallback(() => {
     const el = box.current;
-    const row = [...(el?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? [])].find(
-      (r) => r.offsetTop + r.offsetHeight > (el?.scrollTop ?? 0),
+    if (!el) return;
+    const seen = [...el.querySelectorAll<HTMLElement>('[data-sheet-row]')].filter(
+      (r) => r.offsetTop + r.offsetHeight > el.scrollTop && r.offsetTop < el.scrollTop + el.clientHeight,
     );
-    topRow.current = row ? { row, at: row.offsetTop } : null;
+    const row = seen.find((r) => r.dataset.sheetRow === opened.current) ?? seen.at(0);
+    readRow.current = row ? { row, at: row.offsetTop } : null;
   }, []);
   // What moves rows without a hand on them: what fires, what is next, the phase.
   const moment = `${live}|${view?.phase?.id ?? ''}|${snapshot?.phaseId ?? ''}`;
   const shownFor = useRef(moment);
   useLayoutEffect(() => {
-    const was = topRow.current;
+    const was = readRow.current;
     const happened = shownFor.current !== moment;
     if (happened && active && reading !== null && was && box.current) box.current.scrollTop += was.row.offsetTop - was.at;
     shownFor.current = moment;
     if (!active) return;
     if (reading === null) toLive();
-    seeTop();
+    seeRow();
     look(happened);
-  }, [active, reading, moment, choice, toLive, seeTop, look]);
+  }, [active, reading, moment, choice, toLive, seeRow, look]);
   // Whatever else moved a button was no event of the case.
   useLayoutEffect(() => look(false));
   // A row folds into another button: someone working by key goes with it.
@@ -209,7 +213,7 @@ export function RunSheet({
   };
   const onScroll = () => {
     keepPlace();
-    seeTop();
+    seeRow();
     look(false);
     const at = box.current?.scrollTop ?? 0;
     if (performance.now() - handAt.current > HAND_MS) place.current = at;
@@ -238,6 +242,7 @@ export function RunSheet({
   ]);
   const toMissing = () => {
     if (reading === null) setReading(byItself);
+    opened.current = missingIn[0] ?? null;
     setChoice({ at: live, rows: { ...byHand, ...Object.fromEntries(missingIn.map((key) => [key, true])) } });
     requestAnimationFrame(() => {
       const row = [...(box.current?.querySelectorAll<HTMLElement>('[data-sheet-row]') ?? [])].find((el) => el.dataset.sheetRow === missingIn[0]);
@@ -293,6 +298,8 @@ export function RunSheet({
     if (e.detail === 0) byKey.current = key;
     // What is live and what is next are not reading ahead: it goes on following.
     if (reading === null && key !== nextId && !byItself.includes(key)) setReading(byItself);
+    if (!isOpen(key)) opened.current = key;
+    else if (opened.current === key) opened.current = null;
     setChoice({ at: live, rows: { ...byHand, [key]: !isOpen(key) } });
   };
   const chevron = (open: boolean) => (
@@ -448,6 +455,7 @@ export function RunSheet({
             className="btn-secondary btn-sm shrink-0"
             onClick={() => {
               handAt.current = -Infinity;
+              opened.current = null;
               setChoice({ at: live, rows: NONE });
               setReading(null);
               // Where the page scrolls and not the list. Once what was opened has closed.
