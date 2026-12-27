@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageSkeleton } from '@/components/ui/Skeleton';
 import { ClaimUpload } from '@/components/debrief/ClaimUpload';
+import { NotUploaded } from '@/components/debrief/NotUploaded';
 import { DebriefDeck } from '@/components/debrief/DebriefDeck';
 import { DebriefReport, type DebriefAmend } from '@/components/debrief/DebriefReport';
 import { NotSaved } from '@/components/debrief/NotSaved';
@@ -156,6 +157,7 @@ export default function DebriefSessionPage() {
     <FacultyGate>
       <div className="mx-auto max-w-4xl space-y-4">
         <NotSaved sessionId={session.sessionId} onChange={() => setSession(asItIs() ?? null)} />
+        <NotUploaded session={session} />
         <ClaimUpload session={session} onClaimed={setSession} />
         <header className="no-print card flex flex-wrap items-center justify-between gap-x-6 gap-y-4 !p-5">
           <div className="min-w-0">

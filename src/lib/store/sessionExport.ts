@@ -52,6 +52,7 @@ const archivedSessionSchema = z
     sessionId: z.string().min(1),
     firstId: z.string().min(1).optional(),
     facultyId: z.string().min(1).optional(),
+    program: z.object({ id: z.string().min(1), name: z.string(), short: z.string().optional() }).optional(),
     imported: z.boolean().optional(),
     scenario: scenarioSchema,
     snapshot: snapshotSchema,

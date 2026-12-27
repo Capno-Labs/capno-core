@@ -33,7 +33,7 @@ const net = world.net as Write[];
 vi.mock('./authStore', () => ({
   isCloudFaculty: () => world.user !== null,
   onSignedIn: (listener: () => void) => void world.signedIn.push(listener),
-  useAuthStore: { getState: () => ({ user: world.user && { id: world.user } }) },
+  useAuthStore: { subscribe: () => () => {}, getState: () => ({ user: world.user && { id: world.user } }) },
 }));
 vi.mock('../sync/supabase', () => {
   const mine = (id: string) => (world.rows.get(id)?.by ?? world.user) === world.user;
@@ -73,7 +73,10 @@ vi.mock('../sync/supabase', () => {
         insert: (row: { definition: { title: string } }) => ({
           select: () => ({ single: async () => ({ data: { id: world.versions.push(row.definition.title) }, error: null }) }),
         }),
-        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'scenarios' ? { status: 'draft' } : null, error: null }) }) }),
+        select: () => ({ limit: async () => ({ data: null, error: { code: '42703', message: 'column sessions.org_id does not exist' } }), eq: () => table === 'org_members'
+          // Set up from db/schema.sql: it has no programs.
+          ? Promise.resolve({ data: null, error: { code: 'PGRST205', message: 'no such table' } })
+          : ({ maybeSingle: async () => ({ data: table === 'scenarios' ? { status: 'draft' } : null, error: null }) }) }),
       }),
     }),
   };

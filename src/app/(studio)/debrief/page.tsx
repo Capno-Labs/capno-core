@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
+import { NotUploadedNote } from '@/components/debrief/NotUploaded';
 import { UploadsWaiting } from '@/components/debrief/UploadsWaiting';
 import { UnreadableArchive } from '@/components/debrief/UnreadableArchive';
 import { Button } from '@/components/ui/Button';
@@ -353,6 +354,7 @@ export default function DebriefListPage() {
                   {Math.floor(s.snapshot.elapsedSec / 60)} min
                 </p>
                 <NotSavedNote sessionId={s.sessionId} />
+                <NotUploadedNote session={s} />
               </div>
               <div className="flex items-center gap-2">
                 <Button
