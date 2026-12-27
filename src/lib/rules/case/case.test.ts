@@ -377,6 +377,19 @@ describe('a case file with a problem', () => {
     expect(broken((c) => (c.events[2].event = 'no-such-event'))).toMatch(/events\.2: the scenario has no event "no-such-event"/);
     expect(broken((c) => (c.events[2].from = 'no-such-event'))).toMatch(/events\.2: the scenario has no event "no-such-event"/);
     expect(broken((c) => (c.named['the fall has come'] = { atItsTime: 'phenylephrine-effect' }))).toMatch(/the scenario gives "phenylephrine-effect" no time of its own/);
+    expect(broken((c) => (c.named['the fall has come'] = { not: { happened: 'no-such-event' } }))).toMatch(/named\.the fall has come: there is no event "no-such-event"/);
+  });
+
+  it('a criterion that waits for an event to have happened becomes the runtime’s own condition, for a scenario event or one the case adds', () => {
+    const waits = (eventId: string) => {
+      const c = whole();
+      c.named['the fall has come'] = { happened: eventId };
+      expect(errorsOf(c)).toEqual([]);
+      return JSON.stringify(compiledCase(c).pack.director);
+    };
+    expect(waits('phenylephrine-effect')).toContain('{"event":"phenylephrine-effect"}');
+    const copy = whole().copies[0].id as string;
+    expect(waits(copy)).toContain(`{"event":"${copy}"}`);
     expect(broken((c) => (c.findings.test_list.tell = '{patient.nonsense}'))).toMatch(/findings\.test_list: the scenario's patient has no list "nonsense"/);
     expect(broken((c) => (c.findings.test_list.tell = '{patient.name}'))).toMatch(/the scenario's patient has no list "name"/);
     expect(broken((c) => (c.findings.test_list.tell = '{patient.constructor}'))).toMatch(/the scenario's patient has no list "constructor"/);

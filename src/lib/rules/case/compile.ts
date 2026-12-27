@@ -371,6 +371,10 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
       return { fact: 'elapsedSec', gte: at ?? 0 };
     }
     if ('atScenarioEnd' in c) return { fact: 'elapsedSec', gte: scenario.estimatedMinutes * 60 };
+    if ('happened' in c) {
+      if (!eventIds.has(c.happened)) bad(where, `there is no event "${c.happened}"`);
+      return { event: c.happened };
+    }
     return only(c) as Condition;
   };
 

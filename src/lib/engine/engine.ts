@@ -1406,6 +1406,11 @@ export class SimulationEngine {
     return this.optionalIds;
   }
 
+  /** Whether an event has fired in this session, however it was fired. */
+  hasFired(eventId: string): boolean {
+    return this.firedEventIds.has(eventId);
+  }
+
   /** The events this run's rules can fire. */
   getRuleFiredEventIds(): ReadonlySet<string> {
     return this.ruleFired;

@@ -49,7 +49,7 @@ const rules = (): Draft => ({
     { id: 'made-up-line', fire: OTHER, on: { calledForHelp: true }, tell: 'Made-up line, not teaching content.', speaker: 'made_up_voice', log: `Made up: {label:${TIMED}}` },
   ],
   copies: [{ id: 'made-up-copy', of: BY_HAND }],
-  ends: [{ outcome: 'time', when: { any: [{ atScenarioEnd: true }, { atItsTime: TIMED }] } }],
+  ends: [{ outcome: 'time', when: { any: [{ atScenarioEnd: true }, { atItsTime: TIMED }, { not: { happened: TIMED } }] } }],
 });
 
 const withRules = (): Scenario => ({ ...(JSON.parse(JSON.stringify(bundled)) as Scenario), rules: rules() });

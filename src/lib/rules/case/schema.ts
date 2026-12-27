@@ -74,6 +74,9 @@ const bounds = {
  *   this topic, or `count` of them that differ in `distinct`.
  * - `atItsTime`: the scenario's own time for one of its events has come.
  *   `atScenarioEnd`: the scenario's own length has run.
+ * - `happened`: one of the scenario's events (or one the case adds) has
+ *   fired in this session, whether an instructor fired it, its own time
+ *   did, or a rule did. It holds from then on.
  * - `fact`: any other fact the patient supplies, compared.
  * - `all`, `any`, `not`: of other criteria.
  */
@@ -94,6 +97,7 @@ export type Criterion =
   | { say: (typeof STATEMENT_KINDS)[number]; topic?: string; count?: number; distinct?: 'topic' }
   | { atItsTime: string }
   | { atScenarioEnd: true }
+  | { happened: string }
   | { fact: string; forSec?: number; eq?: number | string | boolean; gt?: number; gte?: number; lt?: number; lte?: number };
 
 const numeric = { gt: bounds.gt, gte: bounds.gte, lt: bounds.lt, lte: bounds.lte };
@@ -123,6 +127,7 @@ export const criterionSchema: z.ZodType<Criterion> = z.lazy(() =>
       .strict(),
     z.object({ atItsTime: id }).strict(),
     z.object({ atScenarioEnd: z.literal(true) }).strict(),
+    z.object({ happened: id }).strict(),
     z.object({ fact: z.string().min(1), forSec: z.number().positive().optional(), ...bounds }).strict(),
   ]),
 );

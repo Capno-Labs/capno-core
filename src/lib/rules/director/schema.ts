@@ -28,6 +28,7 @@ export type Condition =
   | { any: Condition[] }
   | { not: Condition }
   | ({ fact: string; forSec?: number } & Comparison)
+  | { event: string }
   | { action: string; where?: Record<string, Scalar | Comparison>; count?: number; distinct?: string };
 
 export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
@@ -36,6 +37,9 @@ export const conditionSchema: z.ZodType<Condition> = z.lazy(() =>
     z.object({ any: z.array(conditionSchema).min(1) }).strict(),
     z.object({ not: conditionSchema }).strict(),
     comparison.extend({ fact: z.string().min(1), forSec: z.number().positive().optional() }).strict(),
+    /** A scenario event has fired in this session: by an instructor, at
+     *  its own time, or by a rule. It holds from then on. */
+    z.object({ event: z.string().min(1) }).strict(),
     z
       .object({
         action: z.string().min(1),

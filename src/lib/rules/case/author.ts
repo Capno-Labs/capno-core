@@ -209,6 +209,7 @@ export function describe(c: Criterion, file: CaseFile, scenario: Scenario): stri
     return event?.autoAtSec === undefined ? `the scenario's time for “${event?.label ?? c.atItsTime}”` : `at ${clock(event.autoAtSec)}, the scenario's time for it`;
   }
   if ('atScenarioEnd' in c) return `the scenario's ${scenario.estimatedMinutes} minutes have run`;
+  if ('happened' in c) return `“${scenario.events.find((e) => e.id === c.happened)?.label ?? c.happened}” has happened`;
   return `${c.fact} ${bounds(c)}${c.forSec === undefined ? '' : `, held for ${c.forSec} s`}`;
 }
 
@@ -476,7 +477,8 @@ const unchanged = (before: Draft, after: Draft): Draft => (JSON.stringify(before
  * A case's rules after one of its scenario's events, expected actions or
  * phases took a new id: every place the rules name it by the old id names
  * it by the new one. For an event that is the rules that fire it or scale
- * it, an event copied from it, a criterion that waits for its time, a log
+ * it, an event copied from it, a criterion that waits for its time or for
+ * it to have happened, a log
  * line that prints its label, and the id of the rule the authoring page
  * wrote for it. What a library item says is the library's and is not
  * rewritten: a rule of an item's that names the old id is said by
@@ -509,7 +511,7 @@ export function renamed(draft: Draft, kind: Named, from: string, to: string): Dr
   // that id, which has not been renamed: nothing follows.
   if (ownEvents(draft).has(from)) return draft;
   const printed = (text: unknown) => (typeof text === 'string' ? text.split(`{label:${from}}`).join(`{label:${to}}`) : text);
-  const out = withCriteria(draft, (c) => ('atItsTime' in c ? { ...c, atItsTime: swap(c.atItsTime) } : c));
+  const out = withCriteria(draft, (c) => ('atItsTime' in c ? { ...c, atItsTime: swap(c.atItsTime) } : 'happened' in c ? { ...c, happened: swap(c.happened) } : c));
   if (Array.isArray(out.events)) {
     out.events = out.events.map((e) => {
       if (!isObject(e)) return e;
@@ -536,7 +538,7 @@ export function renamed(draft: Draft, kind: Named, from: string, to: string): Dr
  *
  * What cannot be taken out without deciding something for the author is
  * left, and `standing` then says it: a criterion that waits for the removed
- * event's time, a log line that prints its label, a rule left with a line
+ * event's time or for it to have happened, a log line that prints its label, a rule left with a line
  * to say and no id of its own. The draft itself is
  * returned when it names nothing of what was removed.
  */

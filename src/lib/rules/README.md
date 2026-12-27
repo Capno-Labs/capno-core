@@ -48,6 +48,18 @@ of the scenario's expected actions, and what sets off each of its events.
 There is no code in one, and every object is strict, so a misspelt
 criterion is an error and not a rule that never fires.
 
+A criterion can wait for one of the scenario's events to have happened
+(`happened`, the runtime's `event` condition). It holds once the event
+has fired in this session, whoever or whatever fired it: an instructor by
+hand, the scenario's own time, or a rule. It reads what the engine has
+fired and nothing else, so a session an instructor steered still replays
+from its inputs. An event the rules only offered to an instructor, who has
+not taken it, has not happened. Nothing moves the phase because of it
+unless a rule of the case says so.
+It is read as a fact is: a window it opens judges what comes from the
+next step on, so an entry taken on the very step the event was fired on
+is before the window, whichever came first.
+
 A case can name who else is in the room (`cast`) and give them lines. A
 line the case says when something happens (`tell` on an event) and a
 finding's answer (`tell`, and each answer it gives `instead`) can each
