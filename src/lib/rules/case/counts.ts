@@ -373,8 +373,10 @@ export function withoutHint(draft: Draft, file: CaseFile | undefined, actionId: 
  * The moments a case already has a name for, offered beside the things a
  * learner does (`choices`) when a part asks "from when" or "once": the
  * criteria the case names, the scenario's own time for each of its events
- * that has one, and the scenario's end. No time is written here: each is
- * the scenario's or the case's.
+ * that has one, the scenario's end, and each of the scenario's events
+ * having happened (fired by hand, at its time or by a rule). No time is
+ * written here: each is the scenario's or the case's. Two events with one
+ * label are told apart by their place (`eventName`).
  */
 export function moments(file: CaseFile, scenario: Scenario): Choice[] {
   const out: Choice[] = [];
@@ -382,6 +384,7 @@ export function moments(file: CaseFile, scenario: Scenario): Choice[] {
   for (const name of Object.keys(file.named)) add('Named in this case', name);
   for (const event of scenario.events) if (event.autoAtSec !== undefined) add('The scenario’s time', { atItsTime: event.id });
   add('The scenario’s time', { atScenarioEnd: true });
+  for (const event of scenario.events) add('An event has happened', { happened: event.id });
   return out;
 }
 
