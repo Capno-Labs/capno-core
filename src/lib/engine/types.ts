@@ -1174,6 +1174,14 @@ export interface SessionReplay {
    *  hints are for one level only, so the inputs give the same record only
    *  under the level they were taken at. Absent reads as `practice`. */
   mode?: 'guided' | 'practice' | 'exam';
+  /**
+   * `carried`: the case's rules went on until an ending was carried out,
+   * and endings under one word were told apart. Absent in a session that
+   * ran before that: its rules stopped the moment an ending's "when" held,
+   * and its inputs give the same record only under that rule. Never added
+   * to a record afterwards.
+   */
+  endings?: 'carried';
   inputLog: ReplayInput[];
 }
 

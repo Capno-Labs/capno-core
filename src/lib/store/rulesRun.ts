@@ -38,6 +38,14 @@ const MAX_GAP_SEC = 2;
 export const MAX_STATION_MESSAGES = 5000;
 
 /**
+ * The rule for endings a new run begins under. `held` for now: a record
+ * with `endings` in it is refused by an app built before that word was
+ * known (its reader is strict), so every app that reads records learns the
+ * word first, and new runs are given the new rule after.
+ */
+const NEW_RUNS: 'carried' | 'held' = 'held';
+
+/**
  * Where a run stood, for bringing it back after the page that hosted it
  * was reloaded: whether it had been started, how many steps it had taken,
  * and every input it had accepted. Replaying the inputs into a fresh
@@ -52,6 +60,12 @@ export interface RunPlace {
   waiting?: number;
   /** How many messages it had taken from its learner stations. */
   stationMessages: number;
+  /**
+   * `carried`: its rules go on until an ending is carried out
+   * (`SessionReplay.endings`). Absent in a run kept before that was so: it
+   * is put back, and goes on to its end, under the rule it began with.
+   */
+  endings?: 'carried';
 }
 
 /** What is sent besides a faculty action: the start is the host's. */
@@ -99,6 +113,8 @@ export class RulesRun {
   private owedSec = 0;
   private archive: ArchivedSession | null = null;
   private stationMessages = 0;
+  /** When its rules stop for an ending: fixed as the run begins. */
+  readonly endings: 'carried' | 'held';
   /** The run is being ended: its clock stands, and it takes nothing from
    *  the learners but what they had begun. */
   private closing = false;
@@ -128,7 +144,11 @@ export class RulesRun {
      */
     readonly mode: SessionMode = 'practice',
   ) {
-    this.session = new BrainSession(pack, { sessionId, mode });
+    // A run brought back is under the rule it began with, which its place
+    // says. One that had not started has taken no step under either, and
+    // begins as a new run does.
+    this.endings = resume?.endings === 'carried' ? 'carried' : resume?.started ? 'held' : NEW_RUNS;
+    this.session = new BrainSession(pack, { sessionId, mode, ...(this.endings === 'held' ? { endings: 'held' as const } : {}) });
     this.engine = forReading(this.session.engine);
     if (resume) this.replay(resume);
     else if (level !== this.session.rulesLevel) this.session.override([{ type: 'set_rules', level }], this.by);
@@ -202,6 +222,7 @@ export class RulesRun {
       inputLog: [...this.session.inputs(), ...waiting],
       ...(waiting.length > 0 ? { waiting: waiting.length } : {}),
       stationMessages: this.stationMessages,
+      ...(this.endings === 'carried' ? { endings: 'carried' as const } : {}),
     };
   }
 
@@ -415,6 +436,8 @@ export class RulesRun {
         // Written only when it is not the usual level, so the record of a
         // `practice` run is what it was before the level could be chosen.
         ...(this.mode === 'practice' ? {} : { mode: this.mode }),
+        // Written by every run that began under this rule, and by no other.
+        ...(this.endings === 'carried' ? { endings: 'carried' as const } : {}),
         inputLog: this.session.inputs() as ReplayInput[],
       };
       this.archive = { ...ended, snapshot: { ...ended.snapshot, log: this.log() }, replay };

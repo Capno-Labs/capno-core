@@ -403,7 +403,10 @@ export type Suggested =
   | { kind: 'event'; eventId: string }
   | { kind: 'phase'; phaseId: string }
   | { kind: 'signal'; name: string; value?: number }
-  | { kind: 'end'; outcome: string };
+  /** `at`: the ending's place in the case's list, which tells two endings
+   *  under one word apart. Absent in a session that ran before endings
+   *  were told apart so. */
+  | { kind: 'end'; outcome: string; at?: number };
 
 export interface Suggestion {
   /** Names it to `accept_suggestion` and `dismiss_suggestion`. */

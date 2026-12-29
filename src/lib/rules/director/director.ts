@@ -60,8 +60,20 @@ export interface DirectorHost {
   tell(say: string, speaker?: string): void;
   /** Tell the patient something has happened, by a name its kind knows. */
   signal(name: string, value?: number): void;
-  end(outcome: string): void;
+  /**
+   * An ending's "when" holds. True when the case is ended by it: the rules
+   * then do nothing more. `at`: its place in the case's list of endings.
+   */
+  end(outcome: string, at: number): boolean;
 }
+
+/**
+ * When the rules stop for an ending. `carried`: when the case is ended by
+ * one. `held`: the moment the "when" of one holds, whatever comes of it,
+ * and endings under one word share one count of seconds. That is how it
+ * was, and a session that ran so is put back so.
+ */
+export type EndingsRule = 'carried' | 'held';
 
 type Resolved = Exclude<ActionStatus, 'pending'>;
 
@@ -152,6 +164,7 @@ export class Director {
     private readonly spec: DirectorSpec,
     private readonly mode: SessionMode,
     private readonly host: DirectorHost,
+    private readonly endings: EndingsRule = 'carried',
   ) {
     this.detectors = spec.detectors.map((d) => ({
       spec: d,
@@ -213,13 +226,32 @@ export class Director {
       for (const effect of rule.do) this.apply(effect);
     }
 
-    for (const e of this.spec.end) {
-      if (this.test(e.when, facts, nowSec, START, `e:${e.outcome}`)) {
+    if (this.endings === 'held') {
+      for (const [at, e] of this.spec.end.entries()) {
+        if (this.test(e.when, facts, nowSec, START, `e:${e.outcome}`)) {
+          this.ended = true;
+          this.host.end(e.outcome, at);
+          return;
+        }
+      }
+      return;
+    }
+    // Each ending by its place, so two under one word keep a count of
+    // seconds each. An ending the host does not carry out (it was offered,
+    // or passed over, or the rules decide nothing) leaves the rules going,
+    // and the endings after it are still looked at.
+    for (const [at, e] of this.spec.end.entries()) {
+      if (this.test(e.when, facts, nowSec, START, `e${at}`) && this.host.end(e.outcome, at)) {
         this.ended = true;
-        this.host.end(e.outcome);
         return;
       }
     }
+  }
+
+  /** The case has been ended by an ending carried out later than its
+   *  "when" first held (an instructor took the offer): nothing more is done. */
+  stop(): void {
+    this.ended = true;
   }
 
   /**
