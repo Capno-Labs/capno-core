@@ -425,11 +425,16 @@ describe('prompts', () => {
 });
 
 describe('the moments a case has a name for', () => {
-  it('are the criteria the case names, the scenario’s time for its timed events, and its end: nothing written here', () => {
+  it('are the criteria the case names, the scenario’s time for its timed events, its end, and each event having happened: nothing written here', () => {
     const named: Draft = { ...blank, named: { 'made-up-moment': help } };
     const file = whole(named);
     const offered = moments(file, scenario);
-    expect(offered.map((m) => m.criterion)).toEqual(['made-up-moment', ...scenario.events.filter((e) => e.autoAtSec !== undefined).map((e) => ({ atItsTime: e.id })), end]);
+    expect(offered.map((m) => m.criterion)).toEqual([
+      'made-up-moment',
+      ...scenario.events.filter((e) => e.autoAtSec !== undefined).map((e) => ({ atItsTime: e.id })),
+      end,
+      ...scenario.events.map((e) => ({ happened: e.id })),
+    ]);
     // Each can be written as a part, beside what a learner does, and the case stands.
     let draft = withActionRule(named, file, ACTION, 'done', choices(file, scenario).find((c) => 'calledForHelp' in (c.criterion as object))!.criterion);
     for (const moment of offered) {

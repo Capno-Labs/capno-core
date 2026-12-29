@@ -126,16 +126,26 @@ export function ActionCounts({
         </p>
       )}
       {ACTION_PARTS.map((part) => (
-        <Part
+        <CriterionRows
           key={part}
           part={part}
+          name={PART_LABELS[part]}
+          hint={PART_HINTS[part]}
           label={label}
           criterion={rule.parts[part]}
           file={file}
           scenario={scenario}
           offered={offered}
-          refused={refused === part}
-          fromLibrary={rule.from === 'library'}
+          timed={TIMED.includes(part)}
+          refused={
+            refused !== part
+              ? undefined
+              : part !== 'done'
+                ? 'That could not be written here. Nothing was changed.'
+                : rule.from === 'library'
+                  ? 'This is the library’s word for the action, and an action has to say when it is done. Add or pick what counts instead; nothing was changed.'
+                  : 'An action has to say when it is done while anything else is written for it. Remove the rest first (a note is removed in the case file), or use “Take back”. Nothing was changed.'
+          }
           onWrite={(criterion) => write(part, criterion)}
         />
       ))}
@@ -167,27 +177,44 @@ export function ActionCounts({
   );
 }
 
-function Part({
+/**
+ * One criterion as rows joined by "and" or "or": each row picked from what
+ * the case has, or a time typed by the author where `timed`. It is what
+ * every part of an action is written with, and what a form elsewhere uses
+ * for a "when" of its own (a move to another phase, an ending). A
+ * criterion rows cannot show is said to be written in the case file and
+ * left as it is.
+ */
+export function CriterionRows({
   part,
+  name,
+  hint,
   label,
   criterion,
   file,
   scenario,
   offered,
+  timed,
   refused,
-  fromLibrary,
   onWrite,
 }: {
-  part: ActionPart;
+  /** What the rows are of, for a test or a "Show me" to find them by. */
+  part: string;
+  /** How the form names them ("Done when"). */
+  name: string;
+  /** What they ask, said beside the name. */
+  hint?: string;
+  /** What they belong to (an action, a move), for the names of the controls. */
   label: string;
   criterion: Criterion | undefined;
   file: CaseFile;
   scenario: Scenario;
   offered: Choice[];
-  refused: boolean;
-  /** The action's word is a library item's, not yet this case's own. */
-  fromLibrary: boolean;
-  /** Null is what cannot be written (more rows than a part holds). */
+  /** Whether a time counted from the start of the case can be a row. */
+  timed: boolean;
+  /** Why the last edit was refused, said under the rows. */
+  refused?: string;
+  /** Null is what cannot be written (more rows than a part holds); undefined is no rows left. */
   onWrite: (criterion: Criterion | undefined | null) => void;
 }) {
   const [typed, setTyped] = useState('');
@@ -199,7 +226,6 @@ function Part({
   const over = JSON.stringify(criterion ?? null);
   if (picked !== null && picked.over !== over) setPicked(null);
   const joinPick: '' | Join = picked !== null && picked.over === over ? picked.join : '';
-  const name = PART_LABELS[part];
   const shown = criterion === undefined ? { join: 'all' as Join, rows: [] } : rowsOf(criterion);
   const groups = [...new Set(offered.map((choice) => choice.group))];
   const time = sinceStart(typed);
@@ -217,7 +243,7 @@ function Part({
     <div className="space-y-1.5" data-part={part}>
       <p className="text-xs font-semibold text-ink">
         {name}
-        <span className="ml-2 font-normal text-muted">{PART_HINTS[part]}</span>
+        {hint !== undefined && <span className="ml-2 font-normal text-muted">{hint}</span>}
       </p>
       {shown === null ? (
         <p className="text-xs text-ink-2" data-part-written>
@@ -303,7 +329,7 @@ function Part({
                 </optgroup>
               ))}
             </select>
-            {TIMED.includes(part) && (
+            {timed && (
               <>
                 <label className="flex items-center gap-1 text-xs text-ink-2">
                   Seconds since the start
@@ -334,13 +360,9 @@ function Part({
           </div>
         </>
       )}
-      {refused && (
+      {refused !== undefined && (
         <p className="text-xs text-warn" role="status" data-part-refused>
-          {part !== 'done'
-            ? 'That could not be written here. Nothing was changed.'
-            : fromLibrary
-              ? 'This is the library’s word for the action, and an action has to say when it is done. Add or pick what counts instead; nothing was changed.'
-              : 'An action has to say when it is done while anything else is written for it. Remove the rest first (a note is removed in the case file), or use “Take back”. Nothing was changed.'}
+          {refused}
         </p>
       )}
     </div>

@@ -4,9 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { startsBy } from '@/lib/engine/flow';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { actionRule, saysMore, authoredRule, broughtBy, broughtSaid, choices, describe, moments, triggers, withDone, withItem, withoutActionRule, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { actionRule, saysMore, authoredRule, broughtBy, broughtMoves, broughtSaid, choices, describe, moments, triggers, withDone, withItem, withoutActionRule, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
 import { ActionCounts } from './ActionCounts';
+import { EndsCard, MovesCard } from './MovesCards';
 import { OwnDrugsCard } from './OwnDrugsCard';
 import { QuestionsCard } from './QuestionsCard';
 import { ruleProblems } from './readiness';
@@ -104,7 +105,7 @@ export function LearnerStationForm({
   const file = stands?.file;
   const offered = useMemo(() => (file ? choices(file, scenario) : []), [file, scenario]);
   const setOff = useMemo(() => (file ? triggers(file, scenario) : {}), [file, scenario]);
-  // What a row of an action's rule can be picked from: what a learner does, and the moments the case has a name for.
+  // What a row of an action's rule, a move or an ending can be picked from: what a learner does, and the moments the case has a name for.
   const rows = useMemo(() => (file ? [...offered, ...moments(file, scenario)] : []), [file, offered, scenario]);
   const library = useMemo(() => namesOf(host, items), [host, items]);
   // What the case's library items bring of questions and cast: it changes
@@ -112,6 +113,7 @@ export function LearnerStationForm({
   const named = whole ? JSON.stringify({ id: whole.id, version: whole.version, scenario: whole.scenario, patient: whole.patient, use: whole.use }) : '';
   const brought = useMemo(() => (named === '' ? undefined : broughtBy(JSON.parse(named) as Draft, host.library)), [host, named]);
   const broughtToSay = useMemo(() => (named === '' ? undefined : broughtSaid(JSON.parse(named) as Draft, host.library)), [host, named]);
+  const broughtToMove = useMemo(() => (named === '' ? undefined : broughtMoves(JSON.parse(named) as Draft, host.library)), [host, named]);
   // What stops the rules running, in the words the editor's checklist uses.
   const stopped = useMemo(() => ruleProblems(scenario, stands), [scenario, stands]);
 
@@ -342,6 +344,10 @@ export function LearnerStationForm({
                 answer every time are written in the case file below; they are shown here and left alone.
               </p>
             </SectionCard>
+
+            <MovesCard scenario={scenario} draft={own} brought={broughtToMove} file={file} offered={rows} onChange={change} />
+
+            <EndsCard scenario={scenario} draft={own} brought={broughtToMove} file={file} offered={rows} onChange={change} />
           </fieldset>
 
           <details className="card" data-testid="rules-as-text">

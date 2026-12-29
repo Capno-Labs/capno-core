@@ -1253,6 +1253,30 @@ JSON, except for the finer points of the optional **Learner station** step:
   and suggest no wording, and a field left empty says so beside it;
   anything written in the case file in a way the cards do not read is
   said to be so and left exactly as it is.
+- **Learner station → When the case moves on** and **When the case
+  ends** are where a case goes from one phase to another, or ends, by
+  itself. A move names the phase it is from, the phase it goes to and
+  when; it is tried only while the case is in the phase it is from, in
+  the order listed. An ending has a short word and when; the first that
+  holds ends the case. The word is what you are shown when the ending is
+  offered to you ("time" is shown as "its time has run"). "When" is rows
+  joined by "and" or "or", as for an action: what a learner does, a
+  moment the case has a name for, a number of seconds since the start,
+  or **one of the scenario's events has happened**, whether you fired
+  it, its own time came or a rule set it off (an event a rule only
+  offers you, and you have not taken, has not happened). An event that
+  has happened stays so: move the case back and a move that waits for it
+  happens again. The same choice is under an action's **More**, so an
+  action can be looked for only from an event on. Two events with the
+  same label are told apart by their place ("the second ..."). Moves and
+  endings a library item brings are shown and left as they are, and the
+  case's own run on after them. A move or an ending has to say when: to
+  take its last row away, remove it. With none, the case's own or a
+  library item's, the phases and the end are yours. Under **Suggest**
+  each move and ending waits for you to accept it; one you pass over is
+  not offered again, and once an ending's "when" holds the rules mark and
+  fire nothing more, whether or not you accept it. Both cards start with
+  nothing picked and suggest no word.
 - **Learner station → A drug or fluid of your own** is for something the
   library does not have. You give its name, how it is held (a syringe, a
   bag, or counted one at a time), its unit, what one press of − or +

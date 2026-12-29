@@ -179,6 +179,26 @@ const SAID: Record<(typeof STATEMENT_KINDS)[number], string> = {
   reassess: 'reassessed',
 };
 
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+/** "11th", "21st", "22nd", "23rd". */
+const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+
+/**
+ * One of the scenario's events by its label, in quotes. Two events can
+ * carry one label: each is then told from the other by its place among
+ * them in the scenario's order ("the second “…”"), so a list of them never
+ * offers the same words twice and a saved criterion says which it means.
+ * An id the scenario does not have is shown as written.
+ */
+export function eventName(scenario: Pick<Scenario, 'events'>, eventId: string): string {
+  const event = scenario.events.find((e) => e.id === eventId);
+  if (!event) return `“${eventId}”`;
+  const alike = scenario.events.filter((e) => e.label === event.label);
+  if (alike.length < 2) return `“${event.label}”`;
+  const at = alike.indexOf(event);
+  return `the ${ORDINALS[at] ?? nth(at + 1)} “${event.label}”`;
+}
+
 /**
  * A criterion as a sentence, with the case's own names for things. `file`
  * is the case whole; a name the case does not have is shown as written.
@@ -209,7 +229,7 @@ export function describe(c: Criterion, file: CaseFile, scenario: Scenario): stri
     return event?.autoAtSec === undefined ? `the scenario's time for “${event?.label ?? c.atItsTime}”` : `at ${clock(event.autoAtSec)}, the scenario's time for it`;
   }
   if ('atScenarioEnd' in c) return `the scenario's ${scenario.estimatedMinutes} minutes have run`;
-  if ('happened' in c) return `“${scenario.events.find((e) => e.id === c.happened)?.label ?? c.happened}” has happened`;
+  if ('happened' in c) return `${eventName(scenario, c.happened)} has happened`;
   return `${c.fact} ${bounds(c)}${c.forSec === undefined ? '' : `, held for ${c.forSec} s`}`;
 }
 
