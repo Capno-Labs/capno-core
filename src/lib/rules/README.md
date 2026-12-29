@@ -247,6 +247,38 @@ about to send cannot send more.
    tube in the esophagus included, while the tube stays where it is.
 5. **How much the rules decide is an input** (`set_rules`): automatic,
    suggest (each decision waits to be accepted or passed over) or manual.
+   **The rules stop when the case has ended, and it has ended only when
+   an ending is carried out.** Automatic: at once, as an ending's "when"
+   holds. Suggest: the ending is offered and the rules go on until it is
+   accepted; passed over, it is not offered again and is not carried out
+   later under automatic, while the case's other endings still are.
+   Manual: nothing is offered and the rules go on.
+
+   | Level | An ending's "when" holds | After that |
+   | --- | --- | --- |
+   | automatic | the case ends at once | nothing more is judged |
+   | suggest | it is offered, once | the rules go on until it is accepted; passed over, it is gone for the run |
+   | manual | nothing is offered | the rules go on |
+
+   What the learners did before an ending was accepted, and no step had
+   looked at, is judged as the case ends. Endings are told apart
+   by their place in the case's list (`Suggested.at`), so two under one
+   word have a count of seconds, an offer and a passing over each.
+   **Not yet what a new run does.** A run on the controller still begins
+   under the old rule (`NEW_RUNS` in `store/rulesRun.ts`): an app built
+   before `endings` was known refuses a record that carries it, so every
+   reader learns the word before any run writes it. A session made
+   directly (`new BrainSession`) with no rule named is under the new one.
+   A session that ran before this (2026-12) stopped its rules the moment
+   an ending's "when" held and told endings apart by their word. Its
+   inputs give its record only under that rule, so the rule a run began
+   under is fixed for it and goes with it: `BrainOptions.endings`,
+   `RunPlace.endings` and `KeptRun.endings` for a run put back or moved,
+   `SessionReplay.endings` in its record. `carried` is written by every
+   run that began under the new rule; absent means the old one, and
+   nothing adds it to a record afterwards (`endingCarried.test.ts`,
+   `controllerStore.endings.test.ts`, and `testkit/endingBefore.json`,
+   which the old code wrote and must not be made again).
 6. **The patient is a plug-in.** The session knows it only through
    `Patient` and `PatientKind`. The scripted patient here computes nothing:
    the vitals are the scenario's baseline and what its authored events

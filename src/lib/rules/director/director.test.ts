@@ -35,7 +35,10 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
     log: (label) => void logs.push(label),
     cue: (cue) => void cues.push(cue),
     signal: () => undefined,
-    end: (outcome) => void (ended = outcome),
+    end: (outcome) => {
+      ended = outcome;
+      return true;
+    },
   };
   const director = new Director(spec, mode, host);
   /** Evaluate once a second from `from` to `to` inclusive with the same facts. */

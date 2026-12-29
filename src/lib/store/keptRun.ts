@@ -112,6 +112,9 @@ const keptRunSchema = z
      *  step. Absent when none was, and in a run kept before this was. */
     waiting: z.number().int().positive().optional(),
     stationMessages: z.number().int().min(0),
+    /** Its rules go on until an ending is carried out. Absent in a run kept
+     *  before that was so, which comes back under the rule it began with. */
+    endings: z.literal('carried').optional(),
     /** The instructor had ended it, and it was waiting for an entry that a
      *  learner had begun: it comes back ending. */
     ending: z.literal(true).optional(),
@@ -188,6 +191,7 @@ export const placeOf = (kept: KeptRun): RunPlace => ({
   inputLog: kept.inputLog,
   ...(kept.waiting === undefined ? {} : { waiting: kept.waiting }),
   stationMessages: kept.stationMessages,
+  ...(kept.endings === undefined ? {} : { endings: kept.endings }),
 });
 
 function storage(): Storage | null {

@@ -1,0 +1,1191 @@
+{
+ "note": "Made by the rules as they were before an ending had to be carried out. Not to be made again.",
+ "passedOver": {
+  "steps": 80,
+  "outcome": "ended",
+  "inputLog": [
+   {
+    "step": 0,
+    "override": {
+     "type": "set_rules",
+     "level": "suggest"
+    },
+    "beforeStart": true
+   },
+   {
+    "step": 10,
+    "action": {
+     "type": "give",
+     "item": "ephedrine",
+     "amount": 5,
+     "unit": "mg"
+    }
+   },
+   {
+    "step": 20,
+    "action": {
+     "type": "give",
+     "item": "crystalloid",
+     "amount": 250,
+     "unit": "mL"
+    }
+   },
+   {
+    "step": 30,
+    "override": {
+     "type": "dismiss_suggestion",
+     "id": "s1"
+    }
+   },
+   {
+    "step": 40,
+    "override": {
+     "type": "set_rules",
+     "level": "automatic"
+    }
+   },
+   {
+    "step": 50,
+    "action": {
+     "type": "give",
+     "item": "crystalloid",
+     "amount": 250,
+     "unit": "mL"
+    }
+   }
+  ],
+  "archive": {
+   "sessionId": "TEST",
+   "snapshot": {
+    "scenarioId": "induction-hypotension",
+    "sessionId": "TEST",
+    "status": "ended",
+    "elapsedSec": 7,
+    "phaseId": "preinduction",
+    "phaseChangedAtSec": 0,
+    "vitals": {
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6,
+     "depth": 96,
+     "agentEt": 0,
+     "agentFi": 0,
+     "rhythm": "sinus",
+     "capnoShape": "normal",
+     "fico2": 0,
+     "pvcFrequency": "occasional",
+     "vent": {
+      "fio2": 50,
+      "pip": 18,
+      "pplat": 16,
+      "peep": 5,
+      "vt": 490,
+      "o2Flow": 0.7,
+      "airFlow": 1.3
+     },
+     "agent": "sevoflurane",
+     "ecg": {
+      "stMm": 0,
+      "stV5Mm": 0,
+      "tWave": "normal",
+      "qrs": "normal",
+      "qt": "normal"
+     },
+     "pulseless": false
+    },
+    "nibp": {
+     "sbp": 152,
+     "dbp": 84,
+     "atSec": 0
+    },
+    "v5Lead": false,
+    "gas": {
+     "agent": "sevoflurane",
+     "mac": 0
+    },
+    "alarms": [],
+    "alarmsSilenced": false,
+    "alarmLimits": {
+     "hr": {
+      "warnLow": 50,
+      "warnHigh": 110,
+      "critLow": 40,
+      "critHigh": 140
+     },
+     "sbp": {
+      "warnLow": 90,
+      "warnHigh": 160,
+      "critLow": 70,
+      "critHigh": 200
+     },
+     "spo2": {
+      "warnLow": 92,
+      "critLow": 85
+     },
+     "etco2": {
+      "warnLow": 25,
+      "warnHigh": 50,
+      "critLow": 15,
+      "critHigh": 60
+     },
+     "rr": {
+      "warnLow": 8,
+      "warnHigh": 24,
+      "critLow": 4,
+      "critHigh": 35
+     },
+     "temp": {
+      "warnLow": 35,
+      "warnHigh": 38,
+      "critHigh": 39.5
+     },
+     "paw": {
+      "critLow": 8,
+      "critHigh": 40
+     },
+     "mv": {
+      "warnLow": 3,
+      "warnHigh": 12
+     },
+     "fio2": {
+      "critLow": 20
+     }
+    },
+    "alarmProfile": "adult",
+    "alarmsOff": [],
+    "learnerAlarmSetup": true,
+    "actions": [
+     {
+      "actionId": "preoxygenate",
+      "status": "missed"
+     },
+     {
+      "actionId": "verify-iv",
+      "status": "missed"
+     },
+     {
+      "actionId": "titrate-induction-dose",
+      "status": "missed"
+     },
+     {
+      "actionId": "recognize-hypotension",
+      "status": "missed"
+     },
+     {
+      "actionId": "administer-vasopressor",
+      "status": "missed"
+     },
+     {
+      "actionId": "give-fluid-bolus",
+      "status": "missed"
+     },
+     {
+      "actionId": "reduce-volatile-agent",
+      "status": "missed"
+     },
+     {
+      "actionId": "recheck-bp-cycle",
+      "status": "missed"
+     },
+     {
+      "actionId": "consider-causes",
+      "status": "missed"
+     },
+     {
+      "actionId": "reassess-response",
+      "status": "missed"
+     }
+    ],
+    "log": [
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Machine readings shown"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Instructor override"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Rules: suggest"
+     },
+     {
+      "t": 0,
+      "kind": "session",
+      "label": "Scenario started"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Ephedrine 5 mg"
+     },
+     {
+      "t": 2,
+      "kind": "vital_change",
+      "label": "Crystalloid 250 mL"
+     },
+     {
+      "t": 4,
+      "kind": "vital_change",
+      "label": "Instructor override"
+     },
+     {
+      "t": 4,
+      "kind": "vital_change",
+      "label": "Rules: automatic"
+     },
+     {
+      "t": 4,
+      "kind": "vital_change",
+      "label": "Crystalloid 250 mL"
+     },
+     {
+      "t": 7,
+      "kind": "session",
+      "label": "Scenario ended"
+     }
+    ],
+    "notes": [],
+    "firedEventIds": [],
+    "autoEventsEnabled": false
+   },
+   "endedAtIso": "2026-01-01T00:00:00.000Z",
+   "score": {
+    "earned": 0,
+    "possible": 100,
+    "percent": 0,
+    "categories": [
+     {
+      "categoryId": "preparation",
+      "label": "Preparation and Induction Technique",
+      "earned": 0,
+      "possible": 25
+     },
+     {
+      "categoryId": "recognition",
+      "label": "Recognition and Monitoring",
+      "earned": 0,
+      "possible": 30
+     },
+     {
+      "categoryId": "management",
+      "label": "Hemodynamic Management",
+      "earned": 0,
+      "possible": 45
+     }
+    ],
+    "criticalMissed": [
+     {
+      "id": "recognize-hypotension",
+      "label": "Recognize post-induction hypotension (MAP < 65) and verbalize it",
+      "phase": "post_induction",
+      "critical": true,
+      "points": 15
+     },
+     {
+      "id": "administer-vasopressor",
+      "label": "Administer a vasopressor (phenylephrine 100 mcg IV or ephedrine 5-10 mg IV)",
+      "description": "Chooses phenylephrine if heart rate is adequate, ephedrine if relatively bradycardic; redoses as needed.",
+      "phase": "post_induction",
+      "critical": true,
+      "points": 20
+     }
+    ],
+    "criticalDone": []
+   },
+   "history": [
+    {
+     "t": 0,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    },
+    {
+     "t": 7,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    }
+   ]
+  }
+ },
+ "accepted": {
+  "steps": 31,
+  "outcome": "treated",
+  "inputLog": [
+   {
+    "step": 0,
+    "override": {
+     "type": "set_rules",
+     "level": "suggest"
+    },
+    "beforeStart": true
+   },
+   {
+    "step": 10,
+    "action": {
+     "type": "give",
+     "item": "ephedrine",
+     "amount": 5,
+     "unit": "mg"
+    }
+   },
+   {
+    "step": 20,
+    "action": {
+     "type": "give",
+     "item": "crystalloid",
+     "amount": 250,
+     "unit": "mL"
+    }
+   },
+   {
+    "step": 30,
+    "override": {
+     "type": "accept_suggestion",
+     "id": "s1"
+    }
+   }
+  ],
+  "archive": {
+   "sessionId": "TEST",
+   "snapshot": {
+    "scenarioId": "induction-hypotension",
+    "sessionId": "TEST",
+    "status": "ended",
+    "elapsedSec": 3,
+    "phaseId": "preinduction",
+    "phaseChangedAtSec": 0,
+    "vitals": {
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6,
+     "depth": 96,
+     "agentEt": 0,
+     "agentFi": 0,
+     "rhythm": "sinus",
+     "capnoShape": "normal",
+     "fico2": 0,
+     "pvcFrequency": "occasional",
+     "vent": {
+      "fio2": 50,
+      "pip": 18,
+      "pplat": 16,
+      "peep": 5,
+      "vt": 490,
+      "o2Flow": 0.7,
+      "airFlow": 1.3
+     },
+     "agent": "sevoflurane",
+     "ecg": {
+      "stMm": 0,
+      "stV5Mm": 0,
+      "tWave": "normal",
+      "qrs": "normal",
+      "qt": "normal"
+     },
+     "pulseless": false
+    },
+    "nibp": {
+     "sbp": 152,
+     "dbp": 84,
+     "atSec": 0
+    },
+    "v5Lead": false,
+    "gas": {
+     "agent": "sevoflurane",
+     "mac": 0
+    },
+    "alarms": [],
+    "alarmsSilenced": false,
+    "alarmLimits": {
+     "hr": {
+      "warnLow": 50,
+      "warnHigh": 110,
+      "critLow": 40,
+      "critHigh": 140
+     },
+     "sbp": {
+      "warnLow": 90,
+      "warnHigh": 160,
+      "critLow": 70,
+      "critHigh": 200
+     },
+     "spo2": {
+      "warnLow": 92,
+      "critLow": 85
+     },
+     "etco2": {
+      "warnLow": 25,
+      "warnHigh": 50,
+      "critLow": 15,
+      "critHigh": 60
+     },
+     "rr": {
+      "warnLow": 8,
+      "warnHigh": 24,
+      "critLow": 4,
+      "critHigh": 35
+     },
+     "temp": {
+      "warnLow": 35,
+      "warnHigh": 38,
+      "critHigh": 39.5
+     },
+     "paw": {
+      "critLow": 8,
+      "critHigh": 40
+     },
+     "mv": {
+      "warnLow": 3,
+      "warnHigh": 12
+     },
+     "fio2": {
+      "critLow": 20
+     }
+    },
+    "alarmProfile": "adult",
+    "alarmsOff": [],
+    "learnerAlarmSetup": true,
+    "actions": [
+     {
+      "actionId": "preoxygenate",
+      "status": "missed"
+     },
+     {
+      "actionId": "verify-iv",
+      "status": "missed"
+     },
+     {
+      "actionId": "titrate-induction-dose",
+      "status": "missed"
+     },
+     {
+      "actionId": "recognize-hypotension",
+      "status": "missed"
+     },
+     {
+      "actionId": "administer-vasopressor",
+      "status": "missed"
+     },
+     {
+      "actionId": "give-fluid-bolus",
+      "status": "missed"
+     },
+     {
+      "actionId": "reduce-volatile-agent",
+      "status": "missed"
+     },
+     {
+      "actionId": "recheck-bp-cycle",
+      "status": "missed"
+     },
+     {
+      "actionId": "consider-causes",
+      "status": "missed"
+     },
+     {
+      "actionId": "reassess-response",
+      "status": "missed"
+     }
+    ],
+    "log": [
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Machine readings shown"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Instructor override"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Rules: suggest"
+     },
+     {
+      "t": 0,
+      "kind": "session",
+      "label": "Scenario started"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Ephedrine 5 mg"
+     },
+     {
+      "t": 2,
+      "kind": "vital_change",
+      "label": "Crystalloid 250 mL"
+     },
+     {
+      "t": 3,
+      "kind": "vital_change",
+      "label": "Accepted from the rules"
+     },
+     {
+      "t": 3,
+      "kind": "session",
+      "label": "Scenario ended"
+     }
+    ],
+    "notes": [],
+    "firedEventIds": [],
+    "autoEventsEnabled": false
+   },
+   "endedAtIso": "2026-01-01T00:00:00.000Z",
+   "score": {
+    "earned": 0,
+    "possible": 100,
+    "percent": 0,
+    "categories": [
+     {
+      "categoryId": "preparation",
+      "label": "Preparation and Induction Technique",
+      "earned": 0,
+      "possible": 25
+     },
+     {
+      "categoryId": "recognition",
+      "label": "Recognition and Monitoring",
+      "earned": 0,
+      "possible": 30
+     },
+     {
+      "categoryId": "management",
+      "label": "Hemodynamic Management",
+      "earned": 0,
+      "possible": 45
+     }
+    ],
+    "criticalMissed": [
+     {
+      "id": "recognize-hypotension",
+      "label": "Recognize post-induction hypotension (MAP < 65) and verbalize it",
+      "phase": "post_induction",
+      "critical": true,
+      "points": 15
+     },
+     {
+      "id": "administer-vasopressor",
+      "label": "Administer a vasopressor (phenylephrine 100 mcg IV or ephedrine 5-10 mg IV)",
+      "description": "Chooses phenylephrine if heart rate is adequate, ephedrine if relatively bradycardic; redoses as needed.",
+      "phase": "post_induction",
+      "critical": true,
+      "points": 20
+     }
+    ],
+    "criticalDone": []
+   },
+   "history": [
+    {
+     "t": 0,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    },
+    {
+     "t": 3,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    }
+   ]
+  }
+ },
+ "manual": {
+  "steps": 80,
+  "outcome": "ended",
+  "inputLog": [
+   {
+    "step": 0,
+    "override": {
+     "type": "set_rules",
+     "level": "manual"
+    },
+    "beforeStart": true
+   },
+   {
+    "step": 10,
+    "action": {
+     "type": "give",
+     "item": "ephedrine",
+     "amount": 5,
+     "unit": "mg"
+    }
+   },
+   {
+    "step": 20,
+    "action": {
+     "type": "give",
+     "item": "crystalloid",
+     "amount": 250,
+     "unit": "mL"
+    }
+   },
+   {
+    "step": 40,
+    "override": {
+     "type": "set_rules",
+     "level": "automatic"
+    }
+   },
+   {
+    "step": 50,
+    "action": {
+     "type": "give",
+     "item": "crystalloid",
+     "amount": 250,
+     "unit": "mL"
+    }
+   }
+  ],
+  "archive": {
+   "sessionId": "TEST",
+   "snapshot": {
+    "scenarioId": "induction-hypotension",
+    "sessionId": "TEST",
+    "status": "ended",
+    "elapsedSec": 7,
+    "phaseId": "preinduction",
+    "phaseChangedAtSec": 0,
+    "vitals": {
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6,
+     "depth": 96,
+     "agentEt": 0,
+     "agentFi": 0,
+     "rhythm": "sinus",
+     "capnoShape": "normal",
+     "fico2": 0,
+     "pvcFrequency": "occasional",
+     "vent": {
+      "fio2": 50,
+      "pip": 18,
+      "pplat": 16,
+      "peep": 5,
+      "vt": 490,
+      "o2Flow": 0.7,
+      "airFlow": 1.3
+     },
+     "agent": "sevoflurane",
+     "ecg": {
+      "stMm": 0,
+      "stV5Mm": 0,
+      "tWave": "normal",
+      "qrs": "normal",
+      "qt": "normal"
+     },
+     "pulseless": false
+    },
+    "nibp": {
+     "sbp": 152,
+     "dbp": 84,
+     "atSec": 0
+    },
+    "v5Lead": false,
+    "gas": {
+     "agent": "sevoflurane",
+     "mac": 0
+    },
+    "alarms": [],
+    "alarmsSilenced": false,
+    "alarmLimits": {
+     "hr": {
+      "warnLow": 50,
+      "warnHigh": 110,
+      "critLow": 40,
+      "critHigh": 140
+     },
+     "sbp": {
+      "warnLow": 90,
+      "warnHigh": 160,
+      "critLow": 70,
+      "critHigh": 200
+     },
+     "spo2": {
+      "warnLow": 92,
+      "critLow": 85
+     },
+     "etco2": {
+      "warnLow": 25,
+      "warnHigh": 50,
+      "critLow": 15,
+      "critHigh": 60
+     },
+     "rr": {
+      "warnLow": 8,
+      "warnHigh": 24,
+      "critLow": 4,
+      "critHigh": 35
+     },
+     "temp": {
+      "warnLow": 35,
+      "warnHigh": 38,
+      "critHigh": 39.5
+     },
+     "paw": {
+      "critLow": 8,
+      "critHigh": 40
+     },
+     "mv": {
+      "warnLow": 3,
+      "warnHigh": 12
+     },
+     "fio2": {
+      "critLow": 20
+     }
+    },
+    "alarmProfile": "adult",
+    "alarmsOff": [],
+    "learnerAlarmSetup": true,
+    "actions": [
+     {
+      "actionId": "preoxygenate",
+      "status": "missed"
+     },
+     {
+      "actionId": "verify-iv",
+      "status": "missed"
+     },
+     {
+      "actionId": "titrate-induction-dose",
+      "status": "missed"
+     },
+     {
+      "actionId": "recognize-hypotension",
+      "status": "missed"
+     },
+     {
+      "actionId": "administer-vasopressor",
+      "status": "missed"
+     },
+     {
+      "actionId": "give-fluid-bolus",
+      "status": "missed"
+     },
+     {
+      "actionId": "reduce-volatile-agent",
+      "status": "missed"
+     },
+     {
+      "actionId": "recheck-bp-cycle",
+      "status": "missed"
+     },
+     {
+      "actionId": "consider-causes",
+      "status": "missed"
+     },
+     {
+      "actionId": "reassess-response",
+      "status": "missed"
+     }
+    ],
+    "log": [
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Machine readings shown"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Instructor override"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Rules: manual"
+     },
+     {
+      "t": 0,
+      "kind": "session",
+      "label": "Scenario started"
+     },
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Ephedrine 5 mg"
+     },
+     {
+      "t": 2,
+      "kind": "vital_change",
+      "label": "Crystalloid 250 mL"
+     },
+     {
+      "t": 4,
+      "kind": "vital_change",
+      "label": "Instructor override"
+     },
+     {
+      "t": 4,
+      "kind": "vital_change",
+      "label": "Rules: automatic"
+     },
+     {
+      "t": 4,
+      "kind": "vital_change",
+      "label": "Crystalloid 250 mL"
+     },
+     {
+      "t": 7,
+      "kind": "session",
+      "label": "Scenario ended"
+     }
+    ],
+    "notes": [],
+    "firedEventIds": [],
+    "autoEventsEnabled": false
+   },
+   "endedAtIso": "2026-01-01T00:00:00.000Z",
+   "score": {
+    "earned": 0,
+    "possible": 100,
+    "percent": 0,
+    "categories": [
+     {
+      "categoryId": "preparation",
+      "label": "Preparation and Induction Technique",
+      "earned": 0,
+      "possible": 25
+     },
+     {
+      "categoryId": "recognition",
+      "label": "Recognition and Monitoring",
+      "earned": 0,
+      "possible": 30
+     },
+     {
+      "categoryId": "management",
+      "label": "Hemodynamic Management",
+      "earned": 0,
+      "possible": 45
+     }
+    ],
+    "criticalMissed": [
+     {
+      "id": "recognize-hypotension",
+      "label": "Recognize post-induction hypotension (MAP < 65) and verbalize it",
+      "phase": "post_induction",
+      "critical": true,
+      "points": 15
+     },
+     {
+      "id": "administer-vasopressor",
+      "label": "Administer a vasopressor (phenylephrine 100 mcg IV or ephedrine 5-10 mg IV)",
+      "description": "Chooses phenylephrine if heart rate is adequate, ephedrine if relatively bradycardic; redoses as needed.",
+      "phase": "post_induction",
+      "critical": true,
+      "points": 20
+     }
+    ],
+    "criticalDone": []
+   },
+   "history": [
+    {
+     "t": 0,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    },
+    {
+     "t": 7,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    }
+   ]
+  }
+ },
+ "sameWord": {
+  "steps": 112,
+  "outcome": "stable",
+  "inputLog": [],
+  "archive": {
+   "sessionId": "TEST",
+   "snapshot": {
+    "scenarioId": "induction-hypotension",
+    "sessionId": "TEST",
+    "status": "ended",
+    "elapsedSec": 11,
+    "phaseId": "preinduction",
+    "phaseChangedAtSec": 0,
+    "vitals": {
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6,
+     "depth": 96,
+     "agentEt": 0,
+     "agentFi": 0,
+     "rhythm": "sinus",
+     "capnoShape": "normal",
+     "fico2": 0,
+     "pvcFrequency": "occasional",
+     "vent": {
+      "fio2": 50,
+      "pip": 18,
+      "pplat": 16,
+      "peep": 5,
+      "vt": 490,
+      "o2Flow": 0.7,
+      "airFlow": 1.3
+     },
+     "agent": "sevoflurane",
+     "ecg": {
+      "stMm": 0,
+      "stV5Mm": 0,
+      "tWave": "normal",
+      "qrs": "normal",
+      "qt": "normal"
+     },
+     "pulseless": false
+    },
+    "nibp": {
+     "sbp": 152,
+     "dbp": 84,
+     "atSec": 0
+    },
+    "v5Lead": false,
+    "gas": {
+     "agent": "sevoflurane",
+     "mac": 0
+    },
+    "alarms": [],
+    "alarmsSilenced": false,
+    "alarmLimits": {
+     "hr": {
+      "warnLow": 50,
+      "warnHigh": 110,
+      "critLow": 40,
+      "critHigh": 140
+     },
+     "sbp": {
+      "warnLow": 90,
+      "warnHigh": 160,
+      "critLow": 70,
+      "critHigh": 200
+     },
+     "spo2": {
+      "warnLow": 92,
+      "critLow": 85
+     },
+     "etco2": {
+      "warnLow": 25,
+      "warnHigh": 50,
+      "critLow": 15,
+      "critHigh": 60
+     },
+     "rr": {
+      "warnLow": 8,
+      "warnHigh": 24,
+      "critLow": 4,
+      "critHigh": 35
+     },
+     "temp": {
+      "warnLow": 35,
+      "warnHigh": 38,
+      "critHigh": 39.5
+     },
+     "paw": {
+      "critLow": 8,
+      "critHigh": 40
+     },
+     "mv": {
+      "warnLow": 3,
+      "warnHigh": 12
+     },
+     "fio2": {
+      "critLow": 20
+     }
+    },
+    "alarmProfile": "adult",
+    "alarmsOff": [],
+    "learnerAlarmSetup": true,
+    "actions": [
+     {
+      "actionId": "preoxygenate",
+      "status": "missed"
+     },
+     {
+      "actionId": "verify-iv",
+      "status": "missed"
+     },
+     {
+      "actionId": "titrate-induction-dose",
+      "status": "missed"
+     },
+     {
+      "actionId": "recognize-hypotension",
+      "status": "missed"
+     },
+     {
+      "actionId": "administer-vasopressor",
+      "status": "missed"
+     },
+     {
+      "actionId": "give-fluid-bolus",
+      "status": "missed"
+     },
+     {
+      "actionId": "reduce-volatile-agent",
+      "status": "missed"
+     },
+     {
+      "actionId": "recheck-bp-cycle",
+      "status": "missed"
+     },
+     {
+      "actionId": "consider-causes",
+      "status": "missed"
+     },
+     {
+      "actionId": "reassess-response",
+      "status": "missed"
+     }
+    ],
+    "log": [
+     {
+      "t": 0,
+      "kind": "vital_change",
+      "label": "Machine readings shown"
+     },
+     {
+      "t": 0,
+      "kind": "session",
+      "label": "Scenario started"
+     },
+     {
+      "t": 11,
+      "kind": "session",
+      "label": "Scenario ended"
+     }
+    ],
+    "notes": [],
+    "firedEventIds": [],
+    "autoEventsEnabled": false
+   },
+   "endedAtIso": "2026-01-01T00:00:00.000Z",
+   "score": {
+    "earned": 0,
+    "possible": 100,
+    "percent": 0,
+    "categories": [
+     {
+      "categoryId": "preparation",
+      "label": "Preparation and Induction Technique",
+      "earned": 0,
+      "possible": 25
+     },
+     {
+      "categoryId": "recognition",
+      "label": "Recognition and Monitoring",
+      "earned": 0,
+      "possible": 30
+     },
+     {
+      "categoryId": "management",
+      "label": "Hemodynamic Management",
+      "earned": 0,
+      "possible": 45
+     }
+    ],
+    "criticalMissed": [
+     {
+      "id": "recognize-hypotension",
+      "label": "Recognize post-induction hypotension (MAP < 65) and verbalize it",
+      "phase": "post_induction",
+      "critical": true,
+      "points": 15
+     },
+     {
+      "id": "administer-vasopressor",
+      "label": "Administer a vasopressor (phenylephrine 100 mcg IV or ephedrine 5-10 mg IV)",
+      "description": "Chooses phenylephrine if heart rate is adequate, ephedrine if relatively bradycardic; redoses as needed.",
+      "phase": "post_induction",
+      "critical": true,
+      "points": 20
+     }
+    ],
+    "criticalDone": []
+   },
+   "history": [
+    {
+     "t": 0,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    },
+    {
+     "t": 10,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    },
+    {
+     "t": 11,
+     "hr": 74,
+     "sbp": 152,
+     "dbp": 84,
+     "spo2": 96,
+     "etco2": 36,
+     "rr": 14,
+     "temp": 36.6
+    }
+   ]
+  }
+ }
+}
