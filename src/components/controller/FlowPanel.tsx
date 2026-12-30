@@ -11,7 +11,7 @@ import { AddEventForm } from '@/components/controller/AddEventForm';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { nextEventOf } from '@/components/controller/nextEvent';
 import { EventHandTag } from '@/components/controller/EventHandTag';
-import { eventHand, fireWay } from '@/lib/engine/flow';
+import { drawnAs, eventHand, fireWay, inScriptOrder } from '@/lib/engine/flow';
 import { OptionalTag } from '@/components/controller/OptionalTag';
 import { criticalOnlyAtStart, keepsChoices, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
 import { fireOnce } from '@/components/controller/fireOnce';
@@ -308,7 +308,11 @@ export function FlowPanel({
     ev.label.toLowerCase().includes(q) ||
     ev.description?.toLowerCase().includes(q) ||
     (ev.actionIds ?? []).some((id) => actionsById.get(id)?.label.toLowerCase().includes(q));
-  const visibleEvents = events.filter(eventMatches);
+  // An event the patient will not take is not listed beside the case's own
+  // version of it: that version is its card (`drawnAs`).
+  const drawn = drawnAs(events, standing);
+  // In the order Next goes through them: the version where its event stood.
+  const visibleEvents = inScriptOrder(events, standing).filter((ev) => !drawn.has(ev.id) && eventMatches(ev));
   // The "Next up" card is pinned even when the filter would hide it — the N
   // hotkey fires it, so it must never be invisible.
   const listed =
@@ -619,7 +623,7 @@ export function FlowPanel({
           key="fire-now"
           type="button"
           data-fire-now={ev.id}
-          className="rounded-ctl bg-panel-3 px-2 py-1 text-[11px] font-semibold text-ink-2 hover:bg-line-2 hover:text-ink"
+          className="rounded-ctl bg-panel-3 min-h-11 px-3 py-1 text-[11px] font-semibold text-ink-2 hover:bg-line-2 hover:text-ink"
           title={`Fire “${ev.label}” now, before the case does`}
           onClick={() => fire(ev.id)}
         >

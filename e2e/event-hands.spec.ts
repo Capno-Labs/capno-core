@@ -48,6 +48,7 @@ test('the event list says whose each event is, and fires the case’s only from 
   await expect(card(page, CASES)).toHaveAttribute('data-flow-state', 'upcoming');
   await expect(card(page, CASES).locator('[aria-label^="Make "]')).toHaveCount(0);
   // "Fire now" is inside, and fires it once.
+  expect((await card(page, CASES).locator(`[data-fire-now="${CASES}"]`).boundingBox())!.height, 'room for a finger').toBeGreaterThanOrEqual(44);
   await card(page, CASES).locator(`[data-fire-now="${CASES}"]`).click();
   await expect(card(page, CASES)).not.toHaveAttribute('data-flow-state', 'upcoming');
 
@@ -81,6 +82,29 @@ test('the run sheet says whose each row is, and has "Fire now" in the open row o
   await fireNow.click();
   await expect(row(page, CASES)).toHaveAttribute('data-sheet-state', /^(last|fired)$/);
   await expect(fireNow).toHaveCount(0);
+});
+
+test('at 1024 by 640 the sheet’s words for whose a row is, and "Fire now", fit in the window', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await begin(page);
+  await tab(page, 'Now').click();
+  await page.locator('[data-sheet-toggle]').click();
+  await expect(page.locator('[data-run-sheet]')).toBeVisible();
+  const within = async (what: ReturnType<typeof row>) => {
+    await what.scrollIntoViewIfNeeded();
+    const box = (await what.boundingBox())!;
+    return box.x >= 0 && box.x + box.width <= 1024 && box.y >= 0 && box.y + box.height <= 640;
+  };
+  const hand = row(page, CASES).locator('[data-hand]');
+  await expect(hand).toHaveText('By the case');
+  expect(await within(hand), 'whose it is').toBe(true);
+  const fireNow = row(page, CASES).locator(`[data-fire-now="${CASES}"]`);
+  if ((await fireNow.count()) === 0) await row(page, CASES).getByRole('button').first().click();
+  await expect(fireNow).toBeVisible();
+  expect(await within(fireNow), '"Fire now"').toBe(true);
+  expect((await fireNow.boundingBox())!.height, 'room for a finger').toBeGreaterThanOrEqual(44);
+  // Nothing has pushed the page wider than the window.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
 test('a case run by hand shows no such word anywhere, and fires as it always has', async ({ page }) => {

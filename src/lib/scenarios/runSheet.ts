@@ -4,6 +4,9 @@ import { phaseStartedBy } from './script';
 /** One event of the case, with what is said around it and what is watched for. */
 export interface SheetRow {
   event: ScenarioEvent;
+  /** The scenario's event this row also stands for, where the row is the
+   *  case's own version of it drawn in its place (`drawnAs`). */
+  standsFor?: string;
   /** Its phase's lines that come before it and are not its own. */
   before: Cue[];
   /** Its phase's lines that lead up to it, and its own. One written between
@@ -37,20 +40,45 @@ export interface SheetPart {
  * its script. Where a line cannot stand with its event for that, it stands
  * where it was written. Every event and every expected action is somewhere
  * on it.
+ *
+ * `drawn` (`drawnAs`): the events drawn as one with the case's own version
+ * of them, each to that version's id. The one row is the version, in the
+ * place the scenario's event has in the script, with that event's lines
+ * and the expected actions of both, each once. There is then no row for
+ * the scenario's event, and none for the version where it stood.
  */
 export function runSheet(
   scenario: Pick<Scenario, 'phases' | 'expectedActions' | 'anytime'>,
   /** The run's own list: with what was added during it. */
-  events: readonly ScenarioEvent[],
+  all: readonly ScenarioEvent[],
+  drawnAsOne: ReadonlyMap<string, string> = new Map(),
 ): SheetPart[] {
   const { phases, expectedActions } = scenario;
   const byId = new Map(expectedActions.map((a) => [a.id, a]));
+  const eventOf = new Map(all.map((e) => [e.id, e]));
+  // Only a pair whose two events are both in the run: with either gone, each that is left is its own row.
+  const drawn = new Map([...drawnAsOne].filter(([of, version]) => eventOf.has(of) && eventOf.has(version)));
+  // The versions that stand in another's place are not listed where they stood.
+  const stands = new Set(drawn.values());
+  const events = all.filter((e) => !stands.has(e.id));
   const rows = new Map<string, SheetRow>(
-    events.map((event) => [
-      event.id,
-      { event, before: [], lines: [], actions: [...new Set(event.actionIds)].flatMap((id) => byId.get(id) ?? []) },
-    ]),
+    events.map((event) => {
+      const version = eventOf.get(drawn.get(event.id) ?? '');
+      const linked = [...new Set([...(event.actionIds ?? []), ...(version?.actionIds ?? [])])];
+      return [
+        event.id,
+        {
+          event: version ?? event,
+          ...(version ? { standsFor: event.id } : {}),
+          before: [],
+          lines: [],
+          actions: linked.flatMap((id) => byId.get(id) ?? []),
+        },
+      ];
+    }),
   );
+  /** The id a row answers to in the script: the scenario's event, where the row stands for one. */
+  const idOf = (row: SheetRow) => row.standsFor ?? row.event.id;
   const phaseOf = (event: ScenarioEvent): Phase | undefined =>
     phases.find((p) => p.id === event.phaseHint) ??
     phases.find((p) => p.script?.some((cue) => cue.eventId === event.id)) ??
@@ -65,7 +93,7 @@ export function runSheet(
     // The row each line would go with, by its place; -1 for none.
     const wants = script.map((cue, i) => {
       const from = cue.eventId === undefined ? script.slice(i).find((c) => c.kind === 'sim') : cue;
-      return own.findIndex((row) => row.event.id === from?.eventId);
+      return own.findIndex((row) => idOf(row) === from?.eventId);
     });
     // The longest run of lines whose rows come in the rows' own order; of two as long, the later one.
     let kept: number[] = [];

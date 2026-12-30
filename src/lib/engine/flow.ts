@@ -134,9 +134,55 @@ export interface EventStanding {
   /** The vital signs this run's patient works out for itself: no screen
    *  prints one as what an event will set, because no event sets it. */
   computed: readonly string[];
+  /** The case's own versions of the scenario's events: the id of each to
+   *  the id of the event it is a version of, as its author linked them.
+   *  Empty for a case with none, and for one compiled before the link was kept. */
+  copies: Readonly<Record<string, string>>;
 }
 
-export const NO_STANDING: EventStanding = { refused: [], does: 'nothing', byCase: [], offered: [], computed: [] };
+export const NO_STANDING: EventStanding = { refused: [], does: 'nothing', byCase: [], offered: [], computed: [], copies: {} };
+
+/**
+ * The events an instructor's screen draws as one with the case's own
+ * version: each event the patient will not take that the case has a version
+ * of, to that version's id. The one row stands where the scenario's event
+ * stood, with its lines, and is the version's to fire and to mark by. Only
+ * by the link the case's author wrote, never by a name; where two versions
+ * were made of one event, the first in the run's list. An event the patient
+ * does take is never drawn so: it and its version can both happen.
+ */
+export function drawnAs(events: readonly Pick<ScenarioEvent, 'id'>[], standing: EventStanding = NO_STANDING): ReadonlyMap<string, string> {
+  const here = new Set(events.map((e) => e.id));
+  const drawn = new Map<string, string>();
+  for (const { id } of events) {
+    const of = standing.copies[id];
+    if (of === undefined || !here.has(of) || drawn.has(of)) continue;
+    if (standing.refused.includes(of) && !standing.refused.includes(id)) drawn.set(of, id);
+  }
+  return drawn;
+}
+
+/**
+ * The run's events in the order an instructor's screen goes through them:
+ * the author's order, but with each version that is drawn in a scenario
+ * event's place (`drawnAs`) standing right after that event and not where
+ * the case's file added it, at the end. Next, Fire, the N key, Now, the
+ * event list and the run sheet all go by this one order, so none comes to
+ * an event another has not. Nothing is added or left out, and the engine's
+ * own list and the record are as they were. With no such pair it is the
+ * list it was given.
+ */
+export function inScriptOrder<E extends Pick<ScenarioEvent, 'id'>>(events: readonly E[], standing: EventStanding = NO_STANDING): readonly E[] {
+  const drawn = drawnAs(events, standing);
+  if (drawn.size === 0) return events;
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const moved = new Set(drawn.values());
+  return events.flatMap((e) => {
+    if (moved.has(e.id)) return [];
+    const version = byId.get(drawn.get(e.id) ?? '');
+    return version ? [e, version] : [e];
+  });
+}
 
 /**
  * Whose an event is to start. `you`: the instructor's, as every event of a
@@ -209,7 +255,7 @@ export function withRefused(optional: ReadonlySet<string>, standing: EventStandi
 
 /** The last event its author wrote that is not optional: once it has fired, nothing is next. */
 export function finalEventId(
-  scenario: Pick<Scenario, 'events'>,
+  scenario: { readonly events: readonly Pick<ScenarioEvent, 'id'>[] },
   optional: ReadonlySet<string>,
 ): string | undefined {
   return scenario.events.findLast((e) => !optional.has(e.id))?.id;
@@ -383,7 +429,7 @@ export interface NowView {
  */
 export function nowView(
   scenario: Pick<Scenario, 'phases' | 'events' | 'expectedActions' | 'anytime'>,
-  events: readonly ScenarioEvent[],
+  listed: readonly ScenarioEvent[],
   /** In the order they fired. */
   firedIds: readonly string[],
   selectedPhaseId: string,
@@ -397,10 +443,14 @@ export function nowView(
   standing: EventStanding = NO_STANDING,
 ): NowView {
   const { phases, expectedActions } = scenario;
+  // One order for everything below: a version stands where its event stood.
+  const events = inScriptOrder(listed, standing);
+  const drawn = drawnAs(listed, standing);
+  const standsFor = new Map([...drawn].map(([of, version]) => [version, of]));
   const fired = new Set(firedIds);
   const held = notYours(standing);
   const passed = held.size === 0 ? optional : new Set([...optional, ...held]);
-  const finalId = finalEventId(scenario, withRefused(optional, standing));
+  const finalId = finalEventId({ events: inScriptOrder(scenario.events, standing) }, withRefused(optional, standing));
   const next = nextUnfiredEvent(events, fired, finalId, pinnedId, passed);
   const latest = events.find((e) => e.id === firedIds[firedIds.length - 1]);
   const reached = flowProgressPhaseIndex(phases, selectedPhaseId, events, fired);
@@ -439,7 +489,7 @@ export function nowView(
   const nextScript = nextPhaseIndex > reached ? (phases[nextPhaseIndex].script ?? []) : [];
   const lines = [
     ...(phases[reached]?.script ?? []),
-    ...nextScript.slice(0, Math.max(0, nextScript.findIndex((cue) => cue.eventId === coming?.id))),
+    ...nextScript.slice(0, Math.max(0, nextScript.findIndex((cue) => cue.eventId === (standsFor.get(coming?.id ?? '') ?? coming?.id)))),
     ...(scenario.anytime ?? []),
   ].filter((cue) => cue.kind !== 'sim');
 

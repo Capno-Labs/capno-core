@@ -246,7 +246,7 @@ export class RulesRun {
    *  not take is still so, for a screen that is then read. */
   eventStanding(): EventStanding {
     const standing = this.session.eventStanding();
-    return this.archive ? { ...NO_STANDING, refused: standing.refused, computed: standing.computed } : standing;
+    return this.archive ? { ...NO_STANDING, refused: standing.refused, computed: standing.computed, copies: standing.copies } : standing;
   }
 
   /** What the case gave its cast to say so far, in order. For an

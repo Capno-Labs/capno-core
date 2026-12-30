@@ -102,3 +102,54 @@ describe('the run sheet of a case', () => {
     expect(JSON.stringify(scenario)).toBe(before);
   });
 });
+
+/**
+ * Where the patient will not take a scenario's event and the case has its
+ * own version of it (`drawnAs`), the sheet has one row for the two: the
+ * version, where the scenario's event stood, with that event's lines.
+ */
+describe('a scenario’s event and the case’s own version of it, as one row', () => {
+  const phases = [
+    phase('before', [say('hello'), sim('s1', 'sleep')]),
+    phase('bleed', [say('look'), sim('s2', 'drop'), say('well'), sim('s3', 'mend')]),
+  ];
+  const events = [
+    event('sleep', { phaseHint: 'before', actionIds: ['check'] }),
+    event('drop', { phaseHint: 'bleed', actionIds: ['see'] }),
+    event('mend', { phaseHint: 'bleed' }),
+    // The case's own versions, which a compiled case lists after the scenario's events.
+    event('drop-here', { phaseHint: 'bleed', actionIds: ['see', 'tell'] }),
+  ];
+  const expectedActions = [action('check', 'before'), action('see', 'bleed'), action('tell', 'bleed'), action('wash')];
+  const scenario = { phases, expectedActions };
+  const drawn = new Map([['drop', 'drop-here']]);
+
+  it('without the link they are two rows, as before', () => {
+    expect(read(runSheet(scenario, events))).toEqual([
+      ['before', ['sleep: hello s1 / check'], ' / '],
+      ['bleed', ['drop: look s2 / see', 'mend: well s3 / ', 'drop-here:  / see tell'], ' / '],
+      ['any', [], ' / wash'],
+    ]);
+  });
+
+  it('with it there is one: the version, in the scenario event’s place, with its lines and the actions of both once each', () => {
+    const sheet = runSheet(scenario, events, drawn);
+    expect(read(sheet)).toEqual([
+      ['before', ['sleep: hello s1 / check'], ' / '],
+      ['bleed', ['drop-here: look s2 / see tell', 'mend: well s3 / '], ' / '],
+      ['any', [], ' / wash'],
+    ]);
+    const row = sheet[1].rows[0];
+    expect(row.standsFor).toBe('drop');
+    expect(sheet.flatMap((p) => p.rows).filter((r) => r.standsFor !== undefined)).toHaveLength(1);
+  });
+
+  it('every expected action is still on the sheet, once', () => {
+    const ids = (parts: SheetPart[]) => parts.flatMap((p) => [...p.rows.flatMap((r) => r.actions), ...p.actions]).map((a) => a.id).sort();
+    expect(ids(runSheet(scenario, events, drawn))).toEqual(['check', 'see', 'tell', 'wash']);
+  });
+
+  it('a link to an event that is not in the run draws nothing as one', () => {
+    expect(read(runSheet(scenario, events, new Map([['gone', 'drop-here']])))).toEqual(read(runSheet(scenario, events)));
+  });
+});

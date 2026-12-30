@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   adhocEventId,
   asPrinted,
+  drawnAs,
+  inScriptOrder,
   eventHand,
   fireWay,
   NO_STANDING,
@@ -458,7 +460,7 @@ describe('the next event on a run whose case acts for itself', () => {
 });
 
 describe('how a screen lets an event be started, and what it prints of it', () => {
-  const s: EventStanding = { refused: ['a'], does: 'offers', byCase: ['b'], offered: ['c'], computed: ['hr', 'sbp'] };
+  const s: EventStanding = { ...NO_STANDING, refused: ['a'], does: 'offers', byCase: ['b'], offered: ['c'], computed: ['hr', 'sbp'] };
 
   it('one way for each kind: the instructor’s by its own control, the case’s early on purpose, an open offer where it is offered, the patient’s not at all', () => {
     expect(['a', 'b', 'c', 'd'].map((id) => fireWay(id, s))).toEqual(['none', 'now', 'offer', 'fire']);
@@ -541,5 +543,58 @@ describe('the Now view follows the case’s course, not what is under Fire', () 
   it('does not wait on what the patient will not take: the course goes on to the next event that can happen', () => {
     const standing: EventStanding = { ...NO_STANDING, refused: ['propofol-induction'], does: 'fires', byCase: ['start-sevoflurane'], computed: ['hr'] };
     expect(view([], standing).awaited?.id).toBe('start-sevoflurane');
+  });
+});
+
+describe('an event drawn as one with the case’s own version of it', () => {
+  const list = [ev('fall'), ev('rise'), ev('fall-here'), ev('rise-here'), ev('other')];
+  const linked: EventStanding = { ...NO_STANDING, refused: ['fall'], copies: { 'fall-here': 'fall', 'rise-here': 'rise' } };
+
+  it('is one the patient will not take that the case has a version of, by the author’s link', () => {
+    expect([...drawnAs(list, linked)]).toEqual([['fall', 'fall-here']]);
+  });
+
+  it('is never one the patient takes: it and its version can both happen', () => {
+    expect(drawnAs(list, { ...linked, refused: [] }).size).toBe(0);
+    expect(drawnAs(list, linked).has('rise')).toBe(false);
+  });
+
+  it('is never found by a name: two events under one label with no link are two', () => {
+    const named = [{ ...ev('fall'), label: 'The fall' }, { ...ev('fall-here'), label: 'The fall' }];
+    expect(drawnAs(named, { ...NO_STANDING, refused: ['fall'] }).size).toBe(0);
+  });
+
+  it('needs both to be in the run’s list, and a version the patient takes', () => {
+    expect(drawnAs([ev('fall')], linked).size).toBe(0);
+    expect(drawnAs([ev('fall-here')], linked).size).toBe(0);
+    expect(drawnAs(list, { ...linked, refused: ['fall', 'fall-here'] }).size).toBe(0);
+  });
+
+  it('with two versions of one event, is the first in the list, and the other keeps its own place', () => {
+    const two = [ev('fall'), ev('fall-b'), ev('fall-a')];
+    expect([...drawnAs(two, { ...NO_STANDING, refused: ['fall'], copies: { 'fall-a': 'fall', 'fall-b': 'fall' } })]).toEqual([['fall', 'fall-b']]);
+  });
+
+  it('is nothing on a case run by hand, and on one compiled before the link was kept', () => {
+    expect(drawnAs(list).size).toBe(0);
+    expect(drawnAs(list, { ...NO_STANDING, refused: ['fall'] }).size).toBe(0);
+  });
+});
+
+describe('the order an instructor’s screen goes through the events', () => {
+  const e = (id: string) => ({ id });
+  const linked: EventStanding = { ...NO_STANDING, refused: ['a'], copies: { a2: 'a' } };
+  it('has the case’s version right after the event it stands for, and nowhere else', () => {
+    expect(inScriptOrder([e('a'), e('b'), e('a2')], linked).map((x) => x.id)).toEqual(['a', 'a2', 'b']);
+  });
+  it('is the list itself where nothing is drawn as one: no link, or a patient that takes the event', () => {
+    const list = [e('a'), e('b'), e('a2')];
+    expect(inScriptOrder(list, NO_STANDING)).toBe(list);
+    expect(inScriptOrder(list, { ...linked, refused: [] })).toBe(list);
+  });
+  it('leaves out nothing and adds nothing, with what was added during the run where it was', () => {
+    const list = [e('a'), e('b'), e('a2'), e('added')];
+    expect([...inScriptOrder(list, linked)].map((x) => x.id).sort()).toEqual(['a', 'a2', 'added', 'b']);
+    expect(inScriptOrder(list, linked).at(-1)?.id).toBe('added');
   });
 });

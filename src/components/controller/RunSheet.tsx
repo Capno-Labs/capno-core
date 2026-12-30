@@ -12,7 +12,7 @@ import { useKeptScroll } from '@/components/controller/useKeptScroll';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
-import { asPrinted, eventHand, fireWay } from '@/lib/engine/flow';
+import { asPrinted, drawnAs, eventHand, fireWay } from '@/lib/engine/flow';
 import type { ActionStatus, Cue, ExpectedAction } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { describePlanned } from '@/lib/scenarios/progression';
@@ -116,7 +116,15 @@ export function RunSheet({
   const keepPlace = useKeptScroll(box);
 
   const events = engine?.getEvents();
-  const parts = useMemo(() => (engine && events ? runSheet(engine.scenario, events) : []), [engine, events]);
+  // Where the patient will not take an event and the case has its own
+  // version of it, the two are one row (`drawnAs`).
+  const linkedBy = rules && !rules.byHand ? rules.events : undefined;
+  const drawnKey = linkedBy ? `${linkedBy.refused.join(',')}|${JSON.stringify(linkedBy.copies)}` : '';
+  const parts = useMemo(
+    () => (engine && events ? runSheet(engine.scenario, events, drawnAs(events, linkedBy)) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `linkedBy` is a new object each time the store tells; what it says of rows is in `drawnKey`
+    [engine, events, drawnKey],
+  );
   const view = engine && snapshot ? nowViewOf(engine, snapshot, rules?.events) : null;
   const over = snapshot?.status === 'ended';
   const latestId = view?.latest?.id;
@@ -257,9 +265,9 @@ export function RunSheet({
   };
 
   /** `under`: the event they are with. A line that names another says which. `due`: they are for about now. */
-  const lines = (cues: readonly Cue[], due: boolean, under?: string) => {
+  const lines = (cues: readonly Cue[], due: boolean, under?: string, also?: string) => {
     const fires = (cue: Cue) => {
-      const event = cue.eventId === under ? undefined : events?.find((e) => e.id === cue.eventId);
+      const event = cue.eventId === under || (also !== undefined && cue.eventId === also) ? undefined : events?.find((e) => e.id === cue.eventId);
       return event && (event.label || 'Untitled change');
     };
     const shown = cues.filter((cue) => cue.text.trim() !== '' || cue.kind === 'if' || fires(cue) !== undefined);
@@ -311,7 +319,7 @@ export function RunSheet({
     <Icon name="chevron-down" size={13} className={`shrink-0 text-faint transition-transform duration-150 ${open ? '' : '-rotate-90'}`} />
   );
 
-  const eventRow = ({ event, lines: cues, actions }: SheetPart['rows'][number]) => {
+  const eventRow = ({ event, lines: cues, actions, standsFor }: SheetPart['rows'][number]) => {
     const has = fired.has(event.id);
     const lead = event.id === leadId;
     const state = event.id === latestId ? 'last' : has ? 'fired' : event.id === nextId ? 'next' : 'ahead';
@@ -382,14 +390,14 @@ export function RunSheet({
                 {actions.length > 0 ? marks(actions) : <p className="text-[13px] text-muted">None linked</p>}
               </div>
             </div>
-            {lines(cues, lead || state === 'next', event.id)}
+            {lines(cues, lead || state === 'next', event.id, standsFor)}
             {event.description && !lead && way !== 'none' && <p className="text-xs leading-snug text-muted">{event.description}</p>}
             {!has && !over && snapshot.status !== 'idle' && way === 'now' && (
               <div className="flex justify-end">
                 <button
                   type="button"
                   data-fire-now={event.id}
-                  className="btn-secondary btn-sm"
+                  className="btn-secondary btn-sm min-h-11"
                   title={`Fire “${event.label || 'Untitled change'}” now, before the case does`}
                   onClick={() => fireOnce(event.id)}
                 >

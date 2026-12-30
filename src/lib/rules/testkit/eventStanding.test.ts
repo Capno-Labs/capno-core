@@ -227,7 +227,7 @@ describe('while the rules decide nothing', () => {
     const run = open(SCRIPTED);
     run.level('manual');
     run.to(1);
-    expect(run.standing()).toEqual({ refused: [], does: 'nothing', byCase: [], offered: [], computed: [] });
+    expect(run.standing()).toEqual({ refused: [], does: 'nothing', byCase: [], offered: [], computed: [], copies: {} });
     expect(new Set(Object.values(run.hands()))).toEqual(new Set(['you']));
   });
 
