@@ -166,3 +166,4 @@ export {
   type Listed,
   type Move,
 } from './moves';
+export { canBeTold, isSaid, lineDropped, lineOf, lineRule, linesTold, linesToldTwice, MOST_LINE_WORDS, scriptLines, toldAs, toldLine, withLineTold, withoutLineTold, withScriptLines, type Told, type ToldAs } from './lines';

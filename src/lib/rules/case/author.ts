@@ -2,6 +2,7 @@ import type { Scenario } from '../../engine';
 import { lintPack, listed, SCRIPTED_PATIENT } from '../session';
 import { assembleCase, compileCase, type CompileOptions } from './compile';
 import { learnerView, type STATEMENT_KINDS } from './layout';
+import { lineOf, lineRule, linesToldTwice, scriptLines, withScriptLines } from './lines';
 import { loadCase } from './load';
 import { libraryItemSchema, type CaseFile, type Criterion, type EventEntry, type LibraryItem } from './schema';
 import { TRAY_LIMITS, type LearnerView } from './view';
@@ -641,6 +642,31 @@ export function explain(error: string, file: CaseFile | undefined, scenario: Sce
     // With the case whole, the number counts what its library items bring
     // too, and is not one an author can find a rule by.
     const entry = file?.events[Number(key)];
+    // A rule that tells a line of the script. The shape check counts the
+    // case's own rules as the case file has them: the scenario's rules
+    // less any whose line is told to nobody yet.
+    const filled = file === undefined && scenario.rules !== undefined ? withScriptLines(scenario.rules, scenario).events : undefined;
+    const own: unknown = Array.isArray(filled) ? filled[Number(key)] : undefined;
+    const gone = lineOf(own);
+    if (gone !== undefined && scenario.rules !== undefined && linesToldTwice(scenario.rules).has(gone)) {
+      const line = scriptLines(scenario).find((cue) => cue.id === gone);
+      const words = line?.text.trim() ?? '';
+      return {
+        where: `The script line ${quote(words === '' ? gone : words.length > 48 ? `${words.slice(0, 48)}…` : words)}, told to the learner station`,
+        what: `more than one entry of the case file tells this line (“line”: “${gone}”), and a line is told by one. Keep one of them; to tell it on either of two things, join them in one “when”`,
+      };
+    }
+    if (gone !== undefined) {
+      return {
+        where: 'A script line told to the learner station',
+        what: `the line it tells (“${gone}”) is no longer in the script. Take that entry out of the case file`,
+      };
+    }
+    if (isObject(own) && typeof own.id === 'string' && typeof own.tell === 'string') {
+      const told = own.id;
+      const line = scriptLines(scenario).find((cue) => told.startsWith(lineRule(cue.id)));
+      if (line !== undefined) return { where: `The script line ${quote(own.tell.length > 48 ? `${own.tell.slice(0, 48)}…` : own.tell)}, told to the learner station`, what };
+    }
     if (entry === undefined) return { where: file ? 'One of the event rules' : nth('Event rule'), what };
     if ('limit' in entry) return { where: `The limit on ${listed(file?.medications ?? {}, entry.limit)?.label ?? entry.limit}`, what };
     if ('respond' in entry) {
