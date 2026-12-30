@@ -111,6 +111,63 @@ export function optionalConflicts(
   });
 }
 
+/**
+ * How a run's events stand for its instructor as the run is now: what the
+ * running case says of itself, asked again whenever the screen is drawn,
+ * because it changes with the rules' level and as rules are used. A case
+ * run by hand has nothing in any of them (`NO_STANDING`). Never kept in a
+ * record, and never sent to a learner's screen.
+ */
+export interface EventStanding {
+  /** Events this run's patient will not take from anyone: each sets a
+   *  number the patient works out for itself. The same for the whole run. */
+  refused: readonly string[];
+  /** What the case's rules do with an event when its condition is met. */
+  does: 'fires' | 'offers' | 'nothing';
+  /** Events a rule of the case may still fire, or offer, as the run stands.
+   *  Empty while the rules decide nothing. Not a promise: a condition may
+   *  never be met. */
+  byCase: readonly string[];
+  /** Events the case is offering at this moment: accepted or passed over
+   *  where the offer is, and nowhere else. */
+  offered: readonly string[];
+}
+
+export const NO_STANDING: EventStanding = { refused: [], does: 'nothing', byCase: [], offered: [] };
+
+/**
+ * Whose an event is to start. `you`: the instructor's, as every event of a
+ * case run by hand is. `case`: a rule of the case fires it. `suggests`: the
+ * case offers it, or is offering it. `patient`: nobody's, because the
+ * patient works the change out itself and takes no such event.
+ */
+export type EventHand = 'you' | 'case' | 'suggests' | 'patient';
+
+/**
+ * The one place every instructor's screen asks whose an event is: the run
+ * sheet, Now, the event list, the script, the Next bar, Fire and the N key.
+ * By the event's id alone, never by its name.
+ */
+export function eventHand(eventId: string, standing: EventStanding = NO_STANDING): EventHand {
+  if (standing.refused.includes(eventId)) return 'patient';
+  if (standing.offered.includes(eventId)) return 'suggests';
+  if (standing.byCase.includes(eventId)) return standing.does === 'offers' ? 'suggests' : 'case';
+  return 'you';
+}
+
+/** The events that are not the instructor's to start as the run stands:
+ *  never the next event by themselves, and never under the N key. */
+export function notYours(standing: EventStanding = NO_STANDING): ReadonlySet<string> {
+  return new Set([...standing.refused, ...standing.byCase, ...standing.offered]);
+}
+
+/** `optional`, and what the patient will not take: the events that are
+ *  never the case's last, because one is fired only by choice and the
+ *  other cannot happen. */
+export function withRefused(optional: ReadonlySet<string>, standing: EventStanding = NO_STANDING): ReadonlySet<string> {
+  return standing.refused.length === 0 ? optional : new Set([...optional, ...standing.refused]);
+}
+
 /** The last event its author wrote that is not optional: once it has fired, nothing is next. */
 export function finalEventId(
   scenario: Pick<Scenario, 'events'>,
@@ -278,11 +335,18 @@ export function nowView(
   pinnedId?: string | null,
   optional: ReadonlySet<string> = optionalEventIds(scenario),
   soonCount = 3,
+  /** Whose each event is as the run stands. What is not the instructor's
+   *  to start is never next and never among the choices. The case's last
+   *  event is the last that can happen at all, whoever starts it: once it
+   *  has fired nothing is next, as on a case run by hand. */
+  standing: EventStanding = NO_STANDING,
 ): NowView {
   const { phases, expectedActions } = scenario;
   const fired = new Set(firedIds);
-  const finalId = finalEventId(scenario, optional);
-  const next = nextUnfiredEvent(events, fired, finalId, pinnedId, optional);
+  const held = notYours(standing);
+  const passed = held.size === 0 ? optional : new Set([...optional, ...held]);
+  const finalId = finalEventId(scenario, withRefused(optional, standing));
+  const next = nextUnfiredEvent(events, fired, finalId, pinnedId, passed);
   const latest = events.find((e) => e.id === firedIds[firedIds.length - 1]);
   const reached = flowProgressPhaseIndex(phases, selectedPhaseId, events, fired);
   const phaseOf = (id: string | undefined) => (id === undefined ? -1 : phases.findIndex((p) => p.id === id));
@@ -320,8 +384,8 @@ export function nowView(
 
   const over = finalId !== undefined && fired.has(finalId);
   const unfired = events.filter((e) => !fired.has(e.id) && e.id !== next?.id);
-  const choices = unfired.filter((e) => optional.has(e.id));
-  const waiting = over ? [] : unfired.filter((e) => !optional.has(e.id));
+  const choices = unfired.filter((e) => optional.has(e.id) && !held.has(e.id));
+  const waiting = over ? [] : unfired.filter((e) => !passed.has(e.id));
   // A pinned event is out of its place: what follows is still the author's order.
   return { phase: phases[reached], latest, next, choices, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
 }

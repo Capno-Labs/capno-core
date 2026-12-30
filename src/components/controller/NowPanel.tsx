@@ -64,7 +64,7 @@ export function NowPanel({
   /** At the end of its first line. */
   aside?: ReactNode;
 }) {
-  const { engine, snapshot, markAction, tryRun } = useControllerStore();
+  const { engine, snapshot, rules, markAction, tryRun } = useControllerStore();
   const [held, setHeld] = useState<Record<string, Place>>({});
   const [markedOpen, setMarkedOpen] = useState(false);
   const quiet = useRef<number | undefined>(undefined);
@@ -87,7 +87,7 @@ export function NowPanel({
     quiet.current = window.setTimeout(settle, QUIET_MS);
   }, []);
 
-  const view = engine && snapshot ? nowViewOf(engine, snapshot) : null;
+  const view = engine && snapshot ? nowViewOf(engine, snapshot, rules?.events) : null;
   const latest = view?.latest;
   // The last time it fired: an event can be fired again.
   const latestAt = engine?.getFirings().findLast((f) => f.eventId === latest?.id)?.atSec;

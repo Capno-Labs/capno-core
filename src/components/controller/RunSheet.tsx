@@ -103,7 +103,7 @@ export function RunSheet({
   /** At the end of its first line. */
   aside?: ReactNode;
 }) {
-  const { engine, snapshot, markAction } = useControllerStore();
+  const { engine, snapshot, rules, markAction } = useControllerStore();
   /** The rows opened or closed by hand, and the moment of the case that was in. */
   const [choice, setChoice] = useState<{ at: string; rows: Readonly<Record<string, boolean>> }>({ at: '', rows: NONE });
   /** Set while the instructor reads on their own: the rows that were open by themselves as they began. */
@@ -114,7 +114,7 @@ export function RunSheet({
 
   const events = engine?.getEvents();
   const parts = useMemo(() => (engine && events ? runSheet(engine.scenario, events) : []), [engine, events]);
-  const view = engine && snapshot ? nowViewOf(engine, snapshot) : null;
+  const view = engine && snapshot ? nowViewOf(engine, snapshot, rules?.events) : null;
   const over = snapshot?.status === 'ended';
   const latestId = view?.latest?.id;
   const nextId = over ? undefined : view?.next?.id;
