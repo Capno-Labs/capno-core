@@ -1,5 +1,5 @@
 import type { ScenarioEvent, SimSnapshot, SimulationEngine } from '@/lib/engine';
-import { finalEventId, inFiringOrder, NO_STANDING, notYours, nextUnfiredEvent, nowView, withRefused, type EventStanding, type NowView } from '@/lib/engine/flow';
+import { eventHand, finalEventId, inFiringOrder, NO_STANDING, notYours, nextUnfiredEvent, nowView, withRefused, type EventStanding, type NowView } from '@/lib/engine/flow';
 
 /**
  * The event the run screen offers as next, by itself: the bar's Fire, the N
@@ -54,21 +54,27 @@ function passedOf(engine: SimulationEngine, standing: EventStanding): ReadonlySe
 }
 
 /**
- * The instructor's "make next", where it can stand. An event a rule will
- * fire may be made next on purpose. One the patient will not take, and one
- * the case is offering at this moment (answered where the offer is), may
- * not: the pin is passed by while that is so.
+ * The instructor's "make next", where it can stand: on an event that is
+ * the instructor's to start as the run stands, and on no other. A pin made
+ * at Manual on an event a rule fires does not put that event under Fire
+ * and N once the rules act again: the pin is passed by while the event is
+ * the case's (or the patient's), and stands again if it comes back to the
+ * instructor. Firing such an event early is done on purpose, from its own
+ * row. A case run by hand has only the instructor's events, so a pin there
+ * is as it always was.
  */
 function pinOf(engine: SimulationEngine, standing: EventStanding): string | null | undefined {
   const pinned = engine.getPinnedNextEventId();
   if (pinned == null) return pinned;
-  return standing.refused.includes(pinned) || standing.offered.includes(pinned) ? null : pinned;
+  return eventHand(pinned, standing) === 'you' ? pinned : null;
 }
 
 /**
- * The first event the case may still fire or offer that has not fired, for
- * a bar with nothing of the instructor's to show: what the case is waiting
- * on. Not a promise that it comes.
+ * What the case is waiting on, for a bar with nothing of the instructor's
+ * to show: an event it is offering at this moment if there is one (that is
+ * a fact, and the instructor's to answer), and otherwise the first event
+ * it may still fire or offer that has not fired. Not a promise that it
+ * comes.
  */
 export function awaitedOf(
   engine: SimulationEngine,
@@ -77,9 +83,8 @@ export function awaitedOf(
 ): ScenarioEvent | undefined {
   if (standing.byCase.length === 0 && standing.offered.length === 0) return undefined;
   if (lastHasFired(engine, snapshot, standing)) return undefined;
-  return engine
-    .getEvents()
-    .find((e) => !snapshot.firedEventIds.includes(e.id) && (standing.offered.includes(e.id) || standing.byCase.includes(e.id)));
+  const unfired = engine.getEvents().filter((e) => !snapshot.firedEventIds.includes(e.id));
+  return unfired.find((e) => standing.offered.includes(e.id)) ?? unfired.find((e) => standing.byCase.includes(e.id));
 }
 
 /** Where this run is: what the Now view shows, and the run sheet in its place. */

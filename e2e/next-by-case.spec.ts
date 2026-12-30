@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
@@ -76,4 +78,36 @@ test('Next, Fire and N hold only the instructor’s own events, and follow the r
   await level(page, 'suggest');
   await expect(page.locator('[data-awaited]')).toContainText('The case offers');
   await expect(page.getByText(/Not done:/)).toHaveCount(0);
+});
+
+// Found by the independent review: an event made next at Manual stayed
+// under Fire and N when the rules began to act again.
+test('an event made next at Manual is not under Fire or N once a rule of the case owns it, and is again at Manual', async ({ page }) => {
+  const PINNED = 'post-induction-hypotension';
+  const label = (
+    JSON.parse(readFileSync(join(__dirname, '..', 'src', 'scenarios', `${CASE}.json`), 'utf8')) as { events: { id: string; label: string }[] }
+  ).events.find((e) => e.id === PINNED)!.label;
+  await page.goto(`/faculty/run/${CASE}`);
+  await tab(page, 'Set up').click();
+  await page.locator('[data-rules="automatic"]').click();
+  await page.locator('[data-level="manual"]').click();
+  await page.locator('[data-tour="start"]').click();
+  await tab(page, 'All events').click();
+  await page.getByRole('button', { name: `Make ${label} the next event` }).click();
+  await expect(bar(page)).toHaveAttribute('data-next-bar', PINNED);
+
+  for (const to of ['automatic', 'suggest'] as const) {
+    await level(page, to);
+    await expect(bar(page)).toHaveAttribute('data-next-bar', THEIRS);
+    await expect(fired(page, PINNED)).toHaveCount(0);
+  }
+  // N fires the instructor's own event, never the pinned one.
+  await press(page);
+  await expect(page.locator('[data-awaited]')).toBeVisible();
+  await tab(page, 'All events').click();
+  await expect(page.locator(`[data-flow-card="${PINNED}"]`)).toHaveAttribute('data-flow-state', /^(upcoming|next)$/);
+
+  // Back at Manual the pin stands, with nothing pinned anew.
+  await level(page, 'manual');
+  await expect(bar(page)).toHaveAttribute('data-next-bar', PINNED);
 });
