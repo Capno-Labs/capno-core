@@ -1429,7 +1429,7 @@ session record shows your marks beside each row's descriptors.
 | --- | --- |
 | Student sees "No controller responded" after joining | Wrong code; controller not open; different browser/profile on one machine; Supabase not configured across devices; or the code changed after a controller reload. Press **Retry** after fixing. |
 | "Connection to controller lost — showing last received data" on the monitor | The controller tab was closed, reloaded, or lost network. Reopen it — students rejoin with the new code. |
-| "Session ended by faculty" on the monitor | You pressed **■ End session** — this is normal; students can join the next session's code. |
+| "Session ended" on the monitor | You pressed **■ End session**, or the case ended by itself — this is normal; students can join the next session's code. |
 | Cloud sync dot is red or orange | Cross-device sync is degraded — remote displays may be stale until it recovers (it reconnects on its own). Same-device windows are unaffected. |
 | No monitor sound | Check the device volume, then the speaker button on the monitor: **🔈 tap for sound** means the browser is waiting for a tap; 🔇 means it was turned off there. Your own preview is off by default. |
 | Alarm tone on a mild abnormality | Warnings now sound (three low pulses). Press **🔕 Silence** on the monitor, use **pause all alarms**, or correct the vital. |

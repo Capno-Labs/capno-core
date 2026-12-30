@@ -107,7 +107,7 @@ for (const { kind, id, choose } of CASES) {
     await holdsOnly(page, 'Alex Able', 'Blair Baker', 'Met');
     await expect(first.getByTestId('station-status')).toHaveText('Case ended');
 
-    await expect(display.getByText('Session ended by faculty')).toBeVisible();
+    await expect(display.getByText('Session ended', { exact: true })).toBeVisible();
 
     // One press from the debrief, in view without looking for it.
     const next = page.getByRole('link', { name: 'Run next student' }).first();
@@ -130,7 +130,7 @@ for (const { kind, id, choose } of CASES) {
     // The display goes on with the new run by itself; the first one's
     // station does not: it is no longer anybody's.
     await display.bringToFront();
-    await expect(display.getByText('Session ended by faculty')).toHaveCount(0);
+    await expect(display.getByText('Session ended', { exact: true })).toHaveCount(0);
     await expect(display.locator('[data-monitor]')).toBeVisible();
     await expect(display.getByText(/Alex Able|Note on/)).toHaveCount(0);
     await first.bringToFront();
