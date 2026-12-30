@@ -31,8 +31,10 @@ test('once the case has ended nothing is offered that can no longer be done', as
   await page.locator('[data-rules="automatic"]').click();
   await page.locator('[data-tour="start"]').click();
   const now = page.locator('[data-now]');
-  // While it runs they are there.
-  await expect(now.locator('[data-soon]').first()).toBeVisible();
+  // While it runs there is something to fire: the one event this case's
+  // rules leave to the instructor, under the bar's Fire. (Now lists none to
+  // come: the others are the case's own, `next-by-case.spec.ts`.)
+  await expect(page.locator('[data-next-bar] [data-fire]')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open debrief →' })).toBeVisible();
 
   await expect(now).toContainText('The case has ended. Marks can be changed in the debrief.');
