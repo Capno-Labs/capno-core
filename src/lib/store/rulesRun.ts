@@ -242,9 +242,11 @@ export class RulesRun {
   }
 
   /** How the scenario's events stand for the instructor as the run is now.
-   *  Once it has ended nothing is anyone's to start. */
+   *  Once it has ended nothing is anyone's to start; what the patient would
+   *  not take is still so, for a screen that is then read. */
   eventStanding(): EventStanding {
-    return this.archive ? NO_STANDING : this.session.eventStanding();
+    const standing = this.session.eventStanding();
+    return this.archive ? { ...NO_STANDING, refused: standing.refused, computed: standing.computed } : standing;
   }
 
   /** What the case gave its cast to say so far, in order. For an

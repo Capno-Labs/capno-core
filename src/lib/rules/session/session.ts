@@ -379,7 +379,7 @@ export class BrainSession {
     // An offer made while the rules suggested stands until it is answered,
     // whatever the level is by then.
     const offered = this.pending.flatMap((s) => (s.what.kind === 'event' ? [s.what.eventId] : []));
-    return { refused, does, byCase, offered };
+    return { refused, does, byCase, offered, computed: [...kind.ownedVitals] };
   }
 
   /** What the rules would have done and an instructor has yet to decide,

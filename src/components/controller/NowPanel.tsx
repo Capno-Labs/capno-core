@@ -108,6 +108,11 @@ export function NowPanel({
   const aheadOpen = aheadChoice?.phase === aheadPhase && aheadChoice ? aheadChoice.open : now.length === 0;
   const soon = over ? [] : (view?.soon ?? []);
   const choices = over ? [] : (view?.choices ?? []);
+  // What the case's own course comes to next, when a rule of the case has
+  // it: said in a line to read, with no control, and as a condition, never
+  // as something that will happen.
+  const awaited = over ? undefined : view?.awaited;
+  const offering = awaited !== undefined && rules?.events.offered.includes(awaited.id) === true;
 
   // What happens brings the list back to its top (`useKeptScroll`). Where
   // the page scrolls it brings the page back to the panel's top too, but
@@ -300,9 +305,19 @@ export function NowPanel({
                   onTick(id);
                 }}
                 onFire={fireOnce}
+                standing={rules && !rules.byHand ? rules.events : undefined}
               />
             ))}
           </ul>
+        )}
+
+        {awaited && (
+          <p className="rounded-ctl bg-panel-2/60 px-2.5 py-1.5 text-xs leading-snug text-muted" data-now-awaited={awaited.id}>
+            <span className="font-semibold text-ink-2">{offering ? 'The case is offering' : rules?.events.does === 'offers' ? 'The case offers' : 'By the case'}</span>
+            {': '}
+            {awaited.label || 'Untitled change'}
+            {offering ? '. Accept it or pass it over where it is offered.' : ', if its condition is met.'}
+          </p>
         )}
 
         {now.length > 0 && group('Learners should', rows(now, 'open'), 'now')}

@@ -807,6 +807,10 @@ for (const target of ['same point', 'new card'] as const) {
 test('with rules on, the last event fired and the case paused at once: it has fired, and N fires nothing passed over', async ({ page }) => {
   await page.goto('/faculty/run/induction-hypotension');
   await page.locator('[data-rules="automatic"]').click();
+  // With the rules deciding nothing, a tap on a card's name fires its
+  // event: at Automatic this case's last event is the case's, and is fired
+  // from "Fire now" inside its card (`event-hands.spec.ts`).
+  await page.locator('[data-level="manual"]').click();
   await page.locator('[data-tour="start"]').click();
   await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
   await tab(page, 'All events').click();

@@ -2,7 +2,9 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { STATUS_GLYPH, STATUS_TEXT, STATUS_WORD } from '@/components/controller/ActionMarkRow';
+import { EventHandTag } from '@/components/controller/EventHandTag';
 import { eventTiming } from '@/components/controller/eventTiming';
+import { fireOnce } from '@/components/controller/fireOnce';
 import { nowViewOf } from '@/components/controller/nextEvent';
 import { OptionalTag } from '@/components/controller/OptionalTag';
 import { QuickMark } from '@/components/controller/QuickMark';
@@ -10,6 +12,7 @@ import { useKeptScroll } from '@/components/controller/useKeptScroll';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
+import { asPrinted, eventHand, fireWay } from '@/lib/engine/flow';
 import type { ActionStatus, Cue, ExpectedAction } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { describePlanned } from '@/lib/scenarios/progression';
@@ -230,6 +233,8 @@ export function RunSheet({
 
   if (!engine || !snapshot || !view) return null;
   const optional = engine.getOptionalEventIds();
+  // On a run with rules each row says whose its event is (`eventHand`).
+  const standing = rules && !rules.byHand ? rules.events : undefined;
   const fired = new Set(snapshot.firedEventIds);
   const recordOf = (id: string) => snapshot.actions.find((r) => r.actionId === id);
   const statusOf = (id: string): ActionStatus => recordOf(id)?.status ?? 'pending';
@@ -312,8 +317,13 @@ export function RunSheet({
     const state = event.id === latestId ? 'last' : has ? 'fired' : event.id === nextId ? 'next' : 'ahead';
     const at = has ? firedAt(event.id) : undefined;
     const when = at === undefined ? '' : ` ${formatClock(at)}`;
+    const way = fireWay(event.id, standing);
+    // A change the patient works out itself is never fired: it has no time
+    // to be due at, and is not "not fired" at the end.
     const word =
-      state === 'last'
+      way === 'none' && !has
+        ? ''
+        : state === 'last'
         ? `${over ? 'Last fired' : 'Live · fired'}${when}`
         : state === 'fired'
           ? `Fired${when}`
@@ -330,12 +340,13 @@ export function RunSheet({
           <span className={`block text-[13px] font-bold leading-snug [overflow-wrap:anywhere] ${state === 'fired' ? 'text-muted' : 'text-ink'}`}>
             {event.label || 'Untitled change'}
           </span>
-          {(word || optional.has(event.id)) && (
+          {(word || optional.has(event.id) || standing) && (
             <span className="flex flex-wrap items-center gap-1">
               {word && (
                 <span className={`text-[11px] font-semibold tabular-nums ${lead || state === 'next' ? 'text-brand-strong' : 'text-muted'}`}>{word}</span>
               )}
               {optional.has(event.id) && <OptionalTag />}
+              {standing && <EventHandTag hand={eventHand(event.id, standing)} />}
             </span>
           )}
         </span>
@@ -344,7 +355,9 @@ export function RunSheet({
     );
     // The line that leads up to what is next, named as still to come.
     const toSay = state === 'next' ? cues.find((c) => (c.kind === 'say' || c.kind === 'do') && !ticked.has(c.id)) : undefined;
-    const changes = describePlanned(event, engine.scenario.results);
+    // What the monitor will show of it: nothing for a change the patient
+    // works out itself, and never a number this patient computes.
+    const changes = way === 'none' ? '' : describePlanned(asPrinted(event, standing), engine.scenario.results);
     return (
       <li
         data-sheet-row={event.id}
@@ -370,7 +383,25 @@ export function RunSheet({
               </div>
             </div>
             {lines(cues, lead || state === 'next', event.id)}
-            {event.description && !lead && <p className="text-xs leading-snug text-muted">{event.description}</p>}
+            {event.description && !lead && way !== 'none' && <p className="text-xs leading-snug text-muted">{event.description}</p>}
+            {!has && !over && snapshot.status !== 'idle' && way === 'now' && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-fire-now={event.id}
+                  className="btn-secondary btn-sm"
+                  title={`Fire “${event.label || 'Untitled change'}” now, before the case does`}
+                  onClick={() => fireOnce(event.id)}
+                >
+                  Fire now
+                </button>
+              </div>
+            )}
+            {!has && !over && way === 'offer' && (
+              <p className="text-xs text-muted" data-offered={event.id}>
+                The case is offering this. Accept it or pass it over where it is offered.
+              </p>
+            )}
           </div>
         ) : (
           <button

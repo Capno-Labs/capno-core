@@ -38,6 +38,9 @@ test('once the case has ended nothing is offered that can no longer be done', as
   await expect(page.getByRole('button', { name: 'Open debrief →' })).toBeVisible();
 
   await expect(now).toContainText('The case has ended. Marks can be changed in the debrief.');
+  // The bar's Fire, there while the case ran, is gone with the case.
+  await expect(page.locator('[data-next-bar] [data-fire]')).toHaveCount(0);
+  await expect(now.locator('[data-now-awaited]')).toHaveCount(0);
   await expect(now.locator('[data-soon], [data-script-fire]')).toHaveCount(0);
   // Nobody marked anything: it does not say that ten were.
   await expect(now.locator('[data-now-marked] > button')).toContainText('Expected actions 10');

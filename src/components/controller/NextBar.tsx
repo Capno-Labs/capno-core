@@ -83,6 +83,15 @@ export function NextBar({
   if (!hasEvents && !rate) return null;
 
   const timing = next && eventTiming(next, engine.scenario.phases, snapshot);
+  // While the case acts for itself, the instructor's next event can belong
+  // to a phase the case has not reached (the case's own events before it
+  // are not under Fire). The bar then says whose it is and where it
+  // belongs, by the phase's own label. It is as ready to fire as ever.
+  const { phases } = engine.scenario;
+  const later =
+    next && standing && standing.does !== 'nothing' && phases.findIndex((p) => p.id === next.phaseHint) > phases.findIndex((p) => p.id === snapshot.phaseId)
+      ? phases.find((p) => p.id === next.phaseHint)
+      : undefined;
   // What the script says beside the change: "once the tube is in".
   const cue = next && engine.scenario.phases.flatMap((p) => p.script ?? []).find((c) => c.kind === 'sim' && c.eventId === next.id);
 
@@ -116,7 +125,10 @@ export function NextBar({
         <>
           <div className="min-w-0 flex-1" title={next.description ?? next.label}>
             <p className="flex items-center gap-1.5 text-[11px] leading-tight text-muted">
-              <span className="font-extrabold uppercase tracking-[0.11em] text-brand-strong">Next</span>
+              <span className="font-extrabold uppercase tracking-[0.11em] text-brand-strong" data-next-manual={later ? later.id : undefined}>
+                {later ? 'Manual event' : 'Next'}
+              </span>
+              {later && <span className="shrink-0 font-semibold text-ink-2">· {later.label}</span>}
               <span className={`min-w-0 truncate ${timing.imminent ? 'font-semibold text-warn-strong' : ''}`}>
                 {timing.short === null && cue?.text.trim() ? cue.text : timing.long}
               </span>
