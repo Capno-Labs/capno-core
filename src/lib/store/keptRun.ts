@@ -112,6 +112,9 @@ const keptRunSchema = z
      *  step. Absent when none was, and in a run kept before this was. */
     waiting: z.number().int().positive().optional(),
     stationMessages: z.number().int().min(0),
+    /** Its rules go on until an ending is carried out. Absent in a run kept
+     *  before that was so, which comes back under the rule it began with. */
+    endings: z.literal('carried').optional(),
     /** The instructor had ended it, and it was waiting for an entry that a
      *  learner had begun: it comes back ending. */
     ending: z.literal(true).optional(),
@@ -134,6 +137,8 @@ const keptRunSchema = z
     /** The institution account that started it: its record is that one's,
      *  whoever is signed in when it is brought back or ends. */
     startedBy: id.optional(),
+    /** The program it was started for (`ArchivedSession.program`). */
+    program: z.object({ id, name: z.string(), short: z.string().optional() }).strict().optional(),
     /** The instructor does not let learners operate the alarm setup, which
      *  this run cannot offer: for the next one that can. */
     learnerAlarmsOff: z.literal(true).optional(),
@@ -186,6 +191,7 @@ export const placeOf = (kept: KeptRun): RunPlace => ({
   inputLog: kept.inputLog,
   ...(kept.waiting === undefined ? {} : { waiting: kept.waiting }),
   stationMessages: kept.stationMessages,
+  ...(kept.endings === undefined ? {} : { endings: kept.endings }),
 });
 
 function storage(): Storage | null {

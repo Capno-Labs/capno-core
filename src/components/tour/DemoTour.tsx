@@ -66,7 +66,8 @@ export function DemoTour({ onClose }: { onClose: () => void }) {
     }
     const hiddenPanel = el.closest('[role="tabpanel"][hidden]');
     if (hiddenPanel && shown < 3) {
-      document.querySelector<HTMLElement>(`[role="tab"][aria-controls="${CSS.escape(hiddenPanel.id)}"]`)?.click();
+      // Its tab, or beside the run sheet the tool that opens it.
+      document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(hiddenPanel.id)}"]`)?.click();
       const again = window.setTimeout(() => setShown((n) => n + 1), 60);
       return () => window.clearTimeout(again);
     }

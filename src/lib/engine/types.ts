@@ -628,6 +628,13 @@ export interface ScenarioEvent {
   /** Optional phase hint shown to faculty ("usually triggered during…"). */
   phaseHint?: string;
   /**
+   * Fired only when the instructor chooses it: Fire and N pass it over, and
+   * it does not decide when the case's last event has fired. An event that
+   * fires by itself (a timer, a phase's start, a rule) is not one, whatever
+   * this says (`optionalEventIds`). Marks and scoring do not look at it.
+   */
+  optional?: boolean;
+  /**
    * Expected learner actions this event embodies or responds to (e.g. an
    * epinephrine-response event ← the "give epinephrine" action). Ids must
    * exist in the scenario's expectedActions; display/grouping only — linking
@@ -1167,7 +1174,26 @@ export interface SessionReplay {
    *  hints are for one level only, so the inputs give the same record only
    *  under the level they were taken at. Absent reads as `practice`. */
   mode?: 'guided' | 'practice' | 'exam';
+  /**
+   * `carried`: the case's rules went on until an ending was carried out,
+   * and endings under one word were told apart. Absent in a session that
+   * ran before that: its rules stopped the moment an ending's "when" held,
+   * and its inputs give the same record only under that rule. Never added
+   * to a record afterwards.
+   */
+  endings?: 'carried';
   inputLog: ReplayInput[];
+}
+
+/** A program of an institution whose database has several. */
+export interface SessionProgram {
+  id: string;
+  /** As it was called then: it may not be readable later. Others can have
+   *  the same name: write it with `programLabel`. */
+  name: string;
+  /** Its short name in the institution's database, which no other has. Absent
+   *  where it was not known. */
+  short?: string;
 }
 
 export interface ArchivedSession {
@@ -1180,6 +1206,11 @@ export interface ArchivedSession {
    *  ran it: its upload goes under that one only. Absent when nobody was
    *  signed in when it started, and in older archives. */
   facultyId?: string;
+  /** The program it was started for, written down at the start and never
+   *  after: it is uploaded to that one or to none. Absent where the database
+   *  has no programs, where none was settled at the start, and in older
+   *  archives. */
+  program?: SessionProgram;
   /** Read from a backup file on this device, and not run on it. */
   imported?: boolean;
   /**

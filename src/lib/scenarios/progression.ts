@@ -132,6 +132,12 @@ export function removeEvent(s: Scenario, index: number): Patch {
   return { events: without(s.events, index), ...dropEventFromScripts(s, id), ...dropEventFromAssessment(s, id), ...inRules(s, (r) => dropped(r, 'event', id)) };
 }
 
+/** An event without its optional mark: absent, never false. */
+export function notOptional(event: ScenarioEvent): ScenarioEvent {
+  const { optional: _dropped, ...rest } = event;
+  return rest;
+}
+
 /** A copy of an event, placed right after it. */
 export function duplicateEvent(s: Scenario, index: number): { patch: Patch; index: number; id: string } {
   const source = s.events[index];
@@ -235,9 +241,10 @@ export function moveWithinGroup<T>(items: readonly T[], group: readonly number[]
 
 // ── Plain-language summaries ──────────────────────────────────────────────
 
-/** "Automatically at 4:00" / "When faculty fires it". */
-export function describeTrigger(event: Pick<ScenarioEvent, 'autoAtSec'>): string {
-  return event.autoAtSec === undefined ? 'When faculty fires it' : `Automatically at ${formatTime(event.autoAtSec)}`;
+/** "Automatically at 4:00" / "Only when faculty chooses it" / "When faculty fires it". */
+export function describeTrigger(event: Pick<ScenarioEvent, 'autoAtSec' | 'optional'>): string {
+  if (event.autoAtSec !== undefined) return `Automatically at ${formatTime(event.autoAtSec)}`;
+  return event.optional === true ? 'Only when faculty chooses it' : 'When faculty fires it';
 }
 
 /**
@@ -280,6 +287,21 @@ export function describeEffect(effect: VitalEffect): string {
 export function describeEvent(event: Pick<ScenarioEvent, 'effects'>): string {
   const lines = event.effects.map(describeEffect).filter((line) => line !== '');
   return lines.length > 0 ? lines.join('  then  ') : 'No change to the monitor (a note in the log)';
+}
+
+/**
+ * All that firing an event does: its effects, and the results it sends to
+ * the displays, by the names their author gave them. An id that no prepared
+ * result has sends nothing, and is left out as the engine leaves it out.
+ */
+export function describePlanned(
+  event: Pick<ScenarioEvent, 'effects' | 'releasesResults'>,
+  results: Scenario['results'] = [],
+): string {
+  const sent = (event.releasesResults ?? []).flatMap((id) => results.find((r) => r.id === id) ?? []);
+  if (sent.length === 0) return describeEvent(event);
+  const sends = `Sends to the displays: ${sent.map((r) => r.label.trim() || 'Untitled result').join(', ')}`;
+  return event.effects.some((effect) => describeEffect(effect) !== '') ? `${describeEvent(event)}. ${sends}` : sends;
 }
 
 /** How many optional "more" fields an effect sets — the ones behind the editor's closed group. */

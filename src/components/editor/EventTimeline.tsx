@@ -43,10 +43,13 @@ function Chip({
 
 export function EventTimeline({
   events,
+  optional,
   estimatedMinutes,
   onSelect,
 }: {
   events: ScenarioEvent[];
+  /** The events fired only when faculty choose them. */
+  optional: ReadonlySet<string>;
   estimatedMinutes: number;
   onSelect: (index: number) => void;
 }) {
@@ -104,7 +107,7 @@ export function EventTimeline({
                 event={event}
                 onClick={() => onSelect(index)}
                 className="ring-line"
-                sub={`when ready${event.phaseHint ? ` · ${event.phaseHint}` : ''}`}
+                sub={`${optional.has(event.id) ? 'only when chosen' : 'when ready'}${event.phaseHint ? ` · ${event.phaseHint}` : ''}`}
               />
             ))}
           </div>

@@ -27,10 +27,10 @@ test('a new case: the text it starts with is on the checklist until it is writte
   await expect(page.locator('[data-readiness]')).not.toContainText('JSON');
 });
 
-test('rules that do not run: each problem is on the checklist where the Rules step shows it, and Show me goes to its row', async ({ page }) => {
+test('rules that do not run: each problem is on the checklist where the Learner station step shows it, and Show me goes to its row', async ({ page }) => {
   await page.goto('/editor?id=induction-hypotension');
   const rail = page.getByRole('navigation', { name: 'Editor sections' });
-  await rail.getByRole('button', { name: /Rules/ }).click();
+  await rail.getByRole('button', { name: /Learner station/ }).click();
   await page.getByTestId('add-rules').click();
   await page.getByTestId('rules-as-text').locator('summary').click();
   // Made up for the test: a criterion that names a step the case does not have.
@@ -42,7 +42,7 @@ test('rules that do not run: each problem is on the checklist where the Rules st
   await expect(problem).toContainText('is not one of the case\'s steps');
   await expect(problem).not.toContainText('actions.verify-iv');
 
-  // The Rules step's own card says the same, in the same words, and its
+  // The Learner station step's own card says the same, in the same words, and its
   // Show me goes to the row: a page that has the form and no checklist has this.
   const card = page.getByTestId('rules-errors');
   await expect(card).toContainText('These rules do not run yet.');
@@ -58,10 +58,10 @@ test('rules that do not run: each problem is on the checklist where the Rules st
   await card.getByRole('button', { name: /^Show me: What counts as/ }).click();
   await expect(page.locator('[data-action="verify-iv"]').getByRole('combobox', { name: 'Counts when' })).toBeFocused();
 
-  // From Review & publish, Show me opens the Rules step at that action's row.
+  // From Review & publish, Show me opens the Learner station step at that action's row.
   await rail.getByRole('button', { name: /Review/ }).click();
   await page.locator('[data-readiness] li').filter({ hasText: 'What counts as' }).getByRole('button', { name: 'Show me' }).click();
-  await expect(rail.getByRole('button', { name: /Rules/ })).toHaveAttribute('aria-current', 'step');
+  await expect(rail.getByRole('button', { name: /Learner station/ })).toHaveAttribute('aria-current', 'step');
   await expect(page.locator('[data-action="verify-iv"]').getByRole('combobox', { name: 'Counts when' })).toBeFocused();
 
   // Put right by a pick on that row, the problem is gone from the list.

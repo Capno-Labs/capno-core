@@ -32,7 +32,8 @@ export const SECTIONS: SectionMeta[] = [
   { id: 'progression', label: 'Progression' },
   { id: 'debrief', label: 'Debrief' },
   { id: 'assessment', label: 'Assessment' },
-  { id: 'rules', label: 'Rules' },
+  // The id is the scenario's key and stays; faculty know the step by what it is for.
+  { id: 'rules', label: 'Learner station' },
   { id: 'review', label: 'Review & publish' },
 ];
 

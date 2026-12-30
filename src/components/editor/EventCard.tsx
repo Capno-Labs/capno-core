@@ -6,7 +6,7 @@ import { Icon } from '@/components/ui/Icon';
 import { ReorderButtons } from '@/components/ui/ReorderButtons';
 import type { LintWarning } from '@/lib/engine/lint';
 import type { ExpectedAction, Phase, ResultPanel, ScenarioEvent } from '@/lib/engine/types';
-import { describeEvent, describeTrigger } from '@/lib/scenarios/progression';
+import { describeEvent, describeTrigger, notOptional } from '@/lib/scenarios/progression';
 import { phaseStartedBy } from '@/lib/scenarios/script';
 import { EventFields } from './EventFields';
 
@@ -24,6 +24,7 @@ export function EventCard({
   phases,
   actions,
   results,
+  ruleFired,
   warnings,
   onToggle,
   onChange,
@@ -44,6 +45,8 @@ export function EventCard({
   actions: ExpectedAction[];
   /** The case's prepared results, offered for the event to send. */
   results?: ResultPanel[];
+  /** The events the case's rules can fire. */
+  ruleFired?: ReadonlySet<string>;
   /** Lint messages about this event. */
   warnings: LintWarning[];
   onToggle: () => void;
@@ -80,7 +83,7 @@ export function EventCard({
           <span className={`block text-sm font-semibold ${event.label ? 'text-ink' : 'text-faint'}`}>{title}</span>
           <span className="mt-0.5 block text-xs text-muted">
             <span className={auto ? 'font-semibold text-brand-strong' : 'font-semibold text-ink-2'}>
-              {startsPhase ? `When “${startsPhase.label || 'a phase'}” starts` : describeTrigger(event)}
+              {startsPhase ? `When “${startsPhase.label || 'a phase'}” starts` : describeTrigger(ruleFired?.has(event.id) ? notOptional(event) : event)}
             </span>
             <span className="text-faint"> · </span>
             {describeEvent(event)}
@@ -118,6 +121,7 @@ export function EventCard({
             phases={phases}
             actions={actions}
             results={results}
+            ruleFired={ruleFired}
             onChange={onChange}
             onLabel={onLabel}
             onSetAuto={onSetAuto}

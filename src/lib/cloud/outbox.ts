@@ -75,7 +75,26 @@ export interface SyncMetaEntry {
   /** The account this device's last push wrote the row under. Only that one
    *  may change a session's. */
   cloudOwnerId?: string;
+  /** Session: why its upload was given up. Of one uploaded before (`pushedAtIso`)
+   *  it is `differs` or `changes-kept`, and only the changes since are on this device only. */
+  notUploaded?: NotUploaded;
+  /** Session: what this device tried to upload (`printOfRow`) and has no
+   *  answer to. A row that says one of these is this device's own. */
+  sentPrints?: string[];
+  /** Session: what the archive's copy said when it last was the same as the
+   *  copy here. Absent on an entry of an older version. */
+  archivePrint?: string;
+  /** Session: the copy here that the two above are of came from a backup. */
+  ofImport?: true;
 }
+
+/** `no-program`: which program it was run for is not known. `ended`: its
+ *  instructor has no access to that program any more. `refused`: the database
+ *  would not take it. `differs`: the archive has another copy of it, and
+ *  nobody has said that this one is to replace it. `changes-kept`: it was
+ *  uploaded, and the archive has it no more, or takes no change to it from
+ *  this account. */
+export type NotUploaded = 'no-program' | 'ended' | 'refused' | 'differs' | 'changes-kept';
 
 type SyncMeta = Record<string, SyncMetaEntry>;
 
@@ -85,7 +104,24 @@ export type SyncMetaPatch = Partial<Omit<SyncMetaEntry, 'pushedAtIso'>>;
 export type PushHandler = (
   id: string,
   op: OutboxOp,
-) => Promise<{ ok: true } | { ok: false; permanent: boolean; error: string }>;
+) => Promise<{ ok: true } | { ok: false; permanent: boolean; error: string; notUploaded?: NotUploaded }>;
+
+const listeners = new Set<() => void>();
+const changed = () => listeners.forEach((listener) => listener());
+
+/** Called when what waits, or what is known of an upload, changes: here or in
+ *  another tab. */
+export function onUploadsChange(listener: () => void): () => void {
+  const elsewhere = (event: StorageEvent) => {
+    if (event.key === null || event.key === OUTBOX_KEY || event.key === SYNC_META_KEY) listener();
+  };
+  listeners.add(listener);
+  window.addEventListener('storage', elsewhere);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener('storage', elsewhere);
+  };
+}
 
 const pushHandlers = new Map<OutboxKind, PushHandler>();
 /** The row that what has an id goes to, and the account that made it, where
@@ -146,6 +182,7 @@ function writeOutbox(ops: OutboxOp[]): void {
     // Storage full — the queue is reconstructible (drain re-reads local data),
     // so losing it degrades to "push again on next save", not data loss.
   }
+  changed();
 }
 
 function readSyncMeta(): SyncMeta {
@@ -159,12 +196,17 @@ function readSyncMeta(): SyncMeta {
   }
 }
 
-function writeSyncMeta(meta: SyncMeta): void {
+/** False when the device had no room. Badges then degrade to "pending"; what
+ *  allows a change to go by itself may not be left as it was (`noteSent`). */
+function writeSyncMeta(meta: SyncMeta): boolean {
+  let written = true;
   try {
     window.localStorage.setItem(SYNC_META_KEY, JSON.stringify(meta));
   } catch {
-    // Badges degrade to "pending"; harmless.
+    written = false;
   }
+  changed();
+  return written;
 }
 
 function metaKey(kind: OutboxKind, id: string): string {
@@ -181,6 +223,82 @@ export function markPushed(kind: OutboxKind, id: string, patch: SyncMetaPatch = 
   const key = metaKey(kind, id);
   meta[key] = { ...meta[key], ...patch, pushedAtIso: new Date().toISOString() };
   writeSyncMeta(meta);
+}
+
+/** What is known of the archive's copy goes with the copy it was learned for:
+ *  a backup opened here can be older, and starts with nothing known. */
+const knownFor = (entry: SyncMetaEntry | null | undefined, imported = false): Pick<SyncMetaEntry, 'sentPrints' | 'archivePrint'> =>
+  entry && Boolean(entry.ofImport) === imported ? { sentPrints: entry.sentPrints, archivePrint: entry.archivePrint } : {};
+
+/** What the archive's copy can say and be the one this copy comes from. With
+ *  no answer to a change that was sent, it is that change and not the one
+ *  before: that can be there because it never landed, or because somebody has
+ *  put it back since. */
+export function knownPrints(rowId: string, imported?: boolean): string[] {
+  const { sentPrints = [], archivePrint } = knownFor(getSyncMeta('session', rowId), imported);
+  return sentPrints.length > 0 || archivePrint === undefined ? sentPrints : [archivePrint];
+}
+
+function notePrints(rowId: string, imported: boolean | undefined, now: (was: string[]) => Pick<SyncMetaEntry, 'sentPrints' | 'archivePrint'>): boolean {
+  const meta = readSyncMeta();
+  const key = metaKey('session', rowId);
+  const was = knownFor(meta[key], imported);
+  meta[key] = { ...meta[key], ...was, ofImport: imported ? true : undefined, ...now(was.sentPrints ?? []) };
+  return writeSyncMeta(meta);
+}
+
+/** Written down before it is sent: it can land and the answer be lost. `base`:
+ *  what the archive said just now, being one this copy comes from. What was
+ *  sent before has then landed or not, and says nothing any more. With no room
+ *  to write it down, nothing is left known: what was known before would pass
+ *  for what the archive says after this. False when not even that could be
+ *  done, and it is not to be sent. */
+export function noteSent(rowId: string, print: string, imported?: boolean, base?: string): boolean {
+  const noted = notePrints(rowId, imported, (was) =>
+    base === undefined ? { sentPrints: [...was.filter((p) => p !== print), print].slice(-20) } : { archivePrint: base, sentPrints: [print] },
+  );
+  return noted || forgetPrints(rowId);
+}
+
+/** The database has answered that it did not take it. */
+export function noteRefused(rowId: string, print: string, imported?: boolean): void {
+  notePrints(rowId, imported, (was) => ({ sentPrints: was.filter((p) => p !== print) }));
+}
+
+/** The archive says this, and this copy does or did: that alone counts now. */
+export function noteArchived(rowId: string, print: string, imported?: boolean): void {
+  notePrints(rowId, imported, () => ({ archivePrint: print, sentPrints: undefined }));
+}
+
+/** The copy it was known for is not here any more, or the archive has said
+ *  something else since. False when that could not be written down. */
+export function forgetPrints(rowId: string): boolean {
+  const meta = readSyncMeta();
+  const key = metaKey('session', rowId);
+  if (!meta[key]?.sentPrints && !meta[key]?.archivePrint) return true;
+  meta[key] = { ...meta[key], sentPrints: undefined, archivePrint: undefined, ofImport: undefined };
+  return writeSyncMeta(meta);
+}
+
+/** An upload was given up, and why. */
+function markNotUploaded(kind: OutboxKind, id: string, why: NotUploaded): void {
+  const meta = readSyncMeta();
+  const key = metaKey(kind, id);
+  meta[key] = { ...meta[key], notUploaded: why };
+  writeSyncMeta(meta);
+}
+
+/** Whether an upload of this row waits after a try that did not get through,
+ *  and is tried again by itself: it is known whose it is. */
+export function waitsAfterTry(kind: OutboxKind, rowId: string): boolean {
+  return readOutbox().some((op) => op.kind === kind && op.owner !== undefined && op.attempts > 0 && rowOf(op) === rowId);
+}
+
+/** Whether an upload of this row waits for somebody to say it is theirs, and
+ *  is never sent before. */
+export function waitsForOwner(kind: OutboxKind, rowId: string): boolean {
+  const ops = readOutbox().filter((op) => op.kind === kind && rowOf(op) === rowId);
+  return ops.length > 0 && ops.every((op) => op.owner === undefined);
 }
 
 /**
@@ -275,6 +393,18 @@ export function notMine(): { others: number; unowned: OutboxOp[] } {
     others: ops.filter((op) => op.owner !== undefined && op.owner !== as).length,
     unowned: ops.filter((op) => op.owner === undefined),
   };
+}
+
+/** What waits of this row and is this account's, or nobody's yet. */
+export function waitingFor(kind: OutboxKind, rowId: string, as: string): string[] {
+  return readOutbox()
+    .filter((op) => op.kind === kind && rowOf(op) === rowId && (op.owner === undefined || op.owner === as))
+    .map(changeOf);
+}
+
+/** These changes are done with, and none made since. */
+export function doneWith(changes: string[]): void {
+  writeOutbox(readOutbox().filter((op) => !changes.includes(changeOf(op))));
 }
 
 /** The account an upload of this row waits for, where one is known. */
@@ -460,7 +590,7 @@ async function send(op: OutboxOp, result: DrainResult): Promise<void> {
   if (!handler || !readOutbox().some((o) => changeOf(o) === changeOf(op))) return;
   const signIn = signIns;
   // A network or an unexpected error keeps it queued.
-  const pushed = await handler(op.id, op).catch(() => ({ ok: false, permanent: false, error: '' }) as const);
+  const pushed: Awaited<ReturnType<PushHandler>> = await handler(op.id, op).catch(() => ({ ok: false, permanent: false, error: '' }));
   // Nor is a refusal the last word when the account signed out meanwhile.
   const heard = pushed.ok || (pushed.permanent && (await requestsAre(as)) && account() === as && signIns === signIn);
   if (!heard) {
@@ -468,6 +598,7 @@ async function send(op: OutboxOp, result: DrainResult): Promise<void> {
     writeOutbox(readOutbox().map((o) => (subject(o) === subject(op) && o.kind === op.kind ? { ...o, attempts: o.attempts + 1 } : o)));
     return;
   }
+  if (!pushed.ok && pushed.notUploaded) markNotUploaded(op.kind, subject(op), pushed.notUploaded);
   // This change is done with. One made to the same thing meanwhile is not.
   writeOutbox(readOutbox().filter((o) => changeOf(o) !== changeOf(op)));
   if (!pushed.ok) {

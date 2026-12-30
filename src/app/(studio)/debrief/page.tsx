@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { FacultyGate } from '@/components/FacultyGate';
+import { NotUploadedNote } from '@/components/debrief/NotUploaded';
 import { UploadsWaiting } from '@/components/debrief/UploadsWaiting';
 import { UnreadableArchive } from '@/components/debrief/UnreadableArchive';
 import { Button } from '@/components/ui/Button';
@@ -10,7 +11,7 @@ import { Menu, MenuItem } from '@/components/ui/Menu';
 import { PageHead } from '@/components/ui/PageHead';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useAuthStore } from '@/lib/cloud/authStore';
-import { deleteHere, pushSaved } from '@/lib/cloud/saveUnsaved';
+import { cameFromBackup, deleteHere, pushSaved } from '@/lib/cloud/saveUnsaved';
 import { cloudEligible } from '@/lib/cloud/outbox';
 import {
   deleteCloudSession,
@@ -202,6 +203,7 @@ export default function DebriefListPage() {
         toast(parsed.errors.join(' '), 'error');
         return;
       }
+      const before = new Set(listSessions().map((s) => s.sessionId));
       const { merged, added, skipped, clashing } = mergeImported(listSessions(), parsed.sessions);
       const waiting = listUnsaved();
       if (!replaceAllSessions(merged)) {
@@ -213,6 +215,7 @@ export default function DebriefListPage() {
         );
         return;
       }
+      cameFromBackup(merged.filter((s) => !before.has(s.sessionId)));
       // One the device had no room for before may be saved with them.
       pushSaved(waiting.filter((id) => getSession(id) && !unsaved(id)));
       setSessions(listSessions());
@@ -353,6 +356,7 @@ export default function DebriefListPage() {
                   {Math.floor(s.snapshot.elapsedSec / 60)} min
                 </p>
                 <NotSavedNote sessionId={s.sessionId} />
+                <NotUploadedNote session={s} />
               </div>
               <div className="flex items-center gap-2">
                 <Button
@@ -393,7 +397,7 @@ export default function DebriefListPage() {
             <h2 className="text-lg font-bold">Institution archive</h2>
             <p className="text-sm text-muted">
               Sessions pushed by faculty accounts across all devices. Read-only here — amendments
-              happen on the device that ran the session and re-sync automatically. The instructor
+              happen on the device that ran the session and re-sync automatically, unless the debrief says otherwise. The instructor
               who ran a session can delete it from the archive; so can an owner or administrator of
               your institution.
             </p>

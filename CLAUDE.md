@@ -34,7 +34,10 @@ two-column window, the run screen with no shell
 around it, the run screen with a case's rules on (a mark cleared, the
 patient returned to its start values), a solo run,
 a learner station beside the room screen, a learner station on a case
-with no rules, the case editor's Rules step and its checklist, a draft
+with no rules, the case editor's Learner station step (its standard
+tray, its questions, a drug of the author's own, what counts as an
+action, its steps and call-outs, when the case moves on and ends)
+and its checklist, a draft
 tried from the editor. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill
@@ -82,7 +85,14 @@ maintainer instead of working around it.
    finds it held loads nothing and offers to move the run there. The lock
    decides: the first page lets go only once the other has the run, and
    until then it is the first's. A page that has found it held never takes the
-   run up by itself once the page that ran it has gone. A new screen that hosts an
+   run up by itself once the page that ran it has gone. A run that is
+   ending is not moved: it finishes, and its record is made, where End was
+   pressed. An app with cases of its own passes `ready`, `isMine`, `canGoOn`
+   and its rules for a move (`store/runMove.ts`): the page that hosts the run
+   judges who asks before it stops or sends anything, and a page that is
+   given it keeps nothing it was not allowed, or got too late. A copy that
+   goes on once no page has the run is asked the same, while it holds the
+   name, and does not where the run has a record by then. A new screen that hosts an
    instructor's run asks `useRunHost` before it loads one. A try asks
    nothing (`rehearsing`).
    The room screen (`src/app/room`) hosts a run the same way with nobody
@@ -327,7 +337,21 @@ instead of guessing in either direction.
   `NextBar.tsx`) follow the events that have fired (`nowView` in
   `src/lib/engine/flow.ts`), and what is offered to be fired goes through
   `fireOnce.ts`: a control that fires an event for the first time uses it
-  too.
+  too. The run sheet (`RunSheet.tsx`, from `runSheet` in
+  `src/lib/scenarios/runSheet.ts`) takes Now's place when it is asked for,
+  and `RunCockpit` lays the screen out in two columns for it. The tabs are
+  then tools under the monitor (`RunTools.tsx`): every tab, and every view
+  in one, needs a tool that opens it. Events and Vitals there
+  (`ChangePanel.tsx`) take one vital sign over from the case
+  (`takeVitals` in the engine): the case's own course for it goes on
+  underneath, unseen, until it is given back. That is not in the snapshot.
+  A run on the rules session sets the number instead, and does not hold it:
+  holding it there would widen the protocol, a maintainer decision. The monitor has a face of its own there
+  (`FacultyVitals.tsx`, the `faculty` prop of `MonitorDisplay`): a reading
+  added to the learners' monitor is added to it too, and no screen that
+  learners see passes that prop. Its actions
+  are marked where they stand (`QuickMark.tsx`); nothing on it fires an
+  event or moves the case.
   A line the case gives one of its cast (`told` with a speaker) stands over
   that bar until it is ticked as said (`SayNow.tsx`, from `rules.spoken`):
   one at a time, oldest first, and it takes its room from the panel's foot

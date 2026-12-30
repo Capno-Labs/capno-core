@@ -52,6 +52,7 @@ const archivedSessionSchema = z
     sessionId: z.string().min(1),
     firstId: z.string().min(1).optional(),
     facultyId: z.string().min(1).optional(),
+    program: z.object({ id: z.string().min(1), name: z.string(), short: z.string().optional() }).optional(),
     imported: z.boolean().optional(),
     scenario: scenarioSchema,
     snapshot: snapshotSchema,
@@ -89,6 +90,7 @@ const archivedSessionSchema = z
         started: z.boolean(),
         steps: z.number().int().min(0),
         mode: z.enum(['guided', 'practice', 'exam']).optional(),
+        endings: z.literal('carried').optional(),
         inputLog: z.array(z.object({ step: z.number().int().min(0) }).passthrough()).max(100_000),
       })
       .strict()

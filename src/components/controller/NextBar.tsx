@@ -4,6 +4,7 @@ import { useEffect, useRef, type MouseEvent } from 'react';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { fireNext, nextHasChanged, nextJustChanged } from '@/components/controller/fireOnce';
 import { nextEventOf } from '@/components/controller/nextEvent';
+import { finalEventId } from '@/lib/engine/flow';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
@@ -25,7 +26,8 @@ const letGo = (e: MouseEvent<HTMLButtonElement>) => {
  * fires and the event list calls next (`nextEventOf`), a "make next"
  * included. Once the case's last event has fired nothing is next: where
  * earlier ones were passed over, the bar has Review in Fire's place, which
- * opens the event list and fires nothing.
+ * opens the event list and fires nothing. A case of optional events only has
+ * Choose there from the start, which does the same.
  *
  * On a case with a rating scale it also holds Rate, at the other end from
  * Fire: one tap to the scale in the Record tab, and one more, on the same
@@ -59,6 +61,11 @@ export function NextBar({
   if (snapshot.status !== 'running' && snapshot.status !== 'paused') return null;
   const events = engine.getEvents();
   const hasEvents = events.length > 0;
+  // Nothing in its order to offer, and nothing that could be its last event.
+  const onlyChoices =
+    !next &&
+    engine.scenario.events.length > 0 &&
+    finalEventId(engine.scenario, engine.getOptionalEventIds()) === undefined;
   const passedOver = next ? 0 : events.filter((e) => !snapshot.firedEventIds.includes(e.id)).length;
   if (!hasEvents && !rate) return null;
 
@@ -129,12 +136,14 @@ export function NextBar({
       ) : passedOver > 0 ? (
         <>
           <p className="min-w-0 flex-1 px-1 text-sm leading-tight text-muted">
-            The last event has fired. {passedOver} {passedOver === 1 ? 'other has' : 'others have'} not.
+            {onlyChoices
+              ? 'Nothing is next by itself in this case: choose an event when you want it.'
+              : `The last event has fired. ${passedOver} ${passedOver === 1 ? 'other has' : 'others have'} not.`}
           </p>
           <button
             type="button"
             data-review-events
-            aria-label="Review the events that have not fired"
+            aria-label={onlyChoices ? 'Choose an event' : 'Review the events that have not fired'}
             className="btn-secondary h-11 min-w-24 shrink-0 px-3"
             onKeyDown={(e) => {
               if (e.repeat) e.preventDefault();
@@ -145,7 +154,7 @@ export function NextBar({
               if (!nextJustChanged()) onReview();
             }}
           >
-            Review
+            {onlyChoices ? 'Choose' : 'Review'}
           </button>
         </>
       ) : (

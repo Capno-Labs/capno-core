@@ -58,6 +58,7 @@ import {
   VENT_KEYS,
   VENT_META,
 } from './types';
+import { optionalEventIds } from './flow';
 import {
   ALARM_PARAM_META,
   ALARM_SET_KEYS,
@@ -192,6 +193,62 @@ const MAX_HISTORY_SAMPLES = 2880;
  *  The full log stays in the engine (`getFullLog()`) for the archive. */
 const SNAPSHOT_LOG_TAIL = 100;
 
+/** The numbers an instructor can take over from the case, each by itself but
+ *  for the two pressures, which go together (`takeVitals`). */
+export const MANUAL_VITALS = ['hr', 'sbp', 'dbp', 'spo2', 'etco2', 'rr', 'temp'] as const satisfies readonly (keyof NumericVitals)[];
+export type ManualVital = (typeof MANUAL_VITALS)[number];
+
+/** Where a number is going, and who has it. */
+export interface VitalCourse {
+  value: number;
+  target: number;
+  /** Seconds until it is there; 0 at rest. */
+  leftSec: number;
+  /** An instructor has it: what the case does with it goes on unseen. */
+  manual: boolean;
+  /** What the case has made of it meanwhile, while it is manual. */
+  plan?: { value: number; target: number; leftSec: number };
+}
+
+/** A change of numbers that is still to come, from an event that was fired
+ *  or from one on the automatic schedule. */
+export interface PlannedChange {
+  atSec: number;
+  label: string;
+  vitals: Partial<Record<ManualVital, number>>;
+}
+
+interface Ramp {
+  target: number;
+  ratePerSec: number;
+}
+
+/** A manual number's entries in the log, told from other changes of a number. */
+const MANUAL_WORD = 'manual';
+export const isManualEntry = (entry: LogEntry): boolean =>
+  entry.kind === 'vital_change' && (entry.detail ?? '').split(/[ ,]/).includes(MANUAL_WORD);
+
+const secondsLeft = (value: number, ramp: Ramp | null | undefined): number =>
+  ramp ? Math.abs(ramp.target - value) / ramp.ratePerSec : 0;
+
+/** One step of a number along its ramp. */
+const along = (value: number, ramp: Ramp, dtSec: number): number => {
+  const step = ramp.ratePerSec * dtSec;
+  return value < ramp.target ? Math.min(ramp.target, value + step) : Math.max(ramp.target, value - step);
+};
+
+/** "HR → 48 bpm", "BP → 72/40 mmHg": the two pressures are one. */
+function targetWords(values: Partial<Record<ManualVital, number>>): string[] {
+  const { sbp, dbp } = values;
+  const one = (key: ManualVital, value: number) => `${VITAL_META[key].label} → ${roundVital(key, value)} ${VITAL_META[key].unit}`;
+  return MANUAL_VITALS.flatMap((key) => {
+    const value = values[key];
+    if (value === undefined) return [];
+    if (sbp === undefined || dbp === undefined || (key !== 'sbp' && key !== 'dbp')) return [one(key, value)];
+    return key === 'sbp' ? [`BP → ${roundVital('sbp', sbp)}/${roundVital('dbp', dbp)} ${VITAL_META.sbp.unit}`] : [];
+  });
+}
+
 /** One firing of an event. */
 export interface EventFiring {
   readonly eventId: string;
@@ -226,6 +283,8 @@ export class SimulationEngine {
    * clear-on-fire bookkeeping is needed; reset() clears it.
    */
   private pinnedNextEventId: string | null = null;
+  private readonly ruleFired: ReadonlySet<string>;
+  private readonly optionalIds: ReadonlySet<string>;
 
   private status: SimStatus = 'idle';
   private elapsedSec = 0;
@@ -265,7 +324,13 @@ export class SimulationEngine {
   /** Current interpolated values. */
   private current: NumericVitals;
   /** Per-vital ramp: target value + rate (units/sec). Absent = at rest. */
-  private ramps = new Map<keyof NumericVitals, { target: number; ratePerSec: number }>();
+  private ramps = new Map<keyof NumericVitals, Ramp>();
+  /**
+   * The numbers an instructor has taken over, each with what the case makes
+   * of it meanwhile: `current` and `ramps` are the instructor's, and what an
+   * event does to such a number goes here. Not in the snapshot.
+   */
+  private plans = new Map<ManualVital, { value: number; ramp: Ramp | null }>();
   /** Effects scheduled for a future elapsed time (from afterSec / autoAtSec). */
   private pendingEffects: {
     atSec: number;
@@ -329,11 +394,19 @@ export class SimulationEngine {
   constructor(
     scenario: Scenario,
     sessionId: string,
-    options?: { autoEvents?: boolean; preBrief?: boolean; learnerAlarmSetup?: boolean },
+    options?: {
+      autoEvents?: boolean;
+      preBrief?: boolean;
+      learnerAlarmSetup?: boolean;
+      /** The events a case's rules can fire on this run. */
+      ruleFired?: readonly string[];
+    },
   ) {
     this.scenario = scenario;
     this.sessionId = sessionId;
     this.events = [...scenario.events];
+    this.ruleFired = new Set(options?.ruleFired);
+    this.optionalIds = optionalEventIds(scenario, this.ruleFired);
     this.autoEventsEnabled = options?.autoEvents ?? true;
     this.preBriefEnabled = options?.preBrief ?? false;
     this.learnerAlarmSetup = options?.learnerAlarmSetup ?? true;
@@ -499,6 +572,7 @@ export class SimulationEngine {
     this.current = { ...numeric };
     this.current.dbp = Math.min(this.current.dbp, maxDbpFor(this.current.sbp));
     this.ramps.clear();
+    this.plans.clear();
     this.pendingEffects = [];
     this.log = [];
     this.notes = [];
@@ -573,10 +647,7 @@ export class SimulationEngine {
     // Ramp numeric vitals toward targets. dbp keeps its ramp until below —
     // the systolic pin can pull it back under a target it already reached.
     for (const [key, ramp] of this.ramps) {
-      const cur = this.current[key];
-      const step = ramp.ratePerSec * dtSec;
-      const next =
-        cur < ramp.target ? Math.min(ramp.target, cur + step) : Math.max(ramp.target, cur - step);
+      const next = along(this.current[key], ramp, dtSec);
       this.current[key] = next;
       if (next === ramp.target && key !== 'dbp') this.ramps.delete(key);
     }
@@ -588,6 +659,18 @@ export class SimulationEngine {
     if (this.current.dbp > dbpCeil) this.current.dbp = dbpCeil;
     const dbpRamp = this.ramps.get('dbp');
     if (dbpRamp && this.current.dbp === dbpRamp.target) this.ramps.delete('dbp');
+
+    // What the case makes of the numbers an instructor has, by the same rules.
+    for (const [key, plan] of this.plans) {
+      if (!plan.ramp) continue;
+      plan.value = along(plan.value, plan.ramp, dtSec);
+      if (plan.value === plan.ramp.target && key !== 'dbp') plan.ramp = null;
+    }
+    const [sbpPlan, dbpPlan] = [this.plans.get('sbp'), this.plans.get('dbp')];
+    if (sbpPlan && dbpPlan) {
+      dbpPlan.value = Math.min(dbpPlan.value, maxDbpFor(sbpPlan.value));
+      if (dbpPlan.value === dbpPlan.ramp?.target) dbpPlan.ramp = null;
+    }
 
     // The ST level ramps the same way.
     for (const key of VENT_KEYS) {
@@ -732,6 +815,94 @@ export class SimulationEngine {
     }
   }
 
+  /**
+   * Take numbers over from the case: each goes to the value given over
+   * `overSec` and stays the instructor's until `returnVitals`. Nothing else
+   * of the patient is touched, the rhythm and the changes under way among
+   * it. What the case does with a number taken over meanwhile, a change
+   * already under way or an event that fires later, goes on unseen, and the
+   * log says so of each that is not shown. The two pressures are taken
+   * together: one given alone brings the other where it was going.
+   *
+   * On a number that is manual already it is the instructor's next change.
+   * One log entry, opening with `label`.
+   */
+  takeVitals(values: Partial<Record<ManualVital, number>>, overSec = 0, label = 'Manual'): void {
+    const asked: Partial<Record<ManualVital, number>> = {};
+    for (const key of MANUAL_VITALS) {
+      const value = values[key];
+      if (value !== undefined && Number.isFinite(value)) asked[key] = clampVital(key, value);
+    }
+    if (asked.sbp !== undefined || asked.dbp !== undefined) {
+      asked.sbp ??= this.effectiveTarget('sbp');
+      asked.dbp = Math.min(asked.dbp ?? this.effectiveTarget('dbp'), maxDbpFor(asked.sbp));
+    }
+    const keys = MANUAL_VITALS.filter((key) => asked[key] !== undefined);
+    if (keys.length === 0) return;
+    for (const key of keys) {
+      if (!this.plans.has(key)) this.plans.set(key, { value: this.current[key], ramp: this.ramps.get(key) ?? null });
+      this.startRamp(key, asked[key]!, overSec);
+    }
+    this.addLog('vital_change', `${label}: ${targetWords(asked).join(', ')}`, overSec > 0 ? `${MANUAL_WORD}, over ${overSec}s` : MANUAL_WORD);
+  }
+
+  /**
+   * Give numbers back to the case: each goes to where the case has it going
+   * by now, over `overSec` or the time the case's own change still needs,
+   * whichever is longer. One that was not taken over is left alone.
+   */
+  returnVitals(keys: readonly ManualVital[], overSec = 0): void {
+    const pressures = keys.includes('sbp') || keys.includes('dbp');
+    const back = MANUAL_VITALS.filter(
+      (key) => this.plans.has(key) && (keys.includes(key) || (pressures && (key === 'sbp' || key === 'dbp'))),
+    );
+    if (back.length === 0) return;
+    const targets: Partial<Record<ManualVital, number>> = {};
+    let longest = 0;
+    for (const key of back) {
+      const plan = this.plans.get(key)!;
+      const target = plan.ramp?.target ?? plan.value;
+      const over = Math.max(0, overSec, secondsLeft(plan.value, plan.ramp));
+      this.plans.delete(key);
+      this.startRamp(key, target, over);
+      targets[key] = target;
+      longest = Math.max(longest, over);
+    }
+    this.addLog(
+      'vital_change',
+      `Back to the case plan: ${targetWords(targets).join(', ')}`,
+      longest > 0 ? `no longer ${MANUAL_WORD}, over ${Math.round(longest)}s` : `no longer ${MANUAL_WORD}`,
+    );
+  }
+
+  /** Where a number is going, and who has it. For an instructor's screen, never a learner's. */
+  getVitalCourse(key: ManualVital): VitalCourse {
+    const [value, plan] = [this.current[key], this.plans.get(key)];
+    return {
+      value,
+      target: this.effectiveTarget(key),
+      leftSec: secondsLeft(value, this.ramps.get(key)),
+      manual: plan !== undefined,
+      ...(plan
+        ? { plan: { value: plan.value, target: plan.ramp?.target ?? plan.value, leftSec: secondsLeft(plan.value, plan.ramp) } }
+        : {}),
+    };
+  }
+
+  /** The changes of numbers still to come, soonest first. For an instructor's screen. */
+  getPlannedChanges(): PlannedChange[] {
+    return this.pendingEffects
+      .map(({ atSec, sourceLabel, effect }) => ({
+        atSec,
+        label: sourceLabel,
+        vitals: Object.fromEntries(
+          MANUAL_VITALS.flatMap((key) => (effect.vitals?.[key] === undefined ? [] : [[key, effect.vitals[key]]])),
+        ) as PlannedChange['vitals'],
+      }))
+      .filter((change) => Object.keys(change.vitals).length > 0)
+      .sort((a, b) => a.atSec - b.atSec);
+  }
+
   /** `impliedHr: false` skips the brady/tach rate coupling — used when the
    *  caller supplies its own HR target in the same step (authored effects). */
   setRhythm(rhythm: Rhythm, impliedHr = true): void {
@@ -741,22 +912,22 @@ export class SimulationEngine {
     // Sinus brady/tach imply a rate range (<60 / >100). Bring HR into range
     // once on selection; the instructor stays free to re-dial HR afterwards.
     if (!impliedHr) return;
-    if (rhythm === 'sinus_brady' && this.effectiveTarget('hr') >= 60) {
-      this.startRamp('hr', 50, 5);
-      this.addLog('vital_change', 'HR → 50 bpm', 'sinus bradycardia');
-    } else if (rhythm === 'sinus_tach' && this.effectiveTarget('hr') <= 100) {
-      this.startRamp('hr', 110, 5);
-      this.addLog('vital_change', 'HR → 110 bpm', 'sinus tachycardia');
+    const imply = (hr: number, why: string) => {
+      this.toPlan('hr', hr, 5);
+      if (this.plans.has('hr')) this.logSkipped({ hr });
+      else this.addLog('vital_change', `HR → ${hr} bpm`, why);
+    };
+    if (rhythm === 'sinus_brady' && this.planTarget('hr') >= 60) {
+      imply(50, 'sinus bradycardia');
+    } else if (rhythm === 'sinus_tach' && this.planTarget('hr') <= 100) {
+      imply(110, 'sinus tachycardia');
     } else {
       // Escape rhythms are slow by definition: bring a faster rate into the
       // published range once, on selection (junctional escape 40–60/min,
       // complete block with a junctional escape likewise, idioventricular
       // under 40/min — StatPearls NBK507715, NBK545199, NBK554520).
       const escape = ESCAPE_RATES[rhythm];
-      if (escape && this.effectiveTarget('hr') > escape.above) {
-        this.startRamp('hr', escape.hr, 5);
-        this.addLog('vital_change', `HR → ${escape.hr} bpm`, RHYTHM_LABELS[rhythm].toLowerCase());
-      }
+      if (escape && this.planTarget('hr') > escape.above) imply(escape.hr, RHYTHM_LABELS[rhythm].toLowerCase());
     }
   }
 
@@ -1230,6 +1401,21 @@ export class SimulationEngine {
     return this.pinnedNextEventId;
   }
 
+  /** The events fired only when chosen (`optionalEventIds`), the same for every screen of the run. */
+  getOptionalEventIds(): ReadonlySet<string> {
+    return this.optionalIds;
+  }
+
+  /** Whether an event has fired in this session, however it was fired. */
+  hasFired(eventId: string): boolean {
+    return this.firedEventIds.has(eventId);
+  }
+
+  /** The events this run's rules can fire. */
+  getRuleFiredEventIds(): ReadonlySet<string> {
+    return this.ruleFired;
+  }
+
   /**
    * The scenario as actually run: the authored scenario with the working
    * event list (including live-added events). Used by the archive so the
@@ -1273,7 +1459,7 @@ export class SimulationEngine {
    * agent and the block, the numbers ramping over `overSec`. One log entry.
    * It is the patient that goes back, not the session: the clock, the phase,
    * marks, fired events, the monitor's setup and its alarm limits stay as
-   * they are. A change that an event fired by hand still has waiting (an
+   * they are; a number taken over (`takeVitals`) is the case's again. A change that an event fired by hand still has waiting (an
    * effect with `afterSec`) is dropped, so a staged deterioration does not
    * resume once the patient has been settled; changes on the automatic
    * schedule are left to fire at their times.
@@ -1282,6 +1468,8 @@ export class SimulationEngine {
     const { rhythm, capnoShape, pvcFrequency, ecg, pulseless, fico2, vent, agent, nmb, ...numeric } =
       this.scenario.baselineVitals;
     this.pendingEffects = this.pendingEffects.filter((p) => p.fromAuto);
+    // The whole patient goes back, the numbers an instructor has among it.
+    this.plans.clear();
     const start = baselineVentilation(this.scenario.patient, vent);
     // Unless the case starts with a supply fault, inspired oxygen is left to
     // follow the flows it started with.
@@ -1322,6 +1510,7 @@ export class SimulationEngine {
         const value = patch.vitals[key];
         if (value === undefined || !Number.isFinite(value)) continue;
         this.ramps.delete(key);
+        this.plans.delete(key as ManualVital);
         this.current[key] = clampVital(key, value);
       }
       this.current.dbp = Math.min(this.current.dbp, maxDbpFor(this.current.sbp));
@@ -1607,13 +1796,15 @@ export class SimulationEngine {
     if (effect.vitals) {
       for (const key of NUMERIC_VITAL_KEYS) {
         const target = effect.vitals[key];
-        if (target !== undefined) this.startRamp(key, clampVital(key, target), effect.overSec ?? 0);
+        if (target !== undefined) this.toPlan(key, clampVital(key, target), effect.overSec ?? 0);
       }
+      const skipped = MANUAL_VITALS.filter((key) => this.plans.has(key) && effect.vitals?.[key] !== undefined);
+      if (skipped.length > 0) this.logSkipped(Object.fromEntries(skipped.map((key) => [key, effect.vitals![key]])));
       // Authored effects can't narrow the pulse pressure either: cap the dbp
       // ramp target a full pulse pressure below the effective systolic target.
-      const dbpCeil = maxDbpFor(this.effectiveTarget('sbp'));
-      if (this.effectiveTarget('dbp') > dbpCeil) {
-        this.startRamp('dbp', dbpCeil, effect.overSec ?? 0);
+      const dbpCeil = maxDbpFor(this.planTarget('sbp'));
+      if (this.planTarget('dbp') > dbpCeil) {
+        this.toPlan('dbp', dbpCeil, effect.overSec ?? 0);
       }
       // Same Fi-leads-Et coupling as setVital, but an authored agentFi wins.
       if (effect.vitals.agentEt !== undefined && effect.vitals.agentFi === undefined) {
@@ -1625,6 +1816,25 @@ export class SimulationEngine {
   /** Where a vital is headed: its ramp target if ramping, else its value now. */
   private effectiveTarget(key: keyof NumericVitals): number {
     return this.ramps.get(key)?.target ?? this.current[key];
+  }
+
+  /** Where the case has a vital headed: the same, but for one an instructor has. */
+  private planTarget(key: keyof NumericVitals): number {
+    const plan = this.plans.get(key as ManualVital);
+    return plan ? (plan.ramp?.target ?? plan.value) : this.effectiveTarget(key);
+  }
+
+  /** What the case does to a vital: on the monitor, or, of one an instructor has, unseen. */
+  private toPlan(key: keyof NumericVitals, target: number, overSec: number): void {
+    const plan = this.plans.get(key as ManualVital);
+    if (!plan) return this.startRamp(key, target, overSec);
+    const distance = Math.abs(target - plan.value);
+    if (overSec <= 0 || distance === 0) Object.assign(plan, { value: target, ramp: null });
+    else plan.ramp = { target, ratePerSec: distance / overSec };
+  }
+
+  private logSkipped(values: Partial<Record<ManualVital, number>>): void {
+    for (const words of targetWords(values)) this.addLog('vital_change', `${words} skipped`, `${words.split(' ')[0]} is ${MANUAL_WORD}`);
   }
 
   private startRamp(key: keyof NumericVitals, target: number, overSec: number): void {

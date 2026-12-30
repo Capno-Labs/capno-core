@@ -2,23 +2,16 @@
 
 import { useMemo } from 'react';
 import type { Scenario, ScenarioRules } from '@/lib/engine/types';
-import { caseFileFor, OPEN_HOST, shippedRulesFor } from '@/lib/rules/builtin';
-import { blankCase, type Draft } from '@/lib/rules/case';
+import { caseFileFor, newRulesFor, OPEN_HOST, shippedRulesFor } from '@/lib/rules/builtin';
+import type { Draft } from '@/lib/rules/case';
 import { LearnerStationForm } from '../LearnerStationForm';
 import { SectionCard, SectionHead } from './SectionHead';
 
-/** A case's rules to begin with: the scenario's own timed events at their
- *  own times, and the case ending at its length. The names a case file has
- *  besides are the scenario's, and are not written in its rules. */
-function blankRules(scenario: Scenario): ScenarioRules {
-  const { id: _id, version: _version, scenario: _scenario, patient: _patient, ...rules } = blankCase(scenario);
-  return rules;
-}
-
 /**
- * The editor's step for a case's rules (the rail calls it "Rules"): what a
- * learner station offers, what counts as each expected action, and what
- * sets off each event. Optional.
+ * The editor's Learner station step (the rail's name for it; its section
+ * id is still `rules`, the scenario's key): what a learner station offers,
+ * what counts as each expected action, and what sets off each event. These
+ * are the case's rules. Optional.
  *
  * The cards are the learner-station form (`LearnerStationForm`), on the
  * app's own library. This section is what the editor adds around it: a
@@ -36,9 +29,9 @@ export function LearnerStationSection({ scenario, update }: { scenario: Scenario
 
   return (
     <div className="space-y-4">
-      <SectionHead title="Rules">
-        What a learner station offers, what counts as each expected action, and what sets off each event. Optional:
-        without rules, or with them turned off at the start of a run, the case is faculty-run as always.
+      <SectionHead title="Learner station">
+        What the learner station offers, what counts as each expected action, and what sets off each event: the case’s
+        rules. Optional: without rules, or with them turned off at the start of a run, the case is faculty-run as always.
       </SectionHead>
 
       {!own && (
@@ -59,10 +52,10 @@ export function LearnerStationSection({ scenario, update }: { scenario: Scenario
             <button
               type="button"
               className={shipped ? 'btn-ghost btn-sm' : 'btn-primary btn-sm'}
-              onClick={() => put(blankRules(scenario))}
+              onClick={() => put(newRulesFor(scenario))}
               data-testid="add-rules"
             >
-              Start with the case’s own timed events
+              Start with the standard tray and the case’s own timed events
             </button>
           </div>
         </SectionCard>

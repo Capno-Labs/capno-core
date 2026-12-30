@@ -16,7 +16,7 @@ import { hasSeenDemo } from '@/lib/demoTour';
 import { useRunHost } from '@/lib/hooks/useRunHost';
 import { getScenario } from '@/lib/scenarios';
 import { useControllerStore } from '@/lib/store/controllerStore';
-import { leftBehind, resumable, type LeftRun } from '@/lib/store/resumeRun';
+import { canGoOn, leftBehind, resumable, type LeftRun } from '@/lib/store/resumeRun';
 import { sweepSpares } from '@/lib/store/spareRoom';
 import { toast } from '@/lib/store/toastStore';
 import { editorOf, readTry } from '@/lib/store/tryRun';
@@ -56,7 +56,7 @@ export default function FacultyRunPage() {
   const turnoverCode = useRef<string | null | undefined>(undefined);
   // Asked for the next learner's session: a copy of another page's run is
   // no use to it.
-  const host = useRunHost(params.scenarioId, { rehearsing, fresh: () => Boolean(turnoverCode.current ?? new URLSearchParams(window.location.search).get('code')) });
+  const host = useRunHost(params.scenarioId, { rehearsing, canGoOn, fresh: () => Boolean(turnoverCode.current ?? new URLSearchParams(window.location.search).get('code')) });
   const mayHost = rehearsing || host.state.at === 'here';
   // ?demo=1 from the homepage CTA, consumed in the same one-shot read.
   const demoFlag = useRef(false);

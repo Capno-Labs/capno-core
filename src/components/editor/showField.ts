@@ -6,7 +6,7 @@ import type { ReadinessItem } from './readiness';
  * in (`anchorId`) and the label above it (`field`) — so the forms need no
  * extra wiring. A closed card, "Details" row or "More" group is opened on the
  * way. Falls back to the card, then to the top of the section. A place that
- * is a row and has no label (a rule's row on the Rules step) is found by
+ * is a row and has no label (a rule's row on the Learner station step) is found by
  * the item's `selector`.
  */
 

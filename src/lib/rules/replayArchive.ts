@@ -73,7 +73,13 @@ export function checkReplayOf(archive: ArchivedSession, pack: Pack): ReplayCheck
   }
 
   // Under the coaching it ran with: some rules are for one level only.
-  const session = new BrainSession(pack, { sessionId: archive.sessionId, mode: replay.mode ?? 'practice' });
+  // And under the rule for endings it ran with: a record with no word of
+  // it ran when the rules stopped as soon as an ending's "when" held.
+  const session = new BrainSession(pack, {
+    sessionId: archive.sessionId,
+    mode: replay.mode ?? 'practice',
+    ...(replay.endings === 'carried' ? {} : { endings: 'held' as const }),
+  });
   const log = replay.inputLog as unknown as InputLogEntry[];
   let next = 0;
   // What an instructor set up before the start goes back in before it.

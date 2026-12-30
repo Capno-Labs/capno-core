@@ -51,14 +51,29 @@ export interface DirectorHost {
    *  moment it was reached. */
   markAction(actionId: string, status: Exclude<ActionStatus, 'pending'>, countedAtSec?: number): void;
   fireEvent(eventId: string): void;
+  /** Whether a scenario event has fired in this session, whoever or
+   *  whatever fired it. */
+  fired(eventId: string): boolean;
   log(label: string): void;
   cue(cue: Cue): void;
   /** `speaker`: the member of the pack's cast the line is given to. */
   tell(say: string, speaker?: string): void;
   /** Tell the patient something has happened, by a name its kind knows. */
   signal(name: string, value?: number): void;
-  end(outcome: string): void;
+  /**
+   * An ending's "when" holds. True when the case is ended by it: the rules
+   * then do nothing more. `at`: its place in the case's list of endings.
+   */
+  end(outcome: string, at: number): boolean;
 }
+
+/**
+ * When the rules stop for an ending. `carried`: when the case is ended by
+ * one. `held`: the moment the "when" of one holds, whatever comes of it,
+ * and endings under one word share one count of seconds. That is how it
+ * was, and a session that ran so is put back so.
+ */
+export type EndingsRule = 'carried' | 'held';
 
 type Resolved = Exclude<ActionStatus, 'pending'>;
 
@@ -149,6 +164,7 @@ export class Director {
     private readonly spec: DirectorSpec,
     private readonly mode: SessionMode,
     private readonly host: DirectorHost,
+    private readonly endings: EndingsRule = 'carried',
   ) {
     this.detectors = spec.detectors.map((d) => ({
       spec: d,
@@ -210,13 +226,32 @@ export class Director {
       for (const effect of rule.do) this.apply(effect);
     }
 
-    for (const e of this.spec.end) {
-      if (this.test(e.when, facts, nowSec, START, `e:${e.outcome}`)) {
+    if (this.endings === 'held') {
+      for (const [at, e] of this.spec.end.entries()) {
+        if (this.test(e.when, facts, nowSec, START, `e:${e.outcome}`)) {
+          this.ended = true;
+          this.host.end(e.outcome, at);
+          return;
+        }
+      }
+      return;
+    }
+    // Each ending by its place, so two under one word keep a count of
+    // seconds each. An ending the host does not carry out (it was offered,
+    // or passed over, or the rules decide nothing) leaves the rules going,
+    // and the endings after it are still looked at.
+    for (const [at, e] of this.spec.end.entries()) {
+      if (this.test(e.when, facts, nowSec, START, `e${at}`) && this.host.end(e.outcome, at)) {
         this.ended = true;
-        this.host.end(e.outcome);
         return;
       }
     }
+  }
+
+  /** The case has been ended by an ending carried out later than its
+   *  "when" first held (an instructor took the offer): nothing more is done. */
+  stop(): void {
+    this.ended = true;
   }
 
   /**
@@ -496,6 +531,9 @@ export class Director {
       this.heldSince.set(path, since);
       return nowSec - since >= cond.forSec ? nowSec : null;
     }
+    // Like a fact: true now, for as long as it holds. An event that has
+    // fired stays fired, so it holds from the step it is first seen on.
+    if ('event' in cond) return this.host.fired(cond.event) ? nowSec : null;
     const need = cond.count ?? 1;
     const seen = new Set<Scalar | undefined>();
     let found = 0;
@@ -542,6 +580,32 @@ export function namedFacts(spec: DirectorSpec): string[] {
   return [...names];
 }
 
+/** Every condition a rule set holds, wherever the format has one. */
+function conditions(spec: DirectorSpec): (Condition | undefined)[] {
+  return [
+    ...spec.transitions.map((t) => t.when),
+    ...spec.detectors.flatMap((d) => [d.opens, d.done, d.deadline, d.incorrectWhen, ...(d.hints ?? []).map((hint) => hint.when)]),
+    ...spec.rules.map((r) => r.when),
+    ...spec.reactions.map((r) => r.when),
+    ...spec.end.map((e) => e.when),
+  ];
+}
+
+/** Every scenario event a condition of a rule set waits for, each once, in
+ *  the order first met. */
+export function awaitedEvents(spec: DirectorSpec): string[] {
+  const ids = new Set<string>();
+  const walk = (cond: Condition | undefined): void => {
+    if (!cond) return;
+    if ('all' in cond) cond.all.forEach(walk);
+    else if ('any' in cond) cond.any.forEach(walk);
+    else if ('not' in cond) walk(cond.not);
+    else if ('event' in cond) ids.add(cond.event);
+  };
+  conditions(spec).forEach(walk);
+  return [...ids];
+}
+
 /** Problems that make a director spec unusable with a scenario, and the
  *  expected actions nothing is watching for (they can only end `missed`). */
 export function lintDirector(
@@ -583,6 +647,7 @@ export function lintDirector(
       if ('setPhase' in effect && !phaseIds.has(effect.setPhase)) problems.push(`unknown phase "${effect.setPhase}"`);
     }
   }
+  for (const id of awaitedEvents(spec)) if (!eventIds.has(id)) problems.push(`a condition waits for unknown event "${id}"`);
   const unobserved = scenario.expectedActions.map((a) => a.id).filter((id) => !watched.has(id));
   return { problems, unobserved };
 }

@@ -138,6 +138,8 @@ describe('an event the script accounts for', () => {
     expect([...scriptedEventIds(s)].sort()).toEqual([s.events[0].id, s.events[1].id].sort());
     expect(phaseStartedBy(s.phases, s.events[0].id)?.id).toBe(s.phases[1].id);
     expect(phaseStartedBy(s.phases, s.events[1].id)).toBeUndefined();
+    // A case begins in its first phase, so that one fires nothing.
+    expect(phaseStartedBy(s.phases.slice(1), s.events[0].id)).toBeUndefined();
   });
 
   it('renamed: the phase that starts with it and every line follow', () => {

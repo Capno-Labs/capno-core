@@ -1,5 +1,5 @@
 import type { ScenarioEvent, SimSnapshot, SimulationEngine } from '@/lib/engine';
-import { nextUnfiredEvent } from '@/lib/engine/flow';
+import { finalEventId, inFiringOrder, nextUnfiredEvent, nowView, type NowView } from '@/lib/engine/flow';
 
 /**
  * The event the run screen offers as next, by itself: the bar's Fire, the N
@@ -11,10 +11,24 @@ export function nextEventOf(
   engine: SimulationEngine,
   snapshot: Pick<SimSnapshot, 'firedEventIds'>,
 ): ScenarioEvent | undefined {
+  const optional = engine.getOptionalEventIds();
   return nextUnfiredEvent(
     engine.getEvents(),
     snapshot.firedEventIds,
-    engine.scenario.events.at(-1)?.id,
+    finalEventId(engine.scenario, optional),
     engine.getPinnedNextEventId(),
+    optional,
+  );
+}
+
+/** Where this run is: what the Now view shows, and the run sheet in its place. */
+export function nowViewOf(engine: SimulationEngine, snapshot: Pick<SimSnapshot, 'firedEventIds' | 'phaseId'>): NowView {
+  return nowView(
+    engine.scenario,
+    engine.getEvents(),
+    inFiringOrder(snapshot.firedEventIds, engine.getFirings()),
+    snapshot.phaseId,
+    engine.getPinnedNextEventId(),
+    engine.getOptionalEventIds(),
   );
 }

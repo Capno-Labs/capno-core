@@ -4,14 +4,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { ActionMarkRow, STATUS_GLYPH, STATUS_TEXT } from '@/components/controller/ActionMarkRow';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { fireOnce } from '@/components/controller/fireOnce';
+import { nowViewOf } from '@/components/controller/nextEvent';
+import { OptionalTag } from '@/components/controller/OptionalTag';
 import { bringBelowBar } from '@/components/controller/runBar';
 import { ScriptLine } from '@/components/controller/ScriptPanel';
 import { useKeptScroll } from '@/components/controller/useKeptScroll';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
-import { inFiringOrder, nowView } from '@/lib/engine/flow';
-import type { ActionStatus, ExpectedAction } from '@/lib/engine/types';
+import type { ActionStatus, ExpectedAction, ScenarioEvent } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
@@ -55,10 +56,13 @@ type Place = 'open' | 'marked';
 export function NowPanel({
   ticked,
   onTick,
+  aside,
 }: {
   /** Ids of the script's lines ticked off, held by the rail. */
   ticked: ReadonlySet<string>;
   onTick: (cueId: string) => void;
+  /** At the end of its first line. */
+  aside?: ReactNode;
 }) {
   const { engine, snapshot, markAction, tryRun } = useControllerStore();
   const [held, setHeld] = useState<Record<string, Place>>({});
@@ -83,16 +87,7 @@ export function NowPanel({
     quiet.current = window.setTimeout(settle, QUIET_MS);
   }, []);
 
-  const view =
-    engine && snapshot
-      ? nowView(
-          engine.scenario,
-          engine.getEvents(),
-          inFiringOrder(snapshot.firedEventIds, engine.getFirings()),
-          snapshot.phaseId,
-          engine.getPinnedNextEventId(),
-        )
-      : null;
+  const view = engine && snapshot ? nowViewOf(engine, snapshot) : null;
   const latest = view?.latest;
   // The last time it fired: an event can be fired again.
   const latestAt = engine?.getFirings().findLast((f) => f.eventId === latest?.id)?.atSec;
@@ -112,6 +107,7 @@ export function NowPanel({
   const aheadPhase = ahead[0]?.phase;
   const aheadOpen = aheadChoice?.phase === aheadPhase && aheadChoice ? aheadChoice.open : now.length === 0;
   const soon = over ? [] : (view?.soon ?? []);
+  const choices = over ? [] : (view?.choices ?? []);
 
   // What happens brings the list back to its top (`useKeptScroll`). Where
   // the page scrolls it brings the page back to the panel's top too, but
@@ -190,8 +186,9 @@ export function NowPanel({
   if (!engine || !snapshot || !view) return null;
   if (snapshot.status === 'idle') {
     return (
-      <section className="card" data-now>
-        <p className="text-sm text-muted">What to do now is shown here once the case has started.</p>
+      <section className="card flex items-center gap-2" data-now>
+        <p className="min-w-0 flex-1 text-sm text-muted">What to do now is shown here once the case has started.</p>
+        {aside}
       </section>
     );
   }
@@ -219,6 +216,33 @@ export function NowPanel({
       ))}
     </ul>
   );
+  const fireRows = (events: readonly ScenarioEvent[], kind: 'soon' | 'choice') => (
+    <ul className="space-y-1">
+      {events.map((event) => {
+        const { short, imminent } = eventTiming(event, engine.scenario.phases, snapshot);
+        return (
+          <li key={event.id}>
+            <button
+              type="button"
+              {...{ [`data-${kind}`]: event.id }}
+              aria-label={`Fire now: ${event.label}${kind === 'choice' ? ' (optional)' : ''}`}
+              title={event.description ?? event.label}
+              onClick={() => fireOnce(event.id)}
+              className={`flex min-h-11 w-full items-center gap-2 rounded-ctl px-2.5 py-1.5 text-left ring-1 transition ${
+                imminent ? 'bg-warn-soft ring-warn/40' : 'bg-panel ring-line hover:bg-panel-2'
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
+              <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink-2">{event.label}</span>
+              {kind === 'choice' && <OptionalTag />}
+              {short && <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{short}</span>}
+              <span className="shrink-0 text-xs font-bold text-brand-strong">Fire</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
   const group = (heading: ReactNode, body: ReactNode, name: string) => (
     <div className="space-y-1" data-now-group={name}>
       <h3 className={HEADING}>{heading}</h3>
@@ -228,22 +252,25 @@ export function NowPanel({
 
   return (
     <section ref={panel} className="card flex flex-col gap-2 fit:h-full fit:min-h-0 fit:p-3" data-now>
-      <div className="flex items-baseline gap-2" data-now-latest={latest?.id ?? ''}>
-        {latest ? (
-          <>
-            <span className={`h-2 w-2 shrink-0 self-center rounded-full ${CATEGORY_DOT[latest.category]}`} />
-            <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink" title={latest.description ?? latest.label}>
-              {latest.label}
-            </h2>
-            {latestAt !== undefined && (
-              <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
-                {formatClock(snapshot.elapsedSec - latestAt)} ago
-              </span>
-            )}
-          </>
-        ) : (
-          <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{phase?.label ?? 'Started'}</h2>
-        )}
+      <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2" data-now-latest={latest?.id ?? ''}>
+          {latest ? (
+            <>
+              <span className={`h-2 w-2 shrink-0 self-center rounded-full ${CATEGORY_DOT[latest.category]}`} />
+              <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink" title={latest.description ?? latest.label}>
+                {latest.label}
+              </h2>
+              {latestAt !== undefined && (
+                <span className="shrink-0 font-mono text-xs tabular-nums text-muted">
+                  {formatClock(snapshot.elapsedSec - latestAt)} ago
+                </span>
+              )}
+            </>
+          ) : (
+            <h2 className="min-w-0 flex-1 truncate text-sm font-bold text-ink">{phase?.label ?? 'Started'}</h2>
+          )}
+        </div>
+        {aside}
       </div>
 
       <div
@@ -318,35 +345,8 @@ export function NowPanel({
           </p>
         )}
 
-        {soon.length > 0 &&
-          group(
-            'After the next one',
-            <ul className="space-y-1">
-              {soon.map((event) => {
-                const { short, imminent } = eventTiming(event, engine.scenario.phases, snapshot);
-                return (
-                  <li key={event.id}>
-                    <button
-                      type="button"
-                      data-soon={event.id}
-                      aria-label={`Fire now: ${event.label}`}
-                      title={event.description ?? event.label}
-                      onClick={() => fireOnce(event.id)}
-                      className={`flex min-h-11 w-full items-center gap-2 rounded-ctl px-2.5 py-1.5 text-left ring-1 transition ${
-                        imminent ? 'bg-warn-soft ring-warn/40' : 'bg-panel ring-line hover:bg-panel-2'
-                      }`}
-                    >
-                      <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
-                      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold text-ink-2">{event.label}</span>
-                      {short && <span className="shrink-0 font-mono text-xs tabular-nums text-muted">{short}</span>}
-                      <span className="shrink-0 text-xs font-bold text-brand-strong">Fire</span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>,
-            'soon',
-          )}
+        {soon.length > 0 && group(view?.next ? 'After the next one' : 'Added in this run', fireRows(soon, 'soon'), 'soon')}
+        {choices.length > 0 && group('Only when you choose', fireRows(choices, 'choice'), 'choices')}
 
         {marked.length > 0 && (
           <div className="border-t border-line pt-1" data-now-marked>

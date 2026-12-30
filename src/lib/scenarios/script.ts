@@ -173,9 +173,9 @@ export function scriptedEventIds(s: Pick<Scenario, 'phases' | 'anytime'>): Set<s
   ]);
 }
 
-/** The phase that fires event `eventId` when it starts, if one does. */
+/** The phase that fires event `eventId` when it starts, if one does. Never the first: a case begins in it. */
 export function phaseStartedBy(phases: readonly Phase[], eventId: string): Phase | undefined {
-  return phases.find((p) => p.onEnter === eventId);
+  return phases.find((p, i) => i > 0 && p.onEnter === eventId);
 }
 
 // ── Cast ──────────────────────────────────────────────────────────────────

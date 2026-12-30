@@ -1,3 +1,4 @@
+import { isManualEntry } from '../engine/engine';
 import type { LogEntry } from '../engine/types';
 import { sourceNames } from '../station/feed';
 
@@ -12,13 +13,14 @@ export interface TimelineRow {
 
 /**
  * The written record's timeline: the session's log, less the changes to
- * the vitals when it is long. What the learners did always stays, whatever
+ * the vitals when it is long. A number that the instructor took over from
+ * the case, or gave back, stays. What the learners did always stays, whatever
  * answered it, with who it came from.
  */
 export function timeline(log: readonly LogEntry[]): TimelineRow[] {
   const nameOf = sourceNames(log);
   return log
-    .filter((entry) => entry.from || entry.kind !== 'vital_change' || log.length < ALL_LINES_BELOW)
+    .filter((entry) => entry.from || entry.kind !== 'vital_change' || log.length < ALL_LINES_BELOW || isManualEntry(entry))
     .map((entry) => {
       const from = nameOf(entry);
       return { entry, ...(from === undefined ? {} : { from }) };

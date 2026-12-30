@@ -1,13 +1,19 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { startsBy } from '@/lib/engine/flow';
 import type { Scenario } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
-import { authoredRule, broughtBy, choices, describe, triggers, withAction, withItem, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
+import { actionRule, saysMore, authoredRule, broughtBy, broughtMoves, broughtSaid, choices, describe, moments, triggers, withDone, withItem, withoutActionRule, withoutItem, withTrigger, type Choice, type Criterion, type Draft } from '@/lib/rules/case';
 import { cameWith, listedBy, namesOf, standsOn, type ListedItem, type RulesHost } from '@/lib/rules/host';
+import { ActionCounts } from './ActionCounts';
+import { EndsCard, MovesCard } from './MovesCards';
+import { OwnDrugsCard } from './OwnDrugsCard';
 import { QuestionsCard } from './QuestionsCard';
 import { ruleProblems } from './readiness';
 import { SectionCard } from './sections/SectionHead';
+import { StandardTrayCard } from './StandardTrayCard';
+import { SaidCard, StepsCard } from './StepsAndSaidCards';
 
 const written = (rules: Draft) => JSON.stringify(rules, null, 2);
 
@@ -99,11 +105,15 @@ export function LearnerStationForm({
   const file = stands?.file;
   const offered = useMemo(() => (file ? choices(file, scenario) : []), [file, scenario]);
   const setOff = useMemo(() => (file ? triggers(file, scenario) : {}), [file, scenario]);
+  // What a row of an action's rule, a move or an ending can be picked from: what a learner does, and the moments the case has a name for.
+  const rows = useMemo(() => (file ? [...offered, ...moments(file, scenario)] : []), [file, offered, scenario]);
   const library = useMemo(() => namesOf(host, items), [host, items]);
   // What the case's library items bring of questions and cast: it changes
   // with the items named and with nothing else that is typed.
   const named = whole ? JSON.stringify({ id: whole.id, version: whole.version, scenario: whole.scenario, patient: whole.patient, use: whole.use }) : '';
   const brought = useMemo(() => (named === '' ? undefined : broughtBy(JSON.parse(named) as Draft, host.library)), [host, named]);
+  const broughtToSay = useMemo(() => (named === '' ? undefined : broughtSaid(JSON.parse(named) as Draft, host.library)), [host, named]);
+  const broughtToMove = useMemo(() => (named === '' ? undefined : broughtMoves(JSON.parse(named) as Draft, host.library)), [host, named]);
   // What stops the rules running, in the words the editor's checklist uses.
   const stopped = useMemo(() => ruleProblems(scenario, stands), [scenario, stands]);
 
@@ -197,105 +207,148 @@ export function LearnerStationForm({
 
       {own && (
         <>
-          <SectionCard
-            title="From the library"
-            hint="What goes on the learner station, and what comes with it. Putting an item in brings its medications, controls, steps and criteria."
-          >
-            {kinds.map((kind) => (
-              <div key={kind}>
-                <h4 className="label">{kind}</h4>
-                <ul className="space-y-1.5">
-                  {items
-                    .filter((item) => item.kindLabel === kind)
-                    .map((item) => (
-                      <LibraryRow
-                        key={item.id}
-                        item={item}
-                        state={used.includes(item.id) ? 'in' : along.has(item.id) ? 'with' : 'out'}
-                        onAdd={() => change(withItem(own, item.id))}
-                        onRemove={() => change(withoutItem(own, item.id))}
-                      />
-                    ))}
-                </ul>
-              </div>
-            ))}
-          </SectionCard>
-
-          <QuestionsCard scenario={scenario} draft={own} brought={brought} file={file} offered={offered} onChange={change} />
-
-          <SectionCard
-            title="Expected actions: what counts as done"
-            hint="One thing a learner does at the station that counts as the action. An action nothing marks is yours to mark."
-          >
-            <ul className="space-y-2">
-              {scenario.expectedActions.map((action) => {
-                const rule = file?.actions[action.id];
-                const mine = Object.prototype.hasOwnProperty.call(ownActions, action.id);
-                return (
-                  <li key={action.id} className="rounded-ctl bg-panel-2 p-3" data-action={action.id}>
-                    <div className="flex flex-wrap items-start gap-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-ink">{action.label}</p>
-                        <p className="text-xs text-ink-2" data-testid="counts">
-                          {rule && file ? `Done when ${describe(rule.done, file, scenario)}` : 'Marked by the instructor'}
-                          {rule && <span className="text-muted"> · {mine ? 'this case' : 'from the library'}</span>}
-                        </p>
-                      </div>
-                      <Picker label="Counts when" offered={offered} onPick={(c) => change(withAction(own, action.id, c))} />
-                      {mine && (
-                        <button type="button" className="btn-ghost btn-sm" onClick={() => change(withAction(own, action.id, undefined))}>
-                          Take back
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </SectionCard>
-
-          <SectionCard
-            title="Events: what sets each off"
-            hint="One thing that fires the event, once. An event nothing sets off is yours to fire."
-          >
-            <ul className="space-y-2">
-              {scenario.events.map((event) => {
-                const by = setOff[event.id] ?? [];
-                return (
-                  <li key={event.id} className="rounded-ctl bg-panel-2 p-3" data-event={event.id}>
-                    <div className="flex flex-wrap items-start gap-2">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-ink">
-                          {event.label}
-                          {event.autoAtSec !== undefined && (
-                            <span className="ml-2 font-normal text-muted">the scenario times it at {formatClock(event.autoAtSec)}</span>
-                          )}
-                        </p>
-                        <p className="text-xs text-ink-2" data-testid="set-off">
-                          {by.length === 0 ? 'Fired by the instructor' : `Fires ${by.join('; and ')}`}
-                        </p>
-                      </div>
-                      <Picker
-                        label="Fires when"
-                        offered={offered}
-                        atItsTime={event.autoAtSec === undefined ? undefined : `At its own time (${formatClock(event.autoAtSec)})`}
-                        onPick={(c) => change(withTrigger(own, event.id, c ?? { atItsTime: event.id }))}
-                      />
-                      {pageWrote(event.id) && (
-                        <button type="button" className="btn-ghost btn-sm" onClick={() => change(withTrigger(own, event.id, undefined))}>
-                          Leave to the instructor
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-            <p className="text-xs text-faint">
-              A pick here writes one rule for an event: once, when one thing happens. Amounts, combinations and rules that
-              answer every time are written in the case file below; they are shown here and left alone.
+          {/* A pick writes the case file's text from the case as last accepted. While
+              the text is unfinished that would write over what was typed, so the
+              picks wait; the text itself stays open. */}
+          {notJson !== null && (
+            <p className="text-sm text-warn" role="status" data-testid="rules-wait">
+              Finish the edit under “Advanced: the case file” before changing the tray or other rules here.
             </p>
-          </SectionCard>
+          )}
+          <fieldset disabled={notJson !== null} className="min-w-0 space-y-4" aria-label="Learner station controls">
+            <StandardTrayCard host={host} draft={own} items={items} onChange={change} />
+
+            <SectionCard
+              title="From the library"
+              hint="What goes on the learner station, and what comes with it. Putting an item in brings its medications, controls, steps and criteria."
+            >
+              {kinds.map((kind) => (
+                <div key={kind}>
+                  <h4 className="label">{kind}</h4>
+                  <ul className="space-y-1.5">
+                    {items
+                      .filter((item) => item.kindLabel === kind)
+                      .map((item) => (
+                        <LibraryRow
+                          key={item.id}
+                          item={item}
+                          state={used.includes(item.id) ? 'in' : along.has(item.id) ? 'with' : 'out'}
+                          onAdd={() => change(withItem(own, item.id))}
+                          onRemove={() => change(withoutItem(own, item.id))}
+                        />
+                      ))}
+                  </ul>
+                </div>
+              ))}
+            </SectionCard>
+
+            <OwnDrugsCard draft={own} file={file} library={host.library} onChange={change} />
+
+            <QuestionsCard scenario={scenario} draft={own} brought={brought} file={file} offered={offered} onChange={change} />
+
+            <StepsCard draft={own} brought={broughtToSay} onChange={change} />
+
+            <SaidCard draft={own} brought={broughtToSay} onChange={change} />
+
+            <SectionCard
+              title="Expected actions: what counts as done"
+              hint="One thing a learner does at the station that counts as the action. An action nothing marks is yours to mark."
+            >
+              <ul className="space-y-2">
+                {scenario.expectedActions.map((action) => {
+                  const rule = file?.actions[action.id];
+                  const mine = Object.prototype.hasOwnProperty.call(ownActions, action.id);
+                  return (
+                    <li key={action.id} className="rounded-ctl bg-panel-2 p-3" data-action={action.id}>
+                      <div className="flex flex-wrap items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-ink">{action.label}</p>
+                          <p className="text-xs text-ink-2" data-testid="counts">
+                            {rule && file ? `Done when ${describe(rule.done, file, scenario)}` : 'Marked by the instructor'}
+                            {rule && <span className="text-muted"> · {mine ? 'this case' : 'from the library'}</span>}
+                            {rule && file && saysMore(actionRule(own, file, action.id)) && (
+                              <span className="text-muted" data-counts-also>
+                                {' '}
+                                · more is written for it, under More
+                              </span>
+                            )}
+                          </p>
+                        </div>
+                        <Picker label="Counts when" offered={offered} onPick={(c) => c !== undefined && change(withDone(own, file, action.id, c))} />
+                        {mine && (
+                          <button type="button" className="btn-ghost btn-sm" onClick={() => change(withoutActionRule(own, action.id))}>
+                            Take back
+                          </button>
+                        )}
+                      </div>
+                      <details className="mt-2" data-counts-fold>
+                        <summary className="cursor-pointer text-xs text-ink-2">More: and/or, from when, until when, wrong if, prompts</summary>
+                        <div className="mt-2">
+                          <ActionCounts scenario={scenario} draft={own} file={file} actionId={action.id} label={action.label} offered={rows} onChange={change} />
+                        </div>
+                      </details>
+                    </li>
+                  );
+                })}
+              </ul>
+            </SectionCard>
+
+            <SectionCard
+              title="Events: what sets each off"
+              hint="One thing that fires the event, once. An event nothing sets off is yours to fire."
+            >
+              <ul className="space-y-2">
+                {scenario.events.map((event) => {
+                  const by = setOff[event.id] ?? [];
+                  // Marked, and nothing fires it by itself: the mark holds.
+                  const chosen = event.optional === true && by.length === 0 && startsBy(event, scenario.phases) === undefined;
+                  return (
+                    <li key={event.id} className="rounded-ctl bg-panel-2 p-3" data-event={event.id}>
+                      <div className="flex flex-wrap items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-ink">
+                            {event.label}
+                            {event.autoAtSec !== undefined && (
+                              <span className="ml-2 font-normal text-muted">the scenario times it at {formatClock(event.autoAtSec)}</span>
+                            )}
+                          </p>
+                          <p className="text-xs text-ink-2" data-testid="set-off">
+                            {by.length > 0
+                              ? `Fires ${by.join('; and ')}`
+                              : chosen
+                                ? 'Fired only when the instructor chooses it. To let a rule fire it, turn that off on the event in Progression.'
+                                : 'Fired by the instructor'}
+                          </p>
+                        </div>
+                        {/* An event kept for the instructor to choose is not given a rule. */}
+                        {!chosen && (
+                          <Picker
+                            label="Fires when"
+                            offered={offered}
+                            atItsTime={event.autoAtSec === undefined ? undefined : `At its own time (${formatClock(event.autoAtSec)})`}
+                            onPick={(c) => change(withTrigger(own, event.id, c ?? { atItsTime: event.id }))}
+                          />
+                        )}
+                        {pageWrote(event.id) && (
+                          <button type="button" className="btn-ghost btn-sm" onClick={() => change(withTrigger(own, event.id, undefined))}>
+                            Leave to the instructor
+                          </button>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-xs text-faint">
+                A pick here writes one rule for an event: once, when one thing happens. Amounts, combinations and rules that
+                answer every time are written in the case file below; they are shown here and left alone.
+              </p>
+            </SectionCard>
+
+            <MovesCard scenario={scenario} draft={own} brought={broughtToMove} file={file} offered={rows} onChange={change} />
+
+            <EndsCard scenario={scenario} draft={own} brought={broughtToMove} file={file} offered={rows} onChange={change} />
+          </fieldset>
 
           <details className="card" data-testid="rules-as-text">
             <summary className="cursor-pointer text-sm font-bold text-ink">Advanced: the case file</summary>
@@ -313,7 +366,8 @@ export function LearnerStationForm({
             />
             {notJson && (
               <p className="mt-2 text-xs text-warn" role="alert">
-                Not saved into the case until it is JSON again: {notJson}
+                Not saved into the case until it is JSON again: {notJson} The tray and the other choices above wait until
+                then, so that nothing typed here is written over.
               </p>
             )}
             <div className="mt-4 grid gap-4 text-xs md:grid-cols-2">

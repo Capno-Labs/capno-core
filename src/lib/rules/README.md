@@ -48,6 +48,18 @@ of the scenario's expected actions, and what sets off each of its events.
 There is no code in one, and every object is strict, so a misspelt
 criterion is an error and not a rule that never fires.
 
+A criterion can wait for one of the scenario's events to have happened
+(`happened`, the runtime's `event` condition). It holds once the event
+has fired in this session, whoever or whatever fired it: an instructor by
+hand, the scenario's own time, or a rule. It reads what the engine has
+fired and nothing else, so a session an instructor steered still replays
+from its inputs. An event the rules only offered to an instructor, who has
+not taken it, has not happened. Nothing moves the phase because of it
+unless a rule of the case says so.
+It is read as a fact is: a window it opens judges what comes from the
+next step on, so an entry taken on the very step the event was fired on
+is before the window, whichever came first.
+
 A case can name who else is in the room (`cast`) and give them lines. A
 line the case says when something happens (`tell` on an event) and a
 finding's answer (`tell`, and each answer it gives `instead`) can each
@@ -95,7 +107,12 @@ list. What a record gave is kept by the one rule of assembly that is the
 shelves' own: the shelves of what a case uses come first, in the order
 used, then the case's own, and a shelf whose id is already there
 replaces the earlier one where it stood. A case can so restate a shelf
-it was given, its name or what is on it, without moving its tab. Within
+it was given, its name or what is on it, without moving its tab. A
+shelf may be `manualOnly`: what is on it is laid out with no amount one
+tap away (`compile.ts` cuts the layout's `presets` and nothing else: the
+medication's entry, the pack and what a rule reads are what they were),
+and a shelf so marked stays so when a case restates it. The standard
+tray's five shelves are marked. Within
 one file a shelf is written once: two of one id in the same list are
 refused. `case/case.test.ts` holds each of these, the store included.
 
@@ -148,7 +165,10 @@ stands. The editor's learner-station form
 (`src/components/editor/LearnerStationForm.tsx`) reads a library only
 through a host, so a page with a library of its own mounts the same form
 and hands it that library. `OPEN_HOST` (`builtin.ts`) is this app's: the
-built-in library on the scripted patient.
+built-in library on the scripted patient. A host can name a standard tray
+(`standardTray`: library items a new case's station starts with), which
+the form puts on or takes off as a whole (`withStandardTray`,
+`withoutStandardTray`); this app's is `STATION_TRAY`.
 
 Nothing a case is made of is kept here. The library of items a case can
 `use` (a medication, the machine, a set of steps or findings, a problem
@@ -227,6 +247,38 @@ about to send cannot send more.
    tube in the esophagus included, while the tube stays where it is.
 5. **How much the rules decide is an input** (`set_rules`): automatic,
    suggest (each decision waits to be accepted or passed over) or manual.
+   **The rules stop when the case has ended, and it has ended only when
+   an ending is carried out.** Automatic: at once, as an ending's "when"
+   holds. Suggest: the ending is offered and the rules go on until it is
+   accepted; passed over, it is not offered again and is not carried out
+   later under automatic, while the case's other endings still are.
+   Manual: nothing is offered and the rules go on.
+
+   | Level | An ending's "when" holds | After that |
+   | --- | --- | --- |
+   | automatic | the case ends at once | nothing more is judged |
+   | suggest | it is offered, once | the rules go on until it is accepted; passed over, it is gone for the run |
+   | manual | nothing is offered | the rules go on |
+
+   What the learners did before an ending was accepted, and no step had
+   looked at, is judged as the case ends. Endings are told apart
+   by their place in the case's list (`Suggested.at`), so two under one
+   word have a count of seconds, an offer and a passing over each.
+   **Not yet what a new run does.** A run on the controller still begins
+   under the old rule (`NEW_RUNS` in `store/rulesRun.ts`): an app built
+   before `endings` was known refuses a record that carries it, so every
+   reader learns the word before any run writes it. A session made
+   directly (`new BrainSession`) with no rule named is under the new one.
+   A session that ran before this (2026-12) stopped its rules the moment
+   an ending's "when" held and told endings apart by their word. Its
+   inputs give its record only under that rule, so the rule a run began
+   under is fixed for it and goes with it: `BrainOptions.endings`,
+   `RunPlace.endings` and `KeptRun.endings` for a run put back or moved,
+   `SessionReplay.endings` in its record. `carried` is written by every
+   run that began under the new rule; absent means the old one, and
+   nothing adds it to a record afterwards (`endingCarried.test.ts`,
+   `controllerStore.endings.test.ts`, and `testkit/endingBefore.json`,
+   which the old code wrote and must not be made again).
 6. **The patient is a plug-in.** The session knows it only through
    `Patient` and `PatientKind`. The scripted patient here computes nothing:
    the vitals are the scenario's baseline and what its authored events

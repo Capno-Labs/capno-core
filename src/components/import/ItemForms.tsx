@@ -215,7 +215,7 @@ export function ItemForm({
           actions={context.actions}
           onChange={(patch) => onChange(merge(event, patch))}
           onLabel={(label) => onChange({ ...event, label })}
-          onSetAuto={(auto) => onChange(merge(event, { autoAtSec: auto ? (event.autoAtSec ?? 0) : undefined }))}
+          onSetAuto={(auto) => onChange(merge(event, auto ? { autoAtSec: event.autoAtSec ?? 0, optional: undefined } : { autoAtSec: undefined }))}
         />
       );
     }

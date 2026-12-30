@@ -179,6 +179,26 @@ const SAID: Record<(typeof STATEMENT_KINDS)[number], string> = {
   reassess: 'reassessed',
 };
 
+const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth'];
+/** "11th", "21st", "22nd", "23rd". */
+const nth = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
+
+/**
+ * One of the scenario's events by its label, in quotes. Two events can
+ * carry one label: each is then told from the other by its place among
+ * them in the scenario's order ("the second “…”"), so a list of them never
+ * offers the same words twice and a saved criterion says which it means.
+ * An id the scenario does not have is shown as written.
+ */
+export function eventName(scenario: Pick<Scenario, 'events'>, eventId: string): string {
+  const event = scenario.events.find((e) => e.id === eventId);
+  if (!event) return `“${eventId}”`;
+  const alike = scenario.events.filter((e) => e.label === event.label);
+  if (alike.length < 2) return `“${event.label}”`;
+  const at = alike.indexOf(event);
+  return `the ${ORDINALS[at] ?? nth(at + 1)} “${event.label}”`;
+}
+
 /**
  * A criterion as a sentence, with the case's own names for things. `file`
  * is the case whole; a name the case does not have is shown as written.
@@ -209,6 +229,7 @@ export function describe(c: Criterion, file: CaseFile, scenario: Scenario): stri
     return event?.autoAtSec === undefined ? `the scenario's time for “${event?.label ?? c.atItsTime}”` : `at ${clock(event.autoAtSec)}, the scenario's time for it`;
   }
   if ('atScenarioEnd' in c) return `the scenario's ${scenario.estimatedMinutes} minutes have run`;
+  if ('happened' in c) return `${eventName(scenario, c.happened)} has happened`;
   return `${c.fact} ${bounds(c)}${c.forSec === undefined ? '' : `, held for ${c.forSec} s`}`;
 }
 
@@ -330,7 +351,11 @@ export function withShelved(draft: Draft, file: CaseFile, itemId: string, shelfI
   // The case's own shelves as written: a list, each entry read as it is found.
   let shelves = list<unknown>(draft.shelves);
   const is = (id: string) => (entry: unknown) => record<unknown>(entry).id === id;
-  const put = (shelf: Shelf) => {
+  // A shelf's `manualOnly` is written only where the case wrote it. One a
+  // library item brought is not copied in: assembly keeps it on the shelf
+  // by its id, and a case kept without the word reads as it always did.
+  const put = ({ manualOnly: _brought, ...rest }: Shelf) => {
+    const shelf: Shelf = record<unknown>(shelves.find(is(rest.id))).manualOnly === true ? { ...rest, manualOnly: true } : rest;
     shelves = shelves.some(is(shelf.id)) ? shelves.map((entry) => (is(shelf.id)(entry) ? shelf : entry)) : [...shelves, shelf];
   };
   for (const shelf of on) {
@@ -375,6 +400,13 @@ export function withTrigger(draft: Draft, eventId: string, when: Criterion | und
   };
   const events = list<EventEntry>(draft.events).filter((e) => !mine(e));
   return { ...draft, events: when === undefined ? events : [...events, { id: authoredRule(eventId), fire: eventId, when }] };
+}
+
+/** The scenario's events a checked case can set off. None when it could not be put together. */
+export function setOffBy(stands: Pick<Standing, 'file' | 'unfired'> | null, scenario: Pick<Scenario, 'events'>): ReadonlySet<string> {
+  if (!stands?.file) return new Set();
+  const left = new Set(stands.unfired);
+  return new Set(scenario.events.map((e) => e.id).filter((id) => !left.has(id)));
 }
 
 /** What sets off each of the scenario's events in this case, in words. */
@@ -465,7 +497,8 @@ const unchanged = (before: Draft, after: Draft): Draft => (JSON.stringify(before
  * A case's rules after one of its scenario's events, expected actions or
  * phases took a new id: every place the rules name it by the old id names
  * it by the new one. For an event that is the rules that fire it or scale
- * it, an event copied from it, a criterion that waits for its time, a log
+ * it, an event copied from it, a criterion that waits for its time or for
+ * it to have happened, a log
  * line that prints its label, and the id of the rule the authoring page
  * wrote for it. What a library item says is the library's and is not
  * rewritten: a rule of an item's that names the old id is said by
@@ -498,7 +531,7 @@ export function renamed(draft: Draft, kind: Named, from: string, to: string): Dr
   // that id, which has not been renamed: nothing follows.
   if (ownEvents(draft).has(from)) return draft;
   const printed = (text: unknown) => (typeof text === 'string' ? text.split(`{label:${from}}`).join(`{label:${to}}`) : text);
-  const out = withCriteria(draft, (c) => ('atItsTime' in c ? { ...c, atItsTime: swap(c.atItsTime) } : c));
+  const out = withCriteria(draft, (c) => ('atItsTime' in c ? { ...c, atItsTime: swap(c.atItsTime) } : 'happened' in c ? { ...c, happened: swap(c.happened) } : c));
   if (Array.isArray(out.events)) {
     out.events = out.events.map((e) => {
       if (!isObject(e)) return e;
@@ -525,7 +558,7 @@ export function renamed(draft: Draft, kind: Named, from: string, to: string): Dr
  *
  * What cannot be taken out without deciding something for the author is
  * left, and `standing` then says it: a criterion that waits for the removed
- * event's time, a log line that prints its label, a rule left with a line
+ * event's time or for it to have happened, a log line that prints its label, a rule left with a line
  * to say and no id of its own. The draft itself is
  * returned when it names nothing of what was removed.
  */

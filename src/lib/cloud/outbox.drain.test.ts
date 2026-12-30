@@ -12,14 +12,18 @@ import type { ArchivedSession } from '../engine/types';
  * one set of Web Locks. A write waits in `net` until the test lets it land.
  */
 interface Write {
-  kind: 'upsert' | 'update' | 'delete';
+  kind: 'insert' | 'upsert' | 'update' | 'delete';
   id: string;
+  /** It reaches the table, and nobody is there to be answered. */
+  arrive: () => void;
   /** Let it reach the table (or be lost), and be answered. */
   land: (how?: 'offline' | 'refused' | 'no answer') => void;
 }
 const world = vi.hoisted(() => ({
   rows: new Map<string, { names?: string[]; title?: string; by?: string }>(),
   versions: [] as string[],
+  /** All that was sent of a session's row, to be read back. */
+  whole: new Map<string, object>(),
   net: [] as unknown[],
   /** Writes land at once. */
   open: false,
@@ -33,7 +37,7 @@ const net = world.net as Write[];
 vi.mock('./authStore', () => ({
   isCloudFaculty: () => world.user !== null,
   onSignedIn: (listener: () => void) => void world.signedIn.push(listener),
-  useAuthStore: { getState: () => ({ user: world.user && { id: world.user } }) },
+  useAuthStore: { subscribe: () => () => {}, getState: () => ({ user: world.user && { id: world.user } }) },
 }));
 vi.mock('../sync/supabase', () => {
   const mine = (id: string) => (world.rows.get(id)?.by ?? world.user) === world.user;
@@ -41,12 +45,13 @@ vi.mock('../sync/supabase', () => {
     new Promise<{ data: T; error: { code?: string; message: string } | null }>((answer) => {
       const land: Write['land'] = (how) => {
         if (!how && by !== undefined && (by !== world.user || !mine(id))) how = 'refused';
-        if (how === 'no answer') answer({ data: (apply(), none), error: { message: 'Failed to fetch' } });
+        if (how === 'no answer') answer({ data: (kind === 'insert' && world.rows.has(id) ? none : apply(), none), error: { message: 'Failed to fetch' } });
         else if (how ?? (world.user ? undefined : 'refused')) answer({ data: none, error: how === 'offline' ? { message: 'Failed to fetch' } : { code: '42501', message: 'row-level security' } });
+        else if (kind === 'insert' && world.rows.has(id)) answer({ data: none, error: { code: '23505', message: 'duplicate key value' } });
         else answer({ data: apply(), error: null });
       };
       if (world.open) land();
-      else world.net.push({ kind, id, land });
+      else world.net.push({ kind, id, land, arrive: () => void apply() });
     });
   type Row = { id: string; learner_names?: string[]; title?: string; status?: string; faculty_id?: string; owner_id?: string };
   const say = (row: Row) => ({ ...(row.learner_names ? { names: row.learner_names } : {}), ...(row.title ? { title: row.title } : {}), ...(row.faculty_id || row.owner_id ? { by: row.faculty_id ?? row.owner_id } : {}) });
@@ -64,16 +69,20 @@ vi.mock('../sync/supabase', () => {
           write('upsert', row.id, () => void world.rows.set(row.id, say(row)), undefined, row.faculty_id ?? row.owner_id ?? 'nobody'),
         update: (row: Row) => ({
           eq: (_: string, id: string) => ({
-            select: () => write('update', id, () => (world.rows.has(id) && mine(id) ? (world.rows.set(id, { ...world.rows.get(id), ...say(row) }), [{ id }]) : []), []),
+            select: () => write('update', id, () => (world.rows.has(id) && mine(id) ? (world.rows.set(id, { ...world.rows.get(id), ...say(row) }), world.whole.set(id, { ...world.whole.get(id), ...row }), [{ id }]) : []), []),
           }),
         }),
         delete: () => ({
           eq: (_: string, id: string) => ({ select: () => write('delete', id, () => (world.rows.delete(id) ? [{ id }] : []), []) }),
         }),
-        insert: (row: { definition: { title: string } }) => ({
-          select: () => ({ single: async () => ({ data: { id: world.versions.push(row.definition.title) }, error: null }) }),
-        }),
-        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'scenarios' ? { status: 'draft' } : null, error: null }) }) }),
+        insert: (row: Row & { definition: { title: string } }) =>
+          table === 'sessions'
+            ? write('insert', row.id, () => void (world.rows.set(row.id, say(row)), world.whole.set(row.id, row)), undefined, row.faculty_id ?? 'nobody')
+            : { select: () => ({ single: async () => ({ data: { id: world.versions.push(row.definition.title) }, error: null }) }) },
+        select: () => ({ limit: async () => ({ data: null, error: { code: '42703', message: 'column sessions.org_id does not exist' } }), eq: (_: string, id: string) => table === 'org_members'
+          // Set up from db/schema.sql: it has no programs.
+          ? Promise.resolve({ data: null, error: { code: 'PGRST205', message: 'no such table' } })
+          : ({ maybeSingle: async () => ({ data: table === 'scenarios' ? { status: 'draft' } : table === 'sessions' && world.rows.has(id) ? (world.whole.get(id) ?? { id }) : null, error: null }) }) }),
       }),
     }),
   };
@@ -125,6 +134,7 @@ beforeEach(() => {
   vi.stubGlobal('navigator', { locks: webLocks() });
   vi.useFakeTimers();
   world.rows.clear();
+  world.whole.clear();
   world.versions.length = net.length = world.signedIn.length = 0;
   world.open = false;
   world.user = 'ana';
@@ -207,7 +217,7 @@ describe('queued while another is being sent', () => {
     await settle();
     void tab.name('AAAA', 'Sam');
     void tab.name('AAAA', 'Sam', 'Lee');
-    expect(await land()).toBe('upsert AAAA');
+    expect(await land()).toBe('insert AAAA');
     const last = tab.name('AAAA', 'Sam', 'Lee', 'Kim');
     expect(await land()).toBe('update AAAA');
     // The change made as that one was sent is sent in turn.
@@ -225,14 +235,14 @@ describe('queued while another is being sent', () => {
     await settle();
     tab.archive.archiveSession(session('BBBB'));
     tab.queue.enqueue('session', 'BBBB'); // and nobody asks again
-    expect(await land('offline')).toBe('upsert AAAA');
-    expect(await land()).toBe('upsert BBBB');
+    expect(await land('offline')).toBe('insert AAAA');
+    expect(await land()).toBe('insert BBBB');
     await quiet();
     expect([...world.rows.keys()]).toEqual([row('BBBB')]);
     expect(tab.queue.queuedCount()).toBe(1);
 
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(await land()).toBe('upsert AAAA');
+    expect(await land()).toBe('insert AAAA');
     expect(world.rows.size).toBe(2);
     expect(tab.queue.queuedCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(60 * 60_000);
@@ -265,7 +275,9 @@ describe('queued while another is being sent', () => {
     void tab.name('AAAA', 'Sam');
     await settle();
     // Closed: what it had begun lands, and it never hears of it.
-    world.rows.set(row('AAAA'), { names: [] });
+    expect(net).toHaveLength(1);
+    net[0].arrive();
+    expect(names('AAAA')).toEqual([]);
     net.length = 0;
     vi.stubGlobal('navigator', { locks: webLocks() });
     const next = await openTab();
@@ -345,7 +357,7 @@ describe('two tabs', () => {
     one.queue.enqueue('session', 'BBBB');
     void one.queue.drain();
     void two.queue.drain();
-    expect([await land(), await land()]).toEqual(['upsert AAAA', 'upsert BBBB']);
+    expect([await land(), await land()]).toEqual(['insert AAAA', 'insert BBBB']);
     await quiet();
   });
 
@@ -422,9 +434,9 @@ describe('an upload that lands after its turn was taken from it', () => {
     const slow = await sending();
     void two.name('AAAA', 'Sam', 'Lee');
     await vi.advanceTimersByTimeAsync(60_000);
-    await land();
-    expect(names('AAAA')).toEqual(['Sam', 'Lee']);
+    // What became of the slow one is not known: nothing is sent over it.
     await quiet();
+    expect(names('AAAA')).toEqual([]);
     slow.land();
     await settle();
     expect(names('AAAA')).toEqual(['Sam']);
@@ -466,7 +478,7 @@ describe('two accounts on one device', () => {
   it('each has their own uploaded, once, and the latest of it', async () => {
     const tab = await anaLeaves();
     void tab.end('BBBB');
-    expect(await land()).toBe('upsert BBBB');
+    expect(await land()).toBe('insert BBBB');
     void tab.name('AAAA', 'Sam'); // by Ben, on Ana's record
     await vi.advanceTimersByTimeAsync(60 * 60_000);
     await quiet();
@@ -476,7 +488,7 @@ describe('two accounts on one device', () => {
     expect(await tab.queue.drain()).toEqual({ pushed: 0, failed: 0, dropped: [] });
     signOut();
     signIn('ana');
-    expect(await land()).toBe('upsert AAAA');
+    expect(await land()).toBe('insert AAAA');
     await landAll();
     expect(world.rows.get(row('AAAA'))).toEqual({ names: ['Sam'], by: 'ana' });
     expect(by(row('BBBB'))).toBe('ben');
@@ -646,10 +658,17 @@ describe('two accounts on one device', () => {
       const tab = await openTab();
       tab.archive.archiveSession(session('AAAA'));
       world.rows.set(row('AAAA'), { names: [], by: 'ana' });
+      const { snapshot, scenario, score } = session('AAAA');
+      world.whole.set(row('AAAA'), { faculty_id: 'ana', learner_names: [], sim_snapshot: snapshot, scenario_snapshot: scenario, score, ended_at: ENDED });
       uploaded(`session:${row('AAAA')}`);
+      signIn('ana');
+      const seen = await tab.cloud.compareArchived(tab.archive.getSession('AAAA')!, 'ana');
+      expect(seen?.is).toBe('same');
+      tab.queue.noteArchived(row('AAAA'), seen!.print!);
+      // His is not sent: the row is hers.
       signIn('ben');
       void tab.name('AAAA', 'By Ben');
-      await land('offline');
+      await quiet();
       signIn('ana');
       void tab.name('AAAA', 'By Ana');
       await landAll();
@@ -759,6 +778,7 @@ describe('two accounts on one device', () => {
   it('a backup of another account’s session: a change of it here does not write over theirs later', async () => {
     const tab = await openTab();
     world.rows.set(row('AAAA'), { names: ['Corrected since'], by: 'ana' });
+    world.whole.set(row('AAAA'), { learner_names: ['Corrected since'], faculty_id: 'ana', ended_at: ENDED });
     signIn('ben');
     const { mergeImported } = await import('../store/sessionExport');
     expect(tab.archive.replaceAllSessions(mergeImported([], [session('AAAA', 'ana'), session('BBBB', 'ben')]).merged)).toBe(true);
@@ -771,10 +791,11 @@ describe('two accounts on one device', () => {
     signIn('ana');
     await landAll();
     expect(world.rows.get(row('AAAA'))).toEqual({ names: ['Corrected since'], by: 'ana' });
-    // What she changes of it herself is sent.
+    // Nor does what she changes herself of this old copy, unasked.
     void tab.name('AAAA', 'Hers');
     await landAll();
-    expect(names('AAAA')).toEqual(['Hers']);
+    expect(names('AAAA')).toEqual(['Corrected since']);
+    expect(tab.cloud.uploadState(tab.archive.getSession('AAAA')!)).toBe('differs');
   });
 
   it('a case seen in the library is known to be its owner’s, whoever’s change of it waits', async () => {

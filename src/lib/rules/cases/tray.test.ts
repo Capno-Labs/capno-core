@@ -6,6 +6,7 @@ import { BUILT_IN_SCENARIOS } from '../../scenarios/registry';
 import { counted, strength } from '../../station/tablet';
 import { trayShelves } from '../../station/tray';
 import { BUILT_IN_CASES, BUILT_IN_LIBRARY, caseFor } from '../builtin';
+import { withShelved } from '../case/author';
 import { assembleCase, compileCase, learnerView, learnerViewSchema, libraryItemSchema, loadCase, type LearnerView, type LibraryItem } from '../case';
 import { lintPack } from '../session';
 import { at, learner, runSession } from '../testkit';
@@ -19,7 +20,8 @@ import { at, learner, runSession } from '../testkit';
  * What is counted one at a time (a tablet, a unit of blood) reads what
  * one of it is, and one press of its stepper is one of it.
  * Each item has the route and the class written here. No item the tray
- * added has a dose one tap away. Every note names where its number comes
+ * added has a dose one tap away, and on its shelves nothing has one: each
+ * shelf is marked `manualOnly`. Every note names where its number comes
  * from. And the one bundled case with rules is what it was.
  *
  * A number written in this file is the tray's own, copied here on
@@ -364,9 +366,8 @@ describe('the standard tray, as the library holds it', () => {
       const { topics, statements, named, phases, actions, events, copies, ends, steps, findings, cast } = item(id);
       for (const part of [topics, statements, named, phases, actions, events, copies, ends, steps, findings, cast]) expect(Object.keys(part), id).toEqual([]);
     }
-    // Of the whole tray, the only amounts one tap away are the three the library already had.
-    const offered = Object.fromEntries([...whole.view.drugs, ...whole.view.fluids, ...whole.view.counted!].filter((entry) => entry.presets.length > 0).map((entry) => [entry.id, entry.presets]));
-    expect(offered).toEqual({ phenylephrine: [100], ephedrine: [5, 10], crystalloid: [250, 500] });
+    // On the whole tray nothing has an amount one tap away: every shelf of it is dosed by hand.
+    expect(oneTap(whole.view)).toEqual({});
   });
 
   it('has each infusion as a dial and nothing more: off at the start, no effect on the engine, a marker only in its class’s colour', () => {
@@ -483,6 +484,131 @@ describe('the standard tray, as the library holds it', () => {
       'relaxant-reversal',
       'vasopressor',
     ]);
+  });
+});
+
+/** What a view offers one tap away: each thing that has any, with its amounts. */
+const oneTap = (view: LearnerView): Record<string, number[]> =>
+  Object.fromEntries([...view.drugs, ...view.fluids, ...(view.counted ?? [])].filter((entry) => entry.presets.length > 0).map((entry) => [entry.id, entry.presets]));
+
+describe('the tray’s shelves, dosed by hand', () => {
+  const scenario = BUILT_IN_SCENARIOS.find((s) => s.id === 'induction-hypotension')!;
+  const bundled = BUILT_IN_CASES[scenario.id] as { use: string[] };
+  const THREE = { phenylephrine: [100], ephedrine: [5, 10], crystalloid: [250, 500] };
+  /** A FIXTURE: a made-up case on a bundled scenario, compiled and read as a station is sent it. */
+  const made = (own: Record<string, unknown>, library: Record<string, unknown> = BUILT_IN_LIBRARY) => {
+    const raw = { id: 'tray-fixture', version: '0.0.1', scenario: scenario.id, patient: 'scripted', ...own };
+    const compiled = compileCase(raw, scenario, { library });
+    if (!compiled.ok) throw new Error(compiled.errors.join('; '));
+    const loaded = loadCase(compiled.case);
+    if (!loaded.ok) throw new Error(loaded.errors.join('; '));
+    const assembled = assembleCase(raw, library);
+    if (!assembled.ok) throw new Error(assembled.errors.join('; '));
+    return { ...loaded.loaded, compiled: compiled.case, file: assembled.file, view: learnerViewSchema.parse(learnerView(loaded.loaded.pack, loaded.loaded.layout)) };
+  };
+  /** The library as it was before a shelf could be marked: the same items, no shelf marked. */
+  const unmarked = Object.fromEntries(
+    Object.entries(BUILT_IN_LIBRARY).map(([id, entry]) => {
+      const shelves = (entry as { shelves?: Record<string, unknown>[] }).shelves;
+      return [id, shelves ? { ...(entry as object), shelves: shelves.map(({ manualOnly: _manualOnly, ...shelf }) => shelf) } : entry];
+    }),
+  );
+
+  it('marks each of the five shelves, and nothing else in the library', () => {
+    for (const id of shelfItems) expect(item(id).shelves.map((shelf) => shelf.manualOnly), id).toEqual([true]);
+    expect(ids.filter((id) => item(id).shelves.length > 0)).toEqual(shelfItems);
+  });
+
+  it('offers nothing one tap away whichever is named first, the shelves or the item that also brings the three', () => {
+    const problem = 'problems/hypotension-after-induction';
+    for (const use of [[...WHOLE_TRAY, problem], [problem, ...WHOLE_TRAY], ['shelves/fluids', problem, 'shelves/standard'], [...bundled.use, ...WHOLE_TRAY], [...WHOLE_TRAY, ...bundled.use]]) {
+      expect(oneTap(made({ ...(use.some((id) => bundled.use.includes(id) && id !== problem) ? bundled : {}), id: 'tray-fixture', version: '0.0.1', use }).view), use.join(' ')).toEqual({});
+    }
+    // One shelf by itself decides for what is on it and for nothing else.
+    expect(oneTap(made({ use: ['shelves/standard', problem] }).view)).toEqual({ crystalloid: [250, 500] });
+    expect(oneTap(made({ use: [problem, 'shelves/fluids'] }).view)).toEqual({ phenylephrine: [100], ephedrine: [5, 10] });
+  });
+
+  it('leaves a case that uses none of the shelves what it was: the bundled case and the three taken one by one', () => {
+    expect(oneTap(caseFor(scenario)!.view)).toEqual(THREE);
+    expect(oneTap(made({ use: ['medications/phenylephrine', 'medications/ephedrine', 'medications/crystalloid'] }).view)).toEqual(THREE);
+  });
+
+  it('changes how the tray is drawn and nothing else: the medications as written, the rules, the pack and the shelves sent are the same with the mark and without', () => {
+    for (const use of [WHOLE_TRAY, [...bundled.use, ...WHOLE_TRAY]]) {
+      const own = use === WHOLE_TRAY ? { use } : { ...bundled, id: 'tray-fixture', version: '0.0.1', use };
+      const now = made(own);
+      const before = made(own, unmarked);
+      // The medications of the case whole are word for word what the library wrote, the three with their amounts.
+      expect(now.file.medications).toStrictEqual(before.file.medications);
+      expect(now.file.medications.phenylephrine.syringe!.presets).toEqual([100]);
+      expect(now.file.medications.crystalloid.bag!.presets).toEqual([250, 500]);
+      // What a session runs from, marks by and replays against.
+      expect(JSON.stringify(now.pack)).toBe(JSON.stringify(before.pack));
+      // What a station is sent differs in the amounts one tap away and in nothing else: no word of the mark goes.
+      expect(oneTap(before.view)).toEqual(THREE);
+      const bare = (view: LearnerView) => JSON.stringify(view, (key, value) => (key === 'presets' ? [] : value));
+      expect(bare(now.view)).toBe(bare(before.view));
+      expect(JSON.stringify(now.view)).not.toMatch(/manual/i);
+      expect(JSON.stringify(now.compiled)).not.toMatch(/manual/i);
+    }
+  });
+
+  it('takes the same amounts as it did, the ones that were a tap away among them: the same inputs give the same record', () => {
+    const own = { ...bundled, id: 'tray-fixture', version: '0.0.1', use: [...bundled.use, ...WHOLE_TRAY] };
+    const give = learner(at(5, { type: 'give', item: 'phenylephrine', amount: 100, unit: 'mcg' }), at(10, { type: 'give', item: 'crystalloid', amount: 500, unit: 'mL' }));
+    const now = runSession({ pack: made(own).pack, learner: give(), maxSec: 30 });
+    const before = runSession({ pack: made(own, unmarked).pack, learner: give(), maxSec: 30 });
+    expect(now.outs.filter((out) => out.type === 'refused')).toEqual([]);
+    expect(JSON.stringify(now.archive)).toBe(JSON.stringify(before.archive));
+  });
+
+  it('keeps a tray of a case’s own as written: its shelves are not marked, and what is on them offers what the case wrote', () => {
+    // MADE UP to show the shape: a drug that is no drug, with amounts that mean nothing.
+    const own = { fixture_drug: { label: 'Fixture drug', class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [2, 4], step: 1, color: '#123abc' } } };
+    const custom = made({ use: ['medications/phenylephrine'], medications: own, shelves: [{ id: 'made-up-shelf', label: 'Made up', items: ['fixture_drug', 'phenylephrine'] }] });
+    expect(oneTap(custom.view)).toEqual({ fixture_drug: [2, 4], phenylephrine: [100] });
+    // Beside the standard tray too: a shelf of the case's own, under its own id, is the case's.
+    const beside = made({ use: WHOLE_TRAY, medications: own, shelves: [{ id: 'made-up-shelf', label: 'Made up', items: ['fixture_drug'] }] });
+    expect(oneTap(beside.view)).toEqual({ fixture_drug: [2, 4] });
+    // And a case may mark a shelf of its own.
+    const marked = made({ medications: own, shelves: [{ id: 'made-up-shelf', label: 'Made up', items: ['fixture_drug'], manualOnly: true }] });
+    expect(oneTap(marked.view)).toEqual({});
+    expect(marked.file.medications.fixture_drug.syringe!.presets).toEqual([2, 4]);
+  });
+
+  it('stays marked when a case restates one of the shelves: a saved case that added to a shelf or renamed it has no amounts back on it', () => {
+    const standard = SHELVES[0];
+    // As the editor wrote it before a shelf could be marked: the shelf whole, with no word of the mark.
+    const restated = made({ use: [...WHOLE_TRAY, 'problems/hypotension-after-induction'], shelves: [{ id: standard.id, label: 'Renamed', items: [...standard.items] }] });
+    expect(restated.view.shelves![0]).toEqual({ label: 'Renamed', items: [...standard.items] });
+    expect(oneTap(restated.view)).toEqual({});
+    // A drug of the case's own put on that shelf is dosed by hand there too, and keeps what it wrote off it.
+    // MADE UP to show the shape: a drug that is no drug, with amounts that mean nothing.
+    const own = { fixture_drug: { label: 'Fixture drug', class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [2, 4], step: 1, color: '#123abc' } } };
+    const added = made({ use: WHOLE_TRAY, medications: own, shelves: [{ id: standard.id, label: standard.tab, items: [...standard.items, 'fixture_drug'] }] });
+    expect(oneTap(added.view)).toEqual({});
+    expect(oneTap(made({ use: WHOLE_TRAY, medications: own }).view)).toEqual({ fixture_drug: [2, 4] });
+  });
+
+  it('is not copied into a case when the editor moves a thing onto one of the shelves, and still holds; a mark the case wrote is kept', () => {
+    // MADE UP to show the shape, as above.
+    const own = { fixture_drug: { label: 'Fixture drug', class: 'fixture', unit: 'mg', syringe: { perMl: 1, presets: [2, 4], step: 1, color: '#123abc' } } };
+    const draft = { id: 'tray-fixture', version: '0.0.1', scenario: scenario.id, patient: 'scripted', use: WHOLE_TRAY, medications: own };
+    const moved = withShelved(draft, made(draft).file, 'fixture_drug', 'standard');
+    expect(JSON.stringify(moved)).not.toMatch(/manualOnly/);
+    expect((moved.shelves as { id: string }[]).map((shelf) => shelf.id)).toEqual(['standard']);
+    expect(oneTap(made(moved).view)).toEqual({});
+    const mine = { ...draft, use: [], shelves: [{ id: 'made-up-shelf', label: 'Made up', items: ['fixture_drug'], manualOnly: true }], medications: { ...own, fixture_two: { ...own.fixture_drug, label: 'Fixture two' } } };
+    const kept = withShelved(mine, made(mine).file, 'fixture_two', 'made-up-shelf');
+    expect(kept.shelves).toEqual([{ id: 'made-up-shelf', label: 'Made up', items: ['fixture_drug', 'fixture_two'], manualOnly: true }]);
+  });
+
+  it('is written true or left out, and any other word is refused in words', () => {
+    for (const word of [false, 'yes', 1, null]) {
+      const parsed = libraryItemSchema.safeParse({ label: 'Made up', shelves: [{ id: 'made-up-shelf', label: 'Made up', items: ['fixture_drug'], manualOnly: word }] });
+      expect(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message), String(word)).toEqual(['a shelf\'s "manualOnly" is written true or left out']);
+    }
   });
 });
 

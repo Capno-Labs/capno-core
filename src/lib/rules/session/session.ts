@@ -10,7 +10,7 @@ import {
   type NumericVitals,
   type SimSnapshot,
 } from '../../engine';
-import { Director, type DirectorHost, type Facts, type ObservedAction, type OpenWindow } from '../director';
+import { Director, firedEvents, type DirectorHost, type EndingsRule, type Facts, type ObservedAction, type OpenWindow } from '../director';
 import {
   facultyActionSchema,
   inputFromSchema,
@@ -90,7 +90,9 @@ const keyOf = (what: Suggested): string =>
         ? `phase:${what.phaseId}`
         : what.kind === 'signal'
           ? `signal:${what.name}:${what.value ?? ''}`
-          : `end:${what.outcome}`;
+          : what.at === undefined
+            ? `end:${what.outcome}`
+            : `end#${what.at}`;
 
 /** The keys of one part of what the patient last wrote that held a number. */
 function written(part: object | undefined): string[] {
@@ -135,6 +137,13 @@ export interface BrainOptions {
   /** Seconds to wait on an utterance the client never closes (absent:
    *  `UTTERANCE_HOLD_SEC`). */
   utteranceHoldSec?: number;
+  /**
+   * `held`: the rules stop the moment an ending's "when" holds, as they did
+   * before an ending had to be carried out. Only for putting back a session
+   * that ran so: its inputs give its record under that rule alone. Absent
+   * for every new session.
+   */
+  endings?: 'held';
 }
 
 /**
@@ -196,6 +205,8 @@ export class BrainSession {
    *  (a phase, the end): made once. */
   private readonly passedOver = new Set<string>();
   private suggested = 0;
+  /** When the rules stop for an ending (`EndingsRule`). */
+  private readonly endings: EndingsRule;
   /** The director is the only thing that moves the phase, so it is tracked
    *  here instead of read back out of a full snapshot every step. */
   private phase: string;
@@ -206,7 +217,11 @@ export class BrainSession {
   ) {
     // The director paces the case; nothing fires on the authored timeline
     // unless the pack asks for it.
-    this.engine = new SimulationEngine(pack.scenario, options.sessionId, { autoEvents: pack.autoEvents ?? false });
+    this.engine = new SimulationEngine(pack.scenario, options.sessionId, {
+      autoEvents: pack.autoEvents ?? false,
+      ruleFired: firedEvents(pack.director),
+    });
+    this.endings = options.endings ?? 'carried';
     if (!pack.byHand) this.engine.setVentShown(true);
     this.rules = pack.byHand ? 'manual' : 'automatic';
     this.patient = pack.kind.create({
@@ -226,6 +241,7 @@ export class BrainSession {
       markAction: (actionId, status, countedAtSec) =>
         this.decide({ kind: 'mark', actionId, status, ...(countedAtSec === undefined ? {} : { countedAtSec }) }),
       fireEvent: (eventId) => this.decide({ kind: 'event', eventId }),
+      fired: (eventId) => this.engine.hasFired(eventId),
       log: (label) => this.engine.applyNamedEffect(label, {}),
       cue: (cue) => this.out.push({ type: 'cue', atSec: this.engine.getElapsedSec(), ...cue }),
       tell: (say, speaker) => {
@@ -236,9 +252,9 @@ export class BrainSession {
         if (who) this.spokenLines.push({ n: this.spokenLines.length + 1, atSec: this.engine.getElapsedSec(), speaker: who.label, say });
       },
       signal: (name, value) => this.decide({ kind: 'signal', name, ...(value === undefined ? {} : { value }) }),
-      end: (outcome) => this.decide({ kind: 'end', outcome }),
+      end: (outcome, at) => this.decide(this.endings === 'held' ? { kind: 'end', outcome } : { kind: 'end', outcome, at }),
     };
-    this.director = new Director(pack.director, options.mode, host);
+    this.director = new Director(pack.director, options.mode, host, this.endings);
     this.show();
   }
 
@@ -259,14 +275,20 @@ export class BrainSession {
   }
 
   /** Something the rules have decided: done, offered, or left alone. */
-  private decide(what: Suggested): void {
-    if (this.rules === 'automatic') return this.carry(what);
-    if (this.rules === 'manual') return;
+  private decide(what: Suggested): boolean {
     const key = keyOf(what);
+    if (this.rules === 'automatic') {
+      // An ending the instructor passed over is theirs to have refused: it
+      // does not end the case later, once the rules decide by themselves.
+      if (what.kind === 'end' && this.endings === 'carried' && this.passedOver.has(key)) return false;
+      this.carry(what);
+      return true;
+    }
+    if (this.rules === 'manual') return false;
     // One of a kind at a time; and a phase or an end that was passed over
     // is not offered again (the rules ask for those on every step).
-    if (this.pending.some((s) => keyOf(s.what) === key) || this.passedOver.has(key)) return;
-    if (what.kind === 'phase' && what.phaseId === this.phase) return;
+    if (this.pending.some((s) => keyOf(s.what) === key) || this.passedOver.has(key)) return false;
+    if (what.kind === 'phase' && what.phaseId === this.phase) return false;
     const { scenario } = this.pack;
     const label =
       what.kind === 'mark'
@@ -277,10 +299,20 @@ export class BrainSession {
             ? (scenario.phases.find((p) => p.id === what.phaseId)?.label ?? what.phaseId)
             : what.kind === 'signal'
               ? what.name
-              : what.outcome;
+              : this.endingName(what);
     const suggestion: Suggestion = { id: `s${++this.suggested}`, atSec: this.engine.getElapsedSec(), label, what };
     this.pending.push(suggestion);
     this.out.push({ type: 'suggested', suggestion });
+    return false;
+  }
+
+  /** An ending's word; and, where the case has others under the same word,
+   *  which of them it is, so that two offers do not read alike. */
+  private endingName(what: Extract<Suggested, { kind: 'end' }>): string {
+    const { end } = this.pack.director;
+    if (what.at === undefined || end.filter((e) => e.outcome === what.outcome).length < 2) return what.outcome;
+    const nth = end.slice(0, what.at + 1).filter((e) => e.outcome === what.outcome).length;
+    return `${what.outcome}, ending ${nth}`;
   }
 
   /** Do what the rules decided, as it has always been done. `judgedAtSec`:
@@ -308,7 +340,18 @@ export class BrainSession {
       case 'signal':
         return void this.patient.signal?.(what.name, what.value, this.engine.getElapsedSec());
       case 'end':
-        return void (this.outcome = what.outcome);
+        this.outcome = what.outcome;
+        if (this.endings === 'held') return;
+        // The case is over. What the learners had done before this and no
+        // step has looked at yet is judged, as it is when a session is
+        // ended by hand; then the rules do nothing more, and no other
+        // ending is left on offer.
+        this.director.judgeLast(this.facts(), this.engine.getElapsedSec(), true);
+        this.director.stop();
+        for (let i = this.pending.length - 1; i >= 0; i--) {
+          if (this.pending[i]!.what.kind === 'end') this.pending.splice(i, 1);
+        }
+        return;
     }
   }
 

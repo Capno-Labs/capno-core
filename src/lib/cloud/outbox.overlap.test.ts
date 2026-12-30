@@ -16,15 +16,18 @@ const backend = vi.hoisted(() => ({
 vi.mock('./authStore', () => ({
   isCloudFaculty: () => true,
   onSignedIn: () => () => {},
-  useAuthStore: { getState: () => ({ user: { id: 'test-faculty' } }) },
+  useAuthStore: { subscribe: () => () => {}, getState: () => ({ user: { id: 'test-faculty' } }) },
 }));
 vi.mock('../sync/supabase', () => ({
   supabaseConfigured: () => true,
   getSupabase: () => ({
     from: (table: string) => {
+      // Set up from db/schema.sql: it has no programs.
+      if (table === 'org_members') return { select: () => ({ eq: async () => ({ data: null, error: { code: 'PGRST205', message: 'no such table' } }) }) };
       if (table !== 'sessions') throw new Error('Unexpected table');
       return {
-        upsert: async (row: Data & { id: string }) => {
+        select: () => ({ limit: async () => ({ data: null, error: { code: '42703', message: 'column sessions.org_id does not exist' } }), eq: (_: string, id: string) => ({ maybeSingle: async () => ({ data: backend.rows.get(id) ?? null, error: null }) }) }),
+        insert: async (row: Data & { id: string }) => {
           const wait = backend.beforeFirstWrite;
           backend.beforeFirstWrite = undefined;
           if (wait && await wait()) return { error: { message: 'Failed to fetch' } };

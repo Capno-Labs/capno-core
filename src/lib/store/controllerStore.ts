@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import { isValidSessionCode, SimulationEngine, typedResult } from '../engine/engine';
+import { isValidSessionCode, MANUAL_VITALS, SimulationEngine, typedResult, type ManualVital } from '../engine/engine';
 import { adhocEventId } from '../engine/flow';
 import { VENT_KEYS } from '../engine/types';
 import { eventSchema } from '../engine/schema';
@@ -24,12 +24,14 @@ import type {
   Rhythm,
   Scenario,
   ScenarioEvent,
+  SessionProgram,
   SimSnapshot,
   Ventilation,
 } from '../engine/types';
 import { formatClock } from '../format';
 import { useAuthStore } from '../cloud/authStore';
 import { cloudEligible, drain, enqueue, pinnedVersionId, uploadsAs } from '../cloud/outbox';
+import { openRun, programNow } from '../cloud/programs';
 import { pushSaved } from '../cloud/saveUnsaved';
 import '../cloud/sessionCloud'; // registers the session push handler
 import { getVersionHistory } from '../scenarios/customStore';
@@ -172,6 +174,9 @@ interface ControllerState {
   /** The institution account the run is for: the one that started it. Null
    *  when that is not known, undefined until it has started. */
   startedBy: string | null | undefined;
+  /** The program it was started for, where the institution has programs and
+   *  one was settled by then: its record is uploaded to that one or to none. */
+  startedFor: SessionProgram | undefined;
   /** Per-transport sync state for the health indicator. */
   syncHealth: TransportHealth[];
   /** The case's rules, when this run is on them; null when faculty run the
@@ -278,6 +283,16 @@ interface ControllerState {
   ending: Ending | null;
 
   setVital: (key: keyof NumericVitals, value: number, overSec?: number) => void;
+  /**
+   * Take vital signs over from the case, each by itself: they stay the
+   * instructor's, whatever the case does with them, until `returnVitals`.
+   * `label` opens the log's line. On a run with rules a number its patient
+   * computes is held, and any other is set: there the case can still
+   * change it.
+   */
+  takeVitals: (values: Partial<Record<ManualVital, number>>, overSec: number, label: string) => void;
+  /** Give them back to the case: to where it has them going by now. */
+  returnVitals: (keys: readonly ManualVital[], overSec: number) => void;
   setRhythm: (rhythm: Rhythm) => void;
   setCapnoShape: (shape: CapnoShape) => void;
   setPvcFrequency: (freq: PvcFrequency) => void;
@@ -420,6 +435,8 @@ let padSeen = 0;
  *  the record is that one's. Null when nobody was signed in then, or it is
  *  not known; undefined until it has started. */
 let startedBy: string | null | undefined;
+/** The program that account started it for, as it stood at that moment. */
+let startedFor: SessionProgram | undefined;
 /**
  * Tell the instructor's pad something. It hears it after the call that
  * caused it has returned, as a station hears its line: a station's sender
@@ -610,7 +627,8 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   const noteStart = () => {
     if (startedBy !== undefined || !get().engine || waiting()) return;
     startedBy = uploadsAs();
-    set({ startedBy });
+    startedFor = programNow(startedBy);
+    set({ startedBy, startedFor });
   };
 
   const publish = () => {
@@ -692,6 +710,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(alarmSetupLiked ? {} : { learnerAlarmsOff: true as const }),
       displayTag,
       ...(startedBy ? { startedBy } : {}),
+      ...(startedFor ? { program: startedFor } : {}),
     });
     keptInputs = place.inputLog.length;
     keptAtMs = Date.now();
@@ -1025,6 +1044,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       ...(sessionId === archive.sessionId ? {} : { sessionId, snapshot: { ...archive.snapshot, sessionId } }),
       sessionCode: get().sessionCode,
       ...(facultyId ? { facultyId } : {}),
+      ...(facultyId && startedFor ? { program: startedFor } : {}),
       ...(versionId !== null ? { scenarioVersionId: versionId } : {}),
       ...(assessment ? { assessment } : {}),
     });
@@ -1056,6 +1076,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     archivedEndIso: null,
     archiveWarning: null,
     startedBy: undefined,
+    startedFor: undefined,
     ending: null,
     syncHealth: [],
     rules: null,
@@ -1131,7 +1152,9 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       // A try replaces nothing: a run this tab has kept is still there after it.
       if (!rules?.resume && !asTry) dropKept();
       startedBy = rules?.resume?.started ? (rules.resume.startedBy ?? null) : undefined;
-      set({ startedBy });
+      startedFor = startedBy ? rules?.resume?.program : undefined;
+      set({ startedBy, startedFor });
+      if (!asTry) openRun({ caseId: scenario.id, code: rules?.resume?.sessionCode ?? freshSessionCode });
       if (rules) {
         // The pack's scenario, the pack's own timeline: the case decides
         // whether its authored events fire on the clock.
@@ -1401,6 +1424,22 @@ export const useControllerStore = create<ControllerState>((set, get) => {
         (e) => e.setVital(key, value, overSec),
         () =>
           command({ name: run?.pack.kind.ownedVitals.includes(key) ? 'hold_vital' : 'set_vital', key, value, overSec }),
+      ),
+    takeVitals: (values, overSec, label) =>
+      control(
+        (e) => e.takeVitals(values, overSec, label),
+        () => {
+          // The systolic first: the diastolic is judged against it.
+          for (const key of MANUAL_VITALS) if (values[key] !== undefined) get().setVital(key, values[key], overSec);
+        },
+      ),
+    returnVitals: (keys, overSec) =>
+      control(
+        (e) => e.returnVitals(keys, overSec),
+        () => {
+          const held = run?.heldVitals().map((h) => h.key) ?? [];
+          for (const key of keys) if (held.includes(key)) command({ name: 'release_vital', key, overSec });
+        },
       ),
     setRhythm: (rhythm) => control((e) => e.setRhythm(rhythm), () => command({ name: 'set_rhythm', rhythm })),
     setCapnoShape: (shape) => control((e) => e.setCapnoShape(shape), () => command({ name: 'set_capno_shape', shape })),

@@ -36,6 +36,8 @@ export function suggestionWords(suggestion: Suggestion): string {
     case 'signal':
       return `Tell the patient: ${label}`;
     case 'end':
-      return what.outcome === 'time' ? 'End the case: its time has run' : `End the case (${what.outcome})`;
+      // The label is the ending's word, and says which it is where the
+      // case has two under one word.
+      return label === 'time' ? 'End the case: its time has run' : `End the case (${label})`;
   }
 }

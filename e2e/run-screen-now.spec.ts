@@ -564,9 +564,10 @@ for (const size of [
   });
 }
 
-/** The case worked to its recovery with the optional complication left out. */
+/** The case worked to its recovery with the complication left out, as one its author has not marked optional
+ *  (`optional-events.spec.ts` has those). */
 const LAST = bundled.events[bundled.events.length - 1];
-const PASSED = bundled.events[bundled.events.length - 2];
+const PASSED = { ...bundled.events[bundled.events.length - 2], optional: undefined };
 const review = (page: Page) => page.locator('[data-review-events]');
 async function recovered(page: Page) {
   await open(page, { events: [FIRST, SECOND, PASSED, LAST] });

@@ -220,6 +220,7 @@ export const eventSchema = z.object({
   effects: z.array(vitalEffectSchema),
   autoAtSec: z.number().min(0).optional(),
   phaseHint: z.string().optional(),
+  optional: z.boolean().optional(),
   actionIds: z.array(z.string()).optional(),
   releasesResults: z.array(z.string()).optional(),
 });

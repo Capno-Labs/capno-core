@@ -10,6 +10,7 @@ import {
 import { AddEventForm } from '@/components/controller/AddEventForm';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { nextEventOf } from '@/components/controller/nextEvent';
+import { OptionalTag } from '@/components/controller/OptionalTag';
 import { criticalOnlyAtStart, keepsChoices, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
 import { fireOnce } from '@/components/controller/fireOnce';
 import { useListFollow } from '@/components/controller/useListFollow';
@@ -270,6 +271,7 @@ export function FlowPanel({
   const events = engine.getEvents();
   const authoredIds = new Set(scenario.events.map((e) => e.id));
   const pinned = engine.getPinnedNextEventId();
+  const optional = engine.getOptionalEventIds();
   const fired = new Set(snapshot.firedEventIds);
   const actionsById = new Map(scenario.expectedActions.map((a) => [a.id, a]));
   const recordFor = (id: string) => snapshot.actions.find((a) => a.actionId === id);
@@ -454,6 +456,7 @@ export function FlowPanel({
           </span>
           <span className="min-w-0 flex-1 truncate">{ev.label}</span>
           {adhoc && addedLive}
+          {optional.has(ev.id) && <OptionalTag />}
           {actions.length > 0 && (
             <span className="flex shrink-0 gap-1 text-[11px]" aria-hidden>
               {actions.map((a) => (
@@ -480,6 +483,7 @@ export function FlowPanel({
             </span>
             <span className="flex items-center gap-1.5">
               {adhoc && addedLive}
+              {optional.has(ev.id) && <OptionalTag />}
               <kbd
                 className="rounded-ctl bg-brand px-1.5 py-0.5 font-mono text-[10px] font-bold text-on-brand"
                 title="Press N to fire this event"
@@ -521,6 +525,7 @@ export function FlowPanel({
             {dot(ev)}
             <span className="min-w-0 flex-1 truncate">{ev.label}</span>
             {adhoc && addedLive}
+            {optional.has(ev.id) && <OptionalTag />}
             {t.short && (
               <span
                 className={`shrink-0 font-mono text-[10px] font-normal ${imminent ? 'font-bold text-warn-strong' : 'text-faint'}`}

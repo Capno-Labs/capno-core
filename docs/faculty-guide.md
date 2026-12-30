@@ -361,14 +361,16 @@ view. Nothing is picked until a learner taps a drug, and changing tab
 puts away what was picked: the drug being dosed is always one they can
 see. The cases that ship with the app have no shelves, and their tray is
 one list as before. For a case of your own the shelves are written in
-the case file (section 9, **Rules**) as `shelves`.
+the case file (section 9, **Learner station**) as `shelves`.
 
 The library has a **standard tray** a case of your own can use: five
 shelves, **Standard**, **Emergency**, **Other**, **Fluids** and
 **Pumps**, with drugs, two tablets, bags of fluid, blood and infusions
 on them. In the
-editor's **Rules**, under **From the library**, put in the five shelves
-in that order ("Standard tray 1 of 5" to "5 of 5"). A syringe's tile
+editor's **Learner station** step a new case's rules start with it, and
+the **Standard tray** card puts it on or takes it off as a whole (the
+five shelves are also listed under **From the library**, "Standard tray
+1 of 5" to "5 of 5", where one can be taken out by itself). A syringe's tile
 reads its strength: the one its label supplies it in, or the one a
 bundled scenario draws it up in. A bag's tile reads what its label says
 it holds, or the one word "bag". Some things are counted one at a time
@@ -380,9 +382,10 @@ the amount is read and logged in micrograms, milligrams, grams or units. A shelf
 and says "More below" across its foot until its end is in view. A
 syringe's label has the colour of its drug's class; a drug that reverses
 another (naloxone, sugammadex) has a striped label, and epinephrine and
-succinylcholine have their names on a black bar. Only phenylephrine,
-ephedrine and lactated Ringer's have an amount one tap away, the ones the
-bundled induction case offers; every other amount is set with − and +.
+succinylcholine have their names on a black bar. Nothing on the standard
+tray has an amount one tap away: every amount is set with − and +. (The
+bundled induction case, which has its own six and not this tray, still
+offers its own.)
 Nothing on the tray does anything to the patient or earns a mark by
 itself: giving a drug is recorded, and what it does in your case is for
 your case's rules or for you. Where every strength comes from, and which
@@ -395,7 +398,8 @@ name of whoever says it. While the station waits to start it shows the
 opening above its panels; once the case is running, **Opening** by the
 station's clock opens it again. The start card of the room screen and of
 a solo run show it too. The cases that ship with the app have none. For
-a case of your own it is written in the case file (section 9, **Rules**)
+a case of your own it is written in the case file (section 9, **Learner
+station**)
 as `opening`, and it is sent to the learners' screen as written, so put
 nothing in it that is for you alone. What you read aloud yourself is the
 scenario's scene, which stays on your screen.
@@ -508,7 +512,9 @@ nothing. **Move it here** takes the session over with everything done so
 far: marks, notes, ratings, ticked lines and the same learner station. The
 other page stops, and can take it back the same way. If the first page has
 been closed meanwhile, the duplicate says at what time its own copy stands,
-and goes on from there only if you choose to. A session
+and goes on from there only if you choose to. Once you
+have pressed **End session**, it finishes on that page and cannot be moved,
+also while it waits for a learner's last entry. A session
 whose scenario was edited after it began, or a page left from before an
 update of the app, cannot be moved: the page says so, and the session goes on
 where it was. This needs a page opened over HTTPS (or on the computer itself).
@@ -826,6 +832,11 @@ up even if you never press the phase button. From the top:
 - **After the next one**: the events that follow. A tap fires one, so you
   can pass over the next or run the case out of order. It is empty once the
   case's last event has fired: what you passed over is in All events;
+- **Only when you choose**: the events the case's author marked as yours
+  to choose, tagged **Optional**. A tap fires one. Fire and N never offer it
+  by themselves;
+- **Added in this run**: only in a case whose every event is yours to
+  choose, the events you added during the run;
 - **Marked**: folded, with everything you have marked. Open it to change a
   mark.
 
@@ -839,6 +850,66 @@ A case can end by its own rules while you are on this screen. Now then says
 so, and nothing in Now, the script or All events can be fired or marked any
 more. The marks are there to read; you change them in the debrief.
 
+**Run sheet**, at the top of Now, puts the whole case in Now's place, to run
+it from: a row for each event, with what it changes on the monitor and the
+actions to watch for beside it. The screen makes room for it. The monitor is
+on the left, with your tools, what has just happened and the note box under
+it, and the sheet has the rest.
+
+- **The monitor** is laid out for you: larger numbers, no boxes. It shows the
+  same signals, readings, limits and alarms as the learners' monitor, which
+  stays as it was. Tap a number to set its alarm, **Silence** to silence what
+  is sounding, the bell to pause all alarms, and **Cycle cuff** for a new
+  reading.
+- **The tools** take the place of the tabs. **Events** and **Vitals** change
+  one vital sign (below); **Rhythm** and **Airway** open Controls at that
+  part; **Results** and **Reference** (the chart) open Patient; **Log action**
+  opens Learners, on a run that takes their entries (otherwise **Note** goes
+  to the note box). **More** has the log, the notes, the whole Patient tab,
+  Set up (with the learner station), the script, all events and
+  **Focused view**. A tool pressed again, or **Run sheet** over what it
+  opened, goes back to the sheet.
+- **Events** has six quick changes: bradycardia, tachycardia, a pressure drop,
+  desaturation, a CO₂ rise and slow breathing. **Vitals** has the six vital
+  signs, each with a target and a time of your own. Either way nothing changes
+  until you press **Start**; before that you read what it replaces, what goes
+  on, and what the case still has to come. Only that vital sign changes. A
+  pressure drop goes on dropping while you slow the heart rate.
+  - What you start is **manual**: the case no longer moves it, and the top bar
+    says so in every view. If the case changes it later, that part is skipped
+    and the log says so; what the case does to the others still happens.
+  - The way back is ready at once, in the same place: **Start HR recovery**
+    takes it to where it was, over 30 seconds. Change the target or the time
+    first if you like; what you set stays for the rest of the run. Nothing
+    recovers until you press it.
+  - **Hold** stops that vital sign where it is. **Use case plan** gives it
+    back to the case, and it goes to where the case has it by now.
+  - Once a case's rules are on, or a learner station is joined, a number you
+    change here is set and not kept: the case can change it again, and the
+    panel says so.
+- **Activity** is the last few things that happened: one line in a short
+  window, up to four in a taller one. Routine cuff readings are left out of
+  it, and alarms are not. **Timeline** opens the log in Record: its recent
+  entries, cuff readings among them. The debrief has all of it.
+
+- **The live row** is the event that fired last (the next one, before any
+  has). It is open, with its line to say. Where it asks nothing of the
+  learners the next row is open too. Every other row is one line: tap it to
+  open it. The next one shows the line that leads up to it.
+- **To mark an action**, tap it: it is marked observed. **⋯** beside it opens
+  all four marks. On an action already marked a tap opens them too, so a
+  mark is not changed by one stray tap; press the mark it has to clear it.
+- **"2 earlier to mark"** counts what was passed over with no mark, and opens
+  those rows.
+- Nothing on the sheet fires an event or moves the case: that is **Fire**
+  under it, or **N**. A line ticked as said is not a mark.
+- The sheet follows the case. Once you scroll it, or open a row other than
+  the live one and the next, it stays where you are reading, whatever fires;
+  **Back to live** returns to what is happening.
+
+**Focused view** puts Now back, and what you marked is there too. Every run
+starts on Now, also when you read the sheet before the start. Displays and learner stations are not sent the sheet.
+
 **All events** is the **Flow** panel, the whole case: every event —
 deteriorations, treatment responses, complications — in narrative order, with
 a caption where the case moves into a new phase and a colour dot for the
@@ -851,6 +922,8 @@ event's category. It reads as done / now / later:
   after that there is no Next up, unless you choose one with **⤒**. An event
   you add live is then not next either, unless you add it with **Add & make
   next**.
+  An event tagged **Optional** is never next by itself: tap it to fire it, or
+  make it next with **⤒**.
 - **Later** — every other unfired event is a one-line row. A tap still fires
   it, so you can run the case out of order; **⤒** makes it the next event
   (the one N fires) instead, and the small arrow opens its description and
@@ -1023,7 +1096,8 @@ debrief.
 > On installations with institution
 > accounts, ended sessions also sync to the shared **Institution archive** on
 > the Debrief page (read-only from other devices; amendments happen on the
-> device that ran the session and re-sync automatically).
+> device that ran the session and re-sync automatically,
+> unless the debrief says otherwise).
 >
 > **Several instructors on one device.** What waits to upload belongs to the
 > account that made it: a session, to the account that started the run (with
@@ -1037,6 +1111,32 @@ debrief.
 > opened on another device, stays on that device. Debriefs says when something waits for another
 > account. After an update it may ask **Whose uploads are these?** about
 > changes that waited since before: press **Upload as mine** only for your own.
+> Where your institution has programs, a session from before the update does
+> not say which program it was run for, so it can no longer be uploaded. It
+> stays on this device, marked **Upload not confirmed**, and **Export JSON**
+> makes a copy. It may have arrived before the update: **Check the archive**
+> looks for it, and changes nothing here or there. An upload you ask for looks
+> first too: if the session is already in the archive, nothing is replaced
+> until you confirm **Replace archived copy**. Changes to a debrief
+> upload by themselves while the archive still has the copy they were made to.
+> If it was changed from another device since, or you opened an older backup,
+> the debrief says **Not the same as the archived copy**: your change stays on
+> this device until you confirm. If the archive no longer has the session, or
+> takes no change to it from your account, it says **Latest changes saved on
+> this device only**: **Export JSON** keeps a copy.
+>
+> **Which program a session goes to.** Where your institution has programs, a
+> session is uploaded only to the program it was started for. **Set up** shows
+> it before you start; with more than one, choose it there. The short name in
+> brackets tells programs with the same name apart. **Run next student**
+> keeps the choice for the same case. For another case, or after signing in
+> again, you choose again. If you lose access to the program shown, nothing is
+> put in its place: choose another, or the debrief stays on the device. Joining or leaving a
+> program later never sends a session to another one. A debrief marked **Not
+> uploaded** is on this device only, and says why: no program was set when it
+> started, or you no longer have access to that program. It stays here until
+> you delete it. **Export JSON** makes a copy. If your access comes back, press
+> **Try again** on the debrief.
 >
 > **Deleting from the Institution archive.** Each archive row has a **⋯** menu
 > with **Delete from archive**. It removes the session from the shared archive
@@ -1053,25 +1153,58 @@ debrief.
 
 The **case editor** (**Build a case** on the home page, or **New case** /
 **Edit** in the library) is a set of forms; you never need to read or write
-JSON, except for the finer points of the optional **Rules** step:
+JSON, except for the finer points of the optional **Learner station** step:
 
 - The editor is seven steps, in the order a case is written: **Basics** (title,
   who it is for, objectives, room setup), **Patient**, **Starting state**
   (the vitals at time zero, with a preview of the monitor), **Progression**
   (phases, what happens, what learners should do, faculty notes), **Debrief**,
-  **Rules** (optional, below) and **Review & publish** (saved versions,
+  **Learner station** (optional, below) and **Review & publish** (saved versions,
   publishing, scoring, case ID). Each step shows a count of things to fix or
   worth a look.
-- **Rules** is for a case that learners work at a learner station (section
+- In **Progression**, an event you fire by hand has a switch, **Only when I
+  choose it**, for a complication or a worse turn you may leave out. **Fire**
+  and **N** pass it over, and the case goes on to its next event. An event
+  with a timer, one a phase starts with, and one the case's rules can fire
+  do not have the switch, because they fire by themselves; if an imported
+  case has both, the checklist says so and can take the mark off. The learner
+  actions linked to such an event still count when you leave it out: the
+  checklist names those that no other event asks for.
+- **Learner station** holds a case's rules, for a case that learners work at a learner station (section
   4, "Running a case by its rules"): what the station offers, what counts
   as each expected action, and what sets off each event. A case without
-  rules is faculty-run, and most cases need none. Start from the case's
-  own timed events, or, for the bundled induction-hypotension scenario,
-  **Copy the shipped rules into this case** to change them. Then pick:
+  rules is faculty-run, and most cases need none. Start with the standard
+  tray and the case's own timed events, or, for the bundled
+  induction-hypotension scenario, **Copy the shipped rules into this
+  case** to change them. **Standard tray** says whether the case's
+  station has the standard tray (the same five shelves for every case),
+  and puts it on or takes it off as a whole. Rules begun in the editor
+  start with it on; the shipped rules, copied in, keep the tray they were
+  written with. Learners set amounts with − and + on standard shelves,
+  even if you rename a shelf or add a drug of your own to it. To offer
+  shortcuts (amounts one tap away), put the item only on a custom shelf.
+  Grading choices stay the same: the amounts offered under **Expected
+  actions** do not depend on the tray. Then pick:
   **From the library** puts items on the station (a medication with its
   syringe, the anesthesia machine, a set of steps or findings, or a whole
   problem with its criteria); **Expected actions** lets you choose the one
-  thing a learner does that counts as each action; **Events** lets you
+  thing a learner does that counts as each action, and **More** under
+  each one says the rest: several things joined by "and" or "or", from
+  when the action is looked for, when it is no longer possible (a moment
+  of the case, or a number of seconds since the start: with a time, what
+  is done before that second counts, and at it or after does not), what
+  makes it wrong, and the prompts the case gives learners while it
+  waits. A prompt has a
+  level, the seconds waited first and its words: level 1 is a nudge and
+  level 2 more direct, both given on guided runs only; level 3 is a
+  rescue, given on guided and practice runs; an exam run gives none.
+  Nothing is filled in for you: a second row is added only once you
+  have picked whether both must hold ("and") or either one is enough
+  ("or"). The line beside the action says when more than "done when" is
+  written for it, and a note written with it is shown under **More**. An
+  action a library item already marks shows the library's word; a change
+  makes it this case's own and keeps the rest of what the library said,
+  and **Take back** returns the library's. **Events** lets you
   choose the one thing that sets each off, or its own time. **Do they
   run** says "These rules run" with what the station will have, or lists
   what stops them in plain words; a problem that is on one of the rows
@@ -1085,7 +1218,7 @@ JSON, except for the finer points of the optional **Rules** step:
   of a run. Every number in a rule is clinical content: say where each
   comes from in the entry's note. The format is in
   [scenario.schema.md](scenario.schema.md).
-- **Rules → Questions and answers** is where you write what learners can ask
+- **Learner station → Questions and answers** is where you write what learners can ask
   for at the station and what they are told: the question as its button
   reads, the answer, and who gives it (nobody named, one of the case's
   cast, or one of the scenario's cast, who is then named in the case; the
@@ -1099,6 +1232,78 @@ JSON, except for the finer points of the optional **Rules** step:
   rules do not run until it has its words. The card starts empty and
   suggests no wording: every question and answer is yours, and an answer
   that states a clinical fact is clinical content like any other.
+- **Learner station → Steps learners report** is the list of steps a
+  learner reports with one press: each is its button's words, which is
+  also how the log names it. Steps a library item brings come first,
+  shown and left as they are, then the case's own, which you can reword
+  or remove. A step something in the case waits for says so before you
+  remove it. **Learner station → Call-outs: what learners can say** is
+  what learners can say that the case looks for. The station shows one
+  heading for each kind of statement (naming the problem, what it could
+  be, the plan, looking again), with the things to say under it, and the
+  log reads the heading, then the thing said; so a heading is written as
+  the start of a sentence. A library item's headings are shown and left
+  as they are, and a case adds headings of the kinds they leave. A
+  heading is added with its kind, its words and the first thing to say
+  under it, and keeps at least one: to take the last one off, remove the
+  heading. Under a heading of the case's you can type a new thing to
+  say, or offer one the case already has words for, its own or the
+  library's. Removing a thing the case wrote takes its words out of the
+  case once no heading of the case's offers it. Both cards start empty
+  and suggest no wording, and a field left empty says so beside it;
+  anything written in the case file in a way the cards do not read is
+  said to be so and left exactly as it is.
+- **Learner station → When the case moves on** and **When the case
+  ends** are where a case goes from one phase to another, or ends, by
+  itself. A move names the phase it is from, the phase it goes to and
+  when; it is tried only while the case is in the phase it is from, in
+  the order listed. An ending has a short word and when; the first that
+  holds ends the case. The word is what you are shown when the ending is
+  offered to you ("time" is shown as "its time has run"). "When" is rows
+  joined by "and" or "or", as for an action: what a learner does, a
+  moment the case has a name for, a number of seconds since the start,
+  or **one of the scenario's events has happened**, whether you fired
+  it, its own time came or a rule set it off (an event a rule only
+  offers you, and you have not taken, has not happened). An event that
+  has happened stays so: move the case back and a move that waits for it
+  happens again. The same choice is under an action's **More**, so an
+  action can be looked for only from an event on. Two events with the
+  same label are told apart by their place ("the second ..."). Moves and
+  endings a library item brings are shown and left as they are, and the
+  case's own run on after them. A move or an ending has to say when: to
+  take its last row away, remove it. With none, the case's own or a
+  library item's, the phases and the end are yours. Under **Suggest**
+  each move and ending waits for you to accept it; one you pass over is
+  not offered again, and once an ending's "when" holds the rules mark and
+  fire nothing more, whether or not you accept it. Both cards start with
+  nothing picked and suggest no word.
+- **Learner station → A drug or fluid of your own** is for something the
+  library does not have. You give its name, how it is held (a syringe, a
+  bag, or counted one at a time), its unit, what one press of − or +
+  changes, for a syringe how much one mL holds and its label colour, and
+  a shelf: one of the case's own, or a new one you name. A shelf the
+  library brings (the standard tray's) is not offered there: to add to
+  one, write that shelf in the case file. With no shelf it is on the
+  tray's last tab, "Other". It also asks for a
+  **source**: where the strength and amounts come from. A drug can be
+  added and the case saved without one; the card and the checklist then
+  say "No source yet" until it is written, and nothing is blocked. The
+  source is for whoever runs or reviews the case and is never sent to a
+  learner's screen. Changing the unit or how it is held empties the
+  numbers already typed, so none is carried into a meaning it was not
+  typed for. The card starts empty and suggests nothing: every
+  name and number is yours, and is clinical content like any other. A
+  drug added here offers no amount one tap away (learners set it with −
+  and +) and belongs to no class of the library's, so a rule written for
+  a class does not count it. It also never takes a name a rule of the
+  case still waits for: after a drug is removed, the rule that marked it
+  says it does not run until you change the rule, and a new drug is not
+  marked in the old one's place. A shelf that is full (32 things) is
+  shown as full and takes no more. **Remove** takes it off the case and its
+  shelf (one written in the case file in place of a library drug gives
+  way to the library's again, on the shelf it was on); a rule of the case that waits for it then stops the rules
+  running until the rule is changed, and the card says so first (where the library's takes its place, the card
+  says to look at those rules afterwards instead).
 - In **Starting state** the numbers every case sets come first; depth and
   agent, the CO₂ waveform, the anesthesia machine, the twitch monitor, ECG
   detail and alarm limits are in closed groups that say whether anything in

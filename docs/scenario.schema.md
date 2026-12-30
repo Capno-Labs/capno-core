@@ -377,6 +377,7 @@ Faculty-triggerable (or automatic) occurrences:
   "category": "circulation",     // physiology | airway | circulation | drug |
                                  // equipment | surgical | resolution | other
   "autoAtSec": 300,              // optional: fires itself at elapsed t (else faculty-only)
+  "optional": true,              // optional: Fire and N pass it over; fired only when chosen
   "actionIds": ["give-epinephrine-early"],  // optional: linked expectedActions ids
   "releasesResults": ["tryptase"],          // optional: results sent to learners when it fires
   "effects": [
@@ -411,6 +412,14 @@ events use the same ramp mechanism, last write wins per vital.
   when faculty tap it (treatment responses, improvised turns). Deterioration
   events may have `autoAtSec`; treatment-response events must not. Faculty
   can always fire an automatic event early, which cancels its timer.
+- **`optional: true` is for an event the instructor may leave out** (a
+  complication, a worse turn). Fire and N pass it over; it fires from Now,
+  the event list or Make next, and the case's last event is the last one that
+  is not optional. The words of a label never make an event optional. Not
+  with `autoAtSec`, a later phase's `onEnter` or a rule that fires it: such
+  an event fires by itself, and is treated as not optional (for a rule, on a
+  run with the case's rules on). Linked actions are
+  scored as ever, used or not.
 - **`phaseHint` is a display hint, not a reference.** It is shown verbatim
   on the faculty run screen and is not validated against `phases` (the
   editor offers a dropdown of phase ids but tolerates free text).
@@ -437,6 +446,8 @@ saving is never blocked:
 | --- | --- |
 | warning | `phaseHint` matches no phase id |
 | warning | `autoAtSec` is later than `estimatedMinutes` × 60 |
+| warning | `optional` on an event with `autoAtSec`, or one a later phase's `onEnter` or the case's `rules` fire |
+| info | an action linked only to an `optional` event (it still counts when the event is left out) |
 | info | event has no effects (log-only marker — often intentional) |
 | info | `autoAtSec` is 0 (fires the instant the scenario starts) |
 | info | automatic events listed out of time order |
@@ -543,9 +554,10 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   one is written, a class and, for a syringe, a label colour (and, on
   seven syringes, a marking). None has a rule or an effect: what
   a drug does in a case is for that case's rules to say. None the tray
-  added has a dose one tap away either; only phenylephrine, ephedrine and
-  lactated Ringer's, which the tray shares with the bundled induction
-  case, keep the amounts that case offers. What is on each shelf, which
+  added has a dose one tap away either, and on the tray's shelves nothing
+  has one: each shelf is `manualOnly` (below), so phenylephrine, ephedrine
+  and lactated Ringer's, which the tray shares with the bundled induction
+  case, offer that case's amounts only off these shelves. What is on each shelf, which
   class each drug is in, and where each strength, size and range comes
   from, is in curriculum.md ("Clinical sources for the standard tray").
   Five things to know when a case's rules name what the tray brings:
@@ -571,7 +583,7 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
     in millilitres of the mixed solution when the tray was first
     published. A rule written then that names one of them with `fluid`,
     or with a `total`, `limit` or `respond` in mL, no longer compiles,
-    and the editor's **Rules** section says which: write the amount in
+    and the editor's **Learner station** step says which: write the amount in
     mg or g.
   - `giveClass` matches every medication of that class the case has. With
     the Emergency shelf in a case, `"giveClass": "vasopressor"` is met by
@@ -652,6 +664,22 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   ]
   ```
 
+  A shelf may say `"manualOnly": true`: every amount of what is on it is
+  then set with − and + alone. No medication on that shelf offers an
+  amount one tap away, whatever its own `presets` say, whichever library
+  item brought it and in whatever order the case names what it uses. The
+  medication's own entry is not changed and nothing else reads the mark:
+  it is how the tray is drawn, no rule sees it, the session's log does
+  not hold it, a record replays the same with it or without, and it is
+  not sent to a learner's screen (only the empty list of amounts is).
+  The word is written `true` or left out; anything else is refused. The
+  five shelves of the standard tray are written so. The names below are
+  made up to show the shape:
+
+  ```jsonc
+  "shelves": [{ "id": "first", "label": "Example shelf", "items": ["phenylephrine"], "manualOnly": true }]
+  ```
+
   Shelves are a list, where `medications` and `machine` are written by
   id, because the order of the tabs has to be the order written wherever
   a scenario is kept. A store may sort the keys of an object, and none
@@ -668,7 +696,11 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   it stood. So a case can restate a shelf an item brought, with another
   name or other things on it, and its tab does not move; a shelf with a
   new `id` goes after the rest. The earlier shelf is replaced whole, its
-  `items` included. Within one list a shelf is written once: two of one
+  `items` included, but for one thing: a shelf that was `manualOnly`
+  stays so under its `id`, for everything on it, a medication of the
+  case's own included. A case that wants amounts one tap away beside
+  such a shelf puts those things on a shelf of its own, with another
+  `id`. Within one list a shelf is written once: two of one
   `id` in the same file are an error.
 - A medication is drawn up in a `syringe`, hung in a `bag`, or `counted`
   one container at a time, and is in only one of the three. Each may
@@ -728,8 +760,12 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   marking either, and draws that label plain. It does not know of what
   is counted one at a time, and shows none of it until it is reloaded. It
   does not take a bag with no presets at all: reload it.
+- A criterion can wait for an event to have happened:
+  `{ "happened": "<event id>" }` holds once that event has fired in the
+  session, whether an instructor fired it, its own time did, or a rule
+  did, and from then on. It moves no phase by itself.
 - Every id a rule names (an event, an expected action, a phase, an item)
-  must exist. The editor's **Rules** section says what does not, as it is
+  must exist. The editor's **Learner station** step says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run
   time.
 - Every number in a rule is clinical content: a dose a response is written

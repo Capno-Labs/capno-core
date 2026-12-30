@@ -100,7 +100,8 @@ const LISTS = ['statements', 'phases', 'events', 'copies', 'ends'] as const;
  * has an id, so a later shelf of an id already there replaces the earlier
  * one where it stood, as a later entry of a record does. That is how a
  * case restates a shelf it was given (its name, or what is on it) without
- * moving its tab.
+ * moving its tab. A case that wants one-tap amounts beside a shared shelf
+ * puts those things on a shelf of its own, under another id.
  */
 function laidShelves(lists: readonly CaseFile['shelves'][]): CaseFile['shelves'] {
   const stands = new Map<string, number>();
@@ -108,7 +109,10 @@ function laidShelves(lists: readonly CaseFile['shelves'][]): CaseFile['shelves']
   for (const shelf of lists.flat()) {
     const at = stands.get(shelf.id);
     if (at === undefined) stands.set(shelf.id, out.push(shelf) - 1);
-    else out[at] = shelf;
+    // The one thing a restated shelf does not undo: a shelf marked
+    // `manualOnly` stays so under its id, so a case that adds to a shared
+    // shelf, or renames it, does not bring one-tap amounts back onto it.
+    else out[at] = out[at].manualOnly ? { ...shelf, manualOnly: true } : shelf;
   }
   return out;
 }
@@ -266,7 +270,9 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
       }) as ScenarioEvent,
     );
   }
+  const fired = new Set<string>();
   const fires = (where: string, eventId: string) => {
+    fired.add(eventId);
     if (!eventIds.has(eventId)) bad(where, `there is no event "${eventId}"`);
     return { fireEvent: eventId };
   };
@@ -365,6 +371,10 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
       return { fact: 'elapsedSec', gte: at ?? 0 };
     }
     if ('atScenarioEnd' in c) return { fact: 'elapsedSec', gte: scenario.estimatedMinutes * 60 };
+    if ('happened' in c) {
+      if (!eventIds.has(c.happened)) bad(where, `there is no event "${c.happened}"`);
+      return { event: c.happened };
+    }
     return only(c) as Condition;
   };
 
@@ -533,18 +543,22 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
   // The layout's shelves: the list as assembled, without the notes.
   const shelves = file.shelves.map(({ id, label, items }) => ({ id, label, items }));
   const labelled = (list: Record<string, string>) => Object.fromEntries(Object.entries(list).map(([k, label]) => [k, { label }]));
-  const pick = <T, U>(list: Record<string, T>, of: (value: T) => U | undefined) =>
-    Object.fromEntries(Object.entries(list).flatMap(([k, v]) => (of(v) === undefined ? [] : [[k, of(v) as U]])));
 
   if (errors.length > 0) return { ok: false, errors };
 
+  // An event made from an optional one is optional too, unless a rule here
+  // fires it: then the mark its author gave the other is not said of it.
+  const made = added.map((event) => {
+    const { optional: _mark, ...unmarked } = event;
+    return fired.has(event.id) ? unmarked : event;
+  });
   const cuffSec = scenario.monitoring?.nibpIntervalSec ?? ENGINE_CUFF_SEC;
   const pack = only({
     id: file.id,
     version: file.version,
     scenario: {
       ...scenario,
-      events: [...scenario.events, ...added],
+      events: [...scenario.events, ...made],
       ...(file.monitoring?.cuffAtPace ? { monitoring: { ...scenario.monitoring, nibpIntervalSec: paced(cuffSec, pace) } } : {}),
     },
     patient: file.patient,
@@ -563,10 +577,19 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     questions: Object.fromEntries(Object.entries(file.findings).map(([k, f]) => [k, { label: f.label }])),
     director: { transitions, detectors, rules, reactions, end },
   });
-  const counted = pick(file.medications, (m) => m.counted);
+  // What is on a shelf marked `manualOnly` is laid out with no amount one
+  // tap away. The shelf decides, as assembled: not which library item
+  // brought the medication, and not the order things were laid down in.
+  // Only the layout is cut. The medication's own entry stands as written.
+  const byHand = new Set(file.shelves.flatMap((shelf) => (shelf.manualOnly ? shelf.items : [])));
+  const drawn = <T extends { presets: number[] }>(medicationId: string, how: T | undefined): T | undefined =>
+    how !== undefined && byHand.has(medicationId) && how.presets.length > 0 ? { ...how, presets: [] } : how;
+  const laidOut = <T extends { presets: number[] }>(of: (m: CaseFile['medications'][string]) => T | undefined) =>
+    Object.fromEntries(Object.entries(file.medications).flatMap(([k, m]) => (of(m) === undefined ? [] : [[k, drawn(k, of(m)) as T]])));
+  const counted = laidOut((m) => m.counted);
   const layout = {
-    syringes: pick(file.medications, (m) => m.syringe),
-    bags: pick(file.medications, (m) => m.bag),
+    syringes: laidOut((m) => m.syringe),
+    bags: laidOut((m) => m.bag),
     // Only when the case counts something, so that a case with nothing
     // counted compiles to what it did.
     ...(Object.keys(counted).length > 0 ? { counted } : {}),

@@ -1,7 +1,7 @@
 import type { ArchivedSession } from '../engine/types';
 import { runIdOf } from '../store/archiveStorage';
 import { deleteSession, dropUnsaved, getSession, listSessions, saveUnsaved, unsaved } from '../store/sessionArchive';
-import { drain, enqueue, nameRows, unqueue } from './outbox';
+import { drain, enqueue, forgetPrints, nameRows, unqueue } from './outbox';
 import { sessionWasPushed } from './sessionCloud';
 
 /** Sessions saved on this device late, or changed after their end, go to the
@@ -47,8 +47,17 @@ export function deleteHere(sessionId: string): boolean {
   return true;
 }
 
+/** These came from a backup file: what was known of the archive's copy was
+ *  known for another copy than this. */
+export function cameFromBackup(sessions: ArchivedSession[]): void {
+  sessions.forEach((s) => forgetPrints(runIdOf(s)));
+}
+
 /** Nothing is left here of this session, unless another copy of it is. */
 function notSent(session: ArchivedSession | undefined): void {
-  if (!session || listSessions().some((s) => runIdOf(s) === runIdOf(session))) return;
+  if (!session) return;
+  // It can have been known for the one that is gone.
+  forgetPrints(runIdOf(session));
+  if (listSessions().some((s) => runIdOf(s) === runIdOf(session))) return;
   unqueue('session', runIdOf(session));
 }

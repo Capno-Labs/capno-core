@@ -216,7 +216,9 @@ export function ScriptPanel({
         {phase.description && <p className="px-0.5 text-[13px] leading-snug text-muted">{phase.description}</p>}
         {phase.onEnter !== undefined && events.get(phase.onEnter) && (
           <div className="space-y-1" data-script-entry={phase.onEnter}>
-            <p className="px-0.5 text-xs font-semibold text-ink-2">Fires by itself when this phase starts</p>
+            <p className="px-0.5 text-xs font-semibold text-ink-2">
+              {phase.id === phases[0]?.id ? 'The case begins here, so this does not fire by itself' : 'Fires by itself when this phase starts'}
+            </p>
             {fireButton(events.get(phase.onEnter)!)}
           </div>
         )}

@@ -200,6 +200,9 @@ const config: Config = {
       addVariant('fit', `@media ${three}, ${two}`);
       addVariant('fit2', `@media ${two}`);
       addVariant('fit3', `@media ${three}`);
+      // Height to spare in a fitted window: more than one line of what has
+      // just happened, larger traces beside the run sheet.
+      addVariant('roomy', '@media screen and (min-width: 1024px) and (min-height: 840px)');
     }),
   ],
 };

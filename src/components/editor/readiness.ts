@@ -1,7 +1,7 @@
 import type { LintWarning } from '@/lib/engine/lint';
 import type { NumericVitals, Scenario } from '@/lib/engine/types';
-import { explain, type Standing } from '@/lib/rules/case';
-import { idFromLabel } from '@/lib/scenarios/progression';
+import { explain, unsourced, type Draft, type Standing } from '@/lib/rules/case';
+import { idFromLabel, notOptional } from '@/lib/scenarios/progression';
 import { FIELD_LABELS, GROUP_LABELS, VITAL_NAMES } from './fieldLabels';
 import { sectionOfPath, type SectionId } from './sections';
 import { startingText } from './startingText';
@@ -67,6 +67,8 @@ function placeInEvent(rest: string[], s: Scenario, index: number): Place {
       return at('Phase');
     case 'category':
       return at('Category');
+    case 'optional':
+      return at('Only when I choose it');
     case 'actionIds':
       return at('Learner actions this goes with');
     case 'id':
@@ -242,6 +244,16 @@ function fixFor(path: string, message: string, s: Scenario): ReadinessItem['fix'
   return undefined;
 }
 
+/** An event marked optional that fires by itself: its form has no switch for it, so the mark is taken off here. */
+function lookFix(w: LintWarning, s: Scenario): ReadinessItem['fix'] {
+  const index = Number(/^events\.(\d+)\.optional$/.exec(w.path)?.[1] ?? NaN);
+  if (w.severity !== 'warning' || s.events[index]?.optional !== true) return undefined;
+  return {
+    label: 'Take the mark off',
+    patch: { events: s.events.map((e, at) => (at === index ? notOptional(e) : e)) },
+  };
+}
+
 /** Split a `validateScenario` error ("dot.path: message") into its two parts. */
 function splitIssue(issue: string): { path: string; message: string } {
   const colon = issue.indexOf(': ');
@@ -264,13 +276,17 @@ export function readinessItems(scenario: Scenario, errors: string[], warnings: L
     return { level: 'fix', section: sectionOfPath(path), path, message: fix ? `${said} “${fix.label}” puts this one right.` : said, ...place(path, scenario), ...(fix ? { fix } : {}) };
   });
   const looks = warnings.map(
-    (w): ReadinessItem => ({
-      level: 'look',
-      section: sectionOfPath(w.path),
-      path: w.path,
-      message: sentence(w.message),
-      ...place(w.path, scenario),
-    }),
+    (w): ReadinessItem => {
+      const fix = lookFix(w, scenario);
+      return {
+        level: 'look',
+        section: sectionOfPath(w.path),
+        path: w.path,
+        message: sentence(w.message),
+        ...place(w.path, scenario),
+        ...(fix ? { fix } : {}),
+      };
+    },
   );
   // Words a new case begins with, still standing: never a reason not to
   // save, and never what anyone meant to teach from.
@@ -290,8 +306,8 @@ export function readinessItems(scenario: Scenario, errors: string[], warnings: L
 const RULE_ITEMS = 12;
 
 /**
- * What stops a case's rules running, one item each, said the way the Rules
- * step shows a case: which action's criterion or which event's rule, then
+ * What stops a case's rules running, one item each, said the way the
+ * Learner station step shows a case: which action's criterion or which event's rule, then
  * what is wrong with it. "Show me" lands on that action's or event's row.
  * `stands` is the rules checked against the case (`standing`); none, or
  * one with no errors, is nothing to list.
@@ -306,13 +322,36 @@ export function ruleItems(scenario: Scenario, stands: Pick<Standing, 'errors' | 
       level: 'look',
       section: 'rules',
       path: 'rules',
-      where: where || 'Rules',
+      where: where || 'Learner station',
       message: `The rules do not run until this is put right. ${what}`,
       ...(selector ? { selector } : {}),
     }),
   );
-  if (more > 0) items.push({ level: 'look', section: 'rules', path: 'rules', where: 'Rules', message: `And ${more} more to put right in the rules.` });
+  if (more > 0) items.push({ level: 'look', section: 'rules', path: 'rules', where: 'Learner station', message: `And ${more} more to put right in the rules.` });
   return items;
+}
+
+/**
+ * A drug or fluid of the case's own with no source written, one item each,
+ * with its row on the Learner station step to show. `rules` is the case's
+ * rules as the scenario keeps them; none is nothing to list.
+ *
+ * Each is worth a look and never blocks saving: a draft is kept without a
+ * source, and says so until one is written.
+ */
+export function sourceItems(rules: unknown): ReadinessItem[] {
+  if (rules === null || typeof rules !== 'object' || Array.isArray(rules)) return [];
+  return unsourced(rules as Draft).map(
+    (drug): ReadinessItem => ({
+      level: 'look',
+      section: 'rules',
+      path: 'rules',
+      where: `Learner station, ${drug.label.trim() === '' ? 'a drug of this case’s own' : `“${drug.label.trim()}”`}`,
+      message: 'This drug of the case’s own has no source yet. Write where its strength and amounts come from before learners use it.',
+      // Only an id that can stand in a selector as it is.
+      ...(/^[a-z0-9][a-z0-9_-]*$/.test(drug.id) ? { selector: `[data-own-drug="${drug.id}"]` } : {}),
+    }),
+  );
 }
 
 /**

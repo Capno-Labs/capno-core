@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cue, SessionMode } from '../protocol';
-import { coaches, Director, namedFacts, type DirectorHost, type Facts } from './director';
+import { awaitedEvents, coaches, Director, namedFacts, type DirectorHost, type Facts } from './director';
 import { directorSchema, type DirectorSpec } from './schema';
 
 function setup(input: unknown, mode: SessionMode = 'guided') {
@@ -14,6 +14,8 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
   const events: string[] = [];
   /** The events fired and the marks given, in the order the session was asked for them. */
   const calls: string[] = [];
+  /** Events fired by something other than these rules. */
+  const happened = new Set<string>();
   let phase = 'a';
   let ended: string | null = null;
   const host: DirectorHost = {
@@ -29,17 +31,21 @@ function setup(input: unknown, mode: SessionMode = 'guided') {
       events.push(id);
       calls.push(`event:${id}`);
     },
+    fired: (id) => happened.has(id) || events.includes(id),
     log: (label) => void logs.push(label),
     cue: (cue) => void cues.push(cue),
     signal: () => undefined,
-    end: (outcome) => void (ended = outcome),
+    end: (outcome) => {
+      ended = outcome;
+      return true;
+    },
   };
   const director = new Director(spec, mode, host);
   /** Evaluate once a second from `from` to `to` inclusive with the same facts. */
   const run = (from: number, to: number, facts: Facts = {}, pendingSinceSec?: number) => {
     for (let t = from; t <= to; t++) director.evaluate(facts, t, pendingSinceSec);
   };
-  return { director, run, marks, counted, told, cues, logs, events, calls, phase: () => phase, ended: () => ended };
+  return { happened, director, run, marks, counted, told, cues, logs, events, calls, phase: () => phase, ended: () => ended };
 }
 
 describe('Director detectors', () => {
@@ -1047,5 +1053,68 @@ describe('Director under an instructor’s mark', () => {
     expect(s.marks).toEqual([]);
     s.director.handBack('x');
     expect(s.counted).toEqual([['x', 'done', 4]]);
+  });
+});
+
+describe('Director: an event that has happened', () => {
+  it('holds from when the event has fired, and never before', () => {
+    const s = setup({ rules: [{ id: 'r', when: { event: 'e' }, do: [{ log: 'seen' }] }] });
+    s.run(0, 5);
+    expect(s.logs).toEqual([]);
+    s.happened.add('e');
+    s.run(6, 20);
+    expect(s.logs).toEqual(['seen']);
+  });
+
+  it('sees an event an earlier rule fired on the same step', () => {
+    const s = setup({
+      rules: [
+        { id: 'first', when: { fact: 'v', gt: 0 }, do: [{ fireEvent: 'e' }] },
+        { id: 'second', when: { event: 'e' }, do: [{ log: 'seen' }] },
+      ],
+    });
+    s.run(0, 0, { v: 1 });
+    expect(s.logs).toEqual(['seen']);
+  });
+
+  it('opens a window from then: what was done before it does not count', () => {
+    const spec = { detectors: [{ actionId: 'x', opens: { event: 'e' }, done: { action: 'drug' }, lateSec: 10 }] };
+    const early = setup(spec);
+    early.director.observe({ type: 'drug', atSec: 0 });
+    early.run(0, 2);
+    early.happened.add('e');
+    early.run(3, 14);
+    expect(early.marks).toEqual([['x', 'missed']]);
+    const after = setup(spec);
+    after.happened.add('e');
+    after.run(0, 1);
+    after.director.observe({ type: 'drug', atSec: 2 });
+    after.run(2, 2);
+    expect(after.marks).toEqual([['x', 'done']]);
+  });
+
+  it('lists every event a condition waits for, wherever the condition is', () => {
+    const spec = directorSchema.parse({
+      transitions: [{ from: 'a', to: 'b', when: { event: 't' } }],
+      detectors: [
+        {
+          actionId: 'x',
+          opens: { all: [{ event: 'o' }] },
+          done: { any: [{ action: 'drug' }, { event: 'd' }] },
+          deadline: { not: { event: 'dl' } },
+          incorrectWhen: { event: 'i' },
+          hints: [{ tier: 1, afterSec: 1, when: { event: 'h' }, say: 'made-up' }],
+        },
+      ],
+      rules: [{ id: 'r', when: { event: 'o' }, do: [{ log: 'x' }] }],
+      reactions: [{ id: 'q', on: { action: 'drug' }, when: { event: 'rx' }, do: [{ log: 'x' }] }],
+      end: [{ outcome: 'over', when: { event: 'end' } }],
+    });
+    expect(awaitedEvents(spec)).toEqual(['t', 'o', 'd', 'dl', 'i', 'h', 'rx', 'end']);
+  });
+
+  it('is its own shape: nothing else may be written with it', () => {
+    expect(directorSchema.safeParse({ rules: [{ id: 'r', when: { event: 'e', forSec: 5 }, do: [{ log: 'x' }] }] }).success).toBe(false);
+    expect(directorSchema.safeParse({ rules: [{ id: 'r', when: { event: '' }, do: [{ log: 'x' }] }] }).success).toBe(false);
   });
 });

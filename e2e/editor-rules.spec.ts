@@ -1,15 +1,16 @@
 import { expect, test } from './fixtures';
 
 /**
- * The case editor's Rules step, on the bundled scenario the app ships
+ * The case editor's Learner station step, on the bundled scenario the app ships
  * rules for: what an author sees and does there. The cards are the
  * learner-station form on the app's own library; the buttons around them
  * (copy the shipped rules, remove them) are the editor's.
  */
 
-test('the Rules step: the shipped rules are copied in, changed by picking and by typing, and removed', async ({ page }) => {
+test('the Learner station step: the shipped rules are copied in, changed by picking and by typing, and removed', async ({ page }) => {
   await page.goto('/editor?id=induction-hypotension');
-  await page.getByRole('navigation', { name: 'Editor sections' }).getByRole('button', { name: /Rules/ }).click();
+  await page.getByRole('navigation', { name: 'Editor sections' }).getByRole('button', { name: /Learner station/ }).click();
+  await expect(page.getByRole('heading', { level: 2, name: 'Learner station' })).toBeVisible();
 
   // Nothing of its own yet: the shipped rules are checked, and nothing is offered to change.
   await expect(page.getByTestId('rules-run')).toContainText('These rules run.');
@@ -79,8 +80,8 @@ test('the Rules step: the shipped rules are copied in, changed by picking and by
   await expect(page.getByTestId('rules-as-text')).toHaveCount(0);
   await expect(page.getByTestId('rules-run')).toContainText('These rules run.');
 
-  // Begun again from the case's own timed events: the case file is the new
-  // rules and nothing of what was typed before.
+  // Begun again from the standard tray and the case's own timed events: the
+  // case file is the new rules and nothing of what was typed before.
   await page.getByTestId('add-rules').click();
   await page.getByTestId('rules-as-text').locator('summary').click();
   await expect(text).toHaveValue(/"atScenarioEnd": true/);

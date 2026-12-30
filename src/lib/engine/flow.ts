@@ -64,16 +64,74 @@ export function nextPhase(phases: readonly Phase[], currentId: string): Phase | 
   return i >= 0 ? phases[i + 1] : undefined;
 }
 
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/** What fires an event by itself: its timer, the start of a phase, or a case's rule. */
+export type StartsBy = 'timer' | 'phase' | 'rule';
+
+/**
+ * What fires `event` by itself, if anything does. The first phase starts
+ * nothing: a case begins in it, so nothing ever moves into it.
+ * `ruleFired`: the events the case's rules can fire.
+ */
+export function startsBy(
+  event: ScenarioEvent,
+  phases: readonly Phase[],
+  ruleFired: ReadonlySet<string> = NO_IDS,
+): StartsBy | undefined {
+  if (event.autoAtSec !== undefined) return 'timer';
+  if (phases.some((p, i) => i > 0 && p.onEnter === event.id)) return 'phase';
+  return ruleFired.has(event.id) ? 'rule' : undefined;
+}
+
+/**
+ * The events the run screen never offers by itself: those their author marked
+ * `optional`, less any that fires by itself. The field alone decides, never a
+ * label or a category. `ruleFired`: the events this run's rules can fire.
+ */
+export function optionalEventIds(
+  scenario: Pick<Scenario, 'phases' | 'events'>,
+  ruleFired: ReadonlySet<string> = NO_IDS,
+): ReadonlySet<string> {
+  return new Set(
+    scenario.events
+      .filter((e) => e.optional === true && startsBy(e, scenario.phases, ruleFired) === undefined)
+      .map((e) => e.id),
+  );
+}
+
+/** Events marked `optional` that fire by themselves all the same, and how: they are not optional. */
+export function optionalConflicts(
+  scenario: Pick<Scenario, 'phases' | 'events'>,
+  ruleFired: ReadonlySet<string> = NO_IDS,
+): { event: ScenarioEvent; by: StartsBy }[] {
+  return scenario.events.flatMap((event) => {
+    const by = event.optional === true ? startsBy(event, scenario.phases, ruleFired) : undefined;
+    return by === undefined ? [] : [{ event, by }];
+  });
+}
+
+/** The last event its author wrote that is not optional: once it has fired, nothing is next. */
+export function finalEventId(
+  scenario: Pick<Scenario, 'events'>,
+  optional: ReadonlySet<string>,
+): string | undefined {
+  return scenario.events.findLast((e) => !optional.has(e.id))?.id;
+}
+
 /**
  * The next event the instructor is expected to fire: the first unfired event
- * in author order (scenario authors write events in narrative order). Shared
+ * in author order (scenario authors write events in narrative order) that is
+ * not `optional`. Shared
  * by the run screen's "Next up" highlight and its next-event hotkey so the
  * key always fires exactly what the highlight shows.
  *
- * Once the case's last event has fired (`finalId`, the last its author
- * wrote) there is none: what is still unfired was passed over, often a
+ * Once the case's last event has fired (`finalId`, see `finalEventId`) there is none: what is still unfired was passed over, often a
  * complication left out on purpose, and one press after the recovery must
  * not start it. Those events are fired by choosing them.
+ *
+ * In a case of optional events only, nothing is next by itself: not one
+ * added during the run either.
  *
  * A pinned id (the instructor's "make next" override) wins while that event
  * is unfired — pacing can be re-ordered without moving cards. A pin on a
@@ -84,14 +142,15 @@ export function nextUnfiredEvent(
   firedIds: ReadonlySet<string> | readonly string[],
   finalId: string | undefined,
   pinnedId?: string | null,
+  optional: ReadonlySet<string> = NO_IDS,
 ): ScenarioEvent | undefined {
   const fired = firedIds instanceof Set ? firedIds : new Set(firedIds);
   if (pinnedId != null && !fired.has(pinnedId)) {
     const pinned = events.find((e) => e.id === pinnedId);
     if (pinned) return pinned;
   }
-  if (finalId !== undefined && fired.has(finalId)) return undefined;
-  return events.find((e) => !fired.has(e.id));
+  if (finalId === undefined ? optional.size > 0 : fired.has(finalId)) return undefined;
+  return events.find((e) => !fired.has(e.id) && !optional.has(e.id));
 }
 
 /**
@@ -174,7 +233,9 @@ export interface NowView {
   latest: ScenarioEvent | undefined;
   /** The event "Next" points at, the one the N key fires. None once the case's last has fired. */
   next: ScenarioEvent | undefined;
-  /** The unfired events after it, in author order. None once the case's last has fired: what was passed over is in the event list. */
+  /** The optional events not fired yet, in author order, all of them: any may come before the next one. */
+  choices: ScenarioEvent[];
+  /** The other unfired events after the next, in author order. None once the case's last has fired: what was passed over is in the event list. */
   soon: ScenarioEvent[];
   /** What the learners should be doing now, what matters most first. */
   now: ExpectedAction[];
@@ -215,12 +276,13 @@ export function nowView(
   firedIds: readonly string[],
   selectedPhaseId: string,
   pinnedId?: string | null,
+  optional: ReadonlySet<string> = optionalEventIds(scenario),
   soonCount = 3,
 ): NowView {
   const { phases, expectedActions } = scenario;
   const fired = new Set(firedIds);
-  const finalId = scenario.events.at(-1)?.id;
-  const next = nextUnfiredEvent(events, fired, finalId, pinnedId);
+  const finalId = finalEventId(scenario, optional);
+  const next = nextUnfiredEvent(events, fired, finalId, pinnedId, optional);
   const latest = events.find((e) => e.id === firedIds[firedIds.length - 1]);
   const reached = flowProgressPhaseIndex(phases, selectedPhaseId, events, fired);
   const phaseOf = (id: string | undefined) => (id === undefined ? -1 : phases.findIndex((p) => p.id === id));
@@ -257,9 +319,11 @@ export function nowView(
   ].filter((cue) => cue.kind !== 'sim');
 
   const over = finalId !== undefined && fired.has(finalId);
-  const waiting = over ? [] : events.filter((e) => !fired.has(e.id) && e.id !== next?.id);
+  const unfired = events.filter((e) => !fired.has(e.id) && e.id !== next?.id);
+  const choices = unfired.filter((e) => optional.has(e.id));
+  const waiting = over ? [] : unfired.filter((e) => !optional.has(e.id));
   // A pinned event is out of its place: what follows is still the author's order.
-  return { phase: phases[reached], latest, next, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
+  return { phase: phases[reached], latest, next, choices, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
 }
 
 /**

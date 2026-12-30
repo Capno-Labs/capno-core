@@ -613,7 +613,9 @@ one is written, and a label: the label's colour,
 the class that colour stands for, and on seven syringes a marking. It has
 nothing else. None has a rule, an effect or a mark: what a drug does in a
 case, and what counts, is for that case's rules to say. None of the items
-this tray added has a dose one tap away. No bundled scenario has the tray.
+this tray added has a dose one tap away, and on the tray's shelves no
+item has one: each shelf is written `manualOnly`, so every amount is set
+by hand. No bundled scenario has the tray.
 
 The rule for its numbers is the rule for a scenario's rules, read
 narrowly. **A strength, a container's size, a route and an infusion's
@@ -695,10 +697,12 @@ below. Every label here was opened in December 2026.
 Propofol, fentanyl, rocuronium, phenylephrine, ephedrine and lactated
 Ringer's are on the tray as the bundled case has them, every number
 unchanged: their sources are in the table under "Rules for induction
-hypotension", above. That includes the amounts one tap away on three of
-them (phenylephrine 100 mcg, ephedrine 5 and 10 mg, lactated Ringer's
-250 and 500 mL), which are that scenario's own figures and are offered
-on the tray in any case that uses it.
+hypotension", above. Three of them carry amounts one tap away
+(phenylephrine 100 mcg, ephedrine 5 and 10 mg, lactated Ringer's
+250 and 500 mL), which are that scenario's own figures. A case that
+has those items and none of the tray's shelves, as the bundled case
+does, offers them. On the tray's shelves they are not offered: the
+shelves are written `manualOnly`, and every amount there is set by hand.
 
 **Routes.** An item has at most one route, and the session's log writes
 it. All but nine are given into a vein, which is a route each cited label

@@ -74,6 +74,9 @@ const bounds = {
  *   this topic, or `count` of them that differ in `distinct`.
  * - `atItsTime`: the scenario's own time for one of its events has come.
  *   `atScenarioEnd`: the scenario's own length has run.
+ * - `happened`: one of the scenario's events (or one the case adds) has
+ *   fired in this session, whether an instructor fired it, its own time
+ *   did, or a rule did. It holds from then on.
  * - `fact`: any other fact the patient supplies, compared.
  * - `all`, `any`, `not`: of other criteria.
  */
@@ -94,6 +97,7 @@ export type Criterion =
   | { say: (typeof STATEMENT_KINDS)[number]; topic?: string; count?: number; distinct?: 'topic' }
   | { atItsTime: string }
   | { atScenarioEnd: true }
+  | { happened: string }
   | { fact: string; forSec?: number; eq?: number | string | boolean; gt?: number; gte?: number; lt?: number; lte?: number };
 
 const numeric = { gt: bounds.gt, gte: bounds.gte, lt: bounds.lt, lte: bounds.lte };
@@ -123,6 +127,7 @@ export const criterionSchema: z.ZodType<Criterion> = z.lazy(() =>
       .strict(),
     z.object({ atItsTime: id }).strict(),
     z.object({ atScenarioEnd: z.literal(true) }).strict(),
+    z.object({ happened: id }).strict(),
     z.object({ fact: z.string().min(1), forSec: z.number().positive().optional(), ...bounds }).strict(),
   ]),
 );
@@ -240,6 +245,11 @@ const controlSchema = z
  * on one shelf. Where a thing is on the tray is all a shelf says: it is
  * no rule, and nothing of how a session runs.
  *
+ * A shelf may be `manualOnly`. That too is only how the tray is drawn: a
+ * medication on such a shelf is laid out with no amount one tap away, and
+ * a learner sets every amount with the stepper. The medication's own entry
+ * is not changed, so everything else that reads it reads what it did.
+ *
  * Its `id` is the word the case knows it by: what a message about what it
  * holds names, and what lets a case restate a shelf a library item
  * brought. It is never shown and never sent to a learner's screen.
@@ -257,6 +267,11 @@ const shelfSchema = z
         .array(id, 'a shelf holds at least one thing')
         .min(1, 'a shelf holds at least one thing')
         .max(TRAY_LIMITS.items, `a shelf holds at most ${TRAY_LIMITS.items} things`),
+      /** Written `true` on a shelf whose things are dosed by hand: no
+       *  medication on it offers an amount one tap away, whatever the
+       *  medication's own entry gives and whichever was laid down first.
+       *  Left out, each thing offers what its own entry gives. */
+      manualOnly: z.literal(true, 'a shelf\'s "manualOnly" is written true or left out').optional(),
       note,
     },
     A_SHELF_IS,
