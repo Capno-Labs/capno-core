@@ -357,7 +357,7 @@ export function RunSheet({
     const toSay = state === 'next' ? cues.find((c) => (c.kind === 'say' || c.kind === 'do') && !ticked.has(c.id)) : undefined;
     // What the monitor will show of it: nothing for a change the patient
     // works out itself, and never a number this patient computes.
-    const changes = describePlanned(asPrinted(event, standing), engine.scenario.results);
+    const changes = way === 'none' ? '' : describePlanned(asPrinted(event, standing), engine.scenario.results);
     return (
       <li
         data-sheet-row={event.id}
@@ -383,7 +383,7 @@ export function RunSheet({
               </div>
             </div>
             {lines(cues, lead || state === 'next', event.id)}
-            {event.description && !lead && <p className="text-xs leading-snug text-muted">{event.description}</p>}
+            {event.description && !lead && way !== 'none' && <p className="text-xs leading-snug text-muted">{event.description}</p>}
             {!has && !over && snapshot.status !== 'idle' && way === 'now' && (
               <div className="flex justify-end">
                 <button

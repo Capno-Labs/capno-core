@@ -33,8 +33,10 @@ function FireButton({
   standing?: EventStanding;
 }) {
   // What the line may print of the change: never a number this patient works out itself.
-  const printed = describeEvent(asPrinted(event, standing));
   const way = fireWay(event.id, standing);
+  // Nothing of one the patient will not take: not what it would set, not a
+  // note in the log (it is refused before it is logged), not "Not fired".
+  const printed = way === 'none' ? '' : describeEvent(asPrinted(event, standing));
   // Without a way to fire it from here, it is the event to read: after the
   // session, one the patient will not take, one the case fires or is
   // offering (fired early on purpose from the event list, answered where
@@ -53,7 +55,7 @@ function FireButton({
         </span>
         <span className="flex shrink-0 flex-col items-end gap-0.5 self-center">
           {standing && <EventHandTag hand={eventHand(event.id, standing)} />}
-          {(!onFire || fired) && <span className="text-[11px] font-semibold text-muted">{fired ? 'Fired' : 'Not fired'}</span>}
+          {(!onFire || fired) && way !== 'none' && <span className="text-[11px] font-semibold text-muted">{fired ? 'Fired' : 'Not fired'}</span>}
         </span>
       </div>
     );

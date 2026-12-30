@@ -417,6 +417,10 @@ export function FlowPanel({
     const imminent = !isFired && t.imminent;
     const open = isOpen(ev.id, state === 'watching' || state === 'next');
     const way = fireWay(ev.id, standing);
+    // An event's description is its author's note on firing it and what it
+    // sets ("58/32. Fire if..."). Of one the patient will not take it is
+    // shown nowhere, as a title either: it never happens as written.
+    const said = way === 'none' ? undefined : ev.description;
     const flash = flashId === ev.id ? 'motion-safe:animate-event-fire' : '';
 
     // Improvised events that worked well can be kept for reuse in other
@@ -534,7 +538,7 @@ export function FlowPanel({
           data-flow-held={way}
           className="flex w-full items-center gap-2 rounded-ctl px-2.5 py-2 text-left text-xs font-semibold text-ink-2 hover:bg-panel-3/60"
           aria-expanded={open}
-          title={ev.description}
+          title={said}
           onClick={() => toggle(ev.id, open)}
         >
           {dot(ev)}
@@ -646,7 +650,7 @@ export function FlowPanel({
 
     // The next card's description is already in its header.
     const hasBody =
-      actions.length > 0 || controls.length > 0 || (state !== 'next' && !!ev.description);
+      actions.length > 0 || controls.length > 0 || (state !== 'next' && !!said);
 
     return (
       <div
@@ -659,8 +663,8 @@ export function FlowPanel({
         {header}
         {open && hasBody && (
           <div className="space-y-1.5 px-1.5 pb-1.5">
-            {state === 'upcoming' && ev.description && (
-              <p className="px-1 text-xs leading-snug text-muted">{ev.description}</p>
+            {state === 'upcoming' && said && (
+              <p className="px-1 text-xs leading-snug text-muted">{said}</p>
             )}
             {isFired && ev.description && actions.length === 0 && (
               <p className="px-1 text-xs leading-snug text-faint">{ev.description}</p>
