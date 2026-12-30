@@ -337,7 +337,15 @@ instead of guessing in either direction.
   `NextBar.tsx`) follow the events that have fired (`nowView` in
   `src/lib/engine/flow.ts`), and what is offered to be fired goes through
   `fireOnce.ts`: a control that fires an event for the first time uses it
-  too. The run sheet (`RunSheet.tsx`, from `runSheet` in
+  too. On a run with rules, whose an event is to start is asked of the
+  running session each time the screen is told (`rules.events`, from
+  `BrainSession.eventStanding`; never worked out once, never in the record,
+  never sent to a learner's screen) and read in one place, `eventHand` in
+  `src/lib/engine/flow.ts`: the patient will not take it, a rule of the
+  case will fire or offer it, the case is offering it, or it is the
+  instructor's. The Next bar, Fire and the N key hold only the last kind,
+  and N accepts no offer: a new control that offers an event by itself
+  asks there, by the event's id. The run sheet (`RunSheet.tsx`, from `runSheet` in
   `src/lib/scenarios/runSheet.ts`) takes Now's place when it is asked for,
   and `RunCockpit` lays the screen out in two columns for it. The tabs are
   then tools under the monitor (`RunTools.tsx`): every tab, and every view

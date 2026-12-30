@@ -1,4 +1,4 @@
-import type { ArchivedSession, LogEntry, ReplayInput, SessionReplay, SimSnapshot, SimulationEngine } from '../engine';
+import { NO_STANDING, type ArchivedSession, type EventStanding, type LogEntry, type ReplayInput, type SessionReplay, type SimSnapshot, type SimulationEngine } from '../engine';
 import type { LogSource } from '../engine/types';
 import type { LearnerView } from '../rules/case/view';
 import type { Facts } from '../rules/director';
@@ -239,6 +239,12 @@ export class RulesRun {
   /** What the rules are offering, while they only suggest. */
   suggestions(): Suggestion[] {
     return this.archive ? [] : this.session.suggestions();
+  }
+
+  /** How the scenario's events stand for the instructor as the run is now.
+   *  Once it has ended nothing is anyone's to start. */
+  eventStanding(): EventStanding {
+    return this.archive ? NO_STANDING : this.session.eventStanding();
   }
 
   /** What the case gave its cast to say so far, in order. For an

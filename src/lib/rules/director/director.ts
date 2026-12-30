@@ -248,6 +248,38 @@ export class Director {
     }
   }
 
+  /**
+   * The scenario's events these rules may still fire as the run stands,
+   * each once: for an instructor's screen, which does not offer as its own
+   * what the case will do. Not a promise that any of them will come (a
+   * condition may never be met), and nothing here is kept or replayed.
+   *
+   * Out of it: a rule or a reaction that is for other coaching levels than
+   * this run's; a rule that fires once and has (whatever became of what it
+   * decided); the event that opens a window which has opened, or will not
+   * (its action is judged, or under an instructor's mark, which owes the
+   * event only if the mark is taken back). After the case has ended, none.
+   */
+  mayFire(): string[] {
+    if (this.ended) return [];
+    const ids = new Set<string>();
+    for (const { spec, state } of this.detectors) {
+      if (spec.openEventId && state.openedAtSec === null && state.resolved === null && !state.overruled) ids.add(spec.openEventId);
+    }
+    const named = (effects: readonly RuleEffect[]) => {
+      for (const effect of effects) if ('fireEvent' in effect) ids.add(effect.fireEvent);
+    };
+    for (const reaction of this.spec.reactions) {
+      if (!reaction.modes || reaction.modes.includes(this.mode)) named(reaction.do);
+    }
+    for (const rule of this.spec.rules) {
+      if (rule.modes && !rule.modes.includes(this.mode)) continue;
+      if (rule.once && this.rulesFired.has(rule.id)) continue;
+      named(rule.do);
+    }
+    return [...ids];
+  }
+
   /** The case has been ended by an ending carried out later than its
    *  "when" first held (an instructor took the offer): nothing more is done. */
   stop(): void {

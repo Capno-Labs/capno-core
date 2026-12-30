@@ -101,7 +101,7 @@ export function FlowPanel({
   /** How many times Review was pressed: each brings the first event not fired into view. */
   review?: number;
 }) {
-  const { engine, snapshot, triggerEvent, markAction, pinNextEvent } = useControllerStore();
+  const { engine, snapshot, rules, triggerEvent, markAction, pinNextEvent } = useControllerStore();
   const [filter, setFilter] = useState('');
   const [flashId, setFlashId] = useState<string | null>(null);
   const [criticalOnly, setCriticalOnly] = useState(false);
@@ -279,7 +279,7 @@ export function FlowPanel({
   // Once the session has ended the list is there to read: nothing in it
   // can be fired, added or marked, and no event is next.
   const over = snapshot.status === 'ended';
-  const next = over ? undefined : nextEventOf(engine, snapshot);
+  const next = over ? undefined : nextEventOf(engine, snapshot, rules?.events);
 
   const fire = (id: string) => {
     // A second tap arriving as the list re-flows must not fire whatever card

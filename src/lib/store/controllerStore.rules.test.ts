@@ -116,7 +116,14 @@ describe('a run without rules', () => {
 describe('a run with rules', () => {
   it('says how the rules stand, and hands out the engine for reading only', () => {
     store().loadScenario(scenario(), undefined, { pack: pack(), level: 'automatic' });
-    expect(store().rules).toEqual({ level: 'automatic', byHand: false, suggestions: [], spoken: [], endedBy: null });
+    const { events, ...rules } = store().rules!;
+    expect(rules).toEqual({ level: 'automatic', byHand: false, suggestions: [], spoken: [], endedBy: null });
+    // Whose each event is to start, as the running case says it: none refused on the scripted patient.
+    expect(events).toMatchObject({ refused: [], does: 'fires', offered: [] });
+    store().setRulesLevel('manual');
+    expect(store().rules!.events).toEqual({ refused: [], does: 'nothing', byCase: [], offered: [] });
+    store().setRulesLevel('automatic');
+    expect(store().rules!.events).toEqual(events);
     expect(store().snapshot?.status).toBe('idle');
     expect(store().engine!.getStatus()).toBe('idle');
     expect(() => store().engine!.setRhythm('sinus_brady')).toThrow(/send the session a command/);

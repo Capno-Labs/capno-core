@@ -59,9 +59,9 @@ const draftOf = (vital: LiveVital, values: readonly number[], overSec: number): 
  * stands in the same place whatever is chosen under it.
  */
 function LiveMoment() {
-  const { engine, snapshot, markAction } = useControllerStore();
+  const { engine, snapshot, rules, markAction } = useControllerStore();
   if (!engine || !snapshot) return null;
-  const view = nowViewOf(engine, snapshot);
+  const view = nowViewOf(engine, snapshot, rules?.events);
   const lead = view.latest ?? view.next;
   const row = runSheet(engine.scenario, engine.getEvents())
     .flatMap((part) => part.rows)
