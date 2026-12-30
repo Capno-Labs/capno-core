@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { learnerViewSchema } from '../rules/case/view';
 import type { LearnerAction } from '../rules/protocol';
-import type { TabStorage } from './device';
+import { keepNextSeq, keepWaitingInputs, nextSeq, waitingInputs, type TabStorage } from './device';
 import { HISTORY_AT_KEY, keepStationHistory, stationHistory } from './history';
+import { Outbox } from './outbox';
 import { HOLD_MS, NOT_SENT, SETTLE_MS, StationTablet, UNDER_WAY_SEC } from './tablet';
 
 /** A view made up for these tests: nothing in it is a real drug or step. */
@@ -146,15 +147,40 @@ describe('a station reloaded in the same attempt', () => {
     expect(still.sent).toEqual([]);
   });
 
-  it('calls an entry sent that the outbox no longer has: the controller had said it has it', () => {
+  it('does not take an entry the outbox no longer has for delivered: it is not confirmed, said so, and never sent again', () => {
     const storage = tab();
     const before = page(storage, { answers: false });
     before.model.heard(0, false);
-    before.model.perform(stepA);
+    before.model.setClock(40);
+    const ref = before.model.perform(stepA);
     before.run(HOLD_MS);
+    expect(before.model.entries[0].state).toBe('waiting');
+
+    // The outbox that comes back has nothing of it: kept and acknowledged, or never kept.
     const after = page(storage, { firstPress: 2 });
-    expect(after.model.entries.map((e) => e.state)).toEqual(['sent']);
+    expect(after.model.entries).toEqual([expect.objectContaining({ ref, state: 'unconfirmed' })]);
+    expect(after.model.inDoubt('step', 'step_a')).toBe(true);
+    expect(after.model.inDoubt('step', 'step_b')).toBe(false);
+    expect(after.model.doubted).toBe(1);
+    expect(after.model.unconfirmed).toBe(0);
+    expect(after.model.notices).toEqual([
+      expect.objectContaining({ kind: 'cue', ref, text: expect.stringMatching(/^Not confirmed: Step A done\..*Ask your instructor before you enter it again/s) }),
+    ]);
+    after.run(10 * HOLD_MS);
     expect(after.sent).toEqual([]);
+    // An acknowledgement of something else does not make it sent.
+    after.model.delivered([{ type: 'perform', what: 'step_a', utteranceId: 'station-one-99' }]);
+    expect(after.model.entries[0].state).toBe('unconfirmed');
+    // It is the same after another reload, and said once.
+    after.model.heard(45, true);
+    const again = page(storage, { firstPress: 2 });
+    expect(again.model.entries[0].state).toBe('unconfirmed');
+    expect(again.model.notices.filter((n) => n.ref === ref)).toHaveLength(1);
+    expect(again.sent).toEqual([]);
+    // If the controller says it came to nothing, that is what it reads.
+    again.model.receive([{ type: 'refused', atSec: 50, reason: 'a made-up reason', ref }]);
+    expect(again.model.entries[0]).toMatchObject({ state: 'refused', reason: 'a made-up reason' });
+    expect(again.model.inDoubt('step', 'step_a')).toBe(false);
   });
 
   it('says of a press the page left before sending that it was not sent, closes it, and takes it again', () => {
@@ -302,5 +328,101 @@ describe('a history that cannot be brought back', () => {
       expect(fresh.model.since).toBeNull();
       expect(fresh.model.notices).toEqual([]);
     }
+  });
+});
+
+describe('a tab with no room for what is waiting to be sent', () => {
+  /**
+   * The model, the outbox and the tab together, as the page joins them. A
+   * press is made, and the page goes inside the Undo interval while the
+   * controller has answered nothing: the press is queued behind the word
+   * that it was coming. `room`: how much more the tab takes from then on.
+   */
+  function leavesWith(room: number) {
+    const map = new Map<string, string>();
+    const size = () => [...map].reduce((n, [k, v]) => n + k.length + v.length, 0);
+    let limit = Infinity;
+    const storage: TabStorage = {
+      getItem: (key) => map.get(key) ?? null,
+      setItem: (key, value) => {
+        if (size() - (map.get(key)?.length ?? -key.length) + value.length > limit) throw new Error('no room');
+        map.set(key, value);
+      },
+    };
+    const onWire: string[] = [];
+    const load = () => {
+      const made: { model?: StationTablet } = {};
+      const changed = () => made.model?.settled && keepStationHistory(storage, CODE, FIRST, DEVICE, made.model.history());
+      const waiting = waitingInputs(storage, CODE, FIRST);
+      const first = nextSeq(storage);
+      const timers = { setTimer: () => 0, clearTimer: () => {} };
+      const outbox = new Outbox({
+        device: DEVICE,
+        ...timers,
+        changed,
+        startAt: first,
+        waiting,
+        numbered: (next) => keepNextSeq(storage, next),
+        kept: (queue) => keepWaitingInputs(storage, CODE, FIRST, queue),
+        send: (message) => void onWire.push(...(message.actions as { type: string }[]).map((a) => a.type)),
+        acknowledged: (message) => made.model?.delivered(message.actions),
+      });
+      const model = new StationTablet({
+        device: DEVICE,
+        ...timers,
+        changed,
+        firstPress: first,
+        send: (actions) => outbox.enqueue(actions),
+        restored: stationHistory(storage, CODE, FIRST, DEVICE),
+        stillWaiting: new Set(
+          waiting.flatMap((m) => (m.actions as Partial<{ type: string; utteranceId: string }>[]).flatMap((a) => (a.type !== 'utterance' && a.utteranceId ? [a.utteranceId] : []))),
+        ),
+      });
+      made.model = model;
+      model.setClock(40);
+      model.heard(40, true);
+      return { model, outbox };
+    };
+    const before = load();
+    before.model.perform(stepA);
+    limit = size() + room;
+    before.model.sendAll();
+    before.outbox.close();
+    before.model.close();
+    const after = load();
+    // The line catches up: everything that really went is acknowledged.
+    after.outbox.acknowledge(DEVICE, 1);
+    after.outbox.acknowledge(DEVICE, 2);
+    return { entry: after.model.entries[0], performs: onWire.filter((t) => t === 'perform').length, model: after.model };
+  }
+
+  it('with room, the press goes once and reads as sent', () => {
+    const { entry, performs, model } = leavesWith(100_000);
+    expect(performs).toBe(1);
+    expect(entry.state).toBe('sent');
+    expect(model.inDoubt('step', 'step_a')).toBe(false);
+  });
+
+  it('with none, a press that never went is not called sent or recorded', () => {
+    // Room for the history's own line to change, and not for the queue to grow.
+    const unsentAndInDoubt: number[] = [];
+    for (const room of [0, 20, 60, 120]) {
+      const { entry, performs, model } = leavesWith(room);
+      if (performs === 0 && entry?.state === 'unconfirmed') unsentAndInDoubt.push(room);
+      if (performs === 1) {
+        expect(entry.state).toBe('sent');
+        continue;
+      }
+      expect(performs).toBe(0);
+      expect(entry === undefined || entry.state === 'unconfirmed' || entry.state === 'refused', `room ${room}: ${entry?.state}`).toBe(true);
+      if (entry?.state === 'unconfirmed') expect(model.inDoubt('step', 'step_a')).toBe(true);
+      // Never both unsent and shown as done with no word of doubt.
+      const shownAsDone = entry !== undefined && entry.state === 'sent';
+      expect(shownAsDone).toBe(false);
+      expect(model.since !== null || entry !== undefined).toBe(true);
+    }
+    // The case this is for did happen: the history kept the press as on its
+    // way, the queue had no room for it, and it never went.
+    expect(unsentAndInDoubt.length).toBeGreaterThan(0);
   });
 });

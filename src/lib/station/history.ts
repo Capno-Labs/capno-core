@@ -11,7 +11,9 @@ import { NOTICES_KEPT, type Entry, type Notice } from './tablet';
  * the controller for it, nothing more is sent to a station, and nothing
  * read back from it is sent anywhere: an entry that comes back is drawn,
  * never sent again (what was still on its way is the outbox's to send,
- * once, under the number it had).
+ * once, under the number it had). An entry that was on its way and is not
+ * in the outbox that comes back is not taken for delivered: the tab may
+ * have had no room to keep it for sending. It is shown as not confirmed.
  *
  * It is kept by the session's code, its secret and this tab's name. The
  * next learner's session has a secret of its own even where the display's
@@ -57,7 +59,7 @@ const entrySchema = z.object({
   key: z.string().max(200),
   text,
   atSec: sec,
-  state: z.enum(['held', 'waiting', 'sent', 'refused']),
+  state: z.enum(['held', 'waiting', 'sent', 'refused', 'unconfirmed']),
   reason: text.optional(),
 });
 const noticeSchema = z.object({

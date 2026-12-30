@@ -70,8 +70,10 @@ export interface Entry {
   /** Session time it was pressed at, seconds. */
   atSec: number;
   /** `held`: Undo still takes it back. `waiting`: on its way, and the
-   *  controller has not said it has it. */
-  state: 'held' | 'waiting' | 'sent' | 'refused';
+   *  controller has not said it has it. `unconfirmed`: it was on its way
+   *  when the page was reloaded, and the page that came back cannot tell
+   *  whether it arrived: it is not sent again, and is not called recorded. */
+  state: 'held' | 'waiting' | 'sent' | 'refused' | 'unconfirmed';
   reason?: string;
 }
 
@@ -269,8 +271,18 @@ export class StationTablet {
         this.notices.push({ atSec: entry.atSec, kind: 'refused', text: `Not done: ${entry.text}: ${NOT_SENT}`, ref: entry.ref });
         unsent.push({ type: 'utterance', id: entry.kind === 'set' ? turning(entry.ref) : entry.ref, state: 'close' });
       } else if (entry.state === 'waiting' && !deps.stillWaiting?.has(entry.ref)) {
-        // No longer the outbox's to send: the controller had said it has it.
-        this.entries.push({ ...entry, state: 'sent' });
+        // On its way when the page went, and the outbox that comes back does
+        // not have it. Either the controller had said it has it and the tab
+        // did not get to keep that, or the tab had no room to keep it for
+        // sending and it never went. This page cannot tell which, so it
+        // says neither: not sent again, and not called recorded.
+        this.entries.push({ ...entry, state: 'unconfirmed' });
+        this.notices.push({
+          atSec: entry.atSec,
+          kind: 'cue',
+          text: `Not confirmed: ${entry.text}. This page was reloaded before the session said it has it. Ask your instructor before you enter it again.`,
+          ref: entry.ref,
+        });
       } else this.entries.push({ ...entry });
     }
     if (unsent.length > 0) deps.send(unsent);
@@ -393,6 +405,21 @@ export class StationTablet {
   /** How many entries the controller has not said it has. */
   get unconfirmed(): number {
     return this.entries.filter((e) => e.state === 'waiting').length;
+  }
+
+  /** How many entries a reload left this page unable to say arrived. */
+  get doubted(): number {
+    return this.entries.filter((e) => e.state === 'unconfirmed').length;
+  }
+
+  /** Whether the last press of this kind that was not refused is one this
+   *  page cannot say arrived: its button says so, and not "recorded". */
+  inDoubt(kind: EntryKind, key: string): boolean {
+    for (let i = this.entries.length - 1; i >= 0; i--) {
+      const e = this.entries[i];
+      if (e.kind === kind && e.key === key && e.state !== 'refused') return e.state === 'unconfirmed';
+    }
+    return false;
   }
 
   /** The controls are out of reach (the case is held, or over): a finger
