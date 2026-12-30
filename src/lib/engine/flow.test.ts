@@ -3,6 +3,7 @@ import {
   adhocEventId,
   asPrinted,
   drawnAs,
+  inScriptOrder,
   eventHand,
   fireWay,
   NO_STANDING,
@@ -577,5 +578,23 @@ describe('an event drawn as one with the case’s own version of it', () => {
   it('is nothing on a case run by hand, and on one compiled before the link was kept', () => {
     expect(drawnAs(list).size).toBe(0);
     expect(drawnAs(list, { ...NO_STANDING, refused: ['fall'] }).size).toBe(0);
+  });
+});
+
+describe('the order an instructor’s screen goes through the events', () => {
+  const e = (id: string) => ({ id });
+  const linked: EventStanding = { ...NO_STANDING, refused: ['a'], copies: { a2: 'a' } };
+  it('has the case’s version right after the event it stands for, and nowhere else', () => {
+    expect(inScriptOrder([e('a'), e('b'), e('a2')], linked).map((x) => x.id)).toEqual(['a', 'a2', 'b']);
+  });
+  it('is the list itself where nothing is drawn as one: no link, or a patient that takes the event', () => {
+    const list = [e('a'), e('b'), e('a2')];
+    expect(inScriptOrder(list, NO_STANDING)).toBe(list);
+    expect(inScriptOrder(list, { ...linked, refused: [] })).toBe(list);
+  });
+  it('leaves out nothing and adds nothing, with what was added during the run where it was', () => {
+    const list = [e('a'), e('b'), e('a2'), e('added')];
+    expect([...inScriptOrder(list, linked)].map((x) => x.id).sort()).toEqual(['a', 'a2', 'added', 'b']);
+    expect(inScriptOrder(list, linked).at(-1)?.id).toBe('added');
   });
 });

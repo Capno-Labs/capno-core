@@ -1,5 +1,5 @@
 import type { ScenarioEvent, SimSnapshot, SimulationEngine } from '@/lib/engine';
-import { eventHand, finalEventId, inFiringOrder, NO_STANDING, notYours, nextUnfiredEvent, nowView, withRefused, type EventStanding, type NowView } from '@/lib/engine/flow';
+import { eventHand, finalEventId, inFiringOrder, inScriptOrder, NO_STANDING, notYours, nextUnfiredEvent, nowView, withRefused, type EventStanding, type NowView } from '@/lib/engine/flow';
 
 /**
  * The event the run screen offers as next, by itself: the bar's Fire, the N
@@ -14,7 +14,7 @@ export function nextEventOf(
 ): ScenarioEvent | undefined {
   const passed = passedOf(engine, standing);
   return nextUnfiredEvent(
-    engine.getEvents(),
+    inScriptOrder(engine.getEvents(), standing),
     snapshot.firedEventIds,
     lastOf(engine, standing),
     pinOf(engine, standing),
@@ -29,7 +29,7 @@ export function nextEventOf(
  * were passed over on the way.
  */
 function lastOf(engine: SimulationEngine, standing: EventStanding): string | undefined {
-  return finalEventId(engine.scenario, withRefused(engine.getOptionalEventIds(), standing));
+  return finalEventId({ events: inScriptOrder(engine.scenario.events, standing) }, withRefused(engine.getOptionalEventIds(), standing));
 }
 
 /** Whether the case's last event has fired. */
@@ -83,7 +83,7 @@ export function awaitedOf(
 ): ScenarioEvent | undefined {
   if (standing.byCase.length === 0 && standing.offered.length === 0) return undefined;
   if (lastHasFired(engine, snapshot, standing)) return undefined;
-  const unfired = engine.getEvents().filter((e) => !snapshot.firedEventIds.includes(e.id));
+  const unfired = inScriptOrder(engine.getEvents(), standing).filter((e) => !snapshot.firedEventIds.includes(e.id));
   return unfired.find((e) => standing.offered.includes(e.id)) ?? unfired.find((e) => standing.byCase.includes(e.id));
 }
 

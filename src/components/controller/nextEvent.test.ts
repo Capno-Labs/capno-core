@@ -74,3 +74,91 @@ describe('what the case is waiting on', () => {
     expect(awaitedOf(engineWith(), snap('d'), s)).toBeUndefined();
   });
 });
+
+// Found by the independent review of the linked rows: the case's version of
+// an event is added at the end of the list, and Next went by the list.
+describe('a version drawn where its event stood is come to there, by every control', () => {
+  // The patient takes no "a"; the case made "a2" of it, added last; "b" and "c" are the instructor's.
+  const LINKED = [ev('a'), ev('b'), ev('c'), ev('a2')];
+  const manual = standing({ refused: ['a'], copies: { a2: 'a' } });
+  const order = (s: EventStanding, events = LINKED, pinned: string | null = null) => {
+    const fired: string[] = [];
+    for (;;) {
+      const next = nextEventOf(engineWith(pinned, events), snap(...fired), s);
+      expect(nowViewOf(engineWith(pinned, events), snap(...fired), s).next?.id, 'Now and the bar agree').toBe(next?.id);
+      if (!next) return fired;
+      fired.push(next.id);
+    }
+  };
+
+  it('at Manual: the version first, then the rest, each once, and never the event the patient will not take', () => {
+    expect(order(manual)).toEqual(['a2', 'b', 'c']);
+  });
+
+  it('firing the version, though it is last in the list, does not end what is next', () => {
+    expect(lastHasFired(engineWith(null, LINKED), snap('a2'), manual)).toBe(false);
+    expect(nextEventOf(engineWith(null, LINKED), snap('a2'), manual)?.id).toBe('b');
+    expect(lastHasFired(engineWith(null, LINKED), snap('a2', 'b', 'c'), manual)).toBe(true);
+  });
+
+  it('a version already fired is passed, and the rest go on in order', () => {
+    expect(nextEventOf(engineWith(null, LINKED), snap('a2'), manual)?.id).toBe('b');
+  });
+
+  it('a pack with no link kept goes by the list as before: two rows, the version last', () => {
+    expect(order(standing({ refused: ['a'] }))).toEqual(['b', 'c', 'a2']);
+  });
+
+  it('a pin still wins, and the order goes on from the version', () => {
+    expect(order(manual, LINKED, 'b')).toEqual(['b', 'a2', 'c']);
+    // The script's last event fired out of turn ends what is next, as on any case: the version is not the last.
+    expect(order(manual, LINKED, 'c')).toEqual(['c']);
+  });
+
+  it('an optional event keeps out of it, wherever the version stands', () => {
+    const events = [ev('a'), ev('b', { optional: true }), ev('c'), ev('a2')];
+    expect(order(manual, events)).toEqual(['a2', 'c']);
+  });
+
+  it('at Automatic and Suggest the case waits on the version first, and nothing of the instructor’s jumps it', () => {
+    for (const does of ['fires', 'offers'] as const) {
+      const s = standing({ refused: ['a'], copies: { a2: 'a' }, does, byCase: ['a2', 'c'] });
+      expect(awaitedOf(engineWith(null, LINKED), snap(), s)?.id).toBe('a2');
+      expect(nowViewOf(engineWith(null, LINKED), snap(), s).awaited?.id).toBe('a2');
+      expect(nextEventOf(engineWith(null, LINKED), snap(), s)?.id).toBe('b');
+      expect(awaitedOf(engineWith(null, LINKED), snap('a2'), s)?.id).toBe('c');
+    }
+  });
+
+  it('follows a change of level both ways with nothing kept from before', () => {
+    const auto = standing({ refused: ['a'], copies: { a2: 'a' }, does: 'fires', byCase: ['a2'] });
+    const engine = engineWith(null, LINKED);
+    expect(nextEventOf(engine, snap(), manual)?.id).toBe('a2');
+    expect(nextEventOf(engine, snap(), auto)?.id).toBe('b');
+    expect(nextEventOf(engine, snap(), manual)?.id).toBe('a2');
+  });
+
+  it('an unpaired event the patient will not take is passed, and a second version keeps its own place', () => {
+    const events = [ev('a'), ev('x'), ev('b'), ev('a2'), ev('a3')];
+    const s = standing({ refused: ['a', 'x'], copies: { a2: 'a', a3: 'a' } });
+    expect(order(s, events)).toEqual(['a2', 'b', 'a3']);
+  });
+
+  it('the lines before the version are found by the event it stands for', () => {
+    const events = [ev('a', { phaseHint: 'p2' }), ev('b', { phaseHint: 'p2' }), ev('a2', { phaseHint: 'p2' })];
+    const engine = {
+      ...engineWith(null, events),
+      scenario: {
+        phases: [
+          { id: 'p1', label: 'One', script: [] },
+          { id: 'p2', label: 'Two', script: [{ kind: 'say', text: 'before a' }, { kind: 'sim', text: 'a', eventId: 'a' }, { kind: 'say', text: 'after a' }] },
+        ],
+        events,
+        expectedActions: [],
+      },
+    } as unknown as SimulationEngine;
+    const view = nowViewOf(engine, { firedEventIds: [], phaseId: 'p1' }, standing({ refused: ['a'], copies: { a2: 'a' } }));
+    expect(view.next?.id).toBe('a2');
+    expect(view.lines.map((l) => l.text)).toEqual(['before a']);
+  });
+});

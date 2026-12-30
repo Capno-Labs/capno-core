@@ -7,6 +7,7 @@ import type { Scenario } from '@/lib/engine/types';
 import { useControllerStore } from '@/lib/store/controllerStore';
 import bundled from '@/scenarios/induction-hypotension.json';
 import { FlowPanel } from './FlowPanel';
+import { nextEventOf, nowViewOf } from './nextEvent';
 import { NextBar } from './NextBar';
 import { RunSheet } from './RunSheet';
 import { ScriptLine } from './ScriptPanel';
@@ -191,6 +192,18 @@ describe('an event the patient will not take, and the case’s own version of it
     const html = draw(FlowPanel, {});
     expect(count(html, `data-flow-card="${REFUSED}"`)).toBe(0);
     expect(count(html, `data-flow-card="${VERSION.id}"`)).toBe(1);
+    // Where the sheet has it, though the case's file added it last: before the event that follows the scenario's.
+    const after = withVersion.events[withVersion.events.findIndex((e) => e.id === REFUSED) + 1].id;
+    expect(html.indexOf(`data-flow-card="${VERSION.id}"`)).toBeLessThan(html.lastIndexOf(`data-flow-card="${after}"`));
+  });
+
+  it('are come to in that place by the bar, and by the event list’s next card, once what is before them has fired', () => {
+    const engine = new SimulationEngine(withVersion, 'TEST', { autoEvents: false });
+    const at = withVersion.events.findIndex((e) => e.id === REFUSED);
+    const fired = withVersion.events.slice(0, at).map((e) => e.id);
+    Object.assign(initial, { engine, snapshot: { ...engine.snapshot(), status: 'running', firedEventIds: fired }, rules: { level: 'manual', byHand: false, suggestions: [], spoken: [], endedBy: null, events: linked } });
+    expect(nextEventOf(engine, { firedEventIds: fired }, linked)?.id).toBe(VERSION.id);
+    expect(nowViewOf(engine, { firedEventIds: fired, phaseId: engine.snapshot().phaseId }, linked).next?.id).toBe(VERSION.id);
   });
 
   it('without the link (a case compiled before it was kept) are two, each with its own word', () => {
