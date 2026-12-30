@@ -1,6 +1,7 @@
 import { formatClock } from '../format';
 import type { LearnerView } from '../rules/case/view';
 import type { LearnerAction } from '../rules/protocol';
+import type { HistoryRead, StationHistory } from './history';
 import { nearestStop } from './scale';
 import type { StationOut } from './wire';
 
@@ -34,6 +35,12 @@ import type { StationOut } from './wire';
 export const HOLD_MS = 2000;
 /** Told of a press that there was no room to keep for sending. */
 export const NO_ROOM = 'too much is waiting to be sent';
+/** Told of a press that a page left before it was sent, and the page that
+ *  came back found: it never went, and can be entered again. */
+export const NOT_SENT = 'it was not sent before this page was reloaded';
+/** A case this far in, seconds, has something a page that has just come
+ *  to it with nothing kept does not show. */
+export const UNDER_WAY_SEC = 10;
 /** How long a control must be still before its setting is sent. */
 export const SETTLE_MS = 1000;
 /** The most a `give` may carry: the protocol's own ceiling. */
@@ -107,6 +114,15 @@ export interface TabletDeps {
   clearTimer(timer: unknown): void;
   /** Something a screen shows has changed. */
   changed(): void;
+  /**
+   * What this tab kept of this attempt before the page was reloaded
+   * (`history.ts`): it is shown again, and nothing of it is sent again.
+   * Absent: a station that keeps nothing (the instructor's pad).
+   */
+  restored?: HistoryRead;
+  /** The entries of `restored` whose message is still the outbox's to
+   *  send: the others that were on their way have been acknowledged. */
+  stillWaiting?: ReadonlySet<string>;
 }
 
 /** No floating-point tails: 0.1 + 0.2 reads 0.3. */
@@ -226,14 +242,89 @@ export class StationTablet {
   private presses: number;
   private clockSec = 0;
   private closed = false;
+  /** Where the controller was last told each control is, from before a reload. */
+  private readonly keptSettings = new Map<string, number>();
+  /**
+   * The session time from which this station's lists are whole, seconds:
+   * it came to a case already under way with nothing kept of it, or could
+   * not bring back what it had. Null where nothing went before.
+   */
+  since: number | null = null;
+  /** The controller has not said the clock to this page yet. */
+  private unheard = true;
 
   constructor(private readonly deps: TabletDeps) {
     this.presses = Math.max(0, (deps.firstPress ?? 1) - 1);
+    const kept = deps.restored?.kind === 'kept' ? deps.restored.history : null;
+    if (!kept) return;
+    this.since = kept.sinceSec;
+    this.notices.push(...kept.notices);
+    for (const [id, value] of Object.entries(kept.settings)) this.keptSettings.set(id, value);
+    const unsent: LearnerAction[] = [];
+    for (const entry of kept.entries) {
+      if (entry.state === 'held') {
+        // Pressed, and the page went before it was sent: it never went. Said
+        // so, and what said it was coming is closed, so nothing waits for it.
+        this.entries.push({ ...entry, state: 'refused', reason: NOT_SENT });
+        this.notices.push({ atSec: entry.atSec, kind: 'refused', text: `Not done: ${entry.text}: ${NOT_SENT}`, ref: entry.ref });
+        unsent.push({ type: 'utterance', id: entry.kind === 'set' ? turning(entry.ref) : entry.ref, state: 'close' });
+      } else if (entry.state === 'waiting' && !deps.stillWaiting?.has(entry.ref)) {
+        // No longer the outbox's to send: the controller had said it has it.
+        this.entries.push({ ...entry, state: 'sent' });
+      } else this.entries.push({ ...entry });
+    }
+    if (unsent.length > 0) deps.send(unsent);
+  }
+
+  /**
+   * Whether this page has anything to keep yet: not before the controller
+   * has first said where the session stands. Until then what the tab holds
+   * is what the page before this one left, and is left as it is, so that a
+   * page reloaded twice in a moment still finds it, or still finds it lost.
+   */
+  get settled(): boolean {
+    return !this.unheard;
+  }
+
+  /** What a page that comes back to this attempt shows again. */
+  history(): StationHistory {
+    const settings: Record<string, number> = Object.fromEntries(this.keptSettings);
+    for (const [id, dial] of this.dials) if (dial.settled !== null) settings[id] = dial.settled;
+    return { entries: this.entries, notices: this.notices, settings, sinceSec: this.since };
   }
 
   /** The session clock, as the controller last gave it. */
   setClock(elapsedSec: number): void {
     this.clockSec = elapsedSec;
+  }
+
+  /**
+   * The controller has said where the session stands. The first time, a
+   * page with nothing of a case that is already under way says so: what
+   * went before is in the session's record and not on this screen, and is
+   * not to be taken for something that was never done.
+   */
+  heard(elapsedSec: number, underWay: boolean): void {
+    if (!this.unheard) return;
+    this.unheard = false;
+    const had = this.deps.restored?.kind ?? 'kept';
+    const nothingBefore = had === 'kept' || this.since !== null || (had === 'lost' ? elapsedSec <= 0 : !underWay || elapsedSec < UNDER_WAY_SEC);
+    if (nothingBefore) {
+      // From here on the tab keeps this page's lists.
+      this.deps.changed();
+      return;
+    }
+    this.since = elapsedSec;
+    const at = formatClock(elapsedSec);
+    this.notices.push({
+      atSec: elapsedSec,
+      kind: 'cue',
+      text:
+        had === 'lost'
+          ? `This page was reloaded, and what it showed before ${at} could not be brought back. It is still in the session's record: do not enter it again.`
+          : `This station joined at ${at}. What was said or entered before then is not shown here. It is still in the session's record.`,
+    });
+    this.deps.changed();
   }
 
   private nextRef(): string {
@@ -406,13 +497,21 @@ export class StationTablet {
 
   /** What a control reads. */
   value(control: Control): number | null {
-    return this.dials.get(control.id)?.shown ?? control.initial;
+    return this.dials.get(control.id)?.shown ?? this.leftAt(control);
+  }
+
+  /** Where a control stood when the page was last here, if this tab kept
+   *  it and it is still a setting the control has: else where the case starts it. */
+  private leftAt(control: Control): number | null {
+    const kept = this.keptSettings.get(control.id);
+    return kept !== undefined && kept >= control.min && kept <= control.max ? kept : control.initial;
   }
 
   private dial(control: Control): Dial {
     let dial = this.dials.get(control.id);
     if (!dial) {
-      dial = { control, shown: control.initial, settled: control.initial, timer: null, ref: null, held: false };
+      const at = this.leftAt(control);
+      dial = { control, shown: at, settled: at, timer: null, ref: null, held: false };
       this.dials.set(control.id, dial);
     }
     return dial;

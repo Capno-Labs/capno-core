@@ -352,7 +352,7 @@ export function Station({
                     onClick={() => model.perform(s)}
                   >
                     <span className="text-sm font-semibold leading-tight text-ink">{s.label}</span>
-                    <span className="text-xs text-muted">{at !== null ? `Recorded at ${formatClock(at)}` : 'Not recorded'}</span>
+                    <span className="text-xs text-muted">{at !== null ? `Recorded at ${formatClock(at)}` : model.since !== null ? `Not recorded here since ${formatClock(model.since)}` : 'Not recorded'}</span>
                   </button>
                 );
               })}

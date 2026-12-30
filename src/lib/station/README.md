@@ -26,6 +26,7 @@ never the rules, the marks or the vitals.
 | `scale.ts` | How the graded controls are drawn: where a value sits along a flowmeter tube, a dial or a syringe's barrel, the value a touch means, and where the marks go. Every number on a scale is the case's own; a flowmeter's marks are the monitor's (`src/lib/flowScale.ts`). |
 | `solo.ts` | The link of a solo run (`/solo/<case id>`): the case and, for a case that coaches, how much. No key rides in it. |
 | `device.ts` | What a station keeps in the tab: its key, its own name, and the number of its next message, so a reload does not start the count again. |
+| `history.ts` | What a station shows of one attempt, kept in the tab: the lines it was told, the entries it recorded and where it left each control, so a reloaded page shows them again. Its own copy of what it already had: nothing is asked of the controller for it, and nothing read back is sent again. Kept by the session's code, its secret and the tab's name, one attempt at a time, so the next learner finds none of it, on the same code too. A page that cannot bring it back says from when its lists are whole. |
 
 A session is hosted by the faculty controller's page or, with nobody at
 the controls, by the room screen (`/room/<case id>`): the same store with
@@ -133,7 +134,9 @@ and brings it back after a reload by replaying its inputs
 (`RulesRun`'s `resume`, `src/lib/store/resumeRun.ts`): the same session,
 code and station key, and the count of what each station has sent.
 
-What is not here yet: a run surviving its tab being closed, and a
-station's on-screen lists of what it sent and of what it was told
-surviving its reload (the session's log has what was done and what the
-case said; the station's lists start again).
+A station's on-screen lists of what it sent and of what it was told
+come back after its reload from the tab's own copy (`history.ts`); where
+the browser kept none, the page says from when its lists are whole (the
+session's log has what was done and what the case said either way).
+
+What is not here yet: a run surviving its tab being closed.
