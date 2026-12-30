@@ -10,6 +10,8 @@ import {
 import { AddEventForm } from '@/components/controller/AddEventForm';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { nextEventOf } from '@/components/controller/nextEvent';
+import { EventHandTag } from '@/components/controller/EventHandTag';
+import { eventHand, fireWay } from '@/lib/engine/flow';
 import { OptionalTag } from '@/components/controller/OptionalTag';
 import { criticalOnlyAtStart, keepsChoices, loadRunLayout, saveRunLayout } from '@/components/controller/runLayout';
 import { fireOnce } from '@/components/controller/fireOnce';
@@ -280,8 +282,16 @@ export function FlowPanel({
   // can be fired, added or marked, and no event is next.
   const over = snapshot.status === 'ended';
   const next = over ? undefined : nextEventOf(engine, snapshot, rules?.events);
+  // On a run with rules each card says whose its event is, and is fired
+  // only the way that allows (`fireWay`). A case run by hand has neither.
+  const standing = rules && !rules.byHand ? rules.events : undefined;
+  const handTag = (ev: ScenarioEvent) => standing && <EventHandTag hand={eventHand(ev.id, standing)} />;
 
   const fire = (id: string) => {
+    // Never what the patient will not take, nor what the case is offering:
+    // that is answered where it is offered.
+    const way = fireWay(id, standing);
+    if (way === 'none' || way === 'offer') return;
     // A second tap arriving as the list re-flows must not fire whatever card
     // slid under the pointer.
     const now = performance.now();
@@ -406,6 +416,7 @@ export function FlowPanel({
     const t = timing(ev);
     const imminent = !isFired && t.imminent;
     const open = isOpen(ev.id, state === 'watching' || state === 'next');
+    const way = fireWay(ev.id, standing);
     const flash = flashId === ev.id ? 'motion-safe:animate-event-fire' : '';
 
     // Improvised events that worked well can be kept for reuse in other
@@ -457,6 +468,7 @@ export function FlowPanel({
           <span className="min-w-0 flex-1 truncate">{ev.label}</span>
           {adhoc && addedLive}
           {optional.has(ev.id) && <OptionalTag />}
+          {handTag(ev)}
           {actions.length > 0 && (
             <span className="flex shrink-0 gap-1 text-[11px]" aria-hidden>
               {actions.map((a) => (
@@ -484,6 +496,7 @@ export function FlowPanel({
             <span className="flex items-center gap-1.5">
               {adhoc && addedLive}
               {optional.has(ev.id) && <OptionalTag />}
+              {handTag(ev)}
               <kbd
                 className="rounded-ctl bg-brand px-1.5 py-0.5 font-mono text-[10px] font-bold text-on-brand"
                 title="Press N to fire this event"
@@ -512,6 +525,25 @@ export function FlowPanel({
           </span>
         </button>
       );
+    } else if (way !== 'fire') {
+      // Not the instructor's to start by a tap on its name: the header only
+      // opens and closes the card. One the case fires has "Fire now" inside.
+      header = (
+        <button
+          type="button"
+          data-flow-held={way}
+          className="flex w-full items-center gap-2 rounded-ctl px-2.5 py-2 text-left text-xs font-semibold text-ink-2 hover:bg-panel-3/60"
+          aria-expanded={open}
+          title={ev.description}
+          onClick={() => toggle(ev.id, open)}
+        >
+          {dot(ev)}
+          <span className="min-w-0 flex-1 truncate">{ev.label}</span>
+          {adhoc && addedLive}
+          {handTag(ev)}
+          <Chevron open={open} />
+        </button>
+      );
     } else {
       header = (
         <div className="flex items-center gap-1 pr-1.5">
@@ -526,6 +558,7 @@ export function FlowPanel({
             <span className="min-w-0 flex-1 truncate">{ev.label}</span>
             {adhoc && addedLive}
             {optional.has(ev.id) && <OptionalTag />}
+            {handTag(ev)}
             {t.short && (
               <span
                 className={`shrink-0 font-mono text-[10px] font-normal ${imminent ? 'font-bold text-warn-strong' : 'text-faint'}`}
@@ -576,7 +609,28 @@ export function FlowPanel({
         </button>,
       );
     }
-    if (isFired && !over) {
+    if (!isFired && !over && way === 'now') {
+      controls.push(
+        <button
+          key="fire-now"
+          type="button"
+          data-fire-now={ev.id}
+          className="rounded-ctl bg-panel-3 px-2 py-1 text-[11px] font-semibold text-ink-2 hover:bg-line-2 hover:text-ink"
+          title={`Fire “${ev.label}” now, before the case does`}
+          onClick={() => fire(ev.id)}
+        >
+          Fire now
+        </button>,
+      );
+    }
+    if (!isFired && !over && way === 'offer') {
+      controls.push(
+        <span key="offered" data-offered={ev.id} className="text-[11px] text-muted">
+          The case is offering this. Accept it or pass it over where it is offered.
+        </span>,
+      );
+    }
+    if (isFired && !over && way !== 'none' && way !== 'offer') {
       controls.push(
         <button
           key="refire"

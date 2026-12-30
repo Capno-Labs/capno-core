@@ -6,7 +6,8 @@ import { useKeptScroll } from '@/components/controller/useKeptScroll';
 import { fireOnce } from '@/components/controller/fireOnce';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
-import { nextPhase } from '@/lib/engine/flow';
+import { EventHandTag } from '@/components/controller/EventHandTag';
+import { asPrinted, eventHand, fireWay, nextPhase, type EventStanding } from '@/lib/engine/flow';
 import type { Cue, Phase, ScenarioEvent } from '@/lib/engine/types';
 import { describeEvent } from '@/lib/scenarios/progression';
 import { scriptedEventIds } from '@/lib/scenarios/script';
@@ -19,16 +20,41 @@ const KIND_TAG = 'w-12 shrink-0 pt-0.5 text-[10px] font-extrabold uppercase trac
 
 /** The button for an event a line fires. Without `onFire` (the session has
  *  ended) it is the event to read, and whether it fired. */
-function FireButton({ event, fired, onFire }: { event: ScenarioEvent; fired: boolean; onFire?: (eventId: string) => void }) {
-  if (!onFire) {
+function FireButton({
+  event,
+  fired,
+  onFire,
+  standing,
+}: {
+  event: ScenarioEvent;
+  fired: boolean;
+  onFire?: (eventId: string) => void;
+  /** On a run with rules: whose each event is as the run stands. */
+  standing?: EventStanding;
+}) {
+  // What the line may print of the change: never a number this patient works out itself.
+  const printed = describeEvent(asPrinted(event, standing));
+  const way = fireWay(event.id, standing);
+  // Without a way to fire it from here, it is the event to read: after the
+  // session, one the patient will not take, one the case fires or is
+  // offering (fired early on purpose from the event list, answered where
+  // it is offered).
+  if (!onFire || way !== 'fire') {
     return (
-      <div data-script-event={event.id} className="flex w-full items-start gap-2 rounded-ctl bg-panel-2/60 px-2.5 py-2 ring-1 ring-line">
+      <div
+        data-script-event={event.id}
+        data-script-held={onFire ? way : undefined}
+        className="flex w-full items-start gap-2 rounded-ctl bg-panel-2/60 px-2.5 py-2 ring-1 ring-line"
+      >
         <span className={`mt-[5px] h-2 w-2 shrink-0 rounded-full ${CATEGORY_DOT[event.category]}`} />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-bold leading-snug text-ink-2">{event.label || 'Untitled change'}</span>
-          <span className="mt-0.5 block text-xs leading-snug text-muted">{describeEvent(event)}</span>
+          {printed && <span className="mt-0.5 block text-xs leading-snug text-muted">{printed}</span>}
         </span>
-        <span className="shrink-0 self-center text-[11px] font-semibold text-muted">{fired ? 'Fired' : 'Not fired'}</span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5 self-center">
+          {standing && <EventHandTag hand={eventHand(event.id, standing)} />}
+          {(!onFire || fired) && <span className="text-[11px] font-semibold text-muted">{fired ? 'Fired' : 'Not fired'}</span>}
+        </span>
       </div>
     );
   }
@@ -49,7 +75,7 @@ function FireButton({ event, fired, onFire }: { event: ScenarioEvent; fired: boo
         <span className={`block text-sm font-bold leading-snug ${fired ? 'text-ink-2' : 'text-ink'}`}>
           {event.label || 'Untitled change'}
         </span>
-        <span className="mt-0.5 block text-xs leading-snug text-muted">{describeEvent(event)}</span>
+        {printed && <span className="mt-0.5 block text-xs leading-snug text-muted">{printed}</span>}
       </span>
       <span
         className={`shrink-0 self-center rounded-ctl px-2 py-1 text-[11px] font-bold ${
@@ -74,6 +100,7 @@ export function ScriptLine({
   ticked,
   onTick,
   onFire,
+  standing,
 }: {
   cue: Cue;
   /** The event the line fires, while the case still has it. */
@@ -84,12 +111,14 @@ export function ScriptLine({
   onTick: (cueId: string) => void;
   /** Left out once the session has ended: nothing can be fired. */
   onFire?: (eventId: string) => void;
+  /** On a run with rules: whose each event is as the run stands. */
+  standing?: EventStanding;
 }) {
   if (cue.kind === 'sim') {
   return (
       <li data-script-line={cue.id} className="space-y-1">
         {cue.text.trim() && <p className="px-0.5 text-xs font-semibold text-ink-2">{cue.text}</p>}
-        {event ? <FireButton event={event} fired={fired} onFire={onFire} /> : <p className="text-xs text-faint">This change is no longer in the case.</p>}
+        {event ? <FireButton event={event} fired={fired} onFire={onFire} standing={standing} /> : <p className="text-xs text-faint">This change is no longer in the case.</p>}
       </li>
     );
   }
@@ -107,7 +136,7 @@ export function ScriptLine({
           {cue.as && <span className="font-semibold text-ink-2">{cue.as}: </span>}
           {cue.text}
         </p>
-        {event && <FireButton event={event} fired={fired} onFire={onFire} />}
+        {event && <FireButton event={event} fired={fired} onFire={onFire} standing={standing} />}
       </li>
     );
   }
@@ -159,7 +188,7 @@ export function ScriptPanel({
   ticked: ReadonlySet<string>;
   onTick: (cueId: string) => void;
 }) {
-  const { engine, snapshot, triggerEvent, markAction, setPhase } = useControllerStore();
+  const { engine, snapshot, rules, triggerEvent, markAction, setPhase } = useControllerStore();
   // Phases opened to read ahead.
   const [peek, setPeek] = useState<Set<string>>(new Set());
   // The cast's briefs: open for the read-through, folded once the case runs.
@@ -183,7 +212,9 @@ export function ScriptPanel({
   const upcoming = nextPhase(phases, snapshot.phaseId);
   const recordFor = (id: string) => snapshot.actions.find((a) => a.actionId === id);
 
+  const standing = rules && !rules.byHand ? rules.events : undefined;
   const fire = (id: string) => {
+    if (fireWay(id, standing) !== 'fire') return;
     const now = performance.now();
     if (now - lastFireAt.current < FIRE_LOCKOUT_MS) return;
     lastFireAt.current = now;
@@ -192,7 +223,7 @@ export function ScriptPanel({
     else fireOnce(id);
   };
 
-  const fireButton = (event: ScenarioEvent) => <FireButton event={event} fired={fired.has(event.id)} onFire={over ? undefined : fire} />;
+  const fireButton = (event: ScenarioEvent) => <FireButton event={event} fired={fired.has(event.id)} onFire={over ? undefined : fire} standing={standing} />;
 
   const line = (cue: Cue) => (
     <ScriptLine
@@ -203,6 +234,7 @@ export function ScriptPanel({
       ticked={ticked.has(cue.id)}
       onTick={onTick}
       onFire={over ? undefined : fire}
+      standing={standing}
     />
   );
 

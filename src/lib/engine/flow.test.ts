@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   adhocEventId,
+  asPrinted,
   eventHand,
+  fireWay,
   NO_STANDING,
   notYours,
   withRefused,
@@ -452,5 +454,24 @@ describe('the next event on a run whose case acts for itself', () => {
     const plain = nowView(withChoice, withChoice.events, [], 'none', null);
     expect(plain.choices.map((e) => e.id)).toEqual(['b', 'c']);
     expect(plain.soon.map((e) => e.id)).toEqual(['d', 'e']);
+  });
+});
+
+describe('how a screen lets an event be started, and what it prints of it', () => {
+  const s: EventStanding = { refused: ['a'], does: 'offers', byCase: ['b'], offered: ['c'], computed: ['hr', 'sbp'] };
+
+  it('one way for each kind: the instructor’s by its own control, the case’s early on purpose, an open offer where it is offered, the patient’s not at all', () => {
+    expect(['a', 'b', 'c', 'd'].map((id) => fireWay(id, s))).toEqual(['none', 'now', 'offer', 'fire']);
+    expect(fireWay('b', { ...s, does: 'fires' })).toBe('now');
+    expect(fireWay('anything')).toBe('fire');
+  });
+
+  it('prints nothing of an event the patient will not take, and no number the patient works out', () => {
+    const sets = (id: string): ScenarioEvent => ({ id, label: id, category: 'other', effects: [{ vitals: { hr: 90, sbp: 80, etco2: 30 }, overSec: 30 }, { capnoShape: 'bronchospasm' }] });
+    expect(asPrinted(sets('a'), s).effects).toEqual([]);
+    expect(asPrinted(sets('d'), s).effects).toEqual([{ vitals: { etco2: 30 }, overSec: 30 }, { capnoShape: 'bronchospasm' }]);
+    // On a case run by hand, and on a patient that computes nothing, it is the event as written.
+    expect(asPrinted(sets('d'))).toEqual(sets('d'));
+    expect(asPrinted(sets('d'), { ...s, refused: [], computed: [] })).toEqual(sets('d'));
   });
 });

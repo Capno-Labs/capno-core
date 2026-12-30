@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { eventHand, NO_STANDING, notYours, type EventHand } from '../../engine';
+import { asPrinted, eventHand, fireWay, NO_STANDING, notYours, type EventHand } from '../../engine';
 import { BrainSession, parsePack, STEP_SEC, type Pack, type Patient, type PatientKind } from '../session';
 import { SCRIPTED_FIXTURE_PACK } from './fixture';
 import { TEST_ENDED_AT } from './index';
@@ -227,7 +227,7 @@ describe('while the rules decide nothing', () => {
     const run = open(SCRIPTED);
     run.level('manual');
     run.to(1);
-    expect(run.standing()).toEqual({ refused: [], does: 'nothing', byCase: [], offered: [] });
+    expect(run.standing()).toEqual({ refused: [], does: 'nothing', byCase: [], offered: [], computed: [] });
     expect(new Set(Object.values(run.hands()))).toEqual(new Set(['you']));
   });
 
@@ -283,6 +283,22 @@ describe('on a patient that works a number out for itself', () => {
         expect(out.some((o) => o.type === 'override_refused')).toBe(refused.includes(event.id));
       }
     }
+  });
+
+  it('says which numbers the patient works out, and a screen prints none of them as what an event sets', () => {
+    const run = open(OWNING);
+    run.to(1);
+    const standing = run.standing();
+    expect(standing.computed).toEqual(['hr']);
+    const events = run.session.engine.getEvents();
+    // One the patient will not take prints nothing: it never happens.
+    const refused = events.find((e) => e.id === 'propofol-induction')!;
+    expect(asPrinted(refused, standing).effects).toEqual([]);
+    // One it takes prints what it sets, which is none of the patient's own.
+    const taken = events.find((e) => e.id === 'start-sevoflurane')!;
+    expect(asPrinted(taken, standing)).toEqual(taken);
+    // Every way to an event agrees with whose it is.
+    expect(events.map((e) => fireWay(e.id, standing))).toEqual(events.map((e) => (TAKEN.includes(e.id) ? (e.id === 'start-sevoflurane' ? 'now' : 'fire') : 'none')));
   });
 
   it('the event its rule fires is the case’s, the other it takes is the instructor’s, and neither is among the refused', () => {

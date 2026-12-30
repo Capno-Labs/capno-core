@@ -121,7 +121,7 @@ describe('a run with rules', () => {
     // Whose each event is to start, as the running case says it: none refused on the scripted patient.
     expect(events).toMatchObject({ refused: [], does: 'fires', offered: [] });
     store().setRulesLevel('manual');
-    expect(store().rules!.events).toEqual({ refused: [], does: 'nothing', byCase: [], offered: [] });
+    expect(store().rules!.events).toEqual({ refused: [], does: 'nothing', byCase: [], offered: [], computed: [] });
     store().setRulesLevel('automatic');
     expect(store().rules!.events).toEqual(events);
     expect(store().snapshot?.status).toBe('idle');

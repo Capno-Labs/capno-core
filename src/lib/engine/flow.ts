@@ -131,9 +131,12 @@ export interface EventStanding {
   /** Events the case is offering at this moment: accepted or passed over
    *  where the offer is, and nowhere else. */
   offered: readonly string[];
+  /** The vital signs this run's patient works out for itself: no screen
+   *  prints one as what an event will set, because no event sets it. */
+  computed: readonly string[];
 }
 
-export const NO_STANDING: EventStanding = { refused: [], does: 'nothing', byCase: [], offered: [] };
+export const NO_STANDING: EventStanding = { refused: [], does: 'nothing', byCase: [], offered: [], computed: [] };
 
 /**
  * Whose an event is to start. `you`: the instructor's, as every event of a
@@ -153,6 +156,42 @@ export function eventHand(eventId: string, standing: EventStanding = NO_STANDING
   if (standing.offered.includes(eventId)) return 'suggests';
   if (standing.byCase.includes(eventId)) return standing.does === 'offers' ? 'suggests' : 'case';
   return 'you';
+}
+
+/**
+ * How an instructor's screen lets an event be started as the run stands.
+ * `fire`: the instructor's own, by its usual control. `now`: the case's,
+ * so by no control of its own, but it can be fired early on purpose from
+ * inside its row ("Fire now"). `offer`: the case is offering it at this
+ * moment, and it is answered where the offer is; no screen shows a second
+ * button beside that. `none`: the patient takes no such event, so nothing
+ * anywhere offers it.
+ */
+export type FireWay = 'fire' | 'now' | 'offer' | 'none';
+
+export function fireWay(eventId: string, standing: EventStanding = NO_STANDING): FireWay {
+  const hand = eventHand(eventId, standing);
+  if (hand === 'you') return 'fire';
+  if (hand === 'patient') return 'none';
+  return standing.offered.includes(eventId) ? 'offer' : 'now';
+}
+
+/**
+ * An event as a screen may print what it sets: nothing for one the patient
+ * will not take (it never happens), and otherwise without the numbers the
+ * patient works out for itself, which no event writes on this run.
+ */
+export function asPrinted<E extends Pick<ScenarioEvent, 'id' | 'effects'>>(event: E, standing: EventStanding = NO_STANDING): E {
+  if (standing.refused.includes(event.id)) return { ...event, effects: [], releasesResults: undefined } as E;
+  if (standing.computed.length === 0) return event;
+  return {
+    ...event,
+    effects: event.effects.map((effect) =>
+      effect.vitals === undefined
+        ? effect
+        : { ...effect, vitals: Object.fromEntries(Object.entries(effect.vitals).filter(([key]) => !standing.computed.includes(key))) },
+    ),
+  } as E;
 }
 
 /** The events that are not the instructor's to start as the run stands:

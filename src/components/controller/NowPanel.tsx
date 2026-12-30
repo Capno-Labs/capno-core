@@ -300,6 +300,7 @@ export function NowPanel({
                   onTick(id);
                 }}
                 onFire={fireOnce}
+                standing={rules && !rules.byHand ? rules.events : undefined}
               />
             ))}
           </ul>
