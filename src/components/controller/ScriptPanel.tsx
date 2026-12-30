@@ -7,7 +7,7 @@ import { fireOnce } from '@/components/controller/fireOnce';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { EventHandTag } from '@/components/controller/EventHandTag';
-import { asPrinted, eventHand, fireWay, nextPhase, type EventStanding } from '@/lib/engine/flow';
+import { asPrinted, drawnAs, eventHand, fireWay, nextPhase, type EventStanding } from '@/lib/engine/flow';
 import type { Cue, Phase, ScenarioEvent } from '@/lib/engine/types';
 import { describeEvent } from '@/lib/scenarios/progression';
 import { scriptedEventIds } from '@/lib/scenarios/script';
@@ -215,6 +215,9 @@ export function ScriptPanel({
   const recordFor = (id: string) => snapshot.actions.find((a) => a.actionId === id);
 
   const standing = rules && !rules.byHand ? rules.events : undefined;
+  // A line that names an event the patient will not take fires the case's
+  // own version of it, where the case has one (`drawnAs`).
+  const drawn = drawnAs(engine.getEvents(), standing);
   const fire = (id: string) => {
     if (fireWay(id, standing) !== 'fire') return;
     const now = performance.now();
@@ -231,8 +234,8 @@ export function ScriptPanel({
     <ScriptLine
       key={cue.id}
       cue={cue}
-      event={cue.eventId ? events.get(cue.eventId) : undefined}
-      fired={cue.eventId !== undefined && fired.has(cue.eventId)}
+      event={cue.eventId ? events.get(drawn.get(cue.eventId) ?? cue.eventId) : undefined}
+      fired={cue.eventId !== undefined && fired.has(drawn.get(cue.eventId) ?? cue.eventId)}
       ticked={ticked.has(cue.id)}
       onTick={onTick}
       onFire={over ? undefined : fire}

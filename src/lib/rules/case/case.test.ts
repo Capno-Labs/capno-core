@@ -239,6 +239,14 @@ describe('a made-up case', () => {
     expect(copy).toEqual({ ...of, id: 'made-up-copy', label: 'Made-up copy', description: `${of.description} Added by the test.` });
   });
 
+  it('keeps the author’s link from a copy to its original in the compiled case, and only where there is a copy', () => {
+    expect(pack.copies).toEqual({ 'made-up-copy': 'surgical-incision' });
+    const none = compiledCase({ ...whole(), copies: [] });
+    expect(none.pack).not.toHaveProperty('copies');
+    // The scenario it runs is the same with the link or without: a record replays under either.
+    expect(pack.scenario.events.find((e) => e.id === 'made-up-copy')).not.toHaveProperty('of');
+  });
+
   it('keeps the optional mark on an event it makes from a marked one, unless a rule fires it', () => {
     const marked = { ...scenario, events: scenario.events.map((e) => ({ ...e, optional: true })) };
     const compiled = compileCase(CASE, marked, { library: LIBRARY });

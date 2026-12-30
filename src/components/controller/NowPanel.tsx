@@ -14,6 +14,7 @@ import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
 import type { ActionStatus, ExpectedAction, ScenarioEvent } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
+import { drawnAs } from '@/lib/engine/flow';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /** What was marked or ticked stays where it is until nothing has been for this long. */
@@ -111,6 +112,8 @@ export function NowPanel({
   // What the case's own course comes to next, when a rule of the case has
   // it: said in a line to read, with no control, and as a condition, never
   // as something that will happen.
+  // A line that names an event the patient will not take fires the case's own version of it (`drawnAs`).
+  const oneRow = drawnAs(engine?.getEvents() ?? [], rules && !rules.byHand ? rules.events : undefined);
   const awaited = over ? undefined : view?.awaited;
   const offering = awaited !== undefined && rules?.events.offered.includes(awaited.id) === true;
 
@@ -297,7 +300,7 @@ export function NowPanel({
               <ScriptLine
                 key={cue.id}
                 cue={cue}
-                event={cue.eventId ? events.get(cue.eventId) : undefined}
+                event={cue.eventId ? events.get(oneRow.get(cue.eventId) ?? cue.eventId) : undefined}
                 fired={false}
                 ticked={ticked.has(cue.id)}
                 onTick={(id) => {

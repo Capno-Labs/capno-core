@@ -134,9 +134,33 @@ export interface EventStanding {
   /** The vital signs this run's patient works out for itself: no screen
    *  prints one as what an event will set, because no event sets it. */
   computed: readonly string[];
+  /** The case's own versions of the scenario's events: the id of each to
+   *  the id of the event it is a version of, as its author linked them.
+   *  Empty for a case with none, and for one compiled before the link was kept. */
+  copies: Readonly<Record<string, string>>;
 }
 
-export const NO_STANDING: EventStanding = { refused: [], does: 'nothing', byCase: [], offered: [], computed: [] };
+export const NO_STANDING: EventStanding = { refused: [], does: 'nothing', byCase: [], offered: [], computed: [], copies: {} };
+
+/**
+ * The events an instructor's screen draws as one with the case's own
+ * version: each event the patient will not take that the case has a version
+ * of, to that version's id. The one row stands where the scenario's event
+ * stood, with its lines, and is the version's to fire and to mark by. Only
+ * by the link the case's author wrote, never by a name; where two versions
+ * were made of one event, the first in the run's list. An event the patient
+ * does take is never drawn so: it and its version can both happen.
+ */
+export function drawnAs(events: readonly Pick<ScenarioEvent, 'id'>[], standing: EventStanding = NO_STANDING): ReadonlyMap<string, string> {
+  const here = new Set(events.map((e) => e.id));
+  const drawn = new Map<string, string>();
+  for (const { id } of events) {
+    const of = standing.copies[id];
+    if (of === undefined || !here.has(of) || drawn.has(of)) continue;
+    if (standing.refused.includes(of) && !standing.refused.includes(id)) drawn.set(of, id);
+  }
+  return drawn;
+}
 
 /**
  * Whose an event is to start. `you`: the instructor's, as every event of a

@@ -157,3 +157,48 @@ describe('the bar, while the case acts for itself', () => {
     expect(draw(NextBar, { onReview: () => {} })).not.toContain('data-next-manual');
   });
 });
+
+/**
+ * Where the case has its own version of an event the patient will not
+ * take, the two are one row, by the link the case's author wrote
+ * (`EventStanding.copies`, `drawnAs`).
+ */
+describe('an event the patient will not take, and the case’s own version of it', () => {
+  const VERSION = { ...refused, id: 'worsening-here', description: 'The case’s own version.', effects: [] };
+  const withVersion: Scenario = { ...played, events: [...played.events, VERSION] };
+  const linked: EventStanding = { ...PATIENT, copies: { [VERSION.id]: REFUSED } };
+  const start = (events: EventStanding) => {
+    const engine = new SimulationEngine(withVersion, 'TEST', { autoEvents: false });
+    Object.assign(initial, { engine, snapshot: { ...engine.snapshot(), status: 'running' }, rules: { level: 'manual', byHand: false, suggestions: [], spoken: [], endedBy: null, events } });
+  };
+  const count = (html: string, attr: string) => html.split(attr).length - 1;
+
+  it('are one row on the run sheet, the version’s, with the action to mark once', () => {
+    start(linked);
+    const html = draw(RunSheet, { ticked: new Set<string>(), onTick: () => {} });
+    expect(count(html, `data-sheet-row="${REFUSED}"`)).toBe(0);
+    expect(count(html, `data-sheet-row="${VERSION.id}"`)).toBe(1);
+    const row = cut(html, `data-sheet-row="${VERSION.id}"`, 'data-sheet-row=');
+    expect(row).toContain('data-hand="you"');
+    expect(count(html, `data-quick="${ACTION.id}"`) + count(text(html), ACTION.label.split(' (')[0])).toBeGreaterThan(0);
+    // In the place the scenario's event has in the script: before the event that follows it there.
+    const next = withVersion.events[withVersion.events.findIndex((e) => e.id === REFUSED) + 1].id;
+    expect(html.indexOf(`data-sheet-row="${VERSION.id}"`)).toBeLessThan(html.indexOf(`data-sheet-row="${next}"`));
+  });
+
+  it('are one card in the event list', () => {
+    start(linked);
+    const html = draw(FlowPanel, {});
+    expect(count(html, `data-flow-card="${REFUSED}"`)).toBe(0);
+    expect(count(html, `data-flow-card="${VERSION.id}"`)).toBe(1);
+  });
+
+  it('without the link (a case compiled before it was kept) are two, each with its own word', () => {
+    start(PATIENT);
+    const html = draw(RunSheet, { ticked: new Set<string>(), onTick: () => {} });
+    expect(count(html, `data-sheet-row="${REFUSED}"`)).toBe(1);
+    expect(count(html, `data-sheet-row="${VERSION.id}"`)).toBe(1);
+    expect(cut(html, `data-sheet-row="${REFUSED}"`, 'data-sheet-row=')).toContain('data-hand="patient"');
+    expect(cut(html, `data-sheet-row="${VERSION.id}"`, 'data-sheet-row=')).toContain('data-hand="you"');
+  });
+});

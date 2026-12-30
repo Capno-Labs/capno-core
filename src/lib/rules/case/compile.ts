@@ -575,6 +575,9 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     // compiles to what it did.
     ...(Object.keys(file.cast).length > 0 ? { cast: labelled(file.cast) } : {}),
     questions: Object.fromEntries(Object.entries(file.findings).map(([k, f]) => [k, { label: f.label }])),
+    // The author's link from each copy to the event it is a copy of, only
+    // when the case has any: a case with none compiles to what it did.
+    ...(file.copies.length > 0 ? { copies: Object.fromEntries(file.copies.map((copy) => [copy.id, copy.of])) } : {}),
     director: { transitions, detectors, rules, reactions, end },
   });
   // What is on a shelf marked `manualOnly` is laid out with no amount one

@@ -62,6 +62,15 @@ export interface Pack {
    *  on a run by hand, the machine's tiles only where the scenario has
    *  them. A host sets it; a case file cannot. */
   byHand?: true;
+  /**
+   * The case's own versions of the scenario's events, each with the event
+   * it is a version of (`copies` in a case file: the id of the copy to the
+   * id of the original). For an instructor's screen, which draws the two as
+   * one row where the patient will not take the original. Read by no rule
+   * and written in no record. Absent in a case compiled before it was
+   * kept: the two are then drawn as two rows.
+   */
+  copies?: Record<string, string>;
   director: DirectorSpec;
   /** The implementation `patient` names, resolved when the pack was parsed. */
   kind: PatientKind;
@@ -81,6 +90,7 @@ const packSchema = z
     procedures: labelsSchema.optional(),
     cast: labelsSchema.optional(),
     autoEvents: z.boolean().optional(),
+    copies: z.record(z.string().min(1), z.string().min(1)).optional(),
     director: directorSchema,
   })
   .strict();
@@ -136,6 +146,13 @@ export function ownedVitalsSetBy(event: ScenarioEvent, kind: PatientKind): strin
 export function lintPack(pack: Pack): { problems: string[]; unobserved: string[] } {
   const { problems, unobserved } = lintDirector(pack.director, pack.scenario);
   const { kind } = pack;
+
+  const eventIds = new Set(pack.scenario.events.map((e) => e.id));
+  for (const [copy, of] of Object.entries(pack.copies ?? {})) {
+    if (!eventIds.has(copy)) problems.push(`copies: there is no event "${copy}"`);
+    if (!eventIds.has(of)) problems.push(`copies: there is no event "${of}" for "${copy}" to be a version of`);
+    if (copy === of) problems.push(`copies: "${copy}" is given as a version of itself`);
+  }
 
   const fired = new Set(firedEvents(pack.director));
   // An event a phase fires when it starts is fired whoever moves the case.
