@@ -16,6 +16,8 @@ const THEIRS = 'worsening-hypotension';
 const FIRST = 'propofol-induction';
 const SECOND = 'start-sevoflurane';
 
+const scenario = JSON.parse(readFileSync(join(__dirname, '..', 'src', 'scenarios', `${CASE}.json`), 'utf8')) as { expectedActions: { id: string; label: string }[] };
+const labelOf = (id: string) => scenario.expectedActions.find((a) => a.id === id)!.label;
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const bar = (page: Page) => page.locator('[data-next-bar]');
 const level = async (page: Page, to: 'automatic' | 'suggest' | 'manual') => {
@@ -44,6 +46,20 @@ test('Next, Fire and N hold only the instructor’s own events, and follow the r
   // leave alone is what the bar holds.
   await expect(bar(page)).toHaveAttribute('data-next-bar', THEIRS);
   await expect(fired(page, FIRST)).toHaveCount(0);
+  // It is a later phase's, and the bar says so. What the learners should
+  // be doing is still where the case is: the induction, not the treatment
+  // of a fall that has not come. A line to read says what the case comes to
+  // next, as a condition.
+  await expect(page.locator('[data-next-manual="post_induction"]')).toHaveText('Manual event');
+  await tab(page, 'Now').click();
+  const should = page.locator('[data-now-group="now"]');
+  await expect(should).toContainText(labelOf('titrate-induction-dose'));
+  await expect(should).not.toContainText(labelOf('administer-vasopressor'));
+  await expect(page.locator('[data-now-group="ahead"]')).toBeVisible();
+  const comesNext = page.locator(`[data-now-awaited="${FIRST}"]`);
+  await expect(comesNext).toContainText('By the case');
+  await expect(comesNext).toContainText('if its condition is met.');
+  await expect(comesNext.locator('button')).toHaveCount(0);
 
   // Manual: the case fires nothing, and the script's first event is next.
   await level(page, 'manual');

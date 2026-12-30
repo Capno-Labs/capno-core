@@ -329,6 +329,14 @@ export interface NowView {
   latest: ScenarioEvent | undefined;
   /** The event "Next" points at, the one the N key fires. None once the case's last has fired. */
   next: ScenarioEvent | undefined;
+  /**
+   * On a run whose case acts for itself: the event the case's own course
+   * comes to next, when that is not the instructor's to start (a rule of
+   * the case fires or offers it). For a line that says so, to read. Not a
+   * promise that it comes. Undefined when the next event in the case's
+   * course is the instructor's own, and on a case run by hand.
+   */
+  awaited: ScenarioEvent | undefined;
   /** The optional events not fired yet, in author order, all of them: any may come before the next one. */
   choices: ScenarioEvent[];
   /** The other unfired events after the next, in author order. None once the case's last has fired: what was passed over is in the event list. */
@@ -348,6 +356,14 @@ export interface NowView {
  * from the phase button alone: phases move only when the instructor (or a
  * rule) moves them, so the button can lag the case. The phase reached is
  * the furthest of the one selected and those of the fired events.
+ *
+ * What the learners should be doing follows the case's own course, not
+ * what is under Fire. On a run whose case acts for itself the instructor's
+ * next event can lie phases ahead (the case's own events before it are
+ * not under Fire): that event is `next`, and decides nothing here. The
+ * lists and the lines go by the next event in the case's course, whoever
+ * starts it (`awaited` when it is the case's). On a case run by hand, and
+ * while the rules decide nothing, the two are one event.
  *
  * `now` holds, once each and in this order: the actions of the event that
  * fired last; those of the next event (many events are the patient's
@@ -389,7 +405,13 @@ export function nowView(
   const latest = events.find((e) => e.id === firedIds[firedIds.length - 1]);
   const reached = flowProgressPhaseIndex(phases, selectedPhaseId, events, fired);
   const phaseOf = (id: string | undefined) => (id === undefined ? -1 : phases.findIndex((p) => p.id === id));
-  const nextPhaseIndex = phaseOf(next?.phaseHint);
+  // Where the case's own course goes next: the first event still to come
+  // that can happen, whoever starts it. With nothing held it is `next`
+  // itself, a pin included, as it always was.
+  const canHappen = withRefused(optional, standing);
+  const coming = held.size === 0 ? next : nextUnfiredEvent(events, fired, finalId, undefined, canHappen);
+  const awaited = coming !== undefined && held.has(coming.id) ? coming : undefined;
+  const nextPhaseIndex = phaseOf(coming?.phaseHint);
 
   const byId = new Map(expectedActions.map((a) => [a.id, a]));
   const linked = (list: readonly (ScenarioEvent | undefined)[]) =>
@@ -399,7 +421,7 @@ export function nowView(
     actions.filter((a) => !taken.has(a.id) && taken.add(a.id) !== undefined);
 
   const now = [
-    ...take(linked([latest, next])),
+    ...take(linked([latest, coming])),
     ...take(expectedActions.filter((a) => reached >= 0 && phaseOf(a.phase) === reached)),
     ...take(expectedActions.filter((a) => nextPhaseIndex >= 0 && phaseOf(a.phase) === nextPhaseIndex)),
     ...take(expectedActions.filter((a) => phaseOf(a.phase) === -1)),
@@ -417,7 +439,7 @@ export function nowView(
   const nextScript = nextPhaseIndex > reached ? (phases[nextPhaseIndex].script ?? []) : [];
   const lines = [
     ...(phases[reached]?.script ?? []),
-    ...nextScript.slice(0, Math.max(0, nextScript.findIndex((cue) => cue.eventId === next?.id))),
+    ...nextScript.slice(0, Math.max(0, nextScript.findIndex((cue) => cue.eventId === coming?.id))),
     ...(scenario.anytime ?? []),
   ].filter((cue) => cue.kind !== 'sim');
 
@@ -426,7 +448,7 @@ export function nowView(
   const choices = unfired.filter((e) => optional.has(e.id) && !held.has(e.id));
   const waiting = over ? [] : unfired.filter((e) => !passed.has(e.id));
   // A pinned event is out of its place: what follows is still the author's order.
-  return { phase: phases[reached], latest, next, choices, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
+  return { phase: phases[reached], latest, next, awaited, choices, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
 }
 
 /**

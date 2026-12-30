@@ -475,3 +475,71 @@ describe('how a screen lets an event be started, and what it prints of it', () =
     expect(asPrinted(sets('d'), { ...s, refused: [], computed: [] })).toEqual(sets('d'));
   });
 });
+
+/**
+ * The Now view on a run whose case acts for itself: what the learners
+ * should be doing follows the case's own course. The instructor's next
+ * event (the one under Fire) can lie phases ahead, and decides nothing
+ * about the lists. The bundled induction case, whose rules fire every
+ * event but "worsening-hypotension".
+ */
+describe('the Now view follows the case’s course, not what is under Fire', () => {
+  const s = BUILT_IN_SCENARIOS.find((x) => x.id === 'induction-hypotension')!;
+  const THEIRS = 'worsening-hypotension';
+  const byCase = s.events.filter((e) => e.id !== THEIRS).map((e) => e.id);
+  const fires: EventStanding = { ...NO_STANDING, does: 'fires', byCase };
+  const ids = (list: readonly { id: string }[]) => list.map((a) => a.id);
+  const view = (fired: string[], standing: EventStanding, phaseId = s.phases[0].id) =>
+    nowView(s, s.events, fired, phaseId, null, optionalEventIds(s), 3, standing);
+
+  it('at the start: Fire holds the instructor’s one event, and the learners’ list is the one a case run by hand has', () => {
+    const auto = view([], fires);
+    const byHand = nowView(s, s.events, [], s.phases[0].id);
+    expect(auto.next?.id).toBe(THEIRS);
+    expect(auto.awaited?.id).toBe('propofol-induction');
+    expect(ids(auto.now)).toEqual(['preoxygenate', 'verify-iv', 'titrate-induction-dose']);
+    expect(ids(auto.now)).toEqual(ids(byHand.now));
+    expect(ids(auto.ahead)).toEqual(ids(byHand.ahead));
+    // The interventions for the hypotension are what they may go on to, not what they should be doing.
+    expect(ids(auto.ahead)).toEqual(['recognize-hypotension', 'administer-vasopressor', 'give-fluid-bolus', 'reduce-volatile-agent', 'recheck-bp-cycle']);
+    expect(byHand.awaited).toBeUndefined();
+  });
+
+  it('moves into induction and then the hypotension as the case’s own events fire, as a case run by hand does', () => {
+    for (const fired of [['propofol-induction'], ['propofol-induction', 'start-sevoflurane'], ['propofol-induction', 'start-sevoflurane', 'post-induction-hypotension']]) {
+      const auto = view(fired, fires);
+      const byHand = nowView(s, s.events, fired, s.phases[0].id);
+      expect(ids(auto.now)).toEqual(ids(byHand.now));
+      expect(ids(auto.earlier)).toEqual(ids(byHand.earlier));
+      expect(ids(auto.ahead)).toEqual(ids(byHand.ahead));
+      expect(auto.next?.id).toBe(THEIRS);
+    }
+    // Once the pressure has fallen the interventions are current.
+    expect(ids(view(['propofol-induction', 'start-sevoflurane', 'post-induction-hypotension'], fires).now)).toContain('administer-vasopressor');
+  });
+
+  it('says what the case’s course comes to next only while that is the case’s to start', () => {
+    // Once the instructor's own event is next in the course, nothing is awaited.
+    const upTo = ['propofol-induction', 'start-sevoflurane', 'post-induction-hypotension'];
+    expect(view(upTo, fires).awaited).toBeUndefined();
+    expect(view(upTo, fires).next?.id).toBe(THEIRS);
+    expect(view([...upTo, THEIRS], fires).awaited?.id).toBe('phenylephrine-effect');
+    // While the rules only suggest it is the same event, offered or not.
+    expect(view([], { ...fires, does: 'offers' }).awaited?.id).toBe('propofol-induction');
+    expect(view([], { ...NO_STANDING, does: 'offers', offered: ['propofol-induction'] }).awaited?.id).toBe('propofol-induction');
+  });
+
+  it('follows the rules’ level each way: at Manual it is the view of a case run by hand', () => {
+    const manual = view([], { ...NO_STANDING, does: 'nothing' });
+    const byHand = nowView(s, s.events, [], s.phases[0].id);
+    expect(manual).toEqual(byHand);
+    expect(manual.next?.id).toBe('propofol-induction');
+    expect(view([], fires).next?.id).toBe(THEIRS);
+    expect(view([], { ...NO_STANDING, does: 'nothing' })).toEqual(manual);
+  });
+
+  it('does not wait on what the patient will not take: the course goes on to the next event that can happen', () => {
+    const standing: EventStanding = { ...NO_STANDING, refused: ['propofol-induction'], does: 'fires', byCase: ['start-sevoflurane'], computed: ['hr'] };
+    expect(view([], standing).awaited?.id).toBe('start-sevoflurane');
+  });
+});
