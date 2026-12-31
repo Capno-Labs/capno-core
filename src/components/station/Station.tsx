@@ -17,8 +17,8 @@ import { Flowmeter } from './Flowmeter';
 import { SafetyLine, StationNotice } from './StationNotice';
 import { useStation } from './useStation';
 
-const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', waiting: 'sending', sent: '', refused: 'not done' };
-const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', waiting: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft' };
+const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', waiting: 'sending', sent: '', refused: 'not done', unconfirmed: 'not confirmed' };
+const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', waiting: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft', unconfirmed: 'bg-warn-soft' };
 
 const PANEL = 'card flex flex-col gap-2 !p-3';
 /** On its own page each panel scrolls by itself, side by side with the others. */
@@ -121,9 +121,11 @@ export function Station({
 
   const { model, outbox, state, elapsedSec, lost } = station;
   // The case is over and nobody has said they have these: not in the record, as far as this station knows.
-  const unconfirmed = state === 'ended' && outbox.stalled ? model.unconfirmed : 0;
+  // At the end: what is still on its way with nobody answering, and what a
+  // reload left this page unable to say arrived.
+  const unconfirmed = state === 'ended' ? (outbox.stalled ? model.unconfirmed : 0) + model.doubted : 0;
   const status = unconfirmed > 0
-    ? `Case ended: ${unconfirmed === 1 ? 'the last entry was' : `${unconfirmed} entries were`} not confirmed. Tell your instructor`
+    ? `Case ended: ${unconfirmed === 1 ? 'one entry was' : `${unconfirmed} entries were`} not confirmed. Tell your instructor`
     : outbox.stalled
     ? `Not reaching the controller: ${outbox.waiting} waiting to send`
     : lost || state === null
@@ -352,7 +354,13 @@ export function Station({
                     onClick={() => model.perform(s)}
                   >
                     <span className="text-sm font-semibold leading-tight text-ink">{s.label}</span>
-                    <span className="text-xs text-muted">{at !== null ? `Recorded at ${formatClock(at)}` : 'Not recorded'}</span>
+                    <span className="text-xs text-muted">{at !== null
+                        ? model.inDoubt('step', s.id)
+                          ? `Not confirmed (${formatClock(at)}): ask your instructor`
+                          : `Recorded at ${formatClock(at)}`
+                        : model.since !== null
+                          ? `Not recorded here since ${formatClock(model.since)}`
+                          : 'Not recorded'}</span>
                   </button>
                 );
               })}
