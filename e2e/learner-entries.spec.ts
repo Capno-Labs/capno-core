@@ -127,8 +127,10 @@ for (const { name, id, on } of CASES) {
       await station.bringToFront();
       await station.reload();
       await expect(station.getByTestId('station-status')).toHaveText('Running');
-      await give(station, 'phenylephrine');
+      // The reloaded station shows the first again, and the second beside it.
       await expect(station.locator('[data-entry="sent"]')).toHaveCount(1);
+      await give(station, 'phenylephrine');
+      await expect(station.locator('[data-entry="sent"]')).toHaveCount(2);
       await page.bringToFront();
       await expect(feed(page)).toHaveCount(2);
 
@@ -142,7 +144,8 @@ for (const { name, id, on } of CASES) {
       await expect(station.locator('[data-entry="waiting"]')).toHaveCount(1);
       await page.goto(address);
       await expect(page.getByTestId('resumed')).toBeAttached();
-      await expect(station.locator('[data-entry="sent"]')).toHaveCount(2);
+      await expect(station.locator('[data-entry="sent"]')).toHaveCount(3);
+      await expect(station.locator('[data-entry]')).toHaveCount(3);
       await tab(page, 'Learners').click();
       await expect(feed(page)).toHaveCount(3);
       // Longer than a station waits before it sends again.
