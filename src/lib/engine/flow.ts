@@ -111,9 +111,151 @@ export function optionalConflicts(
   });
 }
 
+/**
+ * How a run's events stand for its instructor as the run is now: what the
+ * running case says of itself, asked again whenever the screen is drawn,
+ * because it changes with the rules' level and as rules are used. A case
+ * run by hand has nothing in any of them (`NO_STANDING`). Never kept in a
+ * record, and never sent to a learner's screen.
+ */
+export interface EventStanding {
+  /** Events this run's patient will not take from anyone: each sets a
+   *  number the patient works out for itself. The same for the whole run. */
+  refused: readonly string[];
+  /** What the case's rules do with an event when its condition is met. */
+  does: 'fires' | 'offers' | 'nothing';
+  /** Events a rule of the case may still fire, or offer, as the run stands.
+   *  Empty while the rules decide nothing. Not a promise: a condition may
+   *  never be met. */
+  byCase: readonly string[];
+  /** Events the case is offering at this moment: accepted or passed over
+   *  where the offer is, and nowhere else. */
+  offered: readonly string[];
+  /** The vital signs this run's patient works out for itself: no screen
+   *  prints one as what an event will set, because no event sets it. */
+  computed: readonly string[];
+  /** The case's own versions of the scenario's events: the id of each to
+   *  the id of the event it is a version of, as its author linked them.
+   *  Empty for a case with none, and for one compiled before the link was kept. */
+  copies: Readonly<Record<string, string>>;
+}
+
+export const NO_STANDING: EventStanding = { refused: [], does: 'nothing', byCase: [], offered: [], computed: [], copies: {} };
+
+/**
+ * The events an instructor's screen draws as one with the case's own
+ * version: each event the patient will not take that the case has a version
+ * of, to that version's id. The one row stands where the scenario's event
+ * stood, with its lines, and is the version's to fire and to mark by. Only
+ * by the link the case's author wrote, never by a name; where two versions
+ * were made of one event, the first in the run's list. An event the patient
+ * does take is never drawn so: it and its version can both happen.
+ */
+export function drawnAs(events: readonly Pick<ScenarioEvent, 'id'>[], standing: EventStanding = NO_STANDING): ReadonlyMap<string, string> {
+  const here = new Set(events.map((e) => e.id));
+  const drawn = new Map<string, string>();
+  for (const { id } of events) {
+    const of = standing.copies[id];
+    if (of === undefined || !here.has(of) || drawn.has(of)) continue;
+    if (standing.refused.includes(of) && !standing.refused.includes(id)) drawn.set(of, id);
+  }
+  return drawn;
+}
+
+/**
+ * The run's events in the order an instructor's screen goes through them:
+ * the author's order, but with each version that is drawn in a scenario
+ * event's place (`drawnAs`) standing right after that event and not where
+ * the case's file added it, at the end. Next, Fire, the N key, Now, the
+ * event list and the run sheet all go by this one order, so none comes to
+ * an event another has not. Nothing is added or left out, and the engine's
+ * own list and the record are as they were. With no such pair it is the
+ * list it was given.
+ */
+export function inScriptOrder<E extends Pick<ScenarioEvent, 'id'>>(events: readonly E[], standing: EventStanding = NO_STANDING): readonly E[] {
+  const drawn = drawnAs(events, standing);
+  if (drawn.size === 0) return events;
+  const byId = new Map(events.map((e) => [e.id, e]));
+  const moved = new Set(drawn.values());
+  return events.flatMap((e) => {
+    if (moved.has(e.id)) return [];
+    const version = byId.get(drawn.get(e.id) ?? '');
+    return version ? [e, version] : [e];
+  });
+}
+
+/**
+ * Whose an event is to start. `you`: the instructor's, as every event of a
+ * case run by hand is. `case`: a rule of the case fires it. `suggests`: the
+ * case offers it, or is offering it. `patient`: nobody's, because the
+ * patient works the change out itself and takes no such event.
+ */
+export type EventHand = 'you' | 'case' | 'suggests' | 'patient';
+
+/**
+ * The one place every instructor's screen asks whose an event is: the run
+ * sheet, Now, the event list, the script, the Next bar, Fire and the N key.
+ * By the event's id alone, never by its name.
+ */
+export function eventHand(eventId: string, standing: EventStanding = NO_STANDING): EventHand {
+  if (standing.refused.includes(eventId)) return 'patient';
+  if (standing.offered.includes(eventId)) return 'suggests';
+  if (standing.byCase.includes(eventId)) return standing.does === 'offers' ? 'suggests' : 'case';
+  return 'you';
+}
+
+/**
+ * How an instructor's screen lets an event be started as the run stands.
+ * `fire`: the instructor's own, by its usual control. `now`: the case's,
+ * so by no control of its own, but it can be fired early on purpose from
+ * inside its row ("Fire now"). `offer`: the case is offering it at this
+ * moment, and it is answered where the offer is; no screen shows a second
+ * button beside that. `none`: the patient takes no such event, so nothing
+ * anywhere offers it.
+ */
+export type FireWay = 'fire' | 'now' | 'offer' | 'none';
+
+export function fireWay(eventId: string, standing: EventStanding = NO_STANDING): FireWay {
+  const hand = eventHand(eventId, standing);
+  if (hand === 'you') return 'fire';
+  if (hand === 'patient') return 'none';
+  return standing.offered.includes(eventId) ? 'offer' : 'now';
+}
+
+/**
+ * An event as a screen may print what it sets: nothing for one the patient
+ * will not take (it never happens), and otherwise without the numbers the
+ * patient works out for itself, which no event writes on this run.
+ */
+export function asPrinted<E extends Pick<ScenarioEvent, 'id' | 'effects'>>(event: E, standing: EventStanding = NO_STANDING): E {
+  if (standing.refused.includes(event.id)) return { ...event, effects: [], releasesResults: undefined } as E;
+  if (standing.computed.length === 0) return event;
+  return {
+    ...event,
+    effects: event.effects.map((effect) =>
+      effect.vitals === undefined
+        ? effect
+        : { ...effect, vitals: Object.fromEntries(Object.entries(effect.vitals).filter(([key]) => !standing.computed.includes(key))) },
+    ),
+  } as E;
+}
+
+/** The events that are not the instructor's to start as the run stands:
+ *  never the next event by themselves, and never under the N key. */
+export function notYours(standing: EventStanding = NO_STANDING): ReadonlySet<string> {
+  return new Set([...standing.refused, ...standing.byCase, ...standing.offered]);
+}
+
+/** `optional`, and what the patient will not take: the events that are
+ *  never the case's last, because one is fired only by choice and the
+ *  other cannot happen. */
+export function withRefused(optional: ReadonlySet<string>, standing: EventStanding = NO_STANDING): ReadonlySet<string> {
+  return standing.refused.length === 0 ? optional : new Set([...optional, ...standing.refused]);
+}
+
 /** The last event its author wrote that is not optional: once it has fired, nothing is next. */
 export function finalEventId(
-  scenario: Pick<Scenario, 'events'>,
+  scenario: { readonly events: readonly Pick<ScenarioEvent, 'id'>[] },
   optional: ReadonlySet<string>,
 ): string | undefined {
   return scenario.events.findLast((e) => !optional.has(e.id))?.id;
@@ -233,6 +375,14 @@ export interface NowView {
   latest: ScenarioEvent | undefined;
   /** The event "Next" points at, the one the N key fires. None once the case's last has fired. */
   next: ScenarioEvent | undefined;
+  /**
+   * On a run whose case acts for itself: the event the case's own course
+   * comes to next, when that is not the instructor's to start (a rule of
+   * the case fires or offers it). For a line that says so, to read. Not a
+   * promise that it comes. Undefined when the next event in the case's
+   * course is the instructor's own, and on a case run by hand.
+   */
+  awaited: ScenarioEvent | undefined;
   /** The optional events not fired yet, in author order, all of them: any may come before the next one. */
   choices: ScenarioEvent[];
   /** The other unfired events after the next, in author order. None once the case's last has fired: what was passed over is in the event list. */
@@ -253,6 +403,14 @@ export interface NowView {
  * rule) moves them, so the button can lag the case. The phase reached is
  * the furthest of the one selected and those of the fired events.
  *
+ * What the learners should be doing follows the case's own course, not
+ * what is under Fire. On a run whose case acts for itself the instructor's
+ * next event can lie phases ahead (the case's own events before it are
+ * not under Fire): that event is `next`, and decides nothing here. The
+ * lists and the lines go by the next event in the case's course, whoever
+ * starts it (`awaited` when it is the case's). On a case run by hand, and
+ * while the rules decide nothing, the two are one event.
+ *
  * `now` holds, once each and in this order: the actions of the event that
  * fired last; those of the next event (many events are the patient's
  * response to a treatment, so the learners act before it fires); those of
@@ -271,22 +429,39 @@ export interface NowView {
  */
 export function nowView(
   scenario: Pick<Scenario, 'phases' | 'events' | 'expectedActions' | 'anytime'>,
-  events: readonly ScenarioEvent[],
+  listed: readonly ScenarioEvent[],
   /** In the order they fired. */
   firedIds: readonly string[],
   selectedPhaseId: string,
   pinnedId?: string | null,
   optional: ReadonlySet<string> = optionalEventIds(scenario),
   soonCount = 3,
+  /** Whose each event is as the run stands. What is not the instructor's
+   *  to start is never next and never among the choices. The case's last
+   *  event is the last that can happen at all, whoever starts it: once it
+   *  has fired nothing is next, as on a case run by hand. */
+  standing: EventStanding = NO_STANDING,
 ): NowView {
   const { phases, expectedActions } = scenario;
+  // One order for everything below: a version stands where its event stood.
+  const events = inScriptOrder(listed, standing);
+  const drawn = drawnAs(listed, standing);
+  const standsFor = new Map([...drawn].map(([of, version]) => [version, of]));
   const fired = new Set(firedIds);
-  const finalId = finalEventId(scenario, optional);
-  const next = nextUnfiredEvent(events, fired, finalId, pinnedId, optional);
+  const held = notYours(standing);
+  const passed = held.size === 0 ? optional : new Set([...optional, ...held]);
+  const finalId = finalEventId({ events: inScriptOrder(scenario.events, standing) }, withRefused(optional, standing));
+  const next = nextUnfiredEvent(events, fired, finalId, pinnedId, passed);
   const latest = events.find((e) => e.id === firedIds[firedIds.length - 1]);
   const reached = flowProgressPhaseIndex(phases, selectedPhaseId, events, fired);
   const phaseOf = (id: string | undefined) => (id === undefined ? -1 : phases.findIndex((p) => p.id === id));
-  const nextPhaseIndex = phaseOf(next?.phaseHint);
+  // Where the case's own course goes next: the first event still to come
+  // that can happen, whoever starts it. With nothing held it is `next`
+  // itself, a pin included, as it always was.
+  const canHappen = withRefused(optional, standing);
+  const coming = held.size === 0 ? next : nextUnfiredEvent(events, fired, finalId, undefined, canHappen);
+  const awaited = coming !== undefined && held.has(coming.id) ? coming : undefined;
+  const nextPhaseIndex = phaseOf(coming?.phaseHint);
 
   const byId = new Map(expectedActions.map((a) => [a.id, a]));
   const linked = (list: readonly (ScenarioEvent | undefined)[]) =>
@@ -296,7 +471,7 @@ export function nowView(
     actions.filter((a) => !taken.has(a.id) && taken.add(a.id) !== undefined);
 
   const now = [
-    ...take(linked([latest, next])),
+    ...take(linked([latest, coming])),
     ...take(expectedActions.filter((a) => reached >= 0 && phaseOf(a.phase) === reached)),
     ...take(expectedActions.filter((a) => nextPhaseIndex >= 0 && phaseOf(a.phase) === nextPhaseIndex)),
     ...take(expectedActions.filter((a) => phaseOf(a.phase) === -1)),
@@ -314,16 +489,16 @@ export function nowView(
   const nextScript = nextPhaseIndex > reached ? (phases[nextPhaseIndex].script ?? []) : [];
   const lines = [
     ...(phases[reached]?.script ?? []),
-    ...nextScript.slice(0, Math.max(0, nextScript.findIndex((cue) => cue.eventId === next?.id))),
+    ...nextScript.slice(0, Math.max(0, nextScript.findIndex((cue) => cue.eventId === (standsFor.get(coming?.id ?? '') ?? coming?.id)))),
     ...(scenario.anytime ?? []),
   ].filter((cue) => cue.kind !== 'sim');
 
   const over = finalId !== undefined && fired.has(finalId);
   const unfired = events.filter((e) => !fired.has(e.id) && e.id !== next?.id);
-  const choices = unfired.filter((e) => optional.has(e.id));
-  const waiting = over ? [] : unfired.filter((e) => !optional.has(e.id));
+  const choices = unfired.filter((e) => optional.has(e.id) && !held.has(e.id));
+  const waiting = over ? [] : unfired.filter((e) => !passed.has(e.id));
   // A pinned event is out of its place: what follows is still the author's order.
-  return { phase: phases[reached], latest, next, choices, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
+  return { phase: phases[reached], latest, next, awaited, choices, soon: waiting.slice(0, soonCount), now, earlier, ahead, lines };
 }
 
 /**

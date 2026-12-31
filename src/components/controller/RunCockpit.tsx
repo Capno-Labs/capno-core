@@ -311,7 +311,10 @@ export function RunCockpit({
       n: () => {
         if (!engine || !snapshot) return;
         if (snapshot.status !== 'running' && snapshot.status !== 'paused') return;
-        const next = nextEventOf(engine, snapshot);
+        // As the run stands at the press: never an event the patient will
+        // not take, one a rule of the case will fire, or one it is offering
+        // (N accepts no offer).
+        const next = nextEventOf(engine, snapshot, useControllerStore.getState().rules?.events);
         if (next) fireNext(next.id);
       },
     },

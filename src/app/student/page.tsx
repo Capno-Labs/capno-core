@@ -221,7 +221,7 @@ function StudentContent() {
     if (phase === 'ended') {
       return (
         <main className="flex min-h-screen flex-col items-center justify-center gap-4">
-          <p className="text-ink-2">Session ended by faculty.</p>
+          <p className="text-ink-2">Session ended.</p>
           <button className="btn-primary" onClick={leave}>
             Join another session
           </button>
@@ -266,7 +266,7 @@ function StudentContent() {
       )}
       {phase === 'ended' && (
         <div className="absolute left-1/2 top-2 z-10 -translate-x-1/2 rounded-ctl bg-monitor-panel px-3 py-1 text-xs text-monitor-ink ring-1 ring-monitor-grid">
-          Session ended by faculty
+          Session ended
         </div>
       )}
       {/* Cross-device sessions get a corner sync indicator; the badge is

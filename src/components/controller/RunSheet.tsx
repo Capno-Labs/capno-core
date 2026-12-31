@@ -2,7 +2,9 @@
 
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { STATUS_GLYPH, STATUS_TEXT, STATUS_WORD } from '@/components/controller/ActionMarkRow';
+import { EventHandTag } from '@/components/controller/EventHandTag';
 import { eventTiming } from '@/components/controller/eventTiming';
+import { fireOnce } from '@/components/controller/fireOnce';
 import { nowViewOf } from '@/components/controller/nextEvent';
 import { OptionalTag } from '@/components/controller/OptionalTag';
 import { QuickMark } from '@/components/controller/QuickMark';
@@ -10,6 +12,7 @@ import { useKeptScroll } from '@/components/controller/useKeptScroll';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
+import { asPrinted, drawnAs, eventHand, fireWay } from '@/lib/engine/flow';
 import type { ActionStatus, Cue, ExpectedAction } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
 import { describePlanned } from '@/lib/scenarios/progression';
@@ -103,7 +106,7 @@ export function RunSheet({
   /** At the end of its first line. */
   aside?: ReactNode;
 }) {
-  const { engine, snapshot, markAction } = useControllerStore();
+  const { engine, snapshot, rules, markAction } = useControllerStore();
   /** The rows opened or closed by hand, and the moment of the case that was in. */
   const [choice, setChoice] = useState<{ at: string; rows: Readonly<Record<string, boolean>> }>({ at: '', rows: NONE });
   /** Set while the instructor reads on their own: the rows that were open by themselves as they began. */
@@ -113,8 +116,16 @@ export function RunSheet({
   const keepPlace = useKeptScroll(box);
 
   const events = engine?.getEvents();
-  const parts = useMemo(() => (engine && events ? runSheet(engine.scenario, events) : []), [engine, events]);
-  const view = engine && snapshot ? nowViewOf(engine, snapshot) : null;
+  // Where the patient will not take an event and the case has its own
+  // version of it, the two are one row (`drawnAs`).
+  const linkedBy = rules && !rules.byHand ? rules.events : undefined;
+  const drawnKey = linkedBy ? `${linkedBy.refused.join(',')}|${JSON.stringify(linkedBy.copies)}` : '';
+  const parts = useMemo(
+    () => (engine && events ? runSheet(engine.scenario, events, drawnAs(events, linkedBy)) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `linkedBy` is a new object each time the store tells; what it says of rows is in `drawnKey`
+    [engine, events, drawnKey],
+  );
+  const view = engine && snapshot ? nowViewOf(engine, snapshot, rules?.events) : null;
   const over = snapshot?.status === 'ended';
   const latestId = view?.latest?.id;
   const nextId = over ? undefined : view?.next?.id;
@@ -230,6 +241,8 @@ export function RunSheet({
 
   if (!engine || !snapshot || !view) return null;
   const optional = engine.getOptionalEventIds();
+  // On a run with rules each row says whose its event is (`eventHand`).
+  const standing = rules && !rules.byHand ? rules.events : undefined;
   const fired = new Set(snapshot.firedEventIds);
   const recordOf = (id: string) => snapshot.actions.find((r) => r.actionId === id);
   const statusOf = (id: string): ActionStatus => recordOf(id)?.status ?? 'pending';
@@ -252,9 +265,9 @@ export function RunSheet({
   };
 
   /** `under`: the event they are with. A line that names another says which. `due`: they are for about now. */
-  const lines = (cues: readonly Cue[], due: boolean, under?: string) => {
+  const lines = (cues: readonly Cue[], due: boolean, under?: string, also?: string) => {
     const fires = (cue: Cue) => {
-      const event = cue.eventId === under ? undefined : events?.find((e) => e.id === cue.eventId);
+      const event = cue.eventId === under || (also !== undefined && cue.eventId === also) ? undefined : events?.find((e) => e.id === cue.eventId);
       return event && (event.label || 'Untitled change');
     };
     const shown = cues.filter((cue) => cue.text.trim() !== '' || cue.kind === 'if' || fires(cue) !== undefined);
@@ -306,14 +319,19 @@ export function RunSheet({
     <Icon name="chevron-down" size={13} className={`shrink-0 text-faint transition-transform duration-150 ${open ? '' : '-rotate-90'}`} />
   );
 
-  const eventRow = ({ event, lines: cues, actions }: SheetPart['rows'][number]) => {
+  const eventRow = ({ event, lines: cues, actions, standsFor }: SheetPart['rows'][number]) => {
     const has = fired.has(event.id);
     const lead = event.id === leadId;
     const state = event.id === latestId ? 'last' : has ? 'fired' : event.id === nextId ? 'next' : 'ahead';
     const at = has ? firedAt(event.id) : undefined;
     const when = at === undefined ? '' : ` ${formatClock(at)}`;
+    const way = fireWay(event.id, standing);
+    // A change the patient works out itself is never fired: it has no time
+    // to be due at, and is not "not fired" at the end.
     const word =
-      state === 'last'
+      way === 'none' && !has
+        ? ''
+        : state === 'last'
         ? `${over ? 'Last fired' : 'Live · fired'}${when}`
         : state === 'fired'
           ? `Fired${when}`
@@ -330,12 +348,13 @@ export function RunSheet({
           <span className={`block text-[13px] font-bold leading-snug [overflow-wrap:anywhere] ${state === 'fired' ? 'text-muted' : 'text-ink'}`}>
             {event.label || 'Untitled change'}
           </span>
-          {(word || optional.has(event.id)) && (
+          {(word || optional.has(event.id) || standing) && (
             <span className="flex flex-wrap items-center gap-1">
               {word && (
                 <span className={`text-[11px] font-semibold tabular-nums ${lead || state === 'next' ? 'text-brand-strong' : 'text-muted'}`}>{word}</span>
               )}
               {optional.has(event.id) && <OptionalTag />}
+              {standing && <EventHandTag hand={eventHand(event.id, standing)} />}
             </span>
           )}
         </span>
@@ -344,7 +363,9 @@ export function RunSheet({
     );
     // The line that leads up to what is next, named as still to come.
     const toSay = state === 'next' ? cues.find((c) => (c.kind === 'say' || c.kind === 'do') && !ticked.has(c.id)) : undefined;
-    const changes = describePlanned(event, engine.scenario.results);
+    // What the monitor will show of it: nothing for a change the patient
+    // works out itself, and never a number this patient computes.
+    const changes = way === 'none' ? '' : describePlanned(asPrinted(event, standing), engine.scenario.results);
     return (
       <li
         data-sheet-row={event.id}
@@ -369,8 +390,26 @@ export function RunSheet({
                 {actions.length > 0 ? marks(actions) : <p className="text-[13px] text-muted">None linked</p>}
               </div>
             </div>
-            {lines(cues, lead || state === 'next', event.id)}
-            {event.description && !lead && <p className="text-xs leading-snug text-muted">{event.description}</p>}
+            {lines(cues, lead || state === 'next', event.id, standsFor)}
+            {event.description && !lead && way !== 'none' && <p className="text-xs leading-snug text-muted">{event.description}</p>}
+            {!has && !over && snapshot.status !== 'idle' && way === 'now' && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  data-fire-now={event.id}
+                  className="btn-secondary btn-sm min-h-11"
+                  title={`Fire “${event.label || 'Untitled change'}” now, before the case does`}
+                  onClick={() => fireOnce(event.id)}
+                >
+                  Fire now
+                </button>
+              </div>
+            )}
+            {!has && !over && way === 'offer' && (
+              <p className="text-xs text-muted" data-offered={event.id}>
+                The case is offering this. Accept it or pass it over where it is offered.
+              </p>
+            )}
           </div>
         ) : (
           <button

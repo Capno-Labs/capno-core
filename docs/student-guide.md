@@ -130,8 +130,8 @@ patient and the rhythm, not for a number.
   means the instructor's window closed or lost connection; the numbers on
   screen are no longer live. It recovers by itself if the connection returns —
   otherwise the instructor will give you a new code to rejoin.
-- **"Session ended by faculty"** means the instructor ended the scenario —
-  nothing is wrong.
+- **"Session ended"** means the scenario is over, ended by the instructor
+  or by the case itself — nothing is wrong.
 - When you've joined from a different device than the instructor's, small
   **Local/Cloud** sync dots sit in the bottom corner; a red Cloud dot means
   the display may be behind until the connection recovers.

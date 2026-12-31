@@ -1,12 +1,14 @@
 import {
   adhocEventId,
   clampVital,
+  NO_STANDING,
   roundVital,
   scoreSession,
   SimulationEngine,
   VITAL_META,
   type ArchivedSession,
   type DrivePatch,
+  type EventStanding,
   type NumericVitals,
   type SimSnapshot,
 } from '../../engine';
@@ -358,6 +360,26 @@ export class BrainSession {
   /** How much the rules do by themselves now. */
   get rulesLevel(): RulesLevel {
     return this.rules;
+  }
+
+  /**
+   * How the scenario's events stand for the instructor as the run is now
+   * (`EventStanding`): which the patient will not take, and which a rule
+   * of the case may still fire or offer at the level the rules are at. For
+   * an instructor's screen, never a learner's, and no part of the record:
+   * it is read off the session and changes nothing in it.
+   */
+  eventStanding(): EventStanding {
+    if (this.pack.byHand) return NO_STANDING;
+    const { kind } = this.pack;
+    // The engine's list, which has the events an instructor added.
+    const refused = this.engine.getEvents().flatMap((e) => (ownedVitalsSetBy(e, kind).length > 0 ? [e.id] : []));
+    const does = this.rules === 'automatic' ? 'fires' : this.rules === 'suggest' ? 'offers' : 'nothing';
+    const byCase = does === 'nothing' ? [] : this.director.mayFire().filter((id) => !refused.includes(id));
+    // An offer made while the rules suggested stands until it is answered,
+    // whatever the level is by then.
+    const offered = this.pending.flatMap((s) => (s.what.kind === 'event' ? [s.what.eventId] : []));
+    return { refused, does, byCase, offered, computed: [...kind.ownedVitals], copies: this.pack.copies ?? {} };
   }
 
   /** What the rules would have done and an instructor has yet to decide,

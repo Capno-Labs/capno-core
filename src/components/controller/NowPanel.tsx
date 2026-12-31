@@ -14,6 +14,7 @@ import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
 import type { ActionStatus, ExpectedAction, ScenarioEvent } from '@/lib/engine/types';
 import { formatClock } from '@/lib/format';
+import { drawnAs } from '@/lib/engine/flow';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /** What was marked or ticked stays where it is until nothing has been for this long. */
@@ -64,7 +65,7 @@ export function NowPanel({
   /** At the end of its first line. */
   aside?: ReactNode;
 }) {
-  const { engine, snapshot, markAction, tryRun } = useControllerStore();
+  const { engine, snapshot, rules, markAction, tryRun } = useControllerStore();
   const [held, setHeld] = useState<Record<string, Place>>({});
   const [markedOpen, setMarkedOpen] = useState(false);
   const quiet = useRef<number | undefined>(undefined);
@@ -87,7 +88,7 @@ export function NowPanel({
     quiet.current = window.setTimeout(settle, QUIET_MS);
   }, []);
 
-  const view = engine && snapshot ? nowViewOf(engine, snapshot) : null;
+  const view = engine && snapshot ? nowViewOf(engine, snapshot, rules?.events) : null;
   const latest = view?.latest;
   // The last time it fired: an event can be fired again.
   const latestAt = engine?.getFirings().findLast((f) => f.eventId === latest?.id)?.atSec;
@@ -108,6 +109,13 @@ export function NowPanel({
   const aheadOpen = aheadChoice?.phase === aheadPhase && aheadChoice ? aheadChoice.open : now.length === 0;
   const soon = over ? [] : (view?.soon ?? []);
   const choices = over ? [] : (view?.choices ?? []);
+  // What the case's own course comes to next, when a rule of the case has
+  // it: said in a line to read, with no control, and as a condition, never
+  // as something that will happen.
+  // A line that names an event the patient will not take fires the case's own version of it (`drawnAs`).
+  const oneRow = drawnAs(engine?.getEvents() ?? [], rules && !rules.byHand ? rules.events : undefined);
+  const awaited = over ? undefined : view?.awaited;
+  const offering = awaited !== undefined && rules?.events.offered.includes(awaited.id) === true;
 
   // What happens brings the list back to its top (`useKeptScroll`). Where
   // the page scrolls it brings the page back to the panel's top too, but
@@ -292,7 +300,7 @@ export function NowPanel({
               <ScriptLine
                 key={cue.id}
                 cue={cue}
-                event={cue.eventId ? events.get(cue.eventId) : undefined}
+                event={cue.eventId ? events.get(oneRow.get(cue.eventId) ?? cue.eventId) : undefined}
                 fired={false}
                 ticked={ticked.has(cue.id)}
                 onTick={(id) => {
@@ -300,9 +308,19 @@ export function NowPanel({
                   onTick(id);
                 }}
                 onFire={fireOnce}
+                standing={rules && !rules.byHand ? rules.events : undefined}
               />
             ))}
           </ul>
+        )}
+
+        {awaited && (
+          <p className="rounded-ctl bg-panel-2/60 px-2.5 py-1.5 text-xs leading-snug text-muted" data-now-awaited={awaited.id}>
+            <span className="font-semibold text-ink-2">{offering ? 'The case is offering' : rules?.events.does === 'offers' ? 'The case offers' : 'By the case'}</span>
+            {': '}
+            {awaited.label || 'Untitled change'}
+            {offering ? '. Accept it or pass it over where it is offered.' : ', if its condition is met.'}
+          </p>
         )}
 
         {now.length > 0 && group('Learners should', rows(now, 'open'), 'now')}

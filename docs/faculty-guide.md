@@ -856,6 +856,26 @@ actions to watch for beside it. The screen makes room for it. The monitor is
 on the left, with your tools, what has just happened and the note box under
 it, and the sheet has the rest.
 
+On a case that runs by rules, each event says whose it is to start, in the
+sheet, the script, All events and Now:
+
+- **You fire**: yours. These are the only events the bar's **Fire** button
+  and the N key hold.
+- **By the case**: a rule of the case fires it when its condition is met. It
+  is not in the bar. **Fire now** on its row starts it early, if you want to.
+- **The case suggests it**: the case will offer it, or is offering it now.
+  You accept it or pass it over where it is offered; N never accepts one.
+- **In the patient**: this patient works the change out itself, from what the
+  learners do, so there is nothing to fire. The row keeps its place, its
+  lines and its actions to mark, and prints no numbers it cannot promise.
+  Where the case has its own version of such an event, the two are one row.
+
+When nothing is yours to fire, the bar says what the case waits for. It says
+"if its condition is met", because the case may never come to it. At
+**Manual** every event is yours, as on a case with no rules. Whose an event
+is can change while the case runs (at a change of level, or once a rule has
+fired), and the screen follows.
+
 - **The monitor** is laid out for you: larger numbers, no boxes. It shows the
   same signals, readings, limits and alarms as the learners' monitor, which
   stays as it was. Tap a number to set its alarm, **Silence** to silence what
@@ -1425,7 +1445,7 @@ session record shows your marks beside each row's descriptors.
 | --- | --- |
 | Student sees "No controller responded" after joining | Wrong code; controller not open; different browser/profile on one machine; Supabase not configured across devices; or the code changed after a controller reload. Press **Retry** after fixing. |
 | "Connection to controller lost — showing last received data" on the monitor | The controller tab was closed, reloaded, or lost network. Reopen it — students rejoin with the new code. |
-| "Session ended by faculty" on the monitor | You pressed **■ End session** — this is normal; students can join the next session's code. |
+| "Session ended" on the monitor | You pressed **■ End session**, or the case ended by itself — this is normal; students can join the next session's code. |
 | Cloud sync dot is red or orange | Cross-device sync is degraded — remote displays may be stale until it recovers (it reconnects on its own). Same-device windows are unaffected. |
 | No monitor sound | Check the device volume, then the speaker button on the monitor: **🔈 tap for sound** means the browser is waiting for a tap; 🔇 means it was turned off there. Your own preview is off by default. |
 | Alarm tone on a mild abnormality | Warnings now sound (three low pulses). Press **🔕 Silence** on the monitor, use **pause all alarms**, or correct the vital. |

@@ -303,8 +303,14 @@ test('working by key, the focus stays on its row when an event sends the row to 
 test('on a run with a case’s rules on, a doubled press fires the event once and Now follows it', async ({ page }) => {
   await page.goto('/faculty/run/induction-hypotension');
   await page.locator('[data-rules="automatic"]').click();
+  // With the rules deciding nothing, every event is the instructor's to
+  // fire, in the script's order: at Automatic the bar holds only the one
+  // event this case's rules leave alone (`next-by-case.spec.ts`).
+  await page.locator('[data-level="manual"]').click();
   await page.locator('[data-tour="start"]').click();
   await expect(fire(page)).toBeVisible();
+  // The level changed what is next a moment ago: a press this soon would be taken as meant for the one before.
+  await aMoment(page);
   const first = (await fire(page).getAttribute('data-fire'))!;
   const label = (await fire(page).getAttribute('aria-label'))!.replace('Fire next: ', '');
   // Both in the page: from here a slow machine makes the second a press of its own.
@@ -801,6 +807,10 @@ for (const target of ['same point', 'new card'] as const) {
 test('with rules on, the last event fired and the case paused at once: it has fired, and N fires nothing passed over', async ({ page }) => {
   await page.goto('/faculty/run/induction-hypotension');
   await page.locator('[data-rules="automatic"]').click();
+  // With the rules deciding nothing, a tap on a card's name fires its
+  // event: at Automatic this case's last event is the case's, and is fired
+  // from "Fire now" inside its card (`event-hands.spec.ts`).
+  await page.locator('[data-level="manual"]').click();
   await page.locator('[data-tour="start"]').click();
   await expect(page.getByRole('button', { name: '⏸ Pause' })).toBeVisible();
   await tab(page, 'All events').click();

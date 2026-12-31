@@ -2,6 +2,7 @@
 
 import { create } from 'zustand';
 import { isValidSessionCode, MANUAL_VITALS, SimulationEngine, typedResult, type ManualVital } from '../engine/engine';
+import type { EventStanding } from '../engine/flow';
 import { adhocEventId } from '../engine/flow';
 import { VENT_KEYS } from '../engine/types';
 import { eventSchema } from '../engine/schema';
@@ -106,6 +107,9 @@ export interface RulesView {
   byHand: boolean;
   /** What the rules are offering, while they only suggest. */
   suggestions: Suggestion[];
+  /** Whose each event is to start as the run stands (`eventHand`): asked of
+   *  the running case every time this is told, never worked out once. */
+  events: EventStanding;
   /** What the case gave its cast to say so far, in order (`SayNow`). */
   spoken: readonly SpokenLine[];
   /** Set once the case's rules have ended it. */
@@ -638,7 +642,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       const snapshot = run.snapshot();
       set({
         snapshot,
-        rules: { level: run.level, byHand: run.pack.byHand === true, suggestions: run.suggestions(), spoken: [...run.spoken()], endedBy: run.endedBy },
+        rules: { level: run.level, byHand: run.pack.byHand === true, suggestions: run.suggestions(), events: run.eventStanding(), spoken: [...run.spoken()], endedBy: run.endedBy },
         patient: { facts: run.facts(), held: run.heldVitals() },
         returnsToStart: run.returnsToStart,
       });

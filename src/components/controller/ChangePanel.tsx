@@ -23,6 +23,7 @@ import { Icon } from '@/components/ui/Icon';
 import { useTabPanel } from '@/components/ui/Tabs';
 import { VITAL_META, roundVital } from '@/lib/engine/vitals';
 import { runSheet } from '@/lib/scenarios/runSheet';
+import { drawnAs } from '@/lib/engine/flow';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
 /** The second press of a doubled one, by when another button can stand there. */
@@ -59,11 +60,11 @@ const draftOf = (vital: LiveVital, values: readonly number[], overSec: number): 
  * stands in the same place whatever is chosen under it.
  */
 function LiveMoment() {
-  const { engine, snapshot, markAction } = useControllerStore();
+  const { engine, snapshot, rules, markAction } = useControllerStore();
   if (!engine || !snapshot) return null;
-  const view = nowViewOf(engine, snapshot);
+  const view = nowViewOf(engine, snapshot, rules?.events);
   const lead = view.latest ?? view.next;
-  const row = runSheet(engine.scenario, engine.getEvents())
+  const row = runSheet(engine.scenario, engine.getEvents(), drawnAs(engine.getEvents(), rules && !rules.byHand ? rules.events : undefined))
     .flatMap((part) => part.rows)
     .find((r) => r.event.id === lead?.id);
   const said = row?.lines.find((cue) => cue.kind === 'say' && cue.text.trim() !== '');

@@ -3,8 +3,8 @@
 import { useEffect, useRef, type MouseEvent } from 'react';
 import { eventTiming } from '@/components/controller/eventTiming';
 import { fireNext, nextHasChanged, nextJustChanged } from '@/components/controller/fireOnce';
-import { nextEventOf } from '@/components/controller/nextEvent';
-import { finalEventId } from '@/lib/engine/flow';
+import { awaitedOf, nextEventOf } from '@/components/controller/nextEvent';
+import { eventHand, finalEventId } from '@/lib/engine/flow';
 import { CATEGORY_DOT } from '@/components/eventCategories';
 import { useControllerStore } from '@/lib/store/controllerStore';
 
@@ -29,6 +29,12 @@ const letGo = (e: MouseEvent<HTMLButtonElement>) => {
  * opens the event list and fires nothing. A case of optional events only has
  * Choose there from the start, which does the same.
  *
+ * On a run with rules the next event is one of the instructor's own
+ * (`eventHand`): never one the patient will not take, one a rule of the
+ * case will fire or offer, or one it is offering. With none of the
+ * instructor's left while the case may still act, the bar says what the
+ * case is waiting on, and does not say that it will come.
+ *
  * On a case with a rating scale it also holds Rate, at the other end from
  * Fire: one tap to the scale in the Record tab, and one more, on the same
  * button, back to where the instructor was. Where the scale is and which
@@ -46,8 +52,9 @@ export function NextBar({
   onReview: () => void;
   className?: string;
 }) {
-  const { engine, snapshot } = useControllerStore();
-  const next = engine && snapshot ? nextEventOf(engine, snapshot) : undefined;
+  const { engine, snapshot, rules } = useControllerStore();
+  const standing = rules?.events;
+  const next = engine && snapshot ? nextEventOf(engine, snapshot, standing) : undefined;
   const nextId = next?.id;
   const shownId = useRef(nextId);
   const ratedAt = useRef(-Infinity);
@@ -66,10 +73,25 @@ export function NextBar({
     !next &&
     engine.scenario.events.length > 0 &&
     finalEventId(engine.scenario, engine.getOptionalEventIds()) === undefined;
-  const passedOver = next ? 0 : events.filter((e) => !snapshot.firedEventIds.includes(e.id)).length;
+  const unfired = next ? [] : events.filter((e) => !snapshot.firedEventIds.includes(e.id));
+  // What the event list can still fire: not what the patient will not take,
+  // and not what the case is offering, which is answered where it is offered.
+  const passedOver = unfired.filter((e) => !standing?.refused.includes(e.id) && !standing?.offered.includes(e.id)).length;
+  const inPatient = unfired.some((e) => eventHand(e.id, standing) === 'patient');
+  const awaited = next ? undefined : awaitedOf(engine, snapshot, standing);
+  const offeredNow = awaited !== undefined && standing?.offered.includes(awaited.id) === true;
   if (!hasEvents && !rate) return null;
 
   const timing = next && eventTiming(next, engine.scenario.phases, snapshot);
+  // While the case acts for itself, the instructor's next event can belong
+  // to a phase the case has not reached (the case's own events before it
+  // are not under Fire). The bar then says whose it is and where it
+  // belongs, by the phase's own label. It is as ready to fire as ever.
+  const { phases } = engine.scenario;
+  const later =
+    next && standing && standing.does !== 'nothing' && phases.findIndex((p) => p.id === next.phaseHint) > phases.findIndex((p) => p.id === snapshot.phaseId)
+      ? phases.find((p) => p.id === next.phaseHint)
+      : undefined;
   // What the script says beside the change: "once the tube is in".
   const cue = next && engine.scenario.phases.flatMap((p) => p.script ?? []).find((c) => c.kind === 'sim' && c.eventId === next.id);
 
@@ -103,7 +125,10 @@ export function NextBar({
         <>
           <div className="min-w-0 flex-1" title={next.description ?? next.label}>
             <p className="flex items-center gap-1.5 text-[11px] leading-tight text-muted">
-              <span className="font-extrabold uppercase tracking-[0.11em] text-brand-strong">Next</span>
+              <span className="font-extrabold uppercase tracking-[0.11em] text-brand-strong" data-next-manual={later ? later.id : undefined}>
+                {later ? 'Manual event' : 'Next'}
+              </span>
+              {later && <span className="shrink-0 font-semibold text-ink-2">· {later.label}</span>}
               <span className={`min-w-0 truncate ${timing.imminent ? 'font-semibold text-warn-strong' : ''}`}>
                 {timing.short === null && cue?.text.trim() ? cue.text : timing.long}
               </span>
@@ -133,6 +158,31 @@ export function NextBar({
             Fire <kbd className="ml-1.5 font-mono text-xs opacity-80">N</kbd>
           </button>
         </>
+      ) : awaited ? (
+        <>
+          <p data-awaited={awaited.id} className="min-w-0 flex-1 px-1 text-sm leading-tight text-muted">
+            {offeredNow
+              ? `The case is offering “${awaited.label || 'Untitled change'}”. Accept it or pass it over where it is offered.`
+              : `Nothing is yours to fire now. The case ${standing?.does === 'offers' ? 'offers' : 'fires'} “${awaited.label || 'Untitled change'}” if its condition is met.`}
+          </p>
+          {passedOver > 0 && (
+            <button
+              type="button"
+              data-review-events
+              aria-label="Open the event list"
+              className="btn-secondary h-11 min-w-24 shrink-0 px-3"
+              onKeyDown={(e) => {
+                if (e.repeat) e.preventDefault();
+              }}
+              onClick={(e) => {
+                letGo(e);
+                if (!nextJustChanged()) onReview();
+              }}
+            >
+              Events
+            </button>
+          )}
+        </>
       ) : passedOver > 0 ? (
         <>
           <p className="min-w-0 flex-1 px-1 text-sm leading-tight text-muted">
@@ -159,7 +209,11 @@ export function NextBar({
         </>
       ) : (
         <p className="min-w-0 flex-1 px-1 text-sm text-muted">
-          {hasEvents ? 'Every event has fired. End the session when you are ready.' : 'This case has no events to fire.'}
+          {!hasEvents
+            ? 'This case has no events to fire.'
+            : inPatient
+              ? 'Nothing is left for you to fire. End the session when you are ready.'
+              : 'Every event has fired. End the session when you are ready.'}
         </p>
       )}
     </section>

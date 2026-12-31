@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   adhocEventId,
+  asPrinted,
+  drawnAs,
+  inScriptOrder,
+  eventHand,
+  fireWay,
+  NO_STANDING,
+  notYours,
+  withRefused,
+  type EventStanding,
   flowCardState,
   flowProgressPhaseIndex,
   nextPhase,
@@ -384,5 +393,208 @@ describe('nowView', () => {
       const v = nowView(s, s.events, ids(s.events), s.phases[0]?.id ?? '');
       expect(ids([...v.now, ...v.earlier]).sort(), s.id).toEqual(ids(s.expectedActions).sort());
     }
+  });
+});
+
+/**
+ * A run with rules: what the patient will not take, and what a rule of the
+ * case will fire or offer, is never next by itself (`notYours`), and the
+ * case's last event is worked out without it.
+ */
+describe('the next event on a run whose case acts for itself', () => {
+  const scenario = { phases: [] as Phase[], events: [ev('a'), ev('b'), ev('c'), ev('d')], expectedActions: [] };
+  const standing = (over: Partial<EventStanding>): EventStanding => ({ ...NO_STANDING, ...over });
+  const next = (fired: string[], s: EventStanding, pinned?: string | null) => {
+    return nextUnfiredEvent(scenario.events, fired, finalEventId(scenario, withRefused(new Set(), s)), pinned, notYours(s))?.id;
+  };
+
+  it('says whose each event is, by its id', () => {
+    const s = standing({ refused: ['a'], does: 'fires', byCase: ['b'], offered: ['c'] });
+    expect(['a', 'b', 'c', 'd'].map((id) => eventHand(id, s))).toEqual(['patient', 'case', 'suggests', 'you']);
+    expect(eventHand('b', { ...s, does: 'offers' })).toBe('suggests');
+    expect([...notYours(s)].sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('passes over what is not the instructor’s, in the script’s order', () => {
+    expect(next([], standing({ refused: ['a'] }))).toBe('b');
+    expect(next([], standing({ refused: ['a'], does: 'fires', byCase: ['b'] }))).toBe('c');
+    expect(next(['c'], standing({ refused: ['a'], does: 'fires', byCase: ['b'] }))).toBe('d');
+  });
+
+  it('does not wait for a last event that cannot be the instructor’s: once theirs have fired, nothing is next', () => {
+    const s = standing({ refused: ['d'], does: 'fires', byCase: ['c'] });
+    expect(next(['a'], s)).toBe('b');
+    expect(next(['a', 'b'], s)).toBeUndefined();
+  });
+
+  it('once the case’s last event has fired, whoever fired it, nothing is next though one of the instructor’s was passed over', () => {
+    const s = standing({ does: 'fires', byCase: ['d'] });
+    expect(next(['a'], s)).toBe('b');
+    expect(next(['a', 'd'], s)).toBeUndefined();
+    // What the patient will not take is never the last: the one before it is.
+    const t = standing({ refused: ['d'], does: 'fires', byCase: ['c'] });
+    expect(next(['c'], t)).toBeUndefined();
+  });
+
+  it('with nothing of the instructor’s at all, nothing is next from the start', () => {
+    expect(next([], standing({ refused: ['a', 'b'], does: 'fires', byCase: ['c', 'd'] }))).toBeUndefined();
+  });
+
+  it('gives an event back when the case no longer will fire it', () => {
+    expect(next(['a'], standing({ does: 'fires', byCase: ['b'] }))).toBe('c');
+    expect(next(['a'], standing({ does: 'nothing' }))).toBe('b');
+  });
+
+  it('the Now view offers none of them: not as next, not among the choices, not as coming soon', () => {
+    const withChoice = { ...scenario, events: [ev('a'), { ...ev('b'), optional: true }, { ...ev('c'), optional: true }, ev('d'), ev('e')] };
+    const s = standing({ refused: ['b'], does: 'fires', byCase: ['d'] });
+    const v = nowView(withChoice, withChoice.events, [], 'none', null, optionalEventIds(withChoice), 3, s);
+    expect(v.next?.id).toBe('a');
+    expect(v.choices.map((e) => e.id)).toEqual(['c']);
+    expect(v.soon.map((e) => e.id)).toEqual(['e']);
+    // With no standing it is as it always was.
+    const plain = nowView(withChoice, withChoice.events, [], 'none', null);
+    expect(plain.choices.map((e) => e.id)).toEqual(['b', 'c']);
+    expect(plain.soon.map((e) => e.id)).toEqual(['d', 'e']);
+  });
+});
+
+describe('how a screen lets an event be started, and what it prints of it', () => {
+  const s: EventStanding = { ...NO_STANDING, refused: ['a'], does: 'offers', byCase: ['b'], offered: ['c'], computed: ['hr', 'sbp'] };
+
+  it('one way for each kind: the instructor’s by its own control, the case’s early on purpose, an open offer where it is offered, the patient’s not at all', () => {
+    expect(['a', 'b', 'c', 'd'].map((id) => fireWay(id, s))).toEqual(['none', 'now', 'offer', 'fire']);
+    expect(fireWay('b', { ...s, does: 'fires' })).toBe('now');
+    expect(fireWay('anything')).toBe('fire');
+  });
+
+  it('prints nothing of an event the patient will not take, and no number the patient works out', () => {
+    const sets = (id: string): ScenarioEvent => ({ id, label: id, category: 'other', effects: [{ vitals: { hr: 90, sbp: 80, etco2: 30 }, overSec: 30 }, { capnoShape: 'bronchospasm' }] });
+    expect(asPrinted(sets('a'), s).effects).toEqual([]);
+    expect(asPrinted(sets('d'), s).effects).toEqual([{ vitals: { etco2: 30 }, overSec: 30 }, { capnoShape: 'bronchospasm' }]);
+    // On a case run by hand, and on a patient that computes nothing, it is the event as written.
+    expect(asPrinted(sets('d'))).toEqual(sets('d'));
+    expect(asPrinted(sets('d'), { ...s, refused: [], computed: [] })).toEqual(sets('d'));
+  });
+});
+
+/**
+ * The Now view on a run whose case acts for itself: what the learners
+ * should be doing follows the case's own course. The instructor's next
+ * event (the one under Fire) can lie phases ahead, and decides nothing
+ * about the lists. The bundled induction case, whose rules fire every
+ * event but "worsening-hypotension".
+ */
+describe('the Now view follows the case’s course, not what is under Fire', () => {
+  const s = BUILT_IN_SCENARIOS.find((x) => x.id === 'induction-hypotension')!;
+  const THEIRS = 'worsening-hypotension';
+  const byCase = s.events.filter((e) => e.id !== THEIRS).map((e) => e.id);
+  const fires: EventStanding = { ...NO_STANDING, does: 'fires', byCase };
+  const ids = (list: readonly { id: string }[]) => list.map((a) => a.id);
+  const view = (fired: string[], standing: EventStanding, phaseId = s.phases[0].id) =>
+    nowView(s, s.events, fired, phaseId, null, optionalEventIds(s), 3, standing);
+
+  it('at the start: Fire holds the instructor’s one event, and the learners’ list is the one a case run by hand has', () => {
+    const auto = view([], fires);
+    const byHand = nowView(s, s.events, [], s.phases[0].id);
+    expect(auto.next?.id).toBe(THEIRS);
+    expect(auto.awaited?.id).toBe('propofol-induction');
+    expect(ids(auto.now)).toEqual(['preoxygenate', 'verify-iv', 'titrate-induction-dose']);
+    expect(ids(auto.now)).toEqual(ids(byHand.now));
+    expect(ids(auto.ahead)).toEqual(ids(byHand.ahead));
+    // The interventions for the hypotension are what they may go on to, not what they should be doing.
+    expect(ids(auto.ahead)).toEqual(['recognize-hypotension', 'administer-vasopressor', 'give-fluid-bolus', 'reduce-volatile-agent', 'recheck-bp-cycle']);
+    expect(byHand.awaited).toBeUndefined();
+  });
+
+  it('moves into induction and then the hypotension as the case’s own events fire, as a case run by hand does', () => {
+    for (const fired of [['propofol-induction'], ['propofol-induction', 'start-sevoflurane'], ['propofol-induction', 'start-sevoflurane', 'post-induction-hypotension']]) {
+      const auto = view(fired, fires);
+      const byHand = nowView(s, s.events, fired, s.phases[0].id);
+      expect(ids(auto.now)).toEqual(ids(byHand.now));
+      expect(ids(auto.earlier)).toEqual(ids(byHand.earlier));
+      expect(ids(auto.ahead)).toEqual(ids(byHand.ahead));
+      expect(auto.next?.id).toBe(THEIRS);
+    }
+    // Once the pressure has fallen the interventions are current.
+    expect(ids(view(['propofol-induction', 'start-sevoflurane', 'post-induction-hypotension'], fires).now)).toContain('administer-vasopressor');
+  });
+
+  it('says what the case’s course comes to next only while that is the case’s to start', () => {
+    // Once the instructor's own event is next in the course, nothing is awaited.
+    const upTo = ['propofol-induction', 'start-sevoflurane', 'post-induction-hypotension'];
+    expect(view(upTo, fires).awaited).toBeUndefined();
+    expect(view(upTo, fires).next?.id).toBe(THEIRS);
+    expect(view([...upTo, THEIRS], fires).awaited?.id).toBe('phenylephrine-effect');
+    // While the rules only suggest it is the same event, offered or not.
+    expect(view([], { ...fires, does: 'offers' }).awaited?.id).toBe('propofol-induction');
+    expect(view([], { ...NO_STANDING, does: 'offers', offered: ['propofol-induction'] }).awaited?.id).toBe('propofol-induction');
+  });
+
+  it('follows the rules’ level each way: at Manual it is the view of a case run by hand', () => {
+    const manual = view([], { ...NO_STANDING, does: 'nothing' });
+    const byHand = nowView(s, s.events, [], s.phases[0].id);
+    expect(manual).toEqual(byHand);
+    expect(manual.next?.id).toBe('propofol-induction');
+    expect(view([], fires).next?.id).toBe(THEIRS);
+    expect(view([], { ...NO_STANDING, does: 'nothing' })).toEqual(manual);
+  });
+
+  it('does not wait on what the patient will not take: the course goes on to the next event that can happen', () => {
+    const standing: EventStanding = { ...NO_STANDING, refused: ['propofol-induction'], does: 'fires', byCase: ['start-sevoflurane'], computed: ['hr'] };
+    expect(view([], standing).awaited?.id).toBe('start-sevoflurane');
+  });
+});
+
+describe('an event drawn as one with the case’s own version of it', () => {
+  const list = [ev('fall'), ev('rise'), ev('fall-here'), ev('rise-here'), ev('other')];
+  const linked: EventStanding = { ...NO_STANDING, refused: ['fall'], copies: { 'fall-here': 'fall', 'rise-here': 'rise' } };
+
+  it('is one the patient will not take that the case has a version of, by the author’s link', () => {
+    expect([...drawnAs(list, linked)]).toEqual([['fall', 'fall-here']]);
+  });
+
+  it('is never one the patient takes: it and its version can both happen', () => {
+    expect(drawnAs(list, { ...linked, refused: [] }).size).toBe(0);
+    expect(drawnAs(list, linked).has('rise')).toBe(false);
+  });
+
+  it('is never found by a name: two events under one label with no link are two', () => {
+    const named = [{ ...ev('fall'), label: 'The fall' }, { ...ev('fall-here'), label: 'The fall' }];
+    expect(drawnAs(named, { ...NO_STANDING, refused: ['fall'] }).size).toBe(0);
+  });
+
+  it('needs both to be in the run’s list, and a version the patient takes', () => {
+    expect(drawnAs([ev('fall')], linked).size).toBe(0);
+    expect(drawnAs([ev('fall-here')], linked).size).toBe(0);
+    expect(drawnAs(list, { ...linked, refused: ['fall', 'fall-here'] }).size).toBe(0);
+  });
+
+  it('with two versions of one event, is the first in the list, and the other keeps its own place', () => {
+    const two = [ev('fall'), ev('fall-b'), ev('fall-a')];
+    expect([...drawnAs(two, { ...NO_STANDING, refused: ['fall'], copies: { 'fall-a': 'fall', 'fall-b': 'fall' } })]).toEqual([['fall', 'fall-b']]);
+  });
+
+  it('is nothing on a case run by hand, and on one compiled before the link was kept', () => {
+    expect(drawnAs(list).size).toBe(0);
+    expect(drawnAs(list, { ...NO_STANDING, refused: ['fall'] }).size).toBe(0);
+  });
+});
+
+describe('the order an instructor’s screen goes through the events', () => {
+  const e = (id: string) => ({ id });
+  const linked: EventStanding = { ...NO_STANDING, refused: ['a'], copies: { a2: 'a' } };
+  it('has the case’s version right after the event it stands for, and nowhere else', () => {
+    expect(inScriptOrder([e('a'), e('b'), e('a2')], linked).map((x) => x.id)).toEqual(['a', 'a2', 'b']);
+  });
+  it('is the list itself where nothing is drawn as one: no link, or a patient that takes the event', () => {
+    const list = [e('a'), e('b'), e('a2')];
+    expect(inScriptOrder(list, NO_STANDING)).toBe(list);
+    expect(inScriptOrder(list, { ...linked, refused: [] })).toBe(list);
+  });
+  it('leaves out nothing and adds nothing, with what was added during the run where it was', () => {
+    const list = [e('a'), e('b'), e('a2'), e('added')];
+    expect([...inScriptOrder(list, linked)].map((x) => x.id).sort()).toEqual(['a', 'a2', 'added', 'b']);
+    expect(inScriptOrder(list, linked).at(-1)?.id).toBe('added');
   });
 });
