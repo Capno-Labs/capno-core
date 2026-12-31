@@ -51,7 +51,7 @@ test('reloaded mid-case, a station shows what it had, sends nothing twice, and t
   for (const line of said) await expect(station.getByTestId('station-said')).toContainText(line.split('\n').at(-1)!);
   await expect(station.locator('[data-step]').first()).toContainText('Recorded at');
   await expect(station.locator('[data-step]').first()).not.toContainText('Not recorded');
-  await expect(station.getByText(/could not be brought back|This station joined at/)).toHaveCount(0);
+  await expect(station.getByText(/is not available on this station|This station joined at/)).toHaveCount(0);
 
   // Nothing went twice: the record has each once, however long it stands.
   await station.waitForTimeout(3000);
@@ -110,7 +110,7 @@ test('reloaded mid-case, a station shows what it had, sends nothing twice, and t
   await expect(station.getByTestId('station-status')).toHaveText('Running', TAKEN);
   await expect(station.locator('[data-entry]')).toHaveCount(0);
   for (const one of await station.locator('[data-step]').all()) await expect(one).toContainText('Not recorded');
-  await expect(station.getByText(/could not be brought back|This station joined at/)).toHaveCount(0);
+  await expect(station.getByText(/is not available on this station|This station joined at/)).toHaveCount(0);
   // And a reload there brings back nothing of the learner before.
   await station.getByTestId('call-help').click();
   await expect(station.locator('[data-entry="sent"]')).toHaveCount(1, TAKEN);
@@ -143,8 +143,10 @@ test('a station whose browser keeps nothing says from when it shows, and does no
   });
   await station.reload();
   await expect(station.getByTestId('station-status')).toHaveText('Running', TAKEN);
-  await expect(station.getByTestId('station-said')).toContainText('could not be brought back');
-  await expect(station.getByTestId('station-said')).toContainText('do not enter it again');
+  await expect(station.getByTestId('station-said')).toContainText('is not available on this station');
+  await expect(station.getByTestId('station-said')).toContainText('Ask your instructor before you repeat a step');
+  // It claims nothing it cannot know: not that it was received, not that it was not.
+  await expect(station.getByTestId('station-said')).not.toContainText(/in the session.s record|do not enter/);
   await expect(station.locator('[data-step]').first()).toContainText('Not recorded here since');
   // The record is whole all the same: the step is in it once.
   await page.bringToFront();

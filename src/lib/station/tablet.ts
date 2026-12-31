@@ -313,8 +313,10 @@ export class StationTablet {
   /**
    * The controller has said where the session stands. The first time, a
    * page with nothing of a case that is already under way says so: what
-   * went before is in the session's record and not on this screen, and is
-   * not to be taken for something that was never done.
+   * went before is not on this screen. It does not say that it reached the
+   * session, nor that it did not: this page cannot know (a tab with no
+   * room may have kept neither its lists nor what it had still to send).
+   * It says to ask before a step is repeated.
    */
   heard(elapsedSec: number, underWay: boolean): void {
     if (!this.unheard) return;
@@ -333,8 +335,8 @@ export class StationTablet {
       kind: 'cue',
       text:
         had === 'lost'
-          ? `This page was reloaded, and what it showed before ${at} could not be brought back. It is still in the session's record: do not enter it again.`
-          : `This station joined at ${at}. What was said or entered before then is not shown here. It is still in the session's record.`,
+          ? `This page was reloaded, and what it showed before ${at} is not available on this station. Ask your instructor before you repeat a step.`
+          : `This station joined at ${at}. Earlier activity is not shown on this station. Ask your instructor before you repeat a step.`,
     });
     this.deps.changed();
   }

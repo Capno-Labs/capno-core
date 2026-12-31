@@ -136,7 +136,8 @@ code and station key, and the count of what each station has sent.
 
 A station's on-screen lists of what it sent and of what it was told
 come back after its reload from the tab's own copy (`history.ts`); where
-the browser kept none, the page says from when its lists are whole (the
-session's log has what was done and what the case said either way).
+the browser kept none, the page says from when its lists are whole, and
+to ask before a step is repeated: it does not say that what went before
+reached the session, which a page with nothing kept cannot know.
 
 What is not here yet: a run surviving its tab being closed.

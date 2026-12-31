@@ -125,7 +125,7 @@ export function Station({
   // reload left this page unable to say arrived.
   const unconfirmed = state === 'ended' ? (outbox.stalled ? model.unconfirmed : 0) + model.doubted : 0;
   const status = unconfirmed > 0
-    ? `Case ended: ${unconfirmed === 1 ? 'the last entry was' : `${unconfirmed} entries were`} not confirmed. Tell your instructor`
+    ? `Case ended: ${unconfirmed === 1 ? 'one entry was' : `${unconfirmed} entries were`} not confirmed. Tell your instructor`
     : outbox.stalled
     ? `Not reaching the controller: ${outbox.waiting} waiting to send`
     : lost || state === null

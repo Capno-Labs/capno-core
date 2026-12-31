@@ -289,7 +289,7 @@ describe('a history that cannot be brought back', () => {
     after.model.heard(530, true);
     expect(after.model.since).toBe(530);
     expect(after.model.notices).toEqual([
-      expect.objectContaining({ kind: 'cue', atSec: 530, text: expect.stringMatching(/before 8:50 could not be brought back.*do not enter it again/s) }),
+      expect.objectContaining({ kind: 'cue', atSec: 530, text: expect.stringMatching(/before 8:50 is not available on this station\. Ask your instructor before you repeat a step\.$/) }),
     ]);
     expect(after.sent).toEqual([]);
     // Said once: the next word from the controller adds nothing.
@@ -314,7 +314,7 @@ describe('a history that cannot be brought back', () => {
     const after = page(null);
     after.model.heard(UNDER_WAY_SEC + 90, true);
     expect(after.model.since).toBe(UNDER_WAY_SEC + 90);
-    expect(after.model.notices).toEqual([expect.objectContaining({ kind: 'cue', text: expect.stringMatching(/joined at 1:40.*not shown here/s) })]);
+    expect(after.model.notices).toEqual([expect.objectContaining({ kind: 'cue', text: expect.stringMatching(/joined at 1:40\. Earlier activity is not shown on this station\. Ask your instructor before you repeat a step\.$/) })]);
   });
 
   it('says nothing where nothing went before: at the start, before the start, and at once after it', () => {

@@ -109,7 +109,7 @@ for (const { name, id, on } of CASES) {
       await expect(page).toHaveURL(new RegExp(`/faculty/run/${id}$`));
       expect(await records(page)).toEqual([]);
       await expect(station.locator('[data-entry="waiting"]')).toContainText('not confirmed');
-      await expect(station.getByTestId('station-status')).toHaveText('Case ended: the last entry was not confirmed. Tell your instructor');
+      await expect(station.getByTestId('station-status')).toHaveText('Case ended: one entry was not confirmed. Tell your instructor');
 
       // Back to the case: it goes on.
       await page.getByRole('button', { name: 'Back to the case' }).click();
