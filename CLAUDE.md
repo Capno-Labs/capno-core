@@ -37,7 +37,8 @@ a learner station beside the room screen, a learner station on a case
 with no rules, the case editor's Learner station step (its standard
 tray, its questions, a drug of the author's own, what counts as an
 action, its steps and call-outs, when the case moves on and ends)
-and its checklist, a draft
+and its checklist, a line of the script also told at the learner
+station, a draft
 tried from the editor. A change to one of those
 screens adds to them or changes them in the same pull request. For
 anything they do not reach, also verify at runtime — the `verify` skill
@@ -157,7 +158,9 @@ maintainer instead of working around it.
    with the view exactly as written). It is also sent the session's clock
    and whether it is running, an acknowledgement of each message it sent,
    and what the case says back to learners: answers and lines with the
-   speaker's name, prompts, and why a press came to nothing. Nothing else:
+   speaker's name (a line of the scenario's script among them only where
+   the case's author chose that line to be told, `rules/case/lines.ts`),
+   prompts, and why a press came to nothing. Nothing else:
    never the rules, the marks or the vitals, and never the scenario's
    `scene`, which is faculty's. Adding to the list of learner actions is a
    maintainer decision, like widening what a display may ask for.

@@ -1336,6 +1336,22 @@ JSON, except for the finer points of the optional **Learner station** step:
   change**, or from the **…** menu a template, a return to the starting
   vitals, or a log note. Type an expected action and press Enter to add it;
   mark it **Critical**, or open **Details** for a note, its phase and points.
+- **A line of the script can also be told at the learner station.** On a
+  case with rules of its own (the **Learner station** step), each line you
+  say, and each "if" line, has **Also tell the learner station** under it.
+  Pick when: what a learner does, a moment the case has a name for, or one
+  of the events having happened. From then on the line is shown on the
+  station when that holds, once, with the name you speak it as if you gave
+  one, and it is written in the record. Nothing is picked for you, and a
+  line you have not picked a "when" for stays yours alone, as every line
+  was. The words are the script's: reword the line and the station's copy
+  is reworded; remove the line and it is no longer told. Make it
+  something you do and it is told to nobody while it stays so, and what
+  you picked is kept for when you say it again. The "when" is rows joined
+  by "and" or "or", as for a move or an ending, and a told line has to
+  say when; **Stop telling it** makes the line yours alone again. A line told this way is read by learners, so
+  write it for them. On the run screen a line told with a speaker also
+  stands over the bar for whoever plays that part to say.
 - In an event's changes, a **blank field means "no change"** — only fill in
   what the event should move. Times are typed as minutes:seconds. Less common
   changes (temperature, depth, agent, CO₂ waveform, machine, twitch monitor,

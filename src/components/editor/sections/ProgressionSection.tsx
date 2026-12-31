@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Dialog } from '@/components/ui/Dialog';
 import { Icon } from '@/components/ui/Icon';
 import { optionalEventIds } from '@/lib/engine/flow';
@@ -42,7 +42,8 @@ import { EventTimeline } from '../EventTimeline';
 import { ListEditor } from '../ListEditor';
 import { PhaseCard } from '../PhaseCard';
 import { ResultsEditor } from '../ResultsEditor';
-import { ScriptEditor } from '../ScriptEditor';
+import { choices, moments, toldLine, withLineTold, withoutLineTold, type CaseFile } from '@/lib/rules/case';
+import { ScriptEditor, type LinesToStation } from '../ScriptEditor';
 import { TemplatePicker, type EventPreset } from '../TemplatePicker';
 import { SectionCard, SectionHead } from './SectionHead';
 
@@ -70,6 +71,7 @@ export function ProgressionSection({
   update,
   warnings,
   ruleFired,
+  rulesFile,
   fresh,
 }: {
   scenario: Scenario;
@@ -77,6 +79,8 @@ export function ProgressionSection({
   warnings: LintWarning[];
   /** The events the case's rules can fire. */
   ruleFired: ReadonlySet<string>;
+  /** The case's own rules whole, when it has rules of its own and they check out. */
+  rulesFile?: CaseFile;
   fresh: FreshIds;
 }) {
   const { phases, events, expectedActions: actions } = scenario;
@@ -179,6 +183,17 @@ export function ProgressionSection({
   };
 
   const castRoles = (scenario.cast ?? []).map((m) => m.role.trim()).filter((role) => role !== '');
+  // "Also tell the learner station" on a line that is said: only a case with rules of its own has anywhere to write it.
+  const offered = useMemo(() => (rulesFile ? [...choices(rulesFile, scenario), ...moments(rulesFile, scenario)] : []), [rulesFile, scenario]);
+  const own = scenario.rules;
+  const station: LinesToStation | undefined = own && {
+    scenario,
+    file: rulesFile,
+    offered,
+    cast: own.cast,
+    told: (cueId) => toldLine(own, cueId),
+    onTell: (cueId, when) => update({ rules: when === undefined ? withoutLineTold(own, cueId) : withLineTold(own, cueId, when) }),
+  };
 
   const saveToLibrary = (event: ScenarioEvent) => {
     const payload = payloadFromEvent(event);
@@ -337,6 +352,7 @@ export function ProgressionSection({
                   onMove={(from, to) => update(moveCue(scenario, phaseIndex, from, to))}
                   onRemove={(cueIndex) => update(removeCue(scenario, phaseIndex, cueIndex))}
                   onOpenEvent={revealEvent}
+                  station={station}
                 />
               ) : undefined
             }
@@ -418,6 +434,7 @@ export function ProgressionSection({
           onMove={(from, to) => update(moveCue(scenario, 'anytime', from, to))}
           onRemove={(cueIndex) => update(removeCue(scenario, 'anytime', cueIndex))}
           onOpenEvent={revealEvent}
+          station={station}
         />
       </SectionCard>
 

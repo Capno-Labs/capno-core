@@ -1,4 +1,5 @@
 import type { CastMember, Cue, CueKind, Phase, Scenario } from '../engine/types';
+import { lineDropped, linesTold } from '../rules/case/lines';
 import { uniquifyId } from './collections';
 
 /**
@@ -69,7 +70,9 @@ export function addCue(
   kind: CueKind,
   init: Partial<Omit<Cue, 'id' | 'kind'>> = {},
 ): { patch: Patch; id: string } {
-  const id = uniquifyId('line', new Set(allCueIds(s)));
+  // An id a rule still tells a line by is not given to a new line: the new
+  // line would be told at the station without its author having chosen it.
+  const id = uniquifyId('line', new Set([...allCueIds(s), ...(s.rules === undefined ? [] : linesTold(s.rules))]));
   const cue: Cue = { text: '', ...init, id, kind };
   return { patch: withScript(s, at, [...scriptAt(s, at), cue]), id };
 }
@@ -99,9 +102,19 @@ export function moveCue(s: Scenario, at: ScriptPlace, from: number, to: number):
   return withScript(s, at, script);
 }
 
+/** Remove a line. The rule that told it to the learner station, if the case has one, goes with it. */
 export function removeCue(s: Scenario, at: ScriptPlace, cueIndex: number): Patch {
-  return withScript(s, at, scriptAt(s, at).filter((_, i) => i !== cueIndex));
+  const gone = scriptAt(s, at)[cueIndex];
+  return { ...withScript(s, at, scriptAt(s, at).filter((_, i) => i !== cueIndex)), ...(gone === undefined ? {} : lineGone(s, gone.id)) };
 }
+
+/** The case's rules without the ones that told these lines, when they had any. */
+export function linesGone(s: Pick<Scenario, 'rules'>, cueIds: readonly string[]): Patch {
+  if (s.rules === undefined) return {};
+  const rules = cueIds.reduce(lineDropped, s.rules);
+  return rules === s.rules ? {} : { rules };
+}
+const lineGone = (s: Pick<Scenario, 'rules'>, cueId: string) => linesGone(s, [cueId]);
 
 const renameIn = (script: Cue[], from: string, to: string): Cue[] =>
   script.map((c) => (c.eventId === from ? { ...c, eventId: to } : c));

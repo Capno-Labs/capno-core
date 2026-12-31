@@ -1,5 +1,5 @@
 import type { Scenario } from '../engine';
-import { blankCase, compileCase, learnerView, learnerViewSchema, loadCase, type LearnerView } from './case';
+import { blankCase, compileCase, learnerView, learnerViewSchema, loadCase, withScriptLines, type LearnerView } from './case';
 import inductionHypotension from './cases/induction-hypotension.json';
 import library from './cases/library.json';
 import { withStandardTray, type RulesHost } from './host';
@@ -62,10 +62,13 @@ const namesFrom = (scenario: Scenario) => ({
 /**
  * The case file for a scenario, if it has rules: its own (`scenario.rules`)
  * before the ones the app ships for it. Its own are a case file less the
- * names it takes from the scenario.
+ * names it takes from the scenario, and less the words of any line of the
+ * scenario's script they tell the station: those are the script's, and are
+ * put in here.
  */
 export function caseFileFor(scenario: Scenario): unknown {
-  if (scenario.rules !== undefined) return { ...namesFrom(scenario), ...scenario.rules, scenario: scenario.id };
+  // A script line the rules tell the station takes its words from the script (`withScriptLines`).
+  if (scenario.rules !== undefined) return { ...namesFrom(scenario), ...withScriptLines(scenario.rules, scenario), scenario: scenario.id };
   return BUILT_IN_CASES[scenario.id];
 }
 

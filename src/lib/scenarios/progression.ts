@@ -23,6 +23,7 @@ import {
   renameEventInAssessment,
 } from '../assessment/edit';
 import { dropped, renamed, type Draft } from '../rules/case/author';
+import { lineDropped } from '../rules/case/lines';
 import { dropEventFromScripts, renameEventInScripts } from './script';
 
 /**
@@ -83,9 +84,11 @@ export function setPhaseLabel(s: Scenario, index: number, label: string, followI
 }
 
 /** Remove a phase. What was in it is kept, with no phase; the rules that
- *  moved the case into it or out of it go with it. */
+ *  moved the case into it or out of it go with it, and so do the rules
+ *  that told a line of its script at the learner station. */
 export function removePhase(s: Scenario, index: number): Patch {
-  const { id } = s.phases[index];
+  const { id, script } = s.phases[index];
+  const rules = inRules(s, (r) => (script ?? []).reduce((left, cue) => lineDropped(left, cue.id), dropped(r, 'phase', id)));
   return {
     phases: without(s.phases, index),
     events: s.events.map((e) => {
@@ -98,7 +101,7 @@ export function removePhase(s: Scenario, index: number): Patch {
       const { phase: _dropped, ...rest } = a;
       return rest;
     }),
-    ...inRules(s, (r) => dropped(r, 'phase', id)),
+    ...rules,
   };
 }
 

@@ -510,7 +510,9 @@ export type CueKind = 'say' | 'do' | 'sim' | 'if';
 
 /**
  * One line of a phase's script: what a paper run sheet gives the
- * instructor, in order. Shown on the faculty run screen and nowhere else.
+ * instructor, in order. Shown on the faculty run screen and nowhere else,
+ * but for a line the case's rules also tell the learner station: the
+ * author's choice, line by line (`src/lib/rules/case/lines.ts`).
  * The engine carries it and never reads it; nothing here changes the
  * patient except through the event a line names, which faculty fire.
  */

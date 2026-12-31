@@ -1,11 +1,161 @@
 'use client';
 
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { ReorderButtons } from '@/components/ui/ReorderButtons';
-import type { Cue, CueKind, ScenarioEvent } from '@/lib/engine/types';
+import type { Cue, CueKind, Scenario, ScenarioEvent } from '@/lib/engine/types';
+import { canBeTold, isSaid, MOST_LINE_WORDS, toldAs, type CaseFile, type Choice, type Criterion, type Told } from '@/lib/rules/case';
 import { CUE_KINDS, CUE_KIND_LABEL } from '@/lib/scenarios/script';
+import { CriterionRows } from './ActionCounts';
 import { GrowingText } from './ListEditor';
+
+/**
+ * What a script needs to offer "also tell the learner station" on a line
+ * that is said: given only for a case that has rules of its own. The words
+ * stay in the script; the case's rules hold when the line is told
+ * (`src/lib/rules/case/lines.ts`), and the edits are made by the host.
+ */
+export interface LinesToStation {
+  scenario: Scenario;
+  /** The case whole, to read a "when" out against. None while the rules do not check out. */
+  file: CaseFile | undefined;
+  /** What a row of a "when" can be picked from. */
+  offered: Choice[];
+  /** The case's cast as its own rules write it, for a speaker a rule names while there is no file to read it from. */
+  cast: unknown;
+  /** How the case tells a line, or undefined when it does not. */
+  told: (cueId: string) => Told | undefined;
+  /** Tell the line when this holds; undefined stops telling it. */
+  onTell: (cueId: string, when: Criterion | undefined) => void;
+}
+
+/**
+ * "Also tell the learner station" under one line that is said. Nothing is
+ * picked for the author: a line is told only once a "when" is chosen, and
+ * it is the author's whole choice from what the case has.
+ */
+function ToldAtStation({ cue, index, station }: { cue: Cue; index: number; station: LinesToStation }) {
+  const { scenario, file, offered } = station;
+  const told = station.told(cue.id);
+  /** The "when" an edit that would have left the line with none was made to: said under it while it stands so. */
+  const [kept, setKept] = useState<string | null>(null);
+  const groups = [...new Set(offered.map((choice) => choice.group))];
+  const name = `Line ${index + 1}`;
+  if (told === undefined) {
+    return (
+      <label className="flex flex-wrap items-center gap-2 text-xs text-ink-2" data-tell-station="off">
+        Also tell the learner station
+        <select
+          className="input w-auto max-w-[18rem] py-1 text-xs"
+          aria-label={`${name}: also tell the learner station when`}
+          value=""
+          disabled={offered.length === 0}
+          onChange={(e) => {
+            const picked = offered[Number(e.target.value)];
+            if (e.target.value !== '' && picked) station.onTell(cue.id, picked.criterion);
+          }}
+        >
+          <option value="">{offered.length === 0 ? 'Once the case’s rules check out' : 'No. Pick when, to tell it…'}</option>
+          {groups.map((group) => (
+            <optgroup key={group} label={group}>
+              {offered.map((choice, at) =>
+                choice.group === group ? (
+                  <option key={at} value={at}>
+                    {choice.label}
+                  </option>
+                ) : null,
+              )}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  const words = cue.text.trim();
+  const stop = (
+    <button type="button" className="btn-ghost btn-sm" aria-label={`${name}: stop telling the learner station`} onClick={() => station.onTell(cue.id, undefined)}>
+      Stop telling it
+    </button>
+  );
+  if (!isSaid(cue)) {
+    // Made something the instructor does: told to nobody, and what was written for it is kept until the author says.
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-ctl bg-panel p-2 ring-1 ring-line" data-tell-station="held">
+        <p className="min-w-0 flex-1 text-xs text-ink-2">
+          This line was told to the learner station. It is not told while it is something you do; make it a line you say and it is told
+          again, when it was.
+        </p>
+        {stop}
+      </div>
+    );
+  }
+  if (told.entries > 1) {
+    // A case file written by hand: which entry is meant is the author's to say there, and neither is shown as the one.
+    return (
+      <div className="flex flex-wrap items-center gap-2 rounded-ctl bg-panel p-2 ring-1 ring-line" data-tell-station="twice">
+        <p className="min-w-0 flex-1 text-xs text-warn">
+          The case file tells this line to the learner station in {told.entries} entries, and a line is told by one. It is told to nobody,
+          and the case’s rules do not run, until one is kept in the case file. They are left exactly as written.
+        </p>
+        {stop}
+      </div>
+    );
+  }
+  const over = JSON.stringify(told.when);
+  // Who the station will show, not who the script says: a rule that names a speaker itself stands over the script.
+  const as = toldAs(told, cue, file?.cast ?? station.cast);
+  return (
+    <div className="space-y-1.5 rounded-ctl bg-panel p-2 ring-1 ring-line" data-tell-station="on">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-0 flex-1 text-xs font-semibold text-ink">
+          Also told to the learner station
+          <span className="ml-2 font-normal text-muted" data-tell-speaker={as.by}>
+            {as.by === 'nobody' && 'Shown with these words.'}
+            {as.by === 'script' && `Shown as said by ${as.name}, with these words.`}
+            {as.by === 'rule' &&
+              (as.name !== undefined
+                ? `Shown as said by ${as.name}, with these words. The case file gives this line to ${as.name} (“${as.speaker}”), whoever the script says speaks it.`
+                : `Shown with these words. The case file gives this line to “${as.speaker}”, whoever the script says speaks it; who that is shows once the rules check out.`)}
+          </span>
+        </p>
+        {stop}
+      </div>
+      {words === '' && (
+        <p className="text-xs text-warn" data-tell-note="empty">
+          Nothing is told until this line has words.
+        </p>
+      )}
+      {words.length > MOST_LINE_WORDS && (
+        <p className="text-xs text-warn" data-tell-note="long">
+          A line told to the station can be at most {MOST_LINE_WORDS} characters. This one is {words.length}, and the case’s rules do not run
+          until it is shorter.
+        </p>
+      )}
+      {told.when === null ? (
+        <p className="text-xs text-ink-2">Its “when” is written in the case file in a way this form does not read. It is left exactly as it is.</p>
+      ) : file === undefined ? (
+        <p className="text-xs text-muted">Its “when” is shown here once the rules check out. The Learner station step says what stops them.</p>
+      ) : (
+        <CriterionRows
+          part="told"
+          name="Told when"
+          label={name.toLowerCase()}
+          criterion={told.when}
+          file={file}
+          scenario={scenario}
+          offered={offered}
+          timed
+          refused={kept === over ? 'A line told to the station has to say when. Use “Stop telling it” instead; nothing was changed.' : undefined}
+          // Null is more rows than a "when" holds, undefined no row left: neither is written.
+          onWrite={(criterion) => {
+            setKept(criterion === undefined ? over : null);
+            if (criterion) station.onTell(cue.id, criterion);
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
 /** The kinds a line can be switched between. A patient-change line is tied
  *  to its event, so it is added and removed, not converted. */
@@ -19,7 +169,7 @@ const SPOKEN_KINDS = CUE_KINDS.filter((k) => k.kind !== 'sim');
 export function ScriptEditor({
   phaseName,
   title = 'Script',
-  hint = 'What you say and do in this phase, in order. Faculty see it on the run screen; learners never do.',
+  hint,
   roles = [],
   script,
   events,
@@ -28,6 +178,7 @@ export function ScriptEditor({
   onMove,
   onRemove,
   onOpenEvent,
+  station,
 }: {
   /** What these lines belong to, for the controls' accessible names. */
   phaseName: string;
@@ -44,7 +195,15 @@ export function ScriptEditor({
   onRemove: (index: number) => void;
   /** Open an event's own card, to set what it changes. */
   onOpenEvent: (eventId: string) => void;
+  /** Given for a case with rules of its own: a line that is said can then also be told at the learner station. */
+  station?: LinesToStation;
 }) {
+  // With rules of the case's own a line can be told to learners, so the script is not said never to reach them.
+  const shownHint =
+    hint ??
+    (station
+      ? 'What you say and do in this phase, in order. Only faculty see the script. Learners see a line when you choose “Also tell the learner station” and its condition is met.'
+      : 'What you say and do in this phase, in order. Faculty see it on the run screen; learners never do.');
   const eventName = (id: string | undefined) => events.find((e) => e.id === id)?.label || 'Untitled change';
   const rolesId = useId();
 
@@ -80,7 +239,7 @@ export function ScriptEditor({
     <div className="space-y-2" data-script-editor>
       <div>
         <h4 className="label !mb-0">{title}</h4>
-        <p className="text-xs text-faint">{hint}</p>
+        <p className="text-xs text-faint" data-script-hint>{shownHint}</p>
       </div>
       {roles.length > 0 && (
         <datalist id={rolesId}>
@@ -164,6 +323,7 @@ export function ScriptEditor({
                   {cue.kind === 'if' && events.length > 0 && (
                     <div className="flex items-center gap-1.5">{eventSelect(cue, index, true)}</div>
                   )}
+                  {station && (canBeTold(cue) || (cue.kind === 'do' && station.told(cue.id) !== undefined)) && <ToldAtStation cue={cue} index={index} station={station} />}
                 </div>
 
                 <ReorderButtons

@@ -764,6 +764,34 @@ with `-rules`), `version` (the scenario's), `scenario` (its id) and
   `{ "happened": "<event id>" }` holds once that event has fired in the
   session, whether an instructor fired it, its own time did, or a rule
   did, and from then on. It moves no phase by itself.
+- A line of the scenario's script can also be told at the learner
+  station. The rules hold only that it is told and when: an entry of
+  `events` written `{ "line": "<the line's id>", "when": … }`, as in
+  `{ "line": "greeting", "when": { "calledForHelp": true } }`, with
+  nothing else but a `note` or a `speaker`. `line` is the author's choice
+  and the only thing read as one: a script line is faculty's, and no
+  rule's id and no rule left with nothing that happens is ever taken to
+  mean it. The words are the script line's own `text`, and a line spoken
+  `as` somebody is given to that name in the case's `cast` (added there
+  if it is not one already); both are put in each time the case file is
+  made (`withScriptLines` in `src/lib/rules/case/lines.ts`, which
+  `caseFileFor` calls), where the entry becomes an ordinary rule with the
+  id `line-<the line's id>` and a `tell`. So there is one copy of each
+  line. Only a `say` or an `if` line can be told: a line with no words,
+  or one made a `do` line, is told to nobody while it stays so, and its
+  entry is kept. The case format itself has no `line`: an entry whose
+  line is not in the script, or that is written with anything else, is
+  left as written and does not check out, and neither does a line told
+  by more than one entry (to tell it on either of two things, join them
+  in one `when`). The editor takes a line's
+  entry away with the line or its phase. A host that reads a scenario's
+  `rules` as a case file by itself calls `withScriptLines` first; without
+  it such a case does not check out there. `line` is new in a saved
+  scenario's rules: a version of the app from before it does not know the
+  word, so a scenario that tells a script line has no rules to offer
+  there (it runs by hand, with the standard tray if a station is wanted)
+  until that app is updated. A scenario that tells no script line is
+  saved exactly as before.
 - Every id a rule names (an event, an expected action, a phase, an item)
   must exist. The editor's **Learner station** step says what does not, as it is
   typed; a scenario whose rules do not compile is offered no rules at run

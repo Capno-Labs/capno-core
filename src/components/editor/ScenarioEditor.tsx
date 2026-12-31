@@ -655,6 +655,7 @@ export function ScenarioEditor({
             update={update}
             warnings={warnings}
             ruleFired={ruleFired}
+            rulesFile={scenario.rules === undefined ? undefined : checked?.file}
             fresh={freshIds.current}
           />;
       case 'debrief':
