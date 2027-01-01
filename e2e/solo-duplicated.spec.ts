@@ -5,11 +5,18 @@ import { expect, test } from './fixtures';
 const calls = (page: Page) =>
   page.evaluate(() => (JSON.stringify(sessionStorage.getItem('capno:rules-run:v1')).match(/call_help/g) ?? []).length);
 
-/** Press it, and wait until it can no longer be undone and is in the run. */
+/**
+ * Press it, and wait until it can no longer be undone and is in the run.
+ * Two solo runs are open at once here, each drawing its own monitor, and on
+ * the CI runner WebKit draws a monitor several times slower than a laptop
+ * does (`playwright.config.ts`): with two, a page's own clock runs at a
+ * fraction of its pace, and the two seconds a press can be undone in take
+ * far longer. So on CI the wait is three times as long, as its tests are.
+ */
 async function callForHelp(page: Page, expected: number) {
   await page.bringToFront();
   await page.getByRole('button', { name: 'Call for help' }).click();
-  await expect.poll(() => calls(page), { timeout: 15_000 }).toBe(expected);
+  await expect.poll(() => calls(page), { timeout: process.env.CI ? 45_000 : 15_000 }).toBe(expected);
 }
 
 for (const pressed of ['the first page', 'the copy'] as const) {

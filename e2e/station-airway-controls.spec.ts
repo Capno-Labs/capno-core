@@ -150,8 +150,24 @@ test('a second tap on the same spot, however fast, cannot take a device off', as
   // stood for a moment, is not taken either.
   await settle(page);
   if ((await tube.locator('[data-device-keep]').count()) > 0) await tube.locator('[data-device-keep]').click();
-  await remove.click();
-  await tube.locator('[data-device-confirm]').click();
+  // Both taps are made inside the page, the second the instant the answer
+  // is drawn: driven from outside, a slow machine can take longer between
+  // two taps than the moment the question waits, and the second would then
+  // be an answer given in good time, which is taken, as it should be.
+  await tube.evaluate(
+    (row) =>
+      new Promise<void>((done) => {
+        const seen = new MutationObserver(() => {
+          const answer = row.querySelector<HTMLButtonElement>('[data-device-confirm]');
+          if (!answer) return;
+          seen.disconnect();
+          answer.click();
+          done();
+        });
+        seen.observe(row, { childList: true, subtree: true });
+        row.querySelector<HTMLButtonElement>('[data-device-off]')!.click();
+      }),
+  );
   await expect(tube.locator('[data-device-confirm]')).toBeVisible();
   await page.waitForTimeout(2600);
   await expect(tube).toHaveAttribute('data-on', 'on');

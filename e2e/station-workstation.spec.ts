@@ -198,12 +198,26 @@ for (const window of BENCHES) {
 test('every action, check, device, control and shelf is reachable, and going between them sends nothing', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 640 });
   const station = await run(page, fullTray.id);
-  // The standard tray's five shelves are one line of tabs, each a finger tall.
-  const tabs = station.getByRole('tablist', { name: 'Shelves of the tray' }).getByRole('tab');
+  // The standard tray's five shelves are all on the screen as tabs, each
+  // whole and a finger tall, none cut and none scrolled to. They take one
+  // line where the machine's own letters let them (a tablet's do) and go
+  // on to a second where its letters are wider: how wide a word is drawn
+  // is the machine's, and no shelf is ever out of sight for it.
+  const strip = station.getByRole('tablist', { name: 'Shelves of the tray' });
+  const tabs = strip.getByRole('tab');
   await expect(tabs).toHaveText(['Standard', 'Emergency', 'Other', 'Fluids', 'Pumps']);
-  const tabBoxes = await tabs.evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect()).map((box) => ({ top: Math.round(box.top), height: box.height })));
-  expect(new Set(tabBoxes.map((box) => box.top)).size, 'five shelves on one line').toBe(1);
-  expect(tabBoxes.every((box) => box.height >= 44)).toBe(true);
+  const row = await strip.evaluate((list) => {
+    const box = list.getBoundingClientRect();
+    const each = [...list.querySelectorAll('[role="tab"]')].map((tab) => tab.getBoundingClientRect());
+    return {
+      lines: new Set(each.map((tab) => Math.round(tab.top))).size,
+      whole: each.every((tab) => tab.left >= box.left - 1 && tab.right <= box.right + 1 && tab.top >= box.top - 1 && tab.bottom <= box.bottom + 1),
+      tall: each.every((tab) => tab.height >= 44),
+      scrolls: list.scrollWidth > list.clientWidth + 1 || list.scrollHeight > list.clientHeight + 1,
+    };
+  });
+  expect(row.lines, 'five shelves on one line, or two').toBeLessThanOrEqual(2);
+  expect(row).toMatchObject({ whole: true, tall: true, scrolls: false });
   const start = await others(page);
 
   // Every shelf, and on each its last thing: its tile can be brought into
