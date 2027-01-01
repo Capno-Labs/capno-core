@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { formatClock } from '@/lib/format';
 import { useWakeLock } from '@/lib/hooks/useWakeLock';
 import type { LineEnd } from '@/lib/station/line';
@@ -11,11 +11,13 @@ import { Conversation } from './Conversation';
 import { OpeningLines } from './Opening';
 import { SaySheet } from './SaySheet';
 import { Sheet } from './Sheet';
+import { Devices } from './Devices';
 import { Dial } from './Dial';
 import { DrugTray } from './DrugTray';
 import { Flowmeter } from './Flowmeter';
 import { SafetyLine, StationNotice } from './StationNotice';
 import { useStation } from './useStation';
+import { Workstation } from './Workstation';
 
 const ENTRY_NOTE: Record<Entry['state'], string> = { held: 'sending', waiting: 'sending', sent: '', refused: 'not done', unconfirmed: 'not confirmed' };
 const ENTRY_LOOK: Record<Entry['state'], string> = { held: 'bg-warn-soft', waiting: 'bg-warn-soft', sent: 'bg-panel-2', refused: 'bg-red-soft', unconfirmed: 'bg-warn-soft' };
@@ -49,6 +51,13 @@ const ACT_BUTTON =
  * the line to this machine, and does not show the session's code, which
  * nobody else is to join by.
  *
+ * `under="monitor"`: embedded under the page's monitor, which has the top
+ * of the window (a solo run). The station has the rest of the height and
+ * all of the width, and is laid out as a workstation (`Workstation`): one
+ * bar, the machine with the airway, the tray and the actions as panels
+ * that keep their places, and one line along the foot. The model, what is
+ * sent and the names things are found by are this file's, the same.
+ *
  * `pad`: it is the instructor's, on the run screen, where faculty enter
  * what the learners did (said aloud, or seen done) on a run whose
  * learners have no station or cannot reach it. It is drawn as an embedded
@@ -63,6 +72,8 @@ export function Station({
   thisMachine = false,
   pad,
   judged = true,
+  under,
+  actions,
 }: {
   code: string;
   secret: string;
@@ -73,11 +84,18 @@ export function Station({
   pad?: () => LineEnd<StationMessage, HostMessage> | null;
   /** For the pad: whether the case has rules that judge what is entered. */
   judged?: boolean;
+  /** Embedded under the page's monitor, across the whole width. */
+  under?: 'monitor';
+  /** The hosting page's own controls for the run (where the monitor is,
+   *  Pause, End), drawn at the end of the station's bar, set apart. */
+  actions?: ReactNode;
 }) {
   const embedded = embeddedHere || pad !== undefined;
   // Beside a monitor it fills the height it is given and scrolls inside it.
   // The pad stands in a panel that scrolls itself, so it is as tall as it is.
   const fills = embeddedHere && pad === undefined;
+  // Under the monitor: the height it is given at every width, as a workstation.
+  const stacked = fills && under === 'monitor';
   const station = useStation(code, secret, device, thisMachine && !embedded ? 'machine' : embedded, pad);
   const view = station?.view ?? null;
   const running = view !== null && station?.state === 'running' && !station.lost;
@@ -102,8 +120,10 @@ export function Station({
 
   if ((!station || !view) && embedded) {
     return (
-      <div className="flex h-full min-h-40 items-center justify-center p-6 text-sm text-muted" data-testid="station-notice">
+      <div className="flex h-full min-h-40 flex-col items-center justify-center gap-3 p-6 text-sm text-muted" data-testid="station-notice">
         Setting up the station…
+        {/* The run can be held or ended before its station is drawn. */}
+        {actions && <div className="flex items-center gap-2">{actions}</div>}
       </div>
     );
   }
@@ -159,8 +179,66 @@ export function Station({
   );
   // A case that is only a tray (a station on a run with no rules): the tray
   // has the whole width, and nothing stands empty beside it.
-  const trayOnly = shelves !== null && machine.length === 0 && view.steps.length === 0 && view.findings.length === 0 && view.statements.length === 0;
+  const devices = view.devices ?? [];
+  const trayOnly = shelves !== null && machine.length === 0 && devices.length === 0 && view.steps.length === 0 && view.findings.length === 0 && view.statements.length === 0;
   const opening = view.opening ?? [];
+
+  if (stacked) {
+    return (
+      <section className="flex h-full min-h-0 touch-manipulation select-none flex-col bg-surface text-ink" data-layout="stacked" aria-label="Learner station" data-testid="station">
+        <Workstation
+          view={view}
+          model={model}
+          shelves={shelves}
+          running={running}
+          stalled={outbox.stalled}
+          status={status}
+          elapsedSec={elapsedSec}
+          unconfirmed={unconfirmed}
+          actions={actions}
+          opening={
+            // A solo run draws its station once the case has started, so there
+            // is no waiting card here: the opening is always this one tap away.
+            opening.length > 0 && (
+              <button type="button" className="btn-secondary min-h-11 px-3.5" aria-haspopup="dialog" aria-expanded={reading} data-testid="opening-open" onClick={() => setReading(true)}>
+                Opening
+              </button>
+            )
+          }
+          callOut={
+            view.statements.length > 0 && (
+              <button
+                type="button"
+                className="btn-secondary min-h-11 px-3.5"
+                disabled={!running}
+                aria-haspopup="dialog"
+                aria-expanded={calling}
+                data-testid="call-out"
+                onClick={() => setCalling(true)}
+              >
+                Call out
+              </button>
+            )
+          }
+        />
+        {calling && running && (
+          <SaySheet
+            groups={view.statements}
+            onClose={closeSheet}
+            onSay={(group, topic) => {
+              model.say(group, topic);
+              setCalling(false);
+            }}
+          />
+        )}
+        {reading && opening.length > 0 && (
+          <Sheet title="Opening" testId="opening-sheet" onClose={closeOpening}>
+            <OpeningLines lines={opening} />
+          </Sheet>
+        )}
+      </section>
+    );
+  }
 
   const Root = embedded ? 'section' : 'main';
   const panel = embedded ? PANEL : `${PANEL} ${PANEL_OWN_SCROLL}`;
@@ -282,7 +360,7 @@ export function Station({
               <h2 className="label !mb-0">Machine</h2>
               {machine.length > 0 && <span className="text-xs text-muted">Drag, tap a mark, or use &minus; and +</span>}
             </div>
-            {view.controls.length === 0 && <p className="text-sm text-muted">This case has no controls to set.</p>}
+            {view.controls.length === 0 && devices.length === 0 && <p className="text-sm text-muted">This case has no controls to set.</p>}
             {view.controls.length > 0 && machine.length === 0 && <p className="text-sm text-muted">This case&rsquo;s controls are on the tray.</p>}
             {flows.length > 0 && (
               <div className="flex flex-wrap justify-center gap-x-6 gap-y-3 border-t border-line pt-2" role="group" aria-label="Flowmeters">
@@ -298,6 +376,13 @@ export function Station({
                     onRelease={() => model.release(c)}
                   />
                 ))}
+              </div>
+            )}
+            {/* What goes on the patient stands with the flows: the mask and the
+                oxygen are worked together. */}
+            {devices.length > 0 && (
+              <div className="border-t border-line pt-2">
+                <Devices devices={devices} status={(id) => model.device(id)} doubt={(id) => model.inDoubt('device', id)} disabled={!running} onAsk={(device, to, shownRev) => model.askDevice(device, to, shownRev)} />
               </div>
             )}
             {dials.map(dial)}

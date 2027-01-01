@@ -49,6 +49,58 @@ const SHELF = `${TILES} max-h-[18rem] overflow-y-auto`;
 const SHELF_DOSING = 'supports-[height:1cqh]:max-h-[clamp(3.75rem,calc(100cqh_-_22.75rem_-_var(--tray-tabs,2.75rem)),18rem)]';
 const SHELF_FILLS = 'lg:max-h-none lg:min-h-[3.75rem] lg:flex-1';
 
+/**
+ * `dose="beside"`: the tray of a station under a monitor (`Workstation`),
+ * whose panel is short and may be narrow. The tray's panel is then the
+ * container the tray measures (the host gives the panel
+ * `container-type: inline-size` and `position: relative`), and at 34rem
+ * (two tiles across and the dose panel) the tray is laid out one of two
+ * ways:
+ *
+ * - at least that wide, the dose panel stands beside the tiles;
+ * - narrower, a tile that is tapped opens the dose panel over the whole of
+ *   the tray's panel, in the tiles' place, with a button back to the tray.
+ *   The tiles are still laid out underneath, unseen and out of reach, so
+ *   the shelf, and how far it was scrolled, are as they were on the way
+ *   back, and the panel is no taller or shorter for it.
+ *
+ * Which of the two is the stylesheet's to say, so turning the screen keeps
+ * the pick and its amount. Going back sends nothing: it puts the amount
+ * away, and on a shelf the pick too. Either way the name, the strength,
+ * the amount, the volume it is drawn up as and Give are in view together:
+ * what scrolls, when the panel is too short for everything, is the
+ * amounts one tap away and the syringe between them.
+ *
+ * `fills`: the tray has a height to keep to (the panel is as tall as its
+ * row), so a shelf or the list takes what is left of it and scrolls there.
+ *
+ * Layout only: the tiles, what a tap on one picks, the amounts and what
+ * Give sends are the same. (The width is written out in each class: the
+ * stylesheet is made from the words it finds here.)
+ */
+const BESIDE_ROW =
+  'flex flex-col gap-2 [@container(min-width:34rem)]:flex-row [@container(min-width:34rem)]:gap-3';
+const BESIDE_TILES = 'flex min-h-0 min-w-0 flex-1 flex-col gap-2';
+/** The dose panel's place: beside the tiles where the tray is wide. */
+const BESIDE_PANEL =
+  'min-h-0 flex-col [@container(min-width:34rem)]:static [@container(min-width:34rem)]:z-auto [@container(min-width:34rem)]:overflow-visible [@container(min-width:34rem)]:flex [@container(min-width:34rem)]:w-[17rem] [@container(min-width:34rem)]:shrink-0 [@container(min-width:34rem)]:rounded-none [@container(min-width:34rem)]:border-l [@container(min-width:34rem)]:border-line [@container(min-width:34rem)]:bg-transparent [@container(min-width:34rem)]:p-0 [@container(min-width:34rem)]:pl-3';
+/** Narrow, and a tile has been tapped: over the tray's whole panel. */
+const PANEL_OPEN = 'absolute inset-0 z-10 flex overflow-y-auto overscroll-contain rounded-card bg-panel p-2';
+/** Narrow, and nothing tapped: only the tiles. */
+const PANEL_SHUT = 'hidden';
+/** The tiles under an open dose panel, narrow: laid out, unseen, out of reach. */
+const TILES_UNDER = 'invisible [@container(min-width:34rem)]:visible';
+/** Narrow, in a panel as tall as what is in it: room for the dose panel. */
+const ROW_OPEN = 'min-h-[15rem] [@container(min-width:34rem)]:min-h-0';
+/** The tabs of a narrow tray: smaller words, so five short names fit a line. */
+const NARROW_TABS = '[@container(max-width:33.99rem)]:gap-1 [@container(max-width:33.99rem)]:[&>[role=tab]]:px-1.5 [@container(max-width:33.99rem)]:[&>[role=tab]]:text-xs';
+/** A shelf of a tray with a height to keep to: what is left under the tabs. */
+const SHELF_OWN = `${'grid auto-rows-max grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] content-start gap-2 p-0.5'} min-h-0 flex-1 overflow-y-auto overscroll-contain`;
+/** A shelf beside the panel, in a tray as tall as what is in it: what its
+ *  column has left under the tabs (3.5rem is the card around it). */
+const SHELF_BESIDE =
+  '[@container(min-width:34rem)]:supports-[height:1cqh]:max-h-[clamp(3.75rem,calc(100cqh_-_3.5rem_-_var(--tray-tabs,2.75rem)),18rem)]';
+
 /** What a tile reads under the name: a syringe's strength, a bag's where
  *  the case gives it one, and for what is counted one at a time what one
  *  of them is: the case's words for it, or else what one press gives. */
@@ -166,6 +218,8 @@ export function DrugTray({
   countedItems = NOTHING_COUNTED,
   shelves = null,
   embedded = false,
+  dose: dosePlace,
+  fills = false,
   running,
   onGiveDrug,
   onGiveFluid,
@@ -178,6 +232,11 @@ export function DrugTray({
   shelves?: readonly TrayShelf[] | null;
   /** The station is drawn inside another page, as one column. */
   embedded?: boolean;
+  /** Where the tray is wide enough, the dose panel beside the tiles and
+   *  not under them (`BESIDE`). Absent: under them, as always. */
+  dose?: 'beside';
+  /** With `dose`: the tray has a height to keep to, and scrolls inside it. */
+  fills?: boolean;
   /** Whether the session is taking presses. */
   running: boolean;
   onGiveDrug: (drug: Drug, amount: number) => void;
@@ -209,6 +268,13 @@ export function DrugTray({
   // The amount set for the picked item; picking another starts it afresh.
   const [dose, setDose] = useState<{ id: string; amount: number | null } | null>(null);
   const [tab, setTab] = useState<string | null>(null);
+  // `dose="beside"`: whether a tile was tapped, so its dose panel is open
+  // (a list's first item is picked without a tap, and opens nothing).
+  const [opened, setOpened] = useState(false);
+  // The tile to give the focus back to, once the panel over it has gone,
+  // and how far its shelf was scrolled when it was tapped.
+  const backTo = useRef<string | null>(null);
+  const scrolledAt = useRef<number | null>(null);
   // Whether the shelf in view has more below what it shows (`BAND`).
   const [more, setMore] = useState(false);
   const panels = useId();
@@ -228,7 +294,44 @@ export function DrugTray({
     if (!shelf || picked === null || pickedOn(shelf, picked)) return;
     setPicked(null);
     setDose(null);
+    setOpened(false);
   }, [shelf, picked]);
+
+  // The dose panel opened over the tiles took them out of reach, and the
+  // focus with them: it goes to the way back. Where the panel stands
+  // beside the tiles that button is not drawn, and the focus stays.
+  useEffect(() => {
+    if (!opened) return;
+    const back = tray.current?.querySelector<HTMLButtonElement>('[data-testid="dose-back"]');
+    if (!back || back.offsetParent === null) return;
+    back.focus({ preventScroll: true });
+    // In a panel as tall as what is in it (a page that scrolls), the whole
+    // of the dose panel is brought into view, Give and all.
+    if (!fills) back.closest('[data-testid="dose"]')?.scrollIntoView({ block: 'nearest' });
+  }, [opened, itemId, fills]);
+  // Escape is the way back, where there is one to go, wherever the focus
+  // is: a tap on a button does not give it the focus in every browser. A
+  // sheet or a list that is open over the station takes its own Escape.
+  useEffect(() => {
+    if (!opened) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('[role="dialog"], [data-foot][aria-expanded="true"]')) return;
+      const way = tray.current?.querySelector<HTMLButtonElement>('[data-testid="dose-back"]');
+      if (way && way.offsetParent !== null) way.click();
+    };
+    document.addEventListener('keydown', key);
+    return () => document.removeEventListener('keydown', key);
+  }, [opened]);
+  // And back on the tray, to the tile it was opened from.
+  useEffect(() => {
+    if (opened || backTo.current === null) return;
+    const id = backTo.current;
+    backTo.current = null;
+    // The shelf exactly as it was left: showing the pick can have moved it.
+    const shelf = shelfInView(tray.current);
+    if (shelf && scrolledAt.current !== null) shelf.scrollTop = scrolledAt.current;
+    tray.current?.querySelector<HTMLButtonElement>(`[data-item="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+  }, [opened]);
 
   // How tall the tabs stand is the shelf's to know (`SHELF_DOSING`): they
   // take a second line when their names do not fit on one.
@@ -308,7 +411,11 @@ export function DrugTray({
         data-item={i.id}
         data-kind={i.kind}
         data-marking={i.kind === 'drug' ? i.marking : undefined}
-        onClick={() => setPicked(i.id)}
+        onClick={() => {
+          scrolledAt.current = shelfInView(tray.current)?.scrollTop ?? null;
+          setPicked(i.id);
+          setOpened(true);
+        }}
       >
         {/* The syringe label's colour is the case's data, so it is a style, never a class. */}
         {i.kind === 'drug' && (
@@ -325,9 +432,40 @@ export function DrugTray({
       </button>
     );
   };
-  const dosing = item && <Dose item={item} amount={amount} running={running} onChoose={choose} onGive={give} />;
+  const panelBeside = dosePlace === 'beside';
+  // Back to the tray: nothing is sent. The amount is put away, and on a
+  // shelf the pick with it, as when a shelf is left.
+  const back = () => {
+    backTo.current = item?.id ?? null;
+    setOpened(false);
+    setDose(null);
+    if (shelf) setPicked(null);
+  };
+  const dosing =
+    item &&
+    (panelBeside ? (
+      <DoseOwn item={item} amount={amount} running={running} onChoose={choose} onGive={give} onBack={back} />
+    ) : (
+      <Dose item={item} amount={amount} running={running} onChoose={choose} onGive={give} />
+    ));
+  const open = opened && item !== null;
+  const row = `${BESIDE_ROW}${fills ? ' min-h-0 flex-1' : open ? ` ${ROW_OPEN}` : ''}`;
+  const tilesCol = `${BESIDE_TILES}${open ? ` ${TILES_UNDER}` : ''}`;
+  const panelCol = `${BESIDE_PANEL} ${open ? PANEL_OPEN : PANEL_SHUT}`;
 
   if (!shelf || !shelves) {
+    if (panelBeside) {
+      return (
+        <div ref={tray} className={fills ? 'flex min-h-0 flex-1 flex-col' : undefined} data-dose-open={open ? '' : undefined}>
+          <div className={row}>
+            <div className={tilesCol}>
+              <div className={`${LIST}${fills ? ' overscroll-contain' : ''}`}>{items.map(tile)}</div>
+            </div>
+            {dosing && <div className={panelCol}>{dosing}</div>}
+          </div>
+        </div>
+      );
+    }
     return (
       <>
         <div className={LIST}>{items.map(tile)}</div>
@@ -335,9 +473,16 @@ export function DrugTray({
       </>
     );
   }
+  const panelOrPrompt =
+    dosing ??
+    (givables(shelf).length > 0 && (
+      <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-3" data-testid="dose">
+        <p className="text-sm text-muted">Tap a drug or a fluid on this shelf, set an amount, give.</p>
+      </div>
+    ));
 
-  return (
-    <div ref={tray} className="contents">
+  const shelvesAndTabs = (
+    <>
       <TabList
         label="Shelves of the tray"
         tabs={shelves}
@@ -345,7 +490,7 @@ export function DrugTray({
         onChange={setTab}
         panels={panels}
         look="touch"
-        className="flex shrink-0 flex-wrap"
+        className={`flex shrink-0 flex-wrap${panelBeside ? ` ${NARROW_TABS}` : ''}`}
       />
       {shelves.map((s) => (
         <TabPanel
@@ -354,7 +499,11 @@ export function DrugTray({
           id={s.id}
           label={s.label}
           active={s.id === shelf.id}
-          className={`${SHELF}${item ? ` ${SHELF_DOSING}` : ''}${embedded ? '' : ` ${SHELF_FILLS}`}`}
+          className={
+            panelBeside && fills
+              ? SHELF_OWN
+              : `${SHELF}${item && !panelBeside ? ` ${SHELF_DOSING}` : ''}${embedded ? '' : ` ${SHELF_FILLS}`}${panelBeside ? ` ${SHELF_BESIDE}` : ''}`
+          }
         >
           {s.items.map((i) =>
             i.kind === 'control' ? (
@@ -381,12 +530,148 @@ export function DrugTray({
           </button>
         </div>
       )}
-      {dosing ??
-        (givables(shelf).length > 0 && (
-          <div className="flex shrink-0 flex-col gap-2 border-t border-line pt-3" data-testid="dose">
-            <p className="text-sm text-muted">Tap a drug or a fluid on this shelf, set an amount, give.</p>
+    </>
+  );
+  if (panelBeside) {
+    return (
+      <div ref={tray} className={fills ? 'flex min-h-0 flex-1 flex-col' : undefined} data-dose-open={open ? '' : undefined}>
+        <div className={row}>
+          <div className={tilesCol}>{shelvesAndTabs}</div>
+          {/* With nothing picked, the words that say what to do stand beside
+              the tiles where there is room, and nowhere where there is not. */}
+          {panelOrPrompt && <div className={dosing ? panelCol : `${BESIDE_PANEL} ${PANEL_SHUT}`}>{panelOrPrompt}</div>}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div ref={tray} className="contents">
+      {shelvesAndTabs}
+      {panelOrPrompt}
+    </div>
+  );
+}
+
+/**
+ * The dose panel of a tray under a monitor (`dose="beside"`): the same
+ * things as `Dose`, laid out to be seen together in a short panel. At the
+ * top, and kept there: the way back to the tray (drawn only where the
+ * panel is over the tiles), the name, its strength and the volume the
+ * amount is drawn up as. At the foot, and kept there: the amount between
+ * its − and +, and Give under them. Between the two, and scrolling if the
+ * panel is too short: the case's own amounts one tap away, said to be
+ * shortcuts, and the syringe. A shortcut that matches the amount is
+ * outlined, not filled: the amount that will be given is the one that
+ * reads between − and +, and on Give.
+ */
+function DoseOwn({
+  item,
+  amount,
+  running,
+  onChoose,
+  onGive,
+  onBack,
+}: {
+  item: Givable;
+  amount: number | null;
+  running: boolean;
+  onChoose: (next: number | null) => void;
+  onGive: () => void;
+  onBack: () => void;
+}) {
+  const ready = givable(amount);
+  const amountText = ready ? counted(amount, item.unit) : '--';
+  const shortcuts = item.presets.length > 0;
+  const STEP = 'grid h-11 w-11 shrink-0 place-items-center rounded-ctl bg-panel-2 text-2xl font-semibold text-ink ring-1 ring-line transition duration-150 ease-brand hover:bg-panel-3 disabled:opacity-40';
+  return (
+    <div
+      // Never squeezed under what its pinned parts need: a panel shorter
+      // than that scrolls (`PANEL_OPEN`).
+      className="flex min-h-[9.5rem] flex-1 flex-col gap-1.5"
+      data-testid="dose"
+    >
+      <div className="flex shrink-0 items-center gap-2">
+        <button
+          type="button"
+          className="btn-secondary min-h-11 shrink-0 !rounded-ctl !px-2.5 [@container(min-width:34rem)]:hidden"
+          aria-label="Back to the tray"
+          data-testid="dose-back"
+          onClick={onBack}
+        >
+          <span aria-hidden>‹</span> Tray
+        </button>
+        <div className="min-w-0 flex-1">
+          <strong
+            className={`text-base font-bold leading-tight tracking-tight [overflow-wrap:anywhere] ${item.kind === 'drug' && nameStyle(item) ? 'rounded-sm px-1.5' : 'text-ink'}`}
+            style={item.kind === 'drug' ? nameStyle(item) : undefined}
+          >
+            {item.label}
+          </strong>
+          <div className="flex flex-wrap gap-x-2 text-xs leading-tight text-muted">
+            {beside(item) !== undefined && <span>{beside(item)}</span>}
+            {item.kind === 'drug' && ready && (
+              <span>
+                {item.per === undefined ? 'Syringe volume' : 'Given as'}{' '}
+                <b className="font-mono text-ink" data-testid="drawn">
+                  {drawn(item, amount)}
+                </b>
+              </span>
+            )}
           </div>
-        ))}
+        </div>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain">
+        {item.presets.length > 0 && (
+          <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label={`Shortcuts: amounts of ${item.label}`}>
+            <span className="shrink-0 text-[11px] text-muted">Shortcuts</span>
+            {item.presets.map((p) => (
+              <button
+                key={p}
+                type="button"
+                className={`min-h-11 min-w-0 flex-1 rounded-ctl bg-panel-2 px-1 font-mono text-sm font-semibold text-ink transition duration-150 ease-brand hover:bg-panel-3 ${
+                  p === amount ? 'ring-2 ring-brand-strong' : 'ring-1 ring-line'
+                }`}
+                aria-pressed={p === amount}
+                data-preset={p}
+                onClick={() => onChoose(p)}
+              >
+                {counted(p, item.unit)}
+              </button>
+            ))}
+          </div>
+        )}
+        {item.kind === 'drug' && item.per === undefined && (
+          <div className="shrink-0">
+            <Syringe key={item.id} drug={item} amount={amount} onDraw={onChoose} onStep={(direction) => onChoose(stepAmount(amount, item.step, direction))} />
+          </div>
+        )}
+      </div>
+      {/* With shortcuts above, Give stands on the amount's own line, so the
+          syringe keeps its room in a short panel; with none, under it. */}
+      <div className={`flex shrink-0 gap-1.5 ${shortcuts ? 'items-stretch [@container(min-width:34rem)]:flex-col' : 'flex-col'}`}>
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <button type="button" className={STEP} aria-label="Lower dose" disabled={amount === null} onClick={() => onChoose(stepAmount(amount, item.step, -1))}>
+            &minus;
+          </button>
+          <div className="min-w-0 flex-1 text-center leading-tight">
+            <span className={`font-mono font-semibold text-ink ${shortcuts ? 'text-base [@container(min-width:34rem)]:text-xl' : 'text-xl'}`} data-testid="amount">
+              {amountText}
+            </span>
+          </div>
+          <button type="button" className={STEP} aria-label="Raise dose" onClick={() => onChoose(stepAmount(amount, item.step, 1))}>
+            +
+          </button>
+        </div>
+        <button
+          type="button"
+          className={`btn-primary min-h-11 shrink-0 !rounded-ctl !py-0.5 !leading-tight ${shortcuts ? 'w-[38%] !px-1.5 text-sm [@container(min-width:34rem)]:w-auto [@container(min-width:34rem)]:text-base' : 'px-3 text-base'}`}
+          disabled={!running || !ready}
+          data-testid="give"
+          onClick={onGive}
+        >
+          {ready ? `Give ${amountText}` : 'Set an amount'}
+        </button>
+      </div>
     </div>
   );
 }

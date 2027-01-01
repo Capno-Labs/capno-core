@@ -2,6 +2,7 @@ import type { Scenario, ScenarioEvent } from '../../engine';
 import type { Condition } from '../director';
 import type { GiveUnit } from '../protocol';
 import type { PatientKind } from '../session';
+import { deviceFact } from '../session/patient';
 import type { RawCase } from './layout';
 import { paced, paceSchema, type Pace } from './pace';
 import { caseFileSchema, libraryItemSchema, LIMITS, type CaseFile, type Criterion, type EventEntry, type LibraryItem } from './schema';
@@ -148,6 +149,11 @@ function assemble(file: CaseFile, library: Record<string, unknown>, bad: (where:
   for (const part of RECORDS) out[part] = Object.assign({}, ...laid.map((item) => item[part]), file[part]);
   for (const part of LISTS) out[part] = [...laid.flatMap((item) => item[part] as unknown[]), ...file[part]];
   out.shelves = laidShelves([...laid.map((item) => item.shelves), file.shelves]);
+  // Only when something names a device, so that a case with none is
+  // assembled into what it always was.
+  const devices = Object.assign({}, ...laid.map((item) => item.devices ?? {}), file.devices ?? {});
+  if (Object.keys(devices).length > 0) out.devices = devices;
+  else delete out.devices;
   return out as CaseFile;
 }
 
@@ -350,6 +356,10 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     if ('step' in c) {
       if (!has(file.steps, c.step)) bad(where, `"${c.step}" is not one of the case's steps`);
       return { action: 'perform', where: { what: c.step } };
+    }
+    if ('device' in c) {
+      if (!has(file.devices ?? {}, c.device)) bad(where, `"${c.device}" is not one of the case's devices`);
+      return { fact: deviceFact(c.device), eq: c.is === 'on' ? 1 : 0 };
     }
     if ('ask' in c) {
       if (!has(file.findings, c.ask)) bad(where, `"${c.ask}" is not one of the case's findings`);
@@ -570,6 +580,9 @@ export function compileCase(raw: unknown, scenario: Scenario, options: CompileOp
     physiology,
     controls: Object.fromEntries(Object.entries(file.machine).map(([k, c]) => [k, only({ label: c.label, unit: c.unit, effect: c.effect })])),
     procedures: labelled(file.steps),
+    // Only when the case has any, so that a case with none compiles to
+    // what it did.
+    ...(Object.keys(file.devices ?? {}).length > 0 ? { devices: file.devices } : {}),
     topics: labelled(file.topics),
     // Only when the case has one, so that a case with nobody to speak
     // compiles to what it did.

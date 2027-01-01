@@ -139,27 +139,68 @@ patient and the rhythm, not for a number.
 ## Working a case on your own (a solo run)
 
 Your instructor may send you a link to a **solo run** (`/solo/…`). It
-opens one page with the monitor and a **learner station** on it: side by
-side on a wide screen, the station beneath the monitor on a narrow one.
-A laptop or a tablet keeps both in view; on a phone you scroll between
-them. There is no code to type and nothing to sign in to.
+opens one page with the monitor across the top and a **learner station**
+under it, laid out like a workstation. There is no code to type and
+nothing to sign in to.
+
+On a laptop or a tablet on its side the station is one bar, three panels
+and one line along the foot, and each keeps its place: what you do in one
+panel never moves another. From the left, the **machine** with the gas
+flows and the **Airway** beside them, the **tray** of drugs and fluids,
+and your **Actions** and **Checks**. On an upright tablet or a phone the
+same parts are a page you scroll, the machine first. (A phone held on its
+side is too short for both, so there the whole page scrolls.)
 
 1. Read the patient's line, and the **Opening** under it if the case has
    one, and press **Start the case**. Once the case is running, the
-   opening is under **Opening** on the station.
-2. Watch the monitor and work the case at the station: give drugs and
-   fluids from the tray (tap one, draw the amount up on its syringe, tap
-   an amount or count it out with − and +, give; if the tray has tabs, each tab is a shelf, and
-   changing tab puts away what you had picked), set the machine's controls (drag a flowmeter's
-   float or a dial, tap a mark, or use − and +; a setting counts a second
-   after you let go), tap each step when you have done it, look things
-   up under **Check**, and use **Call out** to say what you see. A press
-   is held for two seconds with **Undo** before it counts. What you are
-   told stays on the station in the order it was said, each line with its
-   time, so you can read back an earlier answer. If a line arrives while
-   you are reading back, **New line below** takes you to it.
-3. The case answers by its rules and ends at its own end. **Pause** holds
+   opening is under **Opening** on the station's bar.
+2. **The tray.** Tap a drug or a fluid. On a narrow tray its amount opens
+   in the tray's own place, with **‹ Tray** to go back; on a wide one it
+   opens beside the tiles. Its name, its strength, the amount, the volume
+   it is drawn up as and **Give** are in view together. The amount starts
+   empty and **Give** waits until you have set one: draw it up on the
+   syringe, or count it with − and +. Where a case offers amounts one tap
+   away they are marked **Shortcuts**; what will be given is the amount
+   between − and +, which **Give** repeats. Going back gives nothing, and
+   the shelf is where you left it. If the tray has tabs, each tab is a
+   shelf, and changing tab puts away what you had picked.
+3. **The machine.** Drag a flowmeter's float, tap a mark, or use − and +;
+   a setting counts a second after you let go. Where the panel is short,
+   the machine's other controls are behind **Machine settings**, which
+   opens them in the panel's place; **‹ Flows and airway** goes back.
+4. **Airway.** Where the case has them, what goes on the patient and
+   comes off again (a mask, an airway, a tube) is beside the gas flows.
+   Each one reads how it stands now and offers the one thing you can do
+   with it. One tap puts it on. Taking it off asks once more, in the same
+   row: **Keep** is where you just tapped, and the answer that takes it
+   off is to its left, so a second tap on the same spot can only keep it.
+   While your press is on its way the device says so and takes no other.
+5. **Actions and Checks.** Actions are what you report having done;
+   Checks are what you look at or ask. They are listed by name, not in
+   the order to do them. A button is plain until you press it; then it
+   is tinted and marked (… while it can be undone or is being sent, ✓
+   once recorded, ✕ if it was not done), and the foot says the same in
+   words with the time. **Call out** on the bar
+   is for saying what you see, and **Call for help** is always there.
+6. **The foot.** A press is held for two seconds with **Undo** before it
+   counts. The foot shows the newest thing you were told and the newest
+   thing recorded, with how it stands (Undo takes it back, Sending,
+   Recorded, Not done). Tap either to read everything before it, each
+   line whole with its time; tap again, or elsewhere, to put the list
+   away.
+7. The case answers by its rules and ends at its own end. **Pause** holds
    the clock; **End** stops the case; afterwards you can run it again.
+   Those two, and where the monitor is, are set apart at the end of the
+   bar: they act on the run, not on the patient.
+
+**The monitor in a tab of its own.** **Monitor in new tab** moves the
+monitor to a second tab, for a second screen or a window beside this one,
+and the station takes the whole page. What you were doing stays as it
+was, an amount you were setting included. The run, its clock, Pause and
+End stay on the first tab: keep it open. **Show monitor here** brings the
+monitor back, and it comes back by itself if the other tab is closed or
+your browser blocks it. The other tab starts silent until you tap it
+once, as any display does.
 
 It is practice. The case runs in your own browser, nothing is sent to
 your instructor, and the record of your run stays on your device. If the

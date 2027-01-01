@@ -218,6 +218,10 @@ export function describe(c: Criterion, file: CaseFile, scenario: Scenario): stri
   if ('turn' in c) return `${dial(c.turn)} is ${TURNED[c.change]}`;
   if ('set' in c) return `${dial(c.set)} reads ${bounds(c, listed(file.machine, c.set)?.unit)}`;
   if ('step' in c) return `“${listed(file.steps, c.step) ?? c.step}” is reported`;
+  if ('device' in c) {
+    const device = listed(file.devices ?? {}, c.device);
+    return `${device?.label ?? c.device} is ${(device ? (c.is === 'on' ? device.on : device.off) : c.is).toLowerCase()}`;
+  }
   if ('ask' in c) return `“${listed(file.findings, c.ask)?.label ?? c.ask}” is asked`;
   if ('calledForHelp' in c) return 'help is called';
   if ('say' in c) {

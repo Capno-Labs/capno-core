@@ -13,8 +13,17 @@ nothing else; it is joined by a secret in its link, not by the session
 code; and it is sent names, units and ranges, the strength of a bag or
 of something counted one at a time (a tablet, a vial, a unit of blood),
 a syringe's marking and the shelves its tray is laid out in where the
-case has them, and its case's opening for learners when the case has one,
-never the rules, the marks or the vitals.
+case has them, its case's opening for learners when the case has one, and
+the case's devices where it has any (what goes on the patient and comes
+off again: their names and words, and how each stands as the session has
+it), never the rules, the marks or the vitals.
+
+A device is drawn by `Devices.tsx` and held by the session, not by the
+station: a row reads the state the controller last said, a request says
+the state wanted and the revision it was made from (`askDevice` in
+`tablet.ts`), and taking one off is asked about first. A station's entries
+for its devices are kept for a reload with the rest (`history.ts`); how a
+device stands is never read from there.
 
 | File | What it is |
 |---|---|

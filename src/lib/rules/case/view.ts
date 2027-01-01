@@ -143,6 +143,25 @@ export const learnerViewSchema = z.object({
     }),
   ),
   steps: z.array(z.object({ id, label: z.string() })),
+  /**
+   * What can be put on the patient and taken off again, where the case
+   * has any, in the order drawn: each one's name, how its two states read
+   * and what the two requests are called. Words only. Which state each is
+   * in is not here: it changes, and comes on the line (`devices`).
+   */
+  devices: z
+    .array(
+      z.object({
+        id,
+        label: z.string().min(1).max(40),
+        off: z.string().min(1).max(40),
+        on: z.string().min(1).max(40),
+        putOn: z.string().min(1).max(40),
+        takeOff: z.string().min(1).max(40),
+      }),
+    )
+    .max(6)
+    .optional(),
   findings: z.array(z.object({ id, label: z.string() })),
   /** What can be said that the case looks for, by kind: `state` actions in
    *  the protocol's terms. */

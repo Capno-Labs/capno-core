@@ -465,6 +465,8 @@ export const PAD_DEVICE = 'instructor';
 const clearing = new Map<string, number>();
 /** What stations were last told of the clock: the second, and the state. */
 let lastStationTick = '';
+/** What stations were last told of the case's devices. */
+let lastStationDevices = '';
 /** What of the run was last kept for a reload: how many inputs, and when. */
 let keptInputs = -1;
 let keptAtMs = 0;
@@ -752,14 +754,31 @@ export const useControllerStore = create<ControllerState>((set, get) => {
   /** A run being ended is over for the learners: they begin nothing new. */
   const toldState = (): RunState => (closing ? 'ended' : (run?.state ?? 'ended'));
 
+  /** Tell the stations how the case's devices stand, where it has any:
+   *  whole, when one has changed, and again whenever the clock is said
+   *  again (a station has joined, the run has come back). */
+  const tellDevices = (force: boolean) => {
+    if (!stationLine || !run) return;
+    const devices = run.devices();
+    if (devices.length === 0) return;
+    const now = JSON.stringify(devices);
+    if (!force && now === lastStationDevices) return;
+    lastStationDevices = now;
+    toStations({ t: 'devices', devices });
+  };
+
   /** Tell the stations the clock: each second of session time, and when
    *  the session starts, holds or ends. */
   const tickStations = (force = false) => {
     if (!stationLine || !run) return;
+    tellDevices(force);
     const now = `${toldState()}:${Math.floor(run.elapsedSec)}`;
     if (!force && now === lastStationTick) return;
     lastStationTick = now;
     toStations({ t: 'tick', elapsedSec: run.elapsedSec, state: toldState() });
+    // With the clock, each second: a station that missed a change has the
+    // devices as they stand a second later, and is not left waiting.
+    if (!force) tellDevices(true);
   };
 
   /**
@@ -851,6 +870,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
     if (message.t === 'hello') {
       if (run.view) toPad({ t: 'view', view: run.view });
       toPad({ t: 'tick', elapsedSec: run.elapsedSec, state: toldState() });
+      if (run.devices().length > 0) toPad({ t: 'devices', devices: run.devices() });
       return;
     }
     if (message.seq > padSeen) {
@@ -1626,6 +1646,7 @@ export const useControllerStore = create<ControllerState>((set, get) => {
       keptAtSec = 0;
       clearing.clear();
       lastStationTick = '';
+      lastStationDevices = '';
       keptInputs = -1;
       if (typeof window !== 'undefined') window.removeEventListener('pagehide', keepRunForReload);
       // What was kept for a reload stays: leaving the page is not ending

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { GIVE_UNITS, ROUTES } from '../protocol';
+import { devicesSchema } from '../session/patient';
 import { STATEMENT_KINDS } from './layout';
 import { OPENING_LIMITS, SYRINGE_MARKINGS, TRAY_LIMITS } from './view';
 
@@ -92,6 +93,7 @@ export type Criterion =
   | { turn: string; change: 'on' | 'off' | 'up' | 'down' }
   | { set: string; gt?: number; gte?: number; lt?: number; lte?: number }
   | { step: string }
+  | { device: string; is: 'on' | 'off' }
   | { ask: string }
   | { calledForHelp: true }
   | { say: (typeof STATEMENT_KINDS)[number]; topic?: string; count?: number; distinct?: 'topic' }
@@ -115,6 +117,7 @@ export const criterionSchema: z.ZodType<Criterion> = z.lazy(() =>
     z.object({ turn: id, change: z.enum(['on', 'off', 'up', 'down']) }).strict(),
     z.object({ set: id, ...numeric }).strict(),
     z.object({ step: id }).strict(),
+    z.object({ device: id, is: z.enum(['on', 'off']) }).strict(),
     z.object({ ask: id }).strict(),
     z.object({ calledForHelp: z.literal(true) }).strict(),
     z
@@ -489,6 +492,12 @@ const parts = {
   shelves: shelvesSchema.default([]),
   /** The steps a learner reports with one press, in the order shown. */
   steps: z.record(id, words).default({}),
+  /** What a learner can put on the patient and take off again (a face
+   *  mask, an oral airway, a tracheal tube), in the order shown: each one's
+   *  name, how its two states read, what the two requests are called, and
+   *  the state the case begins in. Absent where a case has none, so that
+   *  such a case is written, kept and compiled as it always was. */
+  devices: devicesSchema.optional(),
   /** What a learner can ask for, in the order shown. */
   findings: z.record(id, findingSchema).default({}),
   /** What can be said that the case looks for: each topic and how the log

@@ -27,8 +27,14 @@ import type { StationOut } from './wire';
  *
  * A station sends learner actions from the protocol's closed list and
  * nothing else (CLAUDE.md, invariant 3): `give`, `set`, `perform`, `ask`,
- * `state`, `call_help`, and the `utterance` that brackets a held press.
- * It is never given a vital, a mark or a rule, and keeps none.
+ * `state`, `call_help`, `device`, and the `utterance` that brackets a held
+ * press. It is never given a vital, a mark or a rule, and keeps none.
+ *
+ * A device (a face mask, an oral airway, a tracheal tube) is drawn in the
+ * state the controller last said it is in, and in no other: a press asks
+ * for a state, and the device reads as asked for (held, then on its way)
+ * until the controller says it has changed or that it has not. While one
+ * request for a device is out, a second is not made.
  */
 
 /** How long a press can be taken back. */
@@ -58,7 +64,22 @@ export interface Named {
   label: string;
 }
 
-export type EntryKind = 'drug' | 'fluid' | 'step' | 'ask' | 'say' | 'help' | 'set';
+/** Something that can be put on the patient and taken off again. */
+export type Device = NonNullable<LearnerView['devices']>[number];
+
+/** How a device stands on this station. `on` is what the controller last
+ *  said (null before it has said); `asked` is a request of this station's
+ *  that has not been answered: `held` while Undo still takes it back,
+ *  `waiting` once it is on its way. */
+export interface DeviceStatus {
+  on: boolean | null;
+  /** The controller's count of the device's changes, as last said: what a
+   *  question about the device is asked of, and is no longer good past. */
+  rev: number | null;
+  asked: { ref: string; to: 'on' | 'off'; state: 'held' | 'waiting' } | null;
+}
+
+export type EntryKind = 'drug' | 'fluid' | 'step' | 'ask' | 'say' | 'help' | 'set' | 'device';
 
 /** One line of the record strip. */
 export interface Entry {
@@ -100,7 +121,7 @@ export interface Notice {
 export const NOTICES_KEPT = 500;
 
 /** What a held press becomes. */
-type PressAction = Extract<LearnerAction, { type: 'give' | 'perform' | 'ask' | 'state' | 'call_help' }>;
+type PressAction = Extract<LearnerAction, { type: 'give' | 'perform' | 'ask' | 'state' | 'call_help' | 'device' }>;
 
 export interface TabletDeps {
   /** A name for this station, unique in the session. */
@@ -241,6 +262,11 @@ export class StationTablet {
   readonly notices: Notice[] = [];
   private readonly held = new Map<string, Held>();
   private readonly dials = new Map<string, Dial>();
+  /** The case's devices as the controller last said they are. */
+  private readonly accepted = new Map<string, { on: boolean; rev: number }>();
+  /** This station's request for a device that has no answer yet: the
+   *  entry it is, what it asked for, and the revision it was made from. */
+  private readonly asked = new Map<string, { ref: string; to: 'on' | 'off'; rev: number }>();
   private presses: number;
   private clockSec = 0;
   private closed = false;
@@ -386,6 +412,7 @@ export class StationTablet {
     const hold = this.held.get(entry.ref);
     if (hold) this.deps.clearTimer(hold.timer);
     this.held.delete(entry.ref);
+    this.forgetAsk(entry.ref);
     for (const dial of this.dials.values()) {
       if (dial.ref !== entry.ref) continue;
       if (dial.timer !== null) this.deps.clearTimer(dial.timer);
@@ -470,6 +497,65 @@ export class StationTablet {
     return this.press('drug', item.id, text, { type: 'give', item: item.id, amount: tidy(amount), unit: item.unit });
   }
 
+  /**
+   * The controller has said how the devices stand. A request of this
+   * station's is answered once its device has been changed since it was
+   * made, whoever changed it: the state shown is the controller's.
+   */
+  setDevices(states: readonly { id: string; on: boolean; rev: number }[]): void {
+    for (const { id, on, rev } of states) {
+      const had = this.accepted.get(id);
+      // An older picture arriving late does not take the place of a newer.
+      if (had && rev < had.rev) continue;
+      this.accepted.set(id, { on, rev });
+      const ask = this.asked.get(id);
+      if (ask && rev > ask.rev && !this.held.has(ask.ref)) this.asked.delete(id);
+    }
+    this.deps.changed();
+  }
+
+  /** How a device stands here: what the controller has, and what this
+   *  station has asked for and not been answered. */
+  device(id: string): DeviceStatus {
+    const on = this.accepted.get(id)?.on ?? null;
+    const rev = this.accepted.get(id)?.rev ?? null;
+    const ask = this.asked.get(id);
+    if (!ask) return { on, rev, asked: null };
+    return { on, rev, asked: { ref: ask.ref, to: ask.to, state: this.held.has(ask.ref) ? 'held' : 'waiting' } };
+  }
+
+  /**
+   * Ask for a device to be put on, or taken off. Null, and nothing is
+   * pressed, when the controller has not yet said how the device stands,
+   * when it already stands so, or while a request for it is out: a second
+   * tap can never undo the first. The request names the state wanted and
+   * the revision it was made from, so the controller makes the change
+   * once, and not at all if the device has changed since.
+   *
+   * `shownRev`: the revision the learner was looking at when they decided
+   * (a removal is asked about first, and the answer may come later). If
+   * the device has changed at all since, nothing is pressed: the answer
+   * was to a question about a device that is no longer the one there.
+   */
+  askDevice(device: Device, to: 'on' | 'off', shownRev?: number): string | null {
+    const had = this.accepted.get(device.id);
+    if (!had || had.on === (to === 'on') || this.asked.has(device.id)) return null;
+    if (shownRev !== undefined && shownRev !== had.rev) return null;
+    const ref = this.press('device', device.id, to === 'on' ? device.putOn : device.takeOff, {
+      type: 'device',
+      device: device.id,
+      to,
+      seen: had.rev,
+    });
+    this.asked.set(device.id, { ref, to, rev: had.rev });
+    this.deps.changed();
+    return ref;
+  }
+
+  private forgetAsk(ref: string): void {
+    for (const [id, ask] of this.asked) if (ask.ref === ref) this.asked.delete(id);
+  }
+
   /** Report one step of the case as done. */
   perform(step: Named): string {
     return this.press('step', step.id, step.label, { type: 'perform', what: step.id });
@@ -508,6 +594,7 @@ export class StationTablet {
     this.deps.clearTimer(hold.timer);
     this.held.delete(ref);
     this.deps.send([{ type: 'utterance', id: ref, state: 'close' }]);
+    this.forgetAsk(ref);
     const at = this.entries.findIndex((e) => e.ref === ref);
     if (at >= 0) this.entries.splice(at, 1);
     this.deps.changed();

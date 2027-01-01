@@ -13,7 +13,7 @@ import {
   type SessionMode,
   type Suggestion,
 } from '../rules/protocol';
-import { BrainSession, STEP_SEC, type Pack, type SpokenLine } from '../rules/session';
+import { BrainSession, STEP_SEC, type DeviceState, type Pack, type SpokenLine } from '../rules/session';
 
 /**
  * A run of the faculty controller with a case's rules on: the session the
@@ -263,6 +263,11 @@ export class RulesRun {
    */
   facts(): Facts {
     return this.session.facts();
+  }
+
+  /** The case's devices as the session has them: what a station is told. */
+  devices(): DeviceState[] {
+    return this.session.devices();
   }
 
   /** The numbers an instructor is holding, each with the patient's own

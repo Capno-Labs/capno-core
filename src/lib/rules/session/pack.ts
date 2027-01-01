@@ -11,10 +11,14 @@ import {
 } from '../director';
 import {
   controlsSchema,
+  deviceFact,
+  devicesSchema,
   formularySchema,
   labelsSchema,
   listed,
+  MAX_DEVICES,
   type Controls,
+  type Devices,
   type Formulary,
   type Labels,
   type PatientKind,
@@ -51,6 +55,9 @@ export interface Pack {
    *  (monitors on, the airway placed). Naming only: what a step leads to is
    *  the director's rules'. */
   procedures?: Labels;
+  /** What a learner can put on the patient and take off again, each with
+   *  the state it starts in. The session holds the state of each. */
+  devices?: Devices;
   /** Who else is in the room, for the lines the director gives them (the
    *  surgeon, the circulating nurse). */
   cast?: Labels;
@@ -88,6 +95,7 @@ const packSchema = z
     topics: labelsSchema.optional(),
     questions: labelsSchema.optional(),
     procedures: labelsSchema.optional(),
+    devices: devicesSchema.optional(),
     cast: labelsSchema.optional(),
     autoEvents: z.boolean().optional(),
     copies: z.record(z.string().min(1), z.string().min(1)).optional(),
@@ -177,6 +185,7 @@ export function lintPack(pack: Pack): { problems: string[]; unobserved: string[]
     ['ask', 'what', pack.questions ?? {}, 'questions'],
     ['set', 'target', pack.controls ?? {}, 'controls'],
     ['perform', 'what', pack.procedures ?? {}, 'procedures'],
+    ['device', 'device', pack.devices ?? {}, 'devices'],
     // A patient with its own drug files has its own names for them.
     ['drug', 'agent', kind.usesFormulary ? (pack.formulary ?? {}) : undefined, 'formulary'],
     ['fluid', 'item', kind.usesFormulary ? (pack.formulary ?? {}) : undefined, 'formulary'],
@@ -198,10 +207,17 @@ export function lintPack(pack: Pack): { problems: string[]; unobserved: string[]
   const known = kind.factNames?.({ formulary: pack.formulary ?? {}, controls: pack.controls ?? {} });
   if (known) {
     // `elapsedSec` is the session's, whatever the patient.
-    const names = new Set([...known, 'elapsedSec']);
+    const names = new Set([...known, 'elapsedSec', ...Object.keys(pack.devices ?? {}).map(deviceFact)]);
     for (const fact of namedFacts(pack.director)) {
       if (!names.has(fact)) problems.push(`a rule tests "${fact}", which a ${kind.id} patient cannot supply`);
     }
+  }
+
+  if (Object.keys(pack.devices ?? {}).length > MAX_DEVICES) problems.push(`devices: a case has at most ${MAX_DEVICES}`);
+  // A device's fact is the session's: a patient that named one of its own
+  // so would be read in its place.
+  for (const id of Object.keys(pack.devices ?? {})) {
+    if (known?.includes(deviceFact(id))) problems.push(`devices: "${deviceFact(id)}" is a fact the ${kind.id} patient supplies already`);
   }
 
   const taken = kind.signalNames?.(pack.physiology);

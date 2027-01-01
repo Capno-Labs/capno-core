@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { TabStorage } from './device';
-import { NOTICES_KEPT, type Entry, type Notice } from './tablet';
+import { NOTICES_KEPT, type Entry, type EntryKind, type Notice } from './tablet';
 
 /**
  * What a learner station has on its screen of one attempt, kept in its
@@ -50,12 +50,22 @@ export interface StationHistory {
  *  was something and it could not be kept, or cannot be read. */
 export type HistoryRead = { kind: 'none' } | { kind: 'lost' } | { kind: 'kept'; history: StationHistory };
 
+/**
+ * Every kind of entry a station makes, a device put on or taken off among
+ * them. One the list does not have would fail the whole read, and a page
+ * that comes back would say its history is lost though it is all there:
+ * the type check fails here until a new kind is listed.
+ */
+const ENTRY_KINDS = ['drug', 'fluid', 'step', 'ask', 'say', 'help', 'set', 'device'] as const satisfies readonly EntryKind[];
+const everyKind: (typeof ENTRY_KINDS)[number] = null as unknown as EntryKind;
+void everyKind;
+
 /** Longer than any line a case says or a station writes. */
 const text = z.string().max(4000);
 const sec = z.number().finite().min(0);
 const entrySchema = z.object({
   ref: z.string().min(1).max(80),
-  kind: z.enum(['drug', 'fluid', 'step', 'ask', 'say', 'help', 'set']),
+  kind: z.enum(ENTRY_KINDS),
   key: z.string().max(200),
   text,
   atSec: sec,
