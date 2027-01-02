@@ -8,23 +8,28 @@ const calls = (page: Page) =>
 /**
  * Two solo runs are open at once here, each drawing its own monitor. On the
  * CI runner WebKit draws with no graphics card (`playwright.config.ts`), and
- * two monitors drawn large leave a page's own timers almost no turn: the two
- * seconds a press can be undone in did not pass in forty-five. What is held
- * here is whose run a press is in, not how the page is laid out, so the
- * window is one where the monitor is drawn small, a little under the height
- * at which a solo run draws it large.
+ * with two monitors a page's own clock runs at a fraction of its pace: about
+ * a fifth with the monitor small, less with it large. What is held here is
+ * whose run a press is in, not how the page is laid out or how fast it
+ * draws, so the window is one where the monitor is drawn small, a little
+ * under the height at which a solo run draws it large, and on CI the two
+ * seconds a press can be undone in are given three times the usual wait.
+ * The pace of one run with the large monitor has its own test below, on
+ * the usual wait everywhere.
  */
 const SMALL_MONITOR = { width: 1080, height: 760 };
+const WAIT = 15_000;
 
 /** Press it, and wait until it can no longer be undone and is in the run. */
-async function callForHelp(page: Page, expected: number) {
+async function callForHelp(page: Page, expected: number, timeout = WAIT) {
   await page.bringToFront();
   await page.getByRole('button', { name: 'Call for help' }).click();
-  await expect.poll(() => calls(page), { timeout: 15_000 }).toBe(expected);
+  await expect.poll(() => calls(page), { timeout }).toBe(expected);
 }
 
 test.describe('two at once, the monitor small', () => {
   test.use({ viewport: SMALL_MONITOR });
+  const both = process.env.CI ? 3 * WAIT : WAIT;
 
   for (const pressed of ['the first page', 'the copy'] as const) {
     test(`a solo run whose tab is duplicated: what is pressed on ${pressed} is in its run only`, async ({ context, page }) => {
@@ -37,10 +42,10 @@ test.describe('two at once, the monitor small', () => {
       await expect(copy.getByTestId('station-status')).toHaveText('Running');
 
       const [here, other] = pressed === 'the copy' ? [copy, page] : [page, copy];
-      await callForHelp(here, 1);
+      await callForHelp(here, 1, both);
       // The other goes on: its own press is its first.
       expect(await calls(other)).toBe(0);
-      await callForHelp(other, 1);
+      await callForHelp(other, 1, both);
       expect(await calls(here)).toBe(1);
 
       // And each comes back after a reload with its own.
