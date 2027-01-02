@@ -6,17 +6,21 @@ const calls = (page: Page) =>
   page.evaluate(() => (JSON.stringify(sessionStorage.getItem('capno:rules-run:v1')).match(/call_help/g) ?? []).length);
 
 /**
- * Press it, and wait until it can no longer be undone and is in the run.
- * Two solo runs are open at once here, each drawing its own monitor, and on
- * the CI runner WebKit draws a monitor several times slower than a laptop
- * does (`playwright.config.ts`): with two, a page's own clock runs at a
- * fraction of its pace, and the two seconds a press can be undone in take
- * far longer. So on CI the wait is three times as long, as its tests are.
+ * Two solo runs are open at once here, each drawing its own monitor. On the
+ * CI runner WebKit draws with no graphics card (`playwright.config.ts`), and
+ * two monitors drawn large leave a page's own timers almost no turn: the two
+ * seconds a press can be undone in did not pass in forty-five. What is held
+ * here is whose run a press is in, not how the page is laid out, so the
+ * window is one where the monitor is drawn small, a little under the height
+ * at which a solo run draws it large.
  */
+test.use({ viewport: { width: 1080, height: 760 } });
+
+/** Press it, and wait until it can no longer be undone and is in the run. */
 async function callForHelp(page: Page, expected: number) {
   await page.bringToFront();
   await page.getByRole('button', { name: 'Call for help' }).click();
-  await expect.poll(() => calls(page), { timeout: process.env.CI ? 45_000 : 15_000 }).toBe(expected);
+  await expect.poll(() => calls(page), { timeout: 15_000 }).toBe(expected);
 }
 
 for (const pressed of ['the first page', 'the copy'] as const) {
