@@ -200,24 +200,48 @@ test('every action, check, device, control and shelf is reachable, and going bet
   const station = await run(page, fullTray.id);
   // The standard tray's five shelves are all on the screen as tabs, each
   // whole and a finger tall, none cut and none scrolled to. They take one
-  // line where the machine's own letters let them (a tablet's do) and go
-  // on to a second where its letters are wider: how wide a word is drawn
-  // is the machine's, and no shelf is ever out of sight for it.
+  // line wherever the five fit on one (a tablet's own letters do) and go
+  // on to a second only where the machine draws its letters wider: how
+  // wide a word is drawn is the machine's, and no shelf is ever out of
+  // sight for it.
   const strip = station.getByRole('tablist', { name: 'Shelves of the tray' });
   const tabs = strip.getByRole('tab');
   await expect(tabs).toHaveText(['Standard', 'Emergency', 'Other', 'Fluids', 'Pumps']);
   const row = await strip.evaluate((list) => {
     const box = list.getBoundingClientRect();
-    const each = [...list.querySelectorAll('[role="tab"]')].map((tab) => tab.getBoundingClientRect());
+    const all = [...list.querySelectorAll('[role="tab"]')];
+    const each = all.map((tab) => tab.getBoundingClientRect());
+    const inside = (tab: DOMRect, edge: { left: number; right: number; top: number; bottom: number }) =>
+      tab.left >= edge.left - 1 && tab.right <= edge.right + 1 && tab.top >= edge.top - 1 && tab.bottom <= edge.bottom + 1;
+    // Every box above the strip that cuts what runs over its edge.
+    const cutters: DOMRect[] = [];
+    for (let up = list.parentElement; up; up = up.parentElement) {
+      const flow = getComputedStyle(up);
+      if (flow.overflowX !== 'visible' || flow.overflowY !== 'visible') cutters.push(up.getBoundingClientRect());
+    }
+    const gap = parseFloat(getComputedStyle(list).columnGap) || 0;
+    const pad = parseFloat(getComputedStyle(list).paddingLeft) + parseFloat(getComputedStyle(list).paddingRight);
+    const wide = each.reduce((sum, tab) => sum + tab.width, 0) + gap * (each.length - 1) + pad;
     return {
       lines: new Set(each.map((tab) => Math.round(tab.top))).size,
-      whole: each.every((tab) => tab.left >= box.left - 1 && tab.right <= box.right + 1 && tab.top >= box.top - 1 && tab.bottom <= box.bottom + 1),
-      tall: each.every((tab) => tab.height >= 44),
+      fitsOnOne: wide <= list.clientWidth,
+      whole: each.every((tab) => inside(tab, box)),
+      inWindow: each.every((tab) => inside(tab, { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })),
+      uncut: each.every((tab) => cutters.every((cut) => inside(tab, cut))),
+      // A finger at a tab's middle lands on that tab and nothing over it.
+      onTop: all.every((tab, i) => {
+        const at = document.elementFromPoint(each[i].left + each[i].width / 2, each[i].top + each[i].height / 2);
+        return at !== null && tab.contains(at);
+      }),
+      tall: each.every((tab) => tab.height >= 44 && tab.width >= 44),
       scrolls: list.scrollWidth > list.clientWidth + 1 || list.scrollHeight > list.clientHeight + 1,
     };
   });
   expect(row.lines, 'five shelves on one line, or two').toBeLessThanOrEqual(2);
-  expect(row).toMatchObject({ whole: true, tall: true, scrolls: false });
+  if (row.fitsOnOne) expect(row.lines, 'one line where the five fit on one').toBe(1);
+  // This machine's letters are a tablet's, and there the five fit.
+  if (process.platform === 'darwin') expect(row.lines, 'one line in a tablet\'s letters').toBe(1);
+  expect(row).toMatchObject({ whole: true, inWindow: true, uncut: true, onTop: true, tall: true, scrolls: false });
   const start = await others(page);
 
   // Every shelf, and on each its last thing: its tile can be brought into
