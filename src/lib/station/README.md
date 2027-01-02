@@ -42,9 +42,29 @@ the controls, by the room screen (`/room/<case id>`): the same store with
 the rules doing everything by themselves, showing the monitor. A solo
 run (`/solo/<case id>`) is hosted by one learner's own page the same way
 (`src/lib/hooks/useUnattendedRun.ts` is what both pages share), with the
-station drawn on that page beside the monitor (`Station`'s `embedded`)
-and both ends of the line, and the monitor's broadcast, kept to that
-machine. It is practice: the case and its rules are in that browser.
+station drawn on that page under the monitor (`Station`'s `embedded`
+and `under="monitor"`) and both ends of the line, and the monitor's
+broadcast, kept to that machine. It is practice: the case and its rules
+are in that browser.
+
+Under a monitor the station is laid out as a workstation
+(`src/components/station/Workstation.tsx`): one bar, three panels and one
+line along the foot. In a window at least 1024 px wide and 540 px tall the
+panels stand side by side and keep their places (the machine with the gas
+flows and the devices, the tray, the actions and checks), each scrolling
+inside itself if it must, so nothing done in one moves another. In any
+other window the same parts are a page that scrolls. A case that offers
+a tray of shelves and nothing else shows only the tray. Where a case has devices beside its gas flows and the machine's
+panel has not the height for its other controls under them, those are
+behind **Machine settings**, which opens them in the panel's place; with
+no devices they stay under the flows and the panel scrolls. The monitor has its share of the window
+and no more (`StackedMonitor`, which draws it smaller to fit), and it can
+be sent to a tab of its own (`useMonitorTab`): the run, its clock, Pause
+and End stay on the first page, the station takes all of it, and the
+monitor comes back when that tab is closed, is used for something else or
+was never opened. Nothing of this is in the station's model or on the
+line: it is layout, and the station's own page (`/station`) is laid out
+as before.
 
 On the screen (`src/components/station`) a gas flow is a flowmeter tube
 (`Flowmeter`), any other control a dial laid flat (`Dial`), and a drug's
@@ -67,8 +87,8 @@ see is a drug they will not find. (A screen 1024 px wide gives the row 344
 px: four short names fit on one line, five or longer ones take two.) Every
 shelf stays on the page behind its tab, and a long one scrolls inside its
 tab, so the one dose panel stays in view: on the station's own page it has
-what is left of the column, and where the station is one column (a narrow
-screen, a solo run) it stops at four and a half rows, or at what the
+what is left of the column, and where the station's own page is one
+column (a narrow screen) it stops at four and a half rows, or at what the
 column has left once a dose panel is open under it, measured with the tabs
 as tall as they stand. It is never under one row, the one the picked
 tile is in: past that the column scrolls, or on the station's own page
@@ -117,6 +137,20 @@ The record at the foot shows the last four things done, each line whole.
 A line that does not fit goes on to a second line and is never cut short:
 a name can end in its strength ("Epinephrine 100 mcg/mL"), and cut off
 after that the strength would stand where the amount given is read.
+In a workstation the foot is one line (`RecordFoot`): the newest thing
+the station was told and the newest entry, with how the entry stands in
+words (Undo takes it back, Sending, Recorded, Not done, or not confirmed),
+and a tap on either opens everything before it, each line whole with its
+time. The actions and checks there (`Acts`) are listed by name and carry
+the same standing as a mark on the button. An entry the page cannot say
+was taken is never called recorded, at the foot, in the list, on a button
+or on a device's row.
+
+A workstation's tray, a solo run's, is not laid out that way: a dose is
+set in the tray's own panel (`DrugTray`'s `dose="beside"`, which a
+workstation always passes): beside the tiles where the tray is wide,
+and in the tiles' place where it is not, with one tap back to the shelf
+as it was left. Going back gives nothing.
 
 A case's opening for learners comes with the view, so a station has it
 before the start. While it waits to start, the station draws it in a
