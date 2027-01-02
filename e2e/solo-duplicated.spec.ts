@@ -12,8 +12,9 @@ const calls = (page: Page) =>
  * a fifth with the monitor small, less with it large. What is held here is
  * whose run a press is in, not how the page is laid out or how fast it
  * draws, so the window is one where the monitor is drawn small, a little
- * under the height at which a solo run draws it large, and on CI the two
- * seconds a press can be undone in are given three times the usual wait.
+ * under the height at which a solo run draws it large, the two tests run
+ * one after the other, and in WebKit on CI the two seconds a press can be
+ * undone in are given three times the usual wait.
  * The pace of one run with the large monitor has its own test below, on
  * the usual wait everywhere.
  */
@@ -29,10 +30,13 @@ async function callForHelp(page: Page, expected: number, timeout = WAIT) {
 
 test.describe('two at once, the monitor small', () => {
   test.use({ viewport: SMALL_MONITOR });
-  const both = process.env.CI ? 3 * WAIT : WAIT;
+  // One pair of pages at a time: side by side, the two tests here had four
+  // solo runs drawing at once on the runner.
+  test.describe.configure({ mode: 'default' });
 
   for (const pressed of ['the first page', 'the copy'] as const) {
-    test(`a solo run whose tab is duplicated: what is pressed on ${pressed} is in its run only`, async ({ context, page }) => {
+    test(`a solo run whose tab is duplicated: what is pressed on ${pressed} is in its run only`, async ({ context, page, browserName }) => {
+      const both = process.env.CI && browserName === 'webkit' ? 3 * WAIT : WAIT;
       await page.goto('/solo/induction-hypotension');
       await page.getByTestId('solo-start').click();
       await expect(page.getByTestId('station-status')).toHaveText('Running');
