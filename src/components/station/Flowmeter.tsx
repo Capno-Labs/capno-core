@@ -7,6 +7,8 @@ import { useSlide, type SlideKey } from './useSlide';
 
 /** The tube's scale on the screen, px: the slider's height less the room above the top mark and under the bottom one. */
 const SCALE_PX = 140;
+/** The same for a short tube (`short`): 82 px less 8 above and 18 under. */
+const SHORT_SCALE_PX = 56;
 /** How many steps Page Up and Page Down move. */
 const PAGE_STOPS = 4;
 
@@ -23,6 +25,10 @@ const STEP_BUTTON =
  * there. The float is drawn as a bobbin and read at its top edge, as a
  * bobbin is on a machine (docs/curriculum.md, "A learner station's
  * controls").
+ *
+ * `short`: the same tube at half its height, for a station whose panel is
+ * too short for the tall one (under a monitor on a tablet on its side).
+ * Layout only: the scale, the steps and what is sent are the same.
  */
 export function Flowmeter({
   control,
@@ -32,7 +38,10 @@ export function Flowmeter({
   onSet,
   onHold,
   onRelease,
+  short = false,
 }: {
+  /** Drawn at half its height. Absent: as tall as it always was. */
+  short?: boolean;
   control: Control;
   /** What it reads; null before anyone has set it. */
   value: number | null;
@@ -45,7 +54,7 @@ export function Flowmeter({
   onRelease: () => void;
 }) {
   const scale = useMemo(() => flowScale(control), [control]);
-  const marks = useMemo(() => flowMarks(control, SCALE_PX), [control]);
+  const marks = useMemo(() => flowMarks(control, short ? SHORT_SCALE_PX : SCALE_PX), [control, short]);
   const level = value === null ? null : scale.level(value);
   const onKey = (key: SlideKey) => {
     if (key === 'up') onStep(1);
@@ -63,7 +72,7 @@ export function Flowmeter({
   const at = `${(level ?? 0) * 100}%`;
 
   return (
-    <div className="flex w-28 flex-col items-center gap-1" data-control={control.id}>
+    <div className="flex w-28 flex-col items-center gap-1" data-control={control.id} data-short={short ? '' : undefined}>
       <div className="flex items-center gap-1.5 text-center text-sm font-semibold leading-tight text-ink">
         {/* The marker's colour is the case's data, so it is a style, never a class. */}
         <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: control.dot ?? 'transparent' }} />
@@ -80,11 +89,11 @@ export function Flowmeter({
         aria-valuenow={value ?? control.min}
         aria-valuetext={value === null ? 'not set' : setting(control, value)}
         aria-disabled={disabled}
-        className={`relative h-[186px] w-[100px] touch-pan-y rounded-ctl focus-visible:outline-offset-4 ${disabled ? 'opacity-40' : 'cursor-pointer'}`}
+        className={`relative ${short ? 'h-[82px]' : 'h-[186px]'} w-[100px] touch-pan-y rounded-ctl focus-visible:outline-offset-4 ${disabled ? 'opacity-40' : 'cursor-pointer'}`}
         data-testid={`slider-${control.id}`}
       >
         <div aria-hidden className="absolute bottom-0 right-1 top-0 w-[46px] rounded-full bg-surface ring-1 ring-inset ring-line-2" />
-        <div ref={slide.rail} className="absolute bottom-[34px] left-0 right-1 top-3">
+        <div ref={slide.rail} className={`absolute left-0 right-1 ${short ? 'bottom-[18px] top-2' : 'bottom-[34px] top-3'}`}>
           {marks.map((mark) => (
             <div key={mark.value} aria-hidden className="absolute left-0 right-[50px] h-0" style={{ bottom: `${mark.at * 100}%` }}>
               <i className={`absolute right-0 block ${mark.major ? '-top-px h-0.5 w-[11px] bg-ink' : 'top-0 h-px w-1.5 bg-faint'}`} />
@@ -93,9 +102,13 @@ export function Flowmeter({
           ))}
           {value !== null && (
             <>
-              <i aria-hidden className="absolute -bottom-[22px] right-[19px] block w-2 rounded-full opacity-30" style={{ height: `calc(${at} + 22px)`, background: control.dot ?? 'currentColor' }} />
+              <i
+                aria-hidden
+                className={`absolute right-[19px] block w-2 rounded-full opacity-30 ${short ? '-bottom-[12px]' : '-bottom-[22px]'}`}
+                style={{ height: `calc(${at} + ${short ? 12 : 22}px)`, background: control.dot ?? 'currentColor' }}
+              />
               {/* The thumb is the float and the room a finger needs around it; the float hangs from the line it is read at. */}
-              <div ref={slide.thumb} className={`absolute right-0 h-16 w-[46px] translate-y-1/2 touch-none ${disabled ? '' : 'cursor-grab'}`} style={{ bottom: at }}>
+              <div ref={slide.thumb} className={`absolute right-0 ${short ? 'h-11' : 'h-16'} w-[46px] translate-y-1/2 touch-none ${disabled ? '' : 'cursor-grab'}`} style={{ bottom: at }}>
                 <i aria-hidden className="absolute right-[46px] top-1/2 -mt-px block w-2 border-t-2 border-ink" />
                 <i
                   aria-hidden

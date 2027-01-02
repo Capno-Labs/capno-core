@@ -98,7 +98,44 @@ export function listed<T>(list: Record<string, T>, id: string): T | undefined {
 
 /** The actions that reach the patient. What a learner says or asks, and the
  *  bookkeeping of utterances, are the session's own. */
-export type PatientAction = Exclude<LearnerAction, { type: 'state' | 'ask' | 'perform' | 'utterance' }>;
+export type PatientAction = Exclude<LearnerAction, { type: 'state' | 'ask' | 'perform' | 'device' | 'utterance' }>;
+
+/**
+ * What a learner can put on the patient and take off again, where the case
+ * has any (a face mask, an oral airway, a tracheal tube). Names and words
+ * only: `off` and `on` are how each state reads ("Out", "In place"),
+ * `putOn` and `takeOff` what the two requests are called ("Place tube",
+ * "Remove tube"). `start` is the state the case begins in; absent is off.
+ * What a device being on leads to is the director's rules'.
+ */
+const deviceWords = z.string().min(1).max(40);
+export const devicesSchema = z.record(
+  z.string().min(1).max(64),
+  z
+    .object({
+      label: deviceWords,
+      off: deviceWords,
+      on: deviceWords,
+      putOn: deviceWords,
+      takeOff: deviceWords,
+      start: z.enum(['on', 'off']).optional(),
+    })
+    .strict(),
+);
+export type Devices = z.infer<typeof devicesSchema>;
+/** The most devices one case has: a station draws every one beside its flows. */
+export const MAX_DEVICES = 6;
+
+/** A device as the session holds it: whether it is on, and how many times
+ *  the session has changed it (0 while it is as the case began). */
+export interface DeviceState {
+  id: string;
+  on: boolean;
+  rev: number;
+}
+
+/** The fact a rule tests for a device: 1 while it is on, 0 while it is off. */
+export const deviceFact = (id: string): string => `device.${id}`;
 
 /** What carrying out one action produced. */
 export interface Applied {

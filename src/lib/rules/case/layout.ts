@@ -371,6 +371,20 @@ export function learnerView(pack: Pack, layout: CaseLayout): LearnerView {
     ...(counted.length > 0 ? { counted } : {}),
     controls,
     steps: layout.steps.map((step) => label(pack.procedures, step)),
+    // Only when the case has any, so that a case with none is sent the
+    // keys it always was. The words, never the state each starts in.
+    ...(Object.keys(pack.devices ?? {}).length > 0
+      ? {
+          devices: Object.entries(pack.devices ?? {}).map(([id, d]) => ({
+            id,
+            label: d.label,
+            off: d.off,
+            on: d.on,
+            putOn: d.putOn,
+            takeOff: d.takeOff,
+          })),
+        }
+      : {}),
     findings: layout.findings.map((q) => label(pack.questions, q)),
     statements: layout.statements.map((group) => ({
       kind: group.kind,

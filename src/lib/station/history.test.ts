@@ -224,6 +224,83 @@ describe('a station reloaded in the same attempt', () => {
   });
 });
 
+describe('a station with a device, reloaded in the same attempt', () => {
+  const deviceView = learnerViewSchema.parse({
+    ...view,
+    devices: [{ id: 'tube', label: 'Test tube', off: 'Out', on: 'In place', putOn: 'Place it', takeOff: 'Remove it' }],
+  });
+  const [tube] = deviceView.devices!;
+
+  it('shows again a step, a device put on and what it was told, together, and sends none of it again', () => {
+    const storage = tab();
+    const before = page(storage);
+    before.model.heard(0, false);
+    before.model.setClock(60);
+    before.model.setDevices([{ id: 'tube', on: false, rev: 0 }]);
+    before.model.perform(stepA);
+    const ref = before.model.askDevice(tube, 'on')!;
+    before.run(HOLD_MS);
+    before.model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+    before.model.receive([{ type: 'told', atSec: 62, say: 'A made-up reply', speaker: 'Somebody' }]);
+    expect(before.model.entries.map((e) => [e.kind, e.state])).toEqual([['step', 'sent'], ['device', 'sent']]);
+    expect(before.entered().filter((a) => a.type === 'device')).toHaveLength(1);
+
+    // The tab kept it, and it reads back whole: a device entry does not cost the rest.
+    const read = stationHistory(storage, CODE, FIRST, DEVICE);
+    expect(read.kind).toBe('kept');
+    const after = page(storage, { firstPress: 3 });
+    after.model.heard(65, true);
+    expect(after.model.entries).toEqual(before.model.entries);
+    expect(after.model.entries.find((e) => e.ref === ref)).toMatchObject({ kind: 'device', key: 'tube', text: 'Place it', state: 'sent' });
+    expect(after.model.notices.map((n) => n.text)).toEqual(['Somebody: A made-up reply']);
+    expect(after.model.lastAt('step', 'step_a')).toBe(60);
+    expect(after.model.since).toBeNull();
+    // How the device stands is the controller's to say, not the history's.
+    expect(after.model.device('tube')).toEqual({ on: null, rev: null, asked: null });
+    after.model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+    expect(after.model.device('tube')).toEqual({ on: true, rev: 1, asked: null });
+    after.run(10 * HOLD_MS);
+    expect(after.sent).toEqual([]);
+  });
+
+  it('a device request a reload cannot confirm is not confirmed: not sent again, not called done, and the device reads as the controller has it', () => {
+    const storage = tab();
+    const before = page(storage, { answers: false });
+    before.model.heard(0, false);
+    before.model.setClock(30);
+    before.model.setDevices([{ id: 'tube', on: false, rev: 0 }]);
+    const ref = before.model.askDevice(tube, 'on')!;
+    before.run(HOLD_MS);
+    expect(before.model.entries[0]).toMatchObject({ kind: 'device', state: 'waiting' });
+
+    const after = page(storage, { firstPress: 2 });
+    after.model.heard(35, true);
+    expect(after.model.entries).toEqual([expect.objectContaining({ ref, kind: 'device', state: 'unconfirmed' })]);
+    expect(after.model.inDoubt('device', 'tube')).toBe(true);
+    expect(after.model.notices).toEqual([expect.objectContaining({ kind: 'cue', ref, text: expect.stringMatching(/^Not confirmed: Place it\./) })]);
+    after.model.setDevices([{ id: 'tube', on: false, rev: 0 }]);
+    expect(after.model.device('tube')).toEqual({ on: false, rev: 0, asked: null });
+    after.run(10 * HOLD_MS);
+    expect(after.sent).toEqual([]);
+    // The controller saying the device is on does not make this station's entry confirmed.
+    after.model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+    expect(after.model.entries[0].state).toBe('unconfirmed');
+  });
+
+  it('a history with an entry of no kind a station makes is still refused whole', () => {
+    const storage = tab();
+    const before = page(storage);
+    before.model.heard(0, false);
+    before.model.perform(stepA);
+    before.run(HOLD_MS);
+    const key = storage.map.get(HISTORY_AT_KEY)!;
+    const kept = JSON.parse(storage.map.get(key)!);
+    kept.entries[0].kind = 'made_up';
+    storage.map.set(key, JSON.stringify(kept));
+    expect(stationHistory(storage, CODE, FIRST, DEVICE)).toEqual({ kind: 'lost' });
+  });
+});
+
 describe('the next learner', () => {
   it('finds nothing of the learner before, though the code is the same and the tab is the same', () => {
     const storage = tab();

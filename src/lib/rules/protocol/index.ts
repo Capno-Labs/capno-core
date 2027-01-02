@@ -135,6 +135,25 @@ export const learnerActionSchema = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('perform'), what: id, ...spoken }),
   /**
+   * Putting one of the case's devices on the patient, or taking it off (a
+   * face mask, an oral airway, a tracheal tube): a device from the pack's
+   * list and the state asked for. Never "the other state": two presses, two
+   * screens or a message sent twice ask for the same thing, and the brain
+   * changes the device once. `seen` is the device's revision as the sender
+   * last knew it: the brain counts every change it makes to a device, and
+   * turns away a request made from an older picture, so a late copy of
+   * "put it in" cannot undo a removal made since. What follows from a
+   * device being on is the pack's rules': nothing about ventilation,
+   * position or credit is taken from the client.
+   */
+  z.object({
+    type: z.literal('device'),
+    device: id,
+    to: z.enum(['on', 'off']),
+    seen: z.number().int().min(0).max(1_000_000),
+    ...spoken,
+  }),
+  /**
    * The learner began to speak (`open`), or the client has finished with
    * what was said (`close`). Actions carrying this id count from the moment
    * it opened; while it is open the brain will not conclude that something

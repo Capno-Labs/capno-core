@@ -704,3 +704,117 @@ describe('what comes back to a station', () => {
     expect(model.notices).toEqual([{ atSec: 5, kind: 'refused', text: 'Not done: not now' }]);
   });
 });
+
+describe('a device on a station', () => {
+  const deviceView = learnerViewSchema.parse({
+    ...view,
+    devices: [{ id: 'tube', label: 'Test tube', off: 'Out', on: 'In place', putOn: 'Place it', takeOff: 'Remove it' }],
+  });
+  const [tube] = deviceView.devices!;
+  const asks = (sent: LearnerAction[][]) => sent.flat().filter((a) => a.type === 'device');
+
+  it('takes no press before the controller has said how it stands', () => {
+    const { model, sent } = station();
+    expect(model.device('tube')).toEqual({ on: null, rev: null, asked: null });
+    expect(model.askDevice(tube, 'on')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('asks for a state, with the revision it saw, and reads as the controller has it until answered', () => {
+    const { model, sent, run } = station();
+    model.setDevices([{ id: 'tube', on: false, rev: 4 }]);
+    const ref = model.askDevice(tube, 'on')!;
+    expect(model.device('tube')).toEqual({ on: false, rev: 4, asked: { ref, to: 'on', state: 'held' } });
+    run(HOLD_MS);
+    expect(asks(sent)).toEqual([{ type: 'device', device: 'tube', to: 'on', seen: 4, utteranceId: ref }]);
+    // Acknowledged is not answered: it is still out until the device has changed.
+    expect(model.device('tube')).toEqual({ on: false, rev: 4, asked: { ref, to: 'on', state: 'waiting' } });
+    model.setDevices([{ id: 'tube', on: true, rev: 5 }]);
+    expect(model.device('tube')).toEqual({ on: true, rev: 5, asked: null });
+  });
+
+  it('makes one request however fast it is tapped, and never the opposite one', () => {
+    const { model, sent, run } = station();
+    model.setDevices([{ id: 'tube', on: false, rev: 0 }]);
+    expect(model.askDevice(tube, 'on')).not.toBeNull();
+    expect(model.askDevice(tube, 'on')).toBeNull();
+    expect(model.askDevice(tube, 'off')).toBeNull();
+    run(HOLD_MS);
+    expect(model.askDevice(tube, 'off')).toBeNull();
+    expect(asks(sent)).toHaveLength(1);
+    expect(model.entries.filter((e) => e.kind === 'device')).toHaveLength(1);
+  });
+
+  it('does not ask for the state the device is in', () => {
+    const { model, sent } = station();
+    model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+    expect(model.askDevice(tube, 'on')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('sends nothing for a request taken back, and can ask again', () => {
+    const { model, sent, run } = station();
+    model.setDevices([{ id: 'tube', on: false, rev: 0 }]);
+    const ref = model.askDevice(tube, 'on')!;
+    expect(model.undo(ref)).toBe(true);
+    run(HOLD_MS);
+    expect(asks(sent)).toEqual([]);
+    expect(model.device('tube')).toEqual({ on: false, rev: 0, asked: null });
+    expect(model.askDevice(tube, 'on')).not.toBeNull();
+  });
+
+  it('is free again once the controller says the request came to nothing', () => {
+    const { model, run } = station();
+    model.setDevices([{ id: 'tube', on: false, rev: 0 }]);
+    const ref = model.askDevice(tube, 'on')!;
+    run(HOLD_MS);
+    model.receive([{ type: 'refused', atSec: 1, reason: 'Test tube is already in place', ref }]);
+    expect(model.device('tube').asked).toBeNull();
+    expect(model.entries.find((e) => e.ref === ref)?.state).toBe('refused');
+  });
+
+  it('is answered by another station’s change, and keeps the newer picture when an older one arrives late', () => {
+    const { model, run } = station();
+    model.setDevices([{ id: 'tube', on: false, rev: 0 }]);
+    model.askDevice(tube, 'on');
+    run(HOLD_MS);
+    model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+    model.setDevices([{ id: 'tube', on: false, rev: 2 }]);
+    model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+    expect(model.device('tube')).toEqual({ on: false, rev: 2, asked: null });
+  });
+
+  it('is still out while its request is held, whatever arrives', () => {
+    const { model } = station();
+    model.setDevices([{ id: 'tube', on: false, rev: 0 }]);
+    const ref = model.askDevice(tube, 'on')!;
+    model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+    // Still held: Undo can take it back, and the page still says so.
+    expect(model.device('tube').asked).toEqual({ ref, to: 'on', state: 'held' });
+  });
+
+  it('does not remove a replacement on the answer to a question about the tube before it', () => {
+    // Asked "remove?" of the tube at revision 1; another station took it out
+    // and put one back before the answer. Seen as two changes, then as one.
+    for (const between of [[2, 3], [3]]) {
+      const { model, sent, run } = station();
+      model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+      const shown = model.device('tube').rev!;
+      for (const rev of between) model.setDevices([{ id: 'tube', on: rev % 2 === 1, rev }]);
+      expect(model.device('tube')).toEqual({ on: true, rev: 3, asked: null });
+      expect(model.askDevice(tube, 'off', shown)).toBeNull();
+      run(HOLD_MS);
+      expect(asks(sent)).toEqual([]);
+      // Asked again of the tube that is there now, it is a request like any other.
+      expect(model.askDevice(tube, 'off', model.device('tube').rev!)).not.toBeNull();
+    }
+  });
+
+  it('takes the answer while the device is still the one that was asked about', () => {
+    const { model, sent, run } = station();
+    model.setDevices([{ id: 'tube', on: true, rev: 1 }]);
+    const ref = model.askDevice(tube, 'off', 1)!;
+    run(HOLD_MS);
+    expect(asks(sent)).toEqual([{ type: 'device', device: 'tube', to: 'off', seen: 1, utteranceId: ref }]);
+  });
+});

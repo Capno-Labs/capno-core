@@ -2,15 +2,19 @@
 
 import { useParams } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { joinUrl } from '@/components/controller/JoinLink';
 import { MonitorDisplay } from '@/components/monitor/MonitorDisplay';
 import { EarlierRecords, EndedRecord } from '@/components/station/EndedRecord';
 import { OpeningBlock } from '@/components/station/Opening';
+import { StackedMonitor } from '@/components/station/StackedMonitor';
 import { Station } from '@/components/station/Station';
 import { SafetyLine } from '@/components/station/StationNotice';
+import { useMonitorTab } from '@/components/station/useMonitorTab';
 import { tabStorage } from '@/components/station/useStation';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
 import { Toaster } from '@/components/ui/Toaster';
 import { formatClock } from '@/lib/format';
+import { useMediaQuery } from '@/lib/hooks/useMediaQuery';
 import { useUnattendedRun } from '@/lib/hooks/useUnattendedRun';
 import type { SessionMode } from '@/lib/rules/protocol';
 import { claimDevice } from '@/lib/station/device';
@@ -20,8 +24,8 @@ import { soloCoaching } from '@/lib/station/solo';
  * A solo run: one learner works a case alone, on their own device. This
  * page hosts the session, as the room screen does, with the case's rules
  * doing everything by themselves, and draws both halves of the room on one
- * screen: the monitor and the learner station, side by side on a wide
- * screen and one above the other on a narrow one.
+ * screen: the monitor across the top and the learner station under it, at
+ * every width (`Running`).
  *
  * It is practice. The case, its rules and its marks are all in this
  * browser, so it is not a place for a graded run, and the page says so.
@@ -68,7 +72,6 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
     scenarioId,
     { alone: true, mode },
   );
-  const wide = useWide();
 
   if (found === 'no-scenario' || found === 'no-rules') {
     return (
@@ -129,54 +132,120 @@ function Solo({ scenarioId, mode, device }: { scenarioId: string; mode: SessionM
     );
   }
 
-  const paused = snapshot.status === 'paused';
   return (
-    <main className="flex min-h-dvh flex-col bg-surface lg:h-dvh lg:flex-row" data-testid="solo-running">
-      {/* Beside the station on a wide screen. On a narrow one the station
-          is beneath it: on an upright tablet the monitor stays in view
-          while the station scrolls; on a phone it would leave the station
-          no room, so the page scrolls between the two. */}
-      <div
-        className="z-10 flex shrink-0 flex-col bg-monitor-bg lg:min-h-0 lg:min-w-0 lg:flex-1 [@media(min-width:768px)_and_(min-height:900px)]:sticky [@media(min-width:768px)_and_(min-height:900px)]:top-0"
-        data-testid="solo-monitor"
-      >
-        <div className="lg:min-h-0 lg:flex-1">
-          <MonitorDisplay snapshot={snapshot} compact={!wide} showRhythmLabel={false} soundRole="display" />
-        </div>
-        <div className="flex shrink-0 items-center justify-between gap-2 px-3 pb-2 lg:pb-3">
-          <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-faint">Solo run · practice</p>
-          <div className="flex items-center gap-2">
-            <button className={paused ? 'btn-primary btn-sm' : 'btn-ghost btn-sm'} onClick={paused ? start : pause} data-testid="solo-pause">
-              {paused ? '▶ Resume' : '❚❚ Pause'}
+    <Running
+      snapshot={snapshot}
+      sessionCode={sessionCode}
+      stationSecret={stationSecret}
+      device={device}
+      onStart={start}
+      onPause={pause}
+      onEnd={() => void endAndArchive()}
+    />
+  );
+}
+
+/**
+ * The run itself: the monitor across the top and the learner station under
+ * it, on one screen. The monitor has its share of the window and no more
+ * (`StackedMonitor`); the station has the rest, and only its controls
+ * scroll, so the readings, the clock, Pause, End and Undo stay where they
+ * are. In a window too short for both (under 540 px: a phone on its side)
+ * the page scrolls instead; `Station` turns at the same height.
+ *
+ * The monitor can be sent to a tab of its own (`useMonitorTab`); the
+ * station then has this whole page, and Pause and End stay on it.
+ */
+function Running({
+  snapshot,
+  sessionCode,
+  stationSecret,
+  device,
+  onStart,
+  onPause,
+  onEnd,
+}: {
+  snapshot: NonNullable<ReturnType<typeof useUnattendedRun>['snapshot']>;
+  sessionCode: string;
+  stationSecret: string | null;
+  device: string;
+  onStart: () => void;
+  onPause: () => void;
+  onEnd: () => void;
+}) {
+  // The monitor is drawn large where the window has the height for it.
+  const roomy = useMediaQuery('(min-width: 1024px) and (min-height: 800px)');
+  const [link, setLink] = useState<string | null>(null);
+  useEffect(() => setLink(joinUrl(sessionCode, true)), [sessionCode]);
+  const monitor = useMonitorTab(link);
+  const paused = snapshot.status === 'paused';
+  const away = monitor.place === 'away';
+  // A notice takes a line from the station while it stands: it goes by
+  // itself after a while, and the station has its height back.
+  const { notice } = monitor;
+  const dismiss = useRef(monitor.dismiss);
+  dismiss.current = monitor.dismiss;
+  useEffect(() => {
+    if (!notice) return;
+    const gone = window.setTimeout(() => dismiss.current(), 12_000);
+    return () => window.clearTimeout(gone);
+  }, [notice]);
+
+  // The run's own controls stand at the end of the station's bar: one line
+  // for both, and the height a second bar would take goes to the controls.
+  const actions = (
+    <>
+      {away ? (
+        <button className="btn-primary min-h-11 px-3" onClick={monitor.showHere} data-testid="monitor-here">
+          Show monitor here
+        </button>
+      ) : (
+        <button className="btn-ghost min-h-11 px-3" onClick={monitor.open} disabled={link === null || monitor.place === 'opening'} data-testid="monitor-tab">
+          {monitor.place === 'opening' ? (
+            'Opening…'
+          ) : (
+            <>
+              Monitor in new tab <span aria-hidden>↗</span>
+            </>
+          )}
+        </button>
+      )}
+      <button className={`${paused ? 'btn-primary' : 'btn-ghost'} min-h-11 px-3`} onClick={paused ? onStart : onPause} data-testid="solo-pause">
+        {paused ? '▶ Resume' : '❚❚ Pause'}
+      </button>
+      <ConfirmButton label="■ End" confirmLabel="Confirm: end the case" onConfirm={onEnd} className="btn-ghost min-h-11 px-3" />
+    </>
+  );
+
+  return (
+    <main className="flex min-h-dvh flex-col bg-surface [@media(min-height:540px)]:h-dvh" data-testid="solo-running" data-monitor-place={monitor.place}>
+      <div className="z-10 flex shrink-0 flex-col bg-monitor-bg" data-testid="solo-monitor">
+        {!away && (
+          <StackedMonitor>
+            <MonitorDisplay snapshot={snapshot} compact={!roomy} showRhythmLabel={false} soundRole="display" />
+          </StackedMonitor>
+        )}
+        {monitor.notice && (
+          <p className="flex items-start justify-between gap-3 bg-warn-soft px-3 py-1.5 text-sm text-ink" role="status" data-testid="monitor-notice">
+            <span>{monitor.notice}</span>
+            <button className="btn-ghost btn-sm shrink-0" onClick={monitor.dismiss}>
+              OK
             </button>
-            <ConfirmButton label="■ End" confirmLabel="Confirm: end the case" onConfirm={() => void endAndArchive()} className="btn-ghost btn-sm" />
-          </div>
-        </div>
+          </p>
+        )}
       </div>
-      <div className="lg:min-h-0 lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-line">
+      <div className="min-h-0 flex-1 border-t border-line">
         {stationSecret ? (
-          <Station code={sessionCode} secret={stationSecret} device={device} embedded />
+          <Station code={sessionCode} secret={stationSecret} device={device} embedded under="monitor" actions={actions} />
         ) : (
-          <p className="p-6 text-sm text-muted">This case has nothing to lay out on a station.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <p className="text-sm text-muted">This case has nothing to lay out on a station.</p>
+            <div className="flex items-center gap-2">{actions}</div>
+          </div>
         )}
       </div>
     </main>
   );
-}
-
-/** Whether the window is wide enough for the monitor and the station side
- *  by side (the `lg` breakpoint the layout turns at). False until the page
- *  is in the browser. */
-function useWide(): boolean {
-  const [wide, setWide] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia('(min-width: 1024px)');
-    const read = () => setWide(query.matches);
-    read();
-    query.addEventListener('change', read);
-    return () => query.removeEventListener('change', read);
-  }, []);
-  return wide;
 }
 
 function Centered({ children }: { children: React.ReactNode }) {

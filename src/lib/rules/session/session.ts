@@ -33,7 +33,7 @@ import {
   type TraceSample,
 } from '../protocol';
 import { ownedVitalsSetBy, type Pack } from './pack';
-import { listed, type Patient, type PatientAction } from './patient';
+import { deviceFact, listed, type DeviceState, type Patient, type PatientAction } from './patient';
 
 /** The simulation advances in steps of exactly this long, whatever frame
  *  time the host reports — that is what makes a session reproducible. */
@@ -173,6 +173,11 @@ export class BrainSession {
   private hostSec = 0;
   private steps = 0;
   private maskOn = false;
+  /** The case's devices as they stand: whether each is on, and how many
+   *  times this session has changed it. Only `interpret` writes here, so
+   *  the record's line, the rules' fact and what a station is shown are
+   *  one change, made once. */
+  private readonly deviceStates = new Map<string, { on: boolean; rev: number }>();
   private lastSqueezeSec = Number.NEGATIVE_INFINITY;
   /** Speech that has begun and is not yet finished with: when each began. */
   private readonly speaking = new Map<string, number>();
@@ -234,6 +239,9 @@ export class BrainSession {
       vitals: () => this.engine.getVitals(),
     });
     this.phase = this.engine.snapshot().phaseId;
+    for (const [id, device] of Object.entries(pack.devices ?? {})) {
+      this.deviceStates.set(id, { on: device.start === 'on', rev: 0 });
+    }
     // What decides the case goes through `decide`: done, offered to the
     // instructor, or left alone, by how much the rules do by themselves.
     // What only informs (a log line, a cue, an answer) is never withheld.
@@ -618,7 +626,16 @@ export class BrainSession {
   }
 
   facts(): Facts {
-    return { ...this.patient.facts(), elapsedSec: this.engine.getElapsedSec() };
+    const devices: Record<string, number> = {};
+    for (const [id, state] of this.deviceStates) devices[deviceFact(id)] = state.on ? 1 : 0;
+    return { ...this.patient.facts(), ...devices, elapsedSec: this.engine.getElapsedSec() };
+  }
+
+  /** The case's devices as the session has them, in the pack's order: what
+   *  a station draws, and the revision it sends its next request with. No
+   *  rule, mark or vital is in it. */
+  devices(): DeviceState[] {
+    return [...this.deviceStates].map(([id, state]) => ({ id, on: state.on, rev: state.rev }));
   }
 
   /** What the learner can perceive right now beyond the monitor, for a
@@ -1123,6 +1140,22 @@ export class BrainSession {
       if (!procedure) return this.refuse(action, atSec, `this case has no step "${action.what}"`);
       log(procedure.label);
       return { type: 'perform', atSec, what: action.what };
+    }
+    if (action.type === 'device') {
+      const device = listed(this.pack.devices ?? {}, action.device);
+      const state = this.deviceStates.get(action.device);
+      if (!device || !state) return this.refuse(action, atSec, `this case has no "${action.device}"`);
+      // Asked from an older picture than the session's: something has
+      // changed the device since, and this request did not know of it.
+      if (action.seen !== state.rev) {
+        return this.refuse(action, atSec, `${device.label} has changed since: it is ${(state.on ? device.on : device.off).toLowerCase()}`);
+      }
+      const on = action.to === 'on';
+      if (on === state.on) return this.refuse(action, atSec, `${device.label} is already ${(on ? device.on : device.off).toLowerCase()}`);
+      state.on = on;
+      state.rev += 1;
+      log(`${device.label}: ${on ? device.on : device.off}`);
+      return { type: 'device', atSec, device: action.device, to: action.to };
     }
     return this.act(action, atSec, log);
   }

@@ -122,7 +122,15 @@ maintainer instead of working around it.
    maintainer decision, 2026-12-07; in the app as `/station`)
    is the one other thing that may send. It sends *learner actions* from
    one closed list: give a drug, set a control, perform or report a step,
-   ask, call for help. The reasons above bind it the same way. Each action
+   ask, call for help, and put one of the case's devices on the patient or
+   take it off (a face mask, an oral airway, a tracheal tube; maintainer
+   decision, 2026-12-29). A device request names the state asked for, never
+   "the other one", and the revision of the device its sender last saw: the
+   session holds each device's state and counts its changes, makes a change
+   once, and turns away a request made from an older picture. Nothing about
+   ventilation, position or credit is taken from the station; what follows
+   from a device being on is the case's rules'. The reasons above bind it
+   the same way. Each action
    is untrusted input: the controller parses it against one schema, drops
    anything else, and applies it to its own session, so there is still one
    authority. An action never carries a vital, an event, session control or
@@ -154,9 +162,13 @@ maintainer instead of working around it.
    case's opening for learners (the case file's `opening`: at most twelve
    lines of at most 400 characters, written to be read before the start,
    each with the name of the cast member who says it when one does, sent
-   with the view exactly as written). It is also sent the session's clock
+   with the view exactly as written), and the case's devices where it has
+   any (at most six: each one's name, how its two states read and what the
+   two requests are called, each at most 40 characters). It is also sent
+   the session's clock
    and whether it is running, an acknowledgement of each message it sent,
-   and what the case says back to learners: answers and lines with the
+   how each device stands (on or off, and the session's count of its
+   changes), and what the case says back to learners: answers and lines with the
    speaker's name, prompts, and why a press came to nothing. Nothing else:
    never the rules, the marks or the vitals, and never the scenario's
    `scene`, which is faculty's. Adding to the list of learner actions is a

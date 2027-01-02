@@ -79,6 +79,19 @@ its own rules carries them whole, opening included, in the record's copy
 of the scenario, as it always has.) It is not the scenario's `scene`,
 which is faculty's and is never sent to a learner's screen.
 
+A case file can name `devices`: what a learner can put on the patient and
+take off again, by id, each `{ label, off, on, putOn, takeOff, start? }`
+(how it is named, how its two states read, what the two requests are
+called, and `start: "on"` where the case begins with it on; at most six).
+The session holds each one's state and a count of its changes. A learner's
+`device` action asks for a state and says the count its sender last saw;
+the session changes the device once, logs the change, and refuses a
+request made from an older count. A criterion can test one,
+`{ "device": "<id>", "is": "on" | "off" }`, and that is all a device does
+by itself: it moves no vital and earns no mark unless a rule of the case
+says so. A case with no `devices` is written, compiled and replayed as it
+always was.
+
 A case file can lay the tray out in `shelves`: a list of
 `{ id, label, items, note? }`, in the order written, each with a short
 `label` and the ids of what is on it. An item is one of the case's

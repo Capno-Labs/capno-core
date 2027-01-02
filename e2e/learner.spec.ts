@@ -351,6 +351,13 @@ test('a tray laid out in shelves: a learner changes shelf, gives from the second
   const shown = station.locator('[role="tabpanel"]:not([hidden])');
   const picked = station.locator('[data-item][aria-pressed="true"]');
   const dose = station.getByTestId('dose');
+  // Where the station's column is narrow (a tablet on its side), a dose is
+  // set in the tray's own panel and the shelves are one tap back; where it
+  // is wide they stand beside it, and there is no way back to take.
+  const backToShelf = async () => {
+    if (await station.getByTestId('dose-back').isVisible()) await station.getByTestId('dose-back').click();
+    await expect(station.getByTestId('dose-back')).toBeHidden();
+  };
   await expect(shown.locator('[data-item]')).toHaveText([/Propofol/, /Fentanyl/, /Rocuronium/]);
   await expect(picked).toHaveCount(0);
   await expect(dose).toContainText('Tap a drug or a fluid');
@@ -363,6 +370,7 @@ test('a tray laid out in shelves: a learner changes shelf, gives from the second
   await expect(picked).toHaveCount(1);
   await expect(dose).toContainText('Propofol');
   await expect(station.getByTestId('amount')).not.toHaveText('--');
+  await backToShelf();
   await second.click();
   await expect(second).toHaveAttribute('aria-selected', 'true');
   await expect(picked).toHaveCount(0);
@@ -397,11 +405,11 @@ test('a tray laid out in shelves: a learner changes shelf, gives from the second
     });
   expect(await apart()).toEqual({ scrolls: true, apart: true });
 
-  // A tablet on its side, 1024 by 768: the station's column is at its
-  // narrowest and shortest, and these names take two lines of it. A drug
-  // picked from far down the long shelf still has its tile in view on the
-  // shelf, and the whole dose panel, Give included, is on the screen: the
-  // shelf gives way to it, by as much as the tabs stand tall.
+  // A tablet on its side, 1024 by 768. Under the monitor a dose is set in
+  // the tray's own panel: the shelf gives its place to it, whole, and comes
+  // back by one tap with the shelf that was open and nothing picked. So a
+  // drug picked from far down the long shelf has its whole dose panel, Give
+  // included, on the screen, and nothing else on the page has moved for it.
   const usual = page.viewportSize()!;
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect.poll(async () => (await tabsShown()).lines).toBe(2);
@@ -424,21 +432,27 @@ test('a tray laid out in shelves: a learner changes shelf, gives from the second
     }, selector);
   // The last bag on the shelf, and the drug whose dose panel is the tallest.
   for (const item of ['fixture_bag_six', 'phenylephrine']) {
+    await shown.locator(`[data-item="${item}"]`).scrollIntoViewIfNeeded();
     await shown.locator(`[data-item="${item}"]`).click();
-    await expect(picked).toHaveAttribute('data-item', item);
-    await expect.poll(() => inSight('[data-item][aria-pressed="true"]'), `${item}: its tile is in view on the shelf`).toBe(true);
+    await expect(station.getByTestId('dose-back')).toBeVisible();
     await expect.poll(() => inSight('[data-testid="give"]'), `${item}: Give is on the screen`).toBe(true);
+    await expect.poll(() => inSight('[data-testid="dose-back"]'), `${item}: the way back is on the screen`).toBe(true);
+    expect(await fitsAcross(page), `${item}: nothing wider than the window`).toBe(true);
+    // One tap back: the same shelf, still its own length, and nothing picked.
+    await backToShelf();
+    await expect(second).toHaveAttribute('aria-selected', 'true');
+    await expect(picked).toHaveCount(0);
     expect(await apart()).toEqual({ scrolls: true, apart: true });
   }
   await page.setViewportSize(usual);
 
   // Give a drug from the second shelf: it is on the record at the foot.
+  await shown.locator('[data-item="phenylephrine"]').scrollIntoViewIfNeeded();
   await shown.locator('[data-item="phenylephrine"]').click();
   await station.getByRole('button', { name: 'Raise dose' }).click();
-  // With the dose panel open the shelf has less room, and still nothing overlaps.
-  expect(await apart()).toEqual({ scrolls: true, apart: true });
   await station.getByTestId('give').click();
   await expect(station.locator('[data-entry]').first()).toContainText(/phenylephrine/i);
+  await backToShelf();
 
   // A bag with a strength reads it where "bag" was, and one with no amount
   // one tap away is given by the stepper alone.
@@ -452,6 +466,7 @@ test('a tray laid out in shelves: a learner changes shelf, gives from the second
   await expect(station.getByTestId('amount')).toHaveText('10 mL');
   await station.getByTestId('give').click();
   await expect(station.locator('[data-entry]').first()).toContainText('Fixture bag 10 mL');
+  await backToShelf();
 
   // From the keyboard the row is one stop, and the arrows move along it
   // and choose as they go. Going on to the last tab puts the bag away too.
@@ -550,6 +565,12 @@ test('something counted one at a time: a tile in the tray’s one list, no syrin
   // Counted in units, one of it reads as one unit, on the tile, in the
   // dose panel and on the record.
   const unit = station.locator('[data-item="fixture_unit"]');
+  // On a tablet on its side the dose was set in the tray's panel: the tray is one tap back.
+  const backToTray = async () => {
+    if (await station.getByTestId('dose-back').isVisible()) await station.getByTestId('dose-back').click();
+    await expect(station.getByTestId('dose-back')).toBeHidden();
+  };
+  await backToTray();
   await unit.click();
   await expect(amount).toHaveText('--');
   // It has no words for what one is, so the panel has its name alone:
@@ -569,6 +590,7 @@ test('something counted one at a time: a tile in the tray’s one list, no syrin
   await expect(station.locator('[data-entry="refused"]')).toHaveCount(0);
 
   // A drug drawn up in a syringe still has its syringe and its volume.
+  await backToTray();
   await station.locator('[data-item="propofol"]').click();
   await expect(dose.getByTestId('syringe')).toBeVisible();
   await more.click();
@@ -577,6 +599,7 @@ test('something counted one at a time: a tile in the tray’s one list, no syrin
   await expect(page.getByText(counting.title)).toHaveCount(0);
   expect(await fitsAcross(page), 'nothing wider than the window').toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
+  await backToTray();
   await expect(counted).toContainText('fixture words');
   expect(await fitsAcross(page), 'nothing wider than a phone').toBe(true);
 

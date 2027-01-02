@@ -82,6 +82,20 @@ export const hostMessageSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('tick'), elapsedSec: z.number(), state: z.enum(SESSION_STATES) }).strict(),
   /** What the session said back that is a learner's to see. */
   z.object({ t: z.literal('out'), outs: z.array(stationOutSchema).min(1) }).strict(),
+  /**
+   * The case's devices as the session has them (a face mask, an oral
+   * airway, a tracheal tube): for each, whether it is on, and the
+   * session's count of its changes, which a station sends back with its
+   * next request so that one made from an older picture is turned away.
+   * Sent whole, when a station joins and whenever one changes. A state and
+   * a count, and nothing of what follows from them.
+   */
+  z
+    .object({
+      t: z.literal('devices'),
+      devices: z.array(z.object({ id, on: z.boolean(), rev: z.number().int().min(0) }).strict()).max(6),
+    })
+    .strict(),
   /** The controller has this device's message of this number: stop sending it. */
   z.object({ t: z.literal('ack'), device: id, seq: z.number().int().positive() }).strict(),
 ]);

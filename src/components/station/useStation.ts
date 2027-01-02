@@ -134,6 +134,7 @@ export function useStation(
         model.heard(message.elapsedSec, message.state === 'running' || message.state === 'paused');
         if (message.state !== 'running') model.handsOff();
       } else if (message.t === 'out') model.receive(message.outs);
+      else if (message.t === 'devices') model.setDevices(message.devices);
       else outbox.acknowledge(message.device, message.seq);
       changed();
     });
